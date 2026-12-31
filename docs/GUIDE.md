@@ -237,7 +237,9 @@ CSS pixels on a phone too short for them);
 takes every touch in it).
 
 `loadGame` works from anywhere (a trigger, `update`); the swap happens after the frame and
-frees the old game's scene objects, physics, triggers, particles, HUD, music and lights.
+frees the old game's scene objects, physics, triggers, particles, HUD, music and lights. During a
+level, taking an object out of the scene (`removeFromParent()`) is enough: its buffers follow within
+two seconds. A material or texture of your own goes with `disposeObject(object)`.
 
 ### Building a level
 

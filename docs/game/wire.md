@@ -24,9 +24,12 @@ one `Worlds` map (stage → `CombatWorld`).
   (`spawnMonster` for packs, designed and generated bosses; `applyHit` for hazards and props;
   `replaySkill` for echoes; `teleport`; `dropLoot`; `onFall`). It owns the combat world, the
   packs and hazards, the theme's filters and song, telegraph decals, the minimap and health
-  globes (`globes.ts`: 20% life, 15% mana). Loading builds every pack and preloads every clip
-  and material (adds and boss summons too), then renders two warm-up frames: no hitch when a
-  pack wakes up.
+  globes (`globes.ts`: 20% life, 15% mana). Loading makes every body's meshes and clips (adds and
+  boss summons too), a few at a time with the loading screen drawn in between (`breathe`, from
+  `Engine.hold`; the spawn after it finds them made, so the level is the same either way), then
+  draws one of each kind of thing for two frames, wherever it stands (`shaderKind`): no shader is
+  built when a pack wakes up. From then on a monster out of the camera's sight is left out whole
+  (`MonsterUnit.cull`).
 - **Monsters** (`wire/monsters.ts` `MonsterUnit`): the monsters system's genome → `buildMonster` → a combat `Actor`
   (`MonsterBody`) with a grid mover, driven by `MonsterBrain` / `BossBrain` with its pack. Life,
   damage, armour and accuracy follow depth (`progression.ts`, `WIRE_TUNING.monster`); a boss's

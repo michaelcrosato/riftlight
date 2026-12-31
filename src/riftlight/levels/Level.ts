@@ -162,6 +162,14 @@ const LIT = 0.75;
 const BLACKOUT = 0.8;
 /** Themes with more ambient light than this have no dark corners. */
 const OPEN_AIR = 0.8;
+/**
+ * The fog every level stands in: everything below the floor (cliffs, pits, the void under
+ * bridges) sinks into the theme's fog, plus a light haze far up the screen. One node for all of
+ * them, its numbers uniforms: the materials' shaders depend on it, so one per level (or a theme's
+ * distances written into the code) would compile them all again at every depth.
+ */
+const FOG = { color: uniform(new Color()), near: uniform(0), far: uniform(1) };
+const LEVEL_FOG = fog(FOG.color, max(smoothstep(-0.2, -6, positionWorld.y), rangeFogFactor(FOG.near, FOG.far).mul(0.55))) as unknown as Node;
 
 /** Set cells of a 0/1 grid as runs: start, length, start, length… (save-states: the explored map). */
 function runsOf(cells: Uint8Array): number[] {
@@ -215,8 +223,6 @@ class LevelRuntime implements Level {
   private lastSafe = new Vector3();
   private revealTimer = 0;
   private readonly mctx: MechanicLevel;
-  /** Fog colour (a uniform: tints change it without recompiling anything). */
-  private readonly fogColor = uniform(new Color());
 
   constructor(
     readonly plan: LevelPlan,
@@ -775,12 +781,9 @@ class LevelRuntime implements Level {
     if (!w) return;
     const t = this.theme;
     w.scene.background = new Color(t.palette.sky);
-    // Height fog: everything below the floor (cliffs, pits, the void under bridges) sinks
-    // into the theme's fog, plus a light haze far up the screen. The ortho camera sits 40 m
-    // from its focus, so the range part starts a little past the focus.
-    const below = smoothstep(-0.2, -6, positionWorld.y);
-    const haze = rangeFogFactor(40 + t.fog.near, 40 + t.fog.far).mul(0.55);
-    (w.scene as Scene & { fogNode: Node | null }).fogNode = fog(this.fogColor, max(below, haze)) as unknown as Node;
+    FOG.near.value = 40 + t.fog.near; // the ortho camera sits 40 m from its focus: a little past that
+    FOG.far.value = 40 + t.fog.far;
+    (w.scene as Scene & { fogNode: Node | null }).fogNode = LEVEL_FOG;
     this.applyEnv();
   }
 
@@ -791,12 +794,12 @@ class LevelRuntime implements Level {
     const e = this.env;
     w.sun.color.setHex(t.sun);
     w.ambient.color.setHex(t.ambient);
-    this.fogColor.value.setHex(t.palette.fog);
+    FOG.color.value.setHex(t.palette.fog);
     if (e.tint !== null && e.tintAmount > 0) {
       tmpColor.setHex(e.tint);
       w.sun.color.lerp(tmpColor, e.tintAmount);
       w.ambient.color.lerp(tmpColor, e.tintAmount);
-      this.fogColor.value.lerp(tmpColor, e.tintAmount * 0.5);
+      FOG.color.value.lerp(tmpColor, e.tintAmount * 0.5);
     }
     w.sun.intensity = t.sunIntensity * e.sun;
     w.ambient.intensity = t.ambientIntensity * e.ambient;

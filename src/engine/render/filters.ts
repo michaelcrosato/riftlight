@@ -116,6 +116,7 @@ export const AMOUNT: FilterParam = { key: 'amount', label: 'Strength', min: 0, m
 // float() on every channel: an all-integer vec3 (e.g. pure white) would otherwise be int-typed.
 const hex = (h: number) => vec3(float(((h >> 16) & 255) / 255), float(((h >> 8) & 255) / 255), float((h & 255) / 255));
 
+/** `c` as a texture. (Pass this to a display node that samples its input: one it made itself, hidden in its function, would never be freed.) */
 const toTexture = (c: N, fx: FilterContext): N => (fx.texture ? fx.texture(c) : convertToTexture(c));
 
 /** Integer art-pixel coordinate of the current fragment. */
@@ -554,7 +555,7 @@ export const FILTERS: readonly FilterDef[] = [
     // bleed in thousandths of the screen width
     params: [{ key: 'bleed', label: 'Bleed', min: 0, max: 10, step: 0.5, default: 2.5 }],
     presets: { light: { bleed: 1 }, classic: { bleed: 2.5 }, smeared: { bleed: 7 } },
-    apply: (c, _fx, p) => vec4(colorBleeding(c, p('bleed').mul(0.001)), c.a),
+    apply: (c, fx, p) => vec4(colorBleeding(toTexture(c, fx), p('bleed').mul(0.001)), c.a),
   },
 
   // ---- stylize ----
@@ -598,8 +599,8 @@ export const FILTERS: readonly FilterDef[] = [
     space: 'display',
     params: [{ key: 'threshold', label: 'Line threshold', min: 0.02, max: 0.5, step: 0.01, default: 0.08 }],
     presets: { detailed: { threshold: 0.04 }, classic: { threshold: 0.08 }, bold: { threshold: 0.2 } },
-    apply: (c, _fx, p) => {
-      const edges = luminance((sobel(c) as N).rgb);
+    apply: (c, fx, p) => {
+      const edges = luminance((sobel(toTexture(c, fx)) as N).rgb);
       return vec4(vec3(0.96, 0.93, 0.85).mul(float(1).sub(smoothstep(p('threshold'), p('threshold').add(0.22), edges))), c.a);
     },
   },

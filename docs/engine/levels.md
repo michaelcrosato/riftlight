@@ -75,8 +75,8 @@ gone they are the next one's. Timers of play belong on game time (`ctx.tweens.ca
 
 Unloading calls the old game's optional `dispose(ctx)` hook and what `ctx.onUnload` was given, then
 removes every scene object that is not engine-owned (`userData.engineOwned`: the lights, the
-particle group) and disposes its geometry, materials and textures (also textures used only inside
-TSL node graphs, and skinned meshes' bone textures), except resources marked `userData.shared`
+particle group) and disposes its geometry, materials and textures (in TSL node graphs and skeletons too:
+docs/engine/render.md *What the GPU holds*), except resources marked `userData.shared`
 (cached toon materials, the toon gradient, GLB geometry and textures that other clones share). It
 clears physics, particles, the HUD (visible again) and music, ends a pause, forgets what input held
 and queued and what the level asked of it (`voice`, `touchpad`, `joinWith`, `motion.lean`), gives a

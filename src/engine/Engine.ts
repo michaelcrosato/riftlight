@@ -1203,6 +1203,8 @@ export class Engine {
       fps: this.fps,
       maxFps: this.maxFps,
       quality: this.quality,
+      /** What the GPU holds (`GpuMemory`): a level left and entered again gives the same counts, one that grows is a leak. Null headless. */
+      memory: r.memory,
       gpuRecoveries: r.recoveries,
       physicsSteps: this.physics.steps,
       gpuErrors: r.gpuErrors.map((e) => ({ ...e })),
@@ -1437,6 +1439,47 @@ export class Engine {
     } catch (e) {
       this.reportError(e);
     }
+  }
+
+  /** Long works the game waits for (`hold`), and what each draws meanwhile. */
+  private readonly holds = new Set<{ readonly draw?: (dt: number) => void }>();
+  /** Told once the page has drawn its next frame. */
+  private onDrawn: (() => void)[] = [];
+
+  /**
+   * Do `work` that takes longer than a frame in the middle of a game (a level built behind its loading
+   * screen) without freezing the page. The game stands still until it is done: no update, no game
+   * time, nothing recorded, so to the game and to a replay it takes no time at all. The page draws on,
+   * first of all the frame that asked: a loading screen is up before the work begins. `await
+   * breathe()` between the steps of the work lets a frame through when the last is a while ago; `draw`
+   * runs in each of those frames, with the real seconds since the one before (dots that move). Where
+   * no frame is coming (manual time: `step()`, a replay; headless) nothing waits for one.
+   */
+  async hold<T>(work: (breathe: () => Promise<void>) => Promise<T>, draw?: (dt: number) => void): Promise<T> {
+    const hold = { draw };
+    this.holds.add(hold);
+    let last = -Infinity;
+    const breathe = async (): Promise<void> => {
+      if (performance.now() - last < BREATH_MS) return; // real time: how long the page has not drawn
+      await this.nextDrawn();
+      last = performance.now(); // real time: see above
+    };
+    try {
+      await breathe();
+      return await work(breathe);
+    } finally {
+      this.holds.delete(hold);
+      this.lastTime = -1; // the next frame is 1/60 s, not a catch-up
+    }
+  }
+
+  /** The page has drawn a frame from now on; at once where none is coming. */
+  private nextDrawn(): Promise<void> {
+    if (this.manual || !this.gpu || document.hidden) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.onDrawn.push(resolve);
+      setTimeout(resolve, 250); // the tab was hidden meanwhile, or manual time began
+    });
   }
 
   /** Start running the game: nothing pressed or timed while loading carries over. */
@@ -1806,9 +1849,9 @@ export class Engine {
 
   /** One frame of the render loop, up to its end (`tick`). */
   private liveFrame(timeMs: number, dt: number): void {
-    const running = this.ready && !this.paused;
+    const running = this.ready && !this.paused && !this.holds.size;
     this.measure(timeMs, dt);
-    let gameDt = 0; // game time stops while paused or loading
+    let gameDt = 0; // game time stops while paused, loading or held
     if (running) gameDt = this.startFrame(dt);
     else {
       this.input.beginFrame(this.time, dt, undefined, false); // no pad joins on a frame the game never sees (nor records)
@@ -1824,6 +1867,7 @@ export class Engine {
 
     try {
       if (running) this.advance(gameDt, dt);
+      else if (this.holds.size) for (const hold of this.holds) hold.draw?.(dt);
       else if (this.ready && !settingsOpen && !this.settings.isOpen) this.pauseMenu(dt); // not on the frame the settings close (the Esc that closed them)
     } catch (e) {
       this.reportError(e);
@@ -1840,6 +1884,11 @@ export class Engine {
     this.hud.sync(this.renderer.resolution, this.renderer.framing);
     // The status line is only built while the panel is on screen.
     if (running && this.debug?.visible) this.debug.update(this.game.status?.(this.context) ?? '');
+    const drawn = this.onDrawn;
+    if (drawn.length) {
+      this.onDrawn = [];
+      setTimeout(() => drawn.forEach((f) => f())); // once the browser has put this frame on screen
+    }
   }
 
   /**
@@ -2059,6 +2108,8 @@ export class Engine {
 /** Camera rays pass through the player and anything tagged `noCamera`. */
 const CAMERA_IGNORE = ['character', 'noCamera'];
 const UP = new Vector3(0, 1, 0);
+/** A long work (`Engine.hold`) lets the page draw when it hasn't for this long (ms): often enough for a loading screen's dots, seldom enough that drawing them takes no time from the work. */
+const BREATH_MS = 100;
 /** Where sunlight comes from unless a level points it elsewhere (`setSunDirection`). */
 const DEFAULT_SUN = new Vector3(-0.55, 1, 0.35).normalize();
 

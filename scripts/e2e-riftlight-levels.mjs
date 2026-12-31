@@ -10,6 +10,8 @@
 //              CPU update (average of 200) stays under a millisecond in the page
 //   walk       the rift (depth 20) only: the autopilot walks start → exit, the boss dies and the
 //              hero takes the portal, for the pictures and the GPU along the way
+//   memory     in the game itself: town, a fight in a level, town again: the GPU holds no more
+//              than the town did before (the monsters' skins, the shots and telegraphs are given back)
 //   clean      zero GPU errors, zero console errors/warnings
 // The gameplay (the level's layout and mechanics, the floor surface, the pool's 8 lights and how
 // they are shared, the walk, encounters, boss and portal at every depth) is checked headless:
@@ -116,5 +118,49 @@ export async function runRiftlightLevels(h) {
     } finally {
       await ctx?.browser.close();
     }
+  }
+
+  // ---------------------------------------------------------------- the game: what a level leaves behind
+  let ctx;
+  try {
+    ctx = await openPage(exe, s, 'game=riftlight&save=memory&quality=medium&debug=0');
+    const { page, logs } = ctx;
+    const visits = await page.evaluate(async () => {
+      const rl = window.__RIFTLIGHT__;
+      const e = window.__PIXEL_ENGINE__;
+      const draw = async (frames, every) => {
+        for (let i = 0; i < frames; i += every) {
+          e.step(every);
+          await e.renderer.capture();
+        }
+      };
+      rl.newRun({ slot: 0, seed: 42 });
+      rl.give({ levels: 12 });
+      const out = [];
+      for (const depth of [1, 2, 1]) {
+        await rl.enterDepth(depth);
+        rl.bot.start();
+        for (let i = 0; i < 24; i++) {
+          rl.bot.advance(20);
+          await e.renderer.capture();
+        }
+        const level = e.state().memory;
+        rl.toTown();
+        await draw(60, 20);
+        out.push({ depth, level, town: e.state().memory });
+      }
+      return out;
+    });
+    const [first, , last] = visits;
+    const line = (m) => `${m.renderObjects} records, ${m.geometries} geometries, ${m.mb} MB`;
+    // (in megabytes: a monster is a mesh or two, and a level's few dozen body shapes weigh more than the town)
+    check(first.level.mb > first.town.mb * 2, `a level holds more than the town (${line(first.level)}; town ${line(first.town)})`);
+    // (a few more is the shared shapes and textures met on the way, kept for the page's life)
+    check(last.town.renderObjects < first.town.renderObjects * 1.05 && last.town.geometries < first.town.geometries + 40 && last.town.mb < first.town.mb * 1.5, `three levels later the town holds what it held (${line(last.town)})`);
+    checkClean(await state(page), logs, 'the game: ');
+  } catch (e) {
+    check(false, `the game's levels (${s.backend}): ${e.message}`);
+  } finally {
+    await ctx?.browser.close();
   }
 }

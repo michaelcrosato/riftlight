@@ -91,11 +91,15 @@ the pattern; parts opt in with `{ pattern: true }`. `skinRegion` is the same mat
 merged geometry carries `userData.triColors` (engine `presetTriangleColour`) so contact
 sheets, portraits and `inspect` show the patterns too.
 
-**Merging.** A joint's shapes and parts are merged into one skin mesh and one glow mesh
-(`mergePieces`, indexed), cached per body shape + palette and shared by pack mates (not
-`shared`: a level unload disposes them, and the cache forgets them). A monster is about a
-draw call per moving joint. Sole meshes keep their names (the foot's parts merge into them).
-Small detail spheres use a low-poly sphere (`SMALL_SPHERE`).
+**Merging.** A game draws a body whole, `buildMonster(g, { whole: true })`: all its shapes and parts
+are one `SkinnedMesh` and one for what glows (`mergeBody`), its joints their bones, a vertex riding
+one joint: a draw call or two a monster. Pass `whole` wherever monsters are drawn; without it every
+joint carries its own skin and glow mesh (`mergePieces`, about twenty a body), which is what the
+sheets, the metrics and the portraits read. Both are the same vertices in the same places
+(`monsters.test.ts`). In those, sole meshes keep their names (the foot's parts merge into them).
+Small detail spheres use a low-poly sphere (`SMALL_SPHERE`). A new vertex attribute goes into the
+whole body's one interleaved buffer (WebGPU reads eight buffers at most), and a body with more joints
+than `BONES` holds costs a shader of its own.
 
 A part is `part(id, name, fits, tags, cost, mods, build, { anchors?, anims?, plans? })`.
 `build(c)` uses the kit (`parts/kit.ts`): `box`, `ball`, `lump`, `cone`, `cyl`, `taper`,
@@ -147,14 +151,14 @@ speed), `update(dt, { lookAt, ground })` returns `hit` / `end` events and applie
 builds the ground decals (circle, cone, line) that fill up as the wind-up runs out (combat's
 pixel telegraphs, docs/game/wire.md *Telegraphs*).
 
-**Performance**: `buildMonster` builds the rig, merges the meshes and poses one standing frame; pack
-mates share the merged meshes and clips. Clips are baked and compiled the first time they're played
+**Performance**: `buildMonster` builds the rig, merges the meshes and poses one standing frame. Bodies
+built with one `MonsterSkins` (`{ skins }`, a level's) share the merged meshes of their shape and
+palette, freed with it; without one a body has its own (`disposeObject(m.object)`). Clips are baked and compiled the first time they're played
 and cached per body shape (plan + archetype + genes + parts + anims), so pack mates and respawns
 share them; `buildMonster(g, { eager: true })` compiles everything up front (loading screens).
 
 **Floor clamp**: `bake` lifts the root until no mesh is below the floor, measured on a small hull per
-joint (`hullPoints`: the shapes' extreme points along 64 directions, from the merged geometry's
-`userData.hull`), not on boxes: a box's corners dip below a tilted, rounded limb and lift the body
+joint (`hullsOf`: its shapes' extreme points along 64 directions), not on boxes: a box's corners dip below a tilted, rounded limb and lift the body
 off its feet.
 
 **Deaths** collapse by body: upright bodies buckle and pitch onto their face, beasts fall on

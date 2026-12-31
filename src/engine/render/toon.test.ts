@@ -11,7 +11,7 @@ import {
   PlaneGeometry,
   RGBAFormat,
 } from 'three/webgpu';
-import { pixelTexture, toonify, toonMaterial } from './toon';
+import { glowMaterial, pixelTexture, toonify, toonMaterial } from './toon';
 
 /** A generated 2×2 checkerboard texture with smooth (linear, mipmapped) filtering, as GLTFLoader sets up. */
 function checker(): DataTexture {
@@ -65,5 +65,12 @@ describe('toonify', () => {
     expect(toonMaterial(0x38b764, { map })).not.toBe(toonMaterial(0x38b764));
     expect(toonMaterial(0x38b764, { vertexColors: true })).not.toBe(toonMaterial(0x38b764));
     expect(pixelTexture(map).magFilter).toBe(NearestFilter);
+  });
+
+  it('is one shader for every colour (three tells shaders apart by their nodes), and glow another', () => {
+    const shader = (m: { customProgramCacheKey(): string }) => m.customProgramCacheKey();
+    expect(shader(toonMaterial(0x38b764))).toBe(shader(toonMaterial(0xb13e53)));
+    expect(shader(glowMaterial(0x38b764))).toBe(shader(glowMaterial(0xb13e53)));
+    expect(shader(glowMaterial(0x38b764))).not.toBe(shader(toonMaterial(0x38b764)));
   });
 });

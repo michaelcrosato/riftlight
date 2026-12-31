@@ -31,6 +31,7 @@ import {
   type MonsterEvent,
   type MonsterRuntimeState,
   type MonsterSkillDef,
+  type MonsterSkins,
   MonsterRuntime,
   monsterNameParts,
   mostHurt,
@@ -61,6 +62,8 @@ export interface MonsterHost {
   readonly depth: number;
   /** True while the level loads: monsters compile every clip now (no hitches later). */
   readonly loading: boolean;
+  /** The merged meshes its monsters share, freed with the level. */
+  readonly skins: MonsterSkins;
   /** Where telegraph decals go. */
   readonly root: Object3D;
   readonly nav: { direction(x: number, z: number, out: Vector3): Vector3; walkableLine(a: { x: number; z: number }, b: { x: number; z: number }): boolean } | null;
@@ -459,6 +462,8 @@ export class MonsterUnit implements MonsterHandle {
   private teleLight: LightHandle | null = null;
   private readonly tmp = new Vector3();
   private readonly flow = new Vector3();
+  /** Stops the renderer from leaving it out of the frames it can't be seen in. */
+  private uncull = () => {};
   removed = false;
 
   constructor(
@@ -471,7 +476,8 @@ export class MonsterUnit implements MonsterHandle {
     this.initial = host.loading;
     this.builtAt = o.at.toArray();
     const eager = host.loading;
-    this.built = this.boss ? buildMonster(this.boss.genome, { eager, extraSkills: bossSkills(this.boss) }) : buildMonster(genome, { eager });
+    const skins = host.skins;
+    this.built = this.boss ? buildMonster(this.boss.genome, { whole: true, eager, skins, extraSkills: bossSkills(this.boss) }) : buildMonster(genome, { whole: true, eager, skins });
     this.object = this.built.object;
     // what it was built from, for whoever only sees the actor's body (the bestiary records kills by it)
     this.object.userData.genome = this.boss?.genome ?? genome;
@@ -532,6 +538,12 @@ export class MonsterUnit implements MonsterHandle {
       if (!list) INITIAL.set(host, (list = []));
       list.push(this);
     }
+  }
+
+  /** From now on it costs a frame nothing while it is out of its sight (a level has hundreds). */
+  cull(): void {
+    this.uncull();
+    this.uncull = this.host.services.ctx.engine.renderer.cull(this.object, this.built.reach);
   }
 
   /** Elites and bosses glow (a light from the pool); adds don't. */
@@ -968,6 +980,7 @@ export class MonsterUnit implements MonsterHandle {
     this.glowLight = null;
     this.teleLight?.release();
     this.teleLight = null;
+    this.uncull();
     this.shadow.removeFromParent();
     this.runtime.dispose();
     this.object.removeFromParent();
@@ -1011,6 +1024,7 @@ export class MonsterUnit implements MonsterHandle {
     if (this.disposed) {
       this.disposed = false;
       this.host.root.add(this.shadow);
+      this.cull();
     }
     this.actor.load(s.actor, actors);
     this.mover.load(s.mover);
