@@ -23,7 +23,7 @@ import { type BotIntent, type BotReport, PlaytestBot } from './bot';
 import { gearScore, type TownReport, type TownVisitOptions, townVisit } from './botTown';
 import { sanitizeTuning } from './difficulty';
 import type { GuestView } from './coop';
-import type { HeroIntent } from './ports';
+import type { FlaskView, HeroIntent } from './ports';
 import type { BotAct, Riftlight, SavedIntent } from './Riftlight';
 import { viewSaved } from './save';
 import { HeroWalk } from './walk';
@@ -41,7 +41,7 @@ export interface RiftlightState {
   exitOpen: boolean;
   dead: boolean;
   deepest: number;
-  hero: { level: number; xp: number; gold: number; life: number; maxLife: number; mana: number; maxMana: number; es: number; position: number[]; busy: number };
+  hero: { level: number; xp: number; gold: number; life: number; maxLife: number; mana: number; maxMana: number; es: number; flask: FlaskView | null; position: number[]; busy: number };
   monsters: { alive: number; killed: number; total: number };
   loot: { gold: number; items: number };
   boss: { name: string; life: number; maxLife: number; phase: number } | null;
@@ -59,6 +59,8 @@ export interface IntentInput {
   attack?: boolean;
   skill?: number;
   dodge?: boolean;
+  /** Drink from the flask. */
+  flask?: boolean;
   interact?: boolean;
 }
 
@@ -93,6 +95,7 @@ export function createApi(game: Riftlight) {
         mana: +v.mana.toFixed(2),
         maxMana: +v.maxMana.toFixed(2),
         es: +v.es.toFixed(2),
+        flask: h.flask?.() ?? null,
         position: h.actor.position.toArray().map((n) => +n.toFixed(3)),
         busy: h.busy,
       },
@@ -112,7 +115,7 @@ export function createApi(game: Riftlight) {
     const move = i.move ?? { x: 0, z: 0 };
     const len = Math.hypot(move.x, move.z);
     const aim = i.aim ? new Vector3(i.aim.x, i.aim.y ?? p.y, i.aim.z) : len > 0 ? new Vector3(p.x + move.x, p.y, p.z + move.z) : new Vector3(p.x, p.y, p.z + 1);
-    return { move: len > 1 ? { x: move.x / len, z: move.z / len } : move, aim, attack: !!i.attack, skill: i.skill ?? -1, dodge: !!i.dodge, interact: !!i.interact };
+    return { move: len > 1 ? { x: move.x / len, z: move.z / len } : move, aim, attack: !!i.attack, skill: i.skill ?? -1, dodge: !!i.dodge, flask: !!i.flask, interact: !!i.interact };
   };
 
   /**
@@ -125,6 +128,7 @@ export function createApi(game: Riftlight) {
     if (it.attack) intent.attack = true;
     if (it.skill >= 0) intent.skill = it.skill;
     if (it.dodge) intent.dodge = true;
+    if (it.flask) intent.flask = true;
     if (it.held) intent.held = it.held;
     if (it.interact) intent.interact = true;
     engine().input.send({ rl: 'intent', intent });
@@ -135,7 +139,7 @@ export function createApi(game: Riftlight) {
   const step = (frames = 1, intent?: IntentInput): RiftlightState => {
     for (let f = 0; f < frames; f++) {
       if (intent) {
-        hold(toIntent(f === 0 ? intent : { ...intent, skill: -1, dodge: false, interact: false }));
+        hold(toIntent(f === 0 ? intent : { ...intent, skill: -1, dodge: false, flask: false, interact: false }));
       }
       engine().step(1);
     }

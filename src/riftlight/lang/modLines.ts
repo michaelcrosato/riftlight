@@ -166,7 +166,6 @@ export const STAT_NAMES: Readonly<Record<string, string>> = {
   'minion.damage': 'minion damage',
   'minion.life': 'minion life',
   'minion.speed': 'minion attack, cast and movement speed',
-  'minion.count': 'maximum minions',
   minions: 'additional minions',
   'totem.count': 'totems you can summon',
   'totem.life': 'totem life',
@@ -181,6 +180,10 @@ export const STAT_NAMES: Readonly<Record<string, string>> = {
   'curse.duration': 'curse duration',
   'curse.count': 'curses you can apply',
   'curse.immune': 'unaffected by curses',
+  // the flask
+  'flask.charges': 'draughts your flask holds',
+  'flask.effect': 'life and mana from your flask',
+  'flask.fill': 'flask filled by kills',
   // charges
   'endurance.max': 'maximum endurance charges',
   'frenzy.max': 'maximum frenzy charges',
@@ -228,6 +231,7 @@ export const STAT_NAMES: Readonly<Record<string, string>> = {
   'weapon.wand': 'wielding a wand',
   'weapon.sceptre': 'wielding a sceptre',
   'weapon.twohand': 'wielding a two-handed weapon',
+  'weapon.dual': 'wielding two weapons',
   // Riftlight's level mechanics (docs/game/levels.md *The 12 designed levels*)
   'brazier.damage': 'brazier explosion damage',
   'brazier.area': 'brazier explosion area',
@@ -246,7 +250,7 @@ export const STAT_NAMES: Readonly<Record<string, string>> = {
   'thorns.immune': 'immune to vine traps',
   'pylon.chain': 'additional pylon chains',
   'collapse.bonusLoot': 'collapse bonus loot',
-  'collapse.fallImmune': 'crumbling floors hold under you',
+  'collapse.fallImmune': 'falls don’t hurt you',
   'gate.damage': 'damage after crossing a riftgate',
   // monsters (parts, plans, elite modifiers)
   thorns: 'damage dealt back to melee attackers',
@@ -257,8 +261,6 @@ export const STAT_NAMES: Readonly<Record<string, string>> = {
   stunImmune: 'cannot be stunned',
   mass: 'mass',
   'aggro.radius': 'notice range',
-  'aura.empower': 'its aura makes nearby monsters hit harder',
-  'aura.halo': 'its halo shields nearby monsters',
 };
 
 /**
@@ -328,6 +330,7 @@ export const TAG_WORDS: Readonly<Record<string, string>> = {
   nova: 'nova',
   physical: 'physical',
   projectile: 'projectile',
+  rain: 'rain',
   slam: 'slam',
   spell: 'spell',
   strike: 'strike',
@@ -344,6 +347,7 @@ export const TAG_WORDS: Readonly<Record<string, string>> = {
 /** Conditions (`Mod.when`), as they follow "while" ("30% more damage while in the dark"). */
 export const CONDITIONS: Readonly<Record<string, string>> = {
   lowLife: 'on low life',
+  berserk: 'below half life',
   fullLife: 'on full life',
   moving: 'moving',
   inDark: 'in the dark',

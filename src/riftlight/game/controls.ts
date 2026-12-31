@@ -8,6 +8,7 @@
  *   attack    LMB / J / pad Cross (A) / touch A          dodge   Space / pad Circle (B) / touch B
  *   skills    RMB or 1 Q · 2 E · 3 R · 4 T / pad Square Triangle L1 R1 (X Y LB RB) / touch 1-4; a shout
  *             into the microphone uses War Cry from the bar (52in1, its Voice setting on: `KEYS.shout`)
+ *   flask     5 or X / pad L2 (LT) / touch's flask button
  *   interact  F / pad R2 (RT) / touch TALK…                pause   Esc / pad Options (Menu) / touch ≡
  *   panels    I inventory · G skills · P passive tree · C character · K codex (pad Create = inventory;
  *             the rest in the pause menu: Options opens it from any screen, and Options or Circle resume);
@@ -39,6 +40,8 @@ export const KEYS = {
     ['Digit3', 'KeyR', 'PadLB'],
     ['Digit4', 'KeyT', 'PadRB'],
   ],
+  /** A draught from the flask: 5 or X, L2 (in a window they are its own). */
+  flask: ['Digit5', 'KeyX', 'PadLT'],
   interact: ['KeyF', 'PadRT'],
   /** Couch co-op: Cross on another pad joins (`input.joinWith`, `game/coop.ts`). */
   join: ['PadA'],
@@ -125,12 +128,13 @@ export interface Actions {
   skill: number;
   held: number;
   dodge: boolean;
+  flask: boolean;
 }
 
 /**
  * The actions a player's keys and buttons ask for this fixed step, into `i`: the attack held, the
  * skill pressed (the last of the four wins), the skills held (channels go on while held, a bit
- * each) and the dodge. One rule for player 1 (the merged input; the shell adds the mouse's buttons)
+ * each), the dodge and the flask. One rule for player 1 (the merged input; the shell adds the mouse's buttons)
  * and a couch guest's pad (`input.player(slot)`).
  */
 export function readActions(input: KeyReader, i: Actions): void {
@@ -141,6 +145,7 @@ export function readActions(input: KeyReader, i: Actions): void {
   for (let s = 0; s < 4; s++) if (input.anyDown(KEYS.skill[s]!)) held |= 1 << s;
   i.held = held;
   i.dodge = input.consumeAny(KEYS.dodge);
+  i.flask = input.consumeAny(KEYS.flask);
 }
 
 /** The pointer's buttons as the engine's keys (`MOUSE_BUTTONS`, `TOUCH_KEY`): left (or a finger on the world) attacks, right is skill 1. */

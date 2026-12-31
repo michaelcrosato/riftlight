@@ -1,4 +1,4 @@
-import { inc, more, type Mod } from '../core/mods';
+import { flat, inc, more, type Mod } from '../core/mods';
 import { Registry, type Entry } from '../core/registry';
 import { Rng } from '../core/rng';
 import { SCALING, type Rank } from '../core/scaling';
@@ -8,6 +8,7 @@ import { generateLayout, pathCorridor } from './layout/generate';
 import { clearance, FLOOR, type Layout, WALL } from './layout/grid';
 import { Placement, solidify } from './mechanics/common';
 import { MECHANICS } from './mechanics';
+import { LevelNav } from './nav';
 import type { MechanicElement } from './mechanics/types';
 import { PROPS } from './themes/props';
 import type { LevelTheme } from './themes/themes';
@@ -30,7 +31,17 @@ export interface PackMember {
   readonly x: number;
   readonly z: number;
   readonly rank: Rank;
+  /** An archetype of its own beside the pack's (a mender, a binder: `ESCORTS`). */
+  readonly escort?: string;
 }
+
+/** Who may come with a pack, from which depth: at most one to a pack of three or more. */
+const ESCORTS: readonly { readonly archetype: string; readonly from: number }[] = [
+  { archetype: 'mender', from: 3 },
+  { archetype: 'binder', from: 5 },
+];
+/** Chance a pack has one, at a depth. */
+const escortChance = (depth: number): number => Math.min(0.4, 0.12 + depth * 0.02);
 
 export interface Pack {
   readonly id: number;
@@ -61,7 +72,13 @@ export const SHRINES = new Registry<ShrineDef>('shrine', [
   { id: 'haste', name: 'Shrine of Haste', mods: [inc('move.speed', 0.3), inc('attack.speed', 0.2), inc('cast.speed', 0.2)], duration: 40, color: 0xa7f070 },
   { id: 'might', name: 'Shrine of Might', mods: [more('damage', 0.3)], duration: 40, color: 0xef7d57 },
   { id: 'fortune', name: 'Shrine of Fortune', mods: [inc('item.rarity', 0.5), inc('xp.gain', 0.25)], duration: 90, color: 0xffcd75 },
-  { id: 'warding', name: 'Shrine of Warding', mods: [inc('damage.taken', -0.25), inc('life.regen', 0.02)], duration: 40, color: 0x73eff7 },
+  { id: 'warding', name: 'Shrine of Warding', mods: [inc('damage.taken', -0.25), flat('life.regen.pct', 0.02)], duration: 40, color: 0x73eff7 },
+  { id: 'mending', name: 'Shrine of Mending', mods: [flat('life.regen.pct', 0.05), inc('flask.fill', 1)], duration: 30, color: 0x38b764 },
+  { id: 'echoes', name: 'Shrine of Echoes', mods: [flat('repeats', 1), more('damage', -0.2)], duration: 30, color: 0x41a6f6 },
+  { id: 'splinters', name: 'Shrine of Splinters', mods: [flat('projectiles', 1, ['projectile']), flat('fork', 1, ['projectile']), inc('area', 0.4)], duration: 40, color: 0xf4f4f4 },
+  { id: 'fury', name: 'Shrine of Fury', mods: [flat('charge.onKill', 0.6, ['frenzy']), flat('charge.onKill', 0.3, ['power']), inc('charge.duration', 0.5)], duration: 45, color: 0xb13e53 },
+  // a bargain: it cuts both ways
+  { id: 'wrath', name: 'Shrine of Wrath', mods: [more('damage', 0.6), more('damage.taken', 0.3)], duration: 45, color: 0x5d275d },
 ]);
 
 export interface Feature {
@@ -139,6 +156,27 @@ export function planLevel(spec: LevelSpec): LevelPlan {
   return { spec, theme, layout, elements: placement.elements, dynamicFloor, props, packs, features, budget: { spent, target }, refused: placement.refused, timings };
 }
 
+/** Metres of walking from the level's start, and metres in plain view of it, within which no pack stands: a player reads the level's name first. */
+export const QUIET = 18;
+
+/** Steps of floor from the level's start to every cell (-1: no way there). */
+function walkFromStart(layout: Layout): Int32Array {
+  const W = layout.width;
+  const steps = new Int32Array(W * layout.height).fill(-1);
+  const queue = [layout.start.z * W + layout.start.x];
+  steps[queue[0]!] = 0;
+  for (let i = 0; i < queue.length; i++) {
+    const at = queue[i]!;
+    const x = at % W;
+    for (const next of [x > 0 ? at - 1 : -1, x < W - 1 ? at + 1 : -1, at - W, at + W]) {
+      if (next < 0 || next >= steps.length || steps[next] !== -1 || layout.cells[next] !== FLOOR) continue;
+      steps[next] = steps[at]! + 1;
+      queue.push(next);
+    }
+  }
+  return steps;
+}
+
 /** Monster packs per room by density and budget (see GAME.md rule 4). */
 function planPacks(spec: LevelSpec, layout: Layout, rng: Rng, taken: Uint8Array): { packs: Pack[]; spent: number; target: number } {
   const W = layout.width;
@@ -146,6 +184,12 @@ function planPacks(spec: LevelSpec, layout: Layout, rng: Rng, taken: Uint8Array)
   const packs: Pack[] = [];
   const archetypes = spec.archetypes.length ? spec.archetypes : ['charger'];
   const near = pathCorridor(layout, 0);
+  const walk = walkFromStart(layout);
+  const nav = new LevelNav(layout);
+  const start = { x: layout.start.x + 0.5, z: layout.start.z + 0.5 };
+  // in plain view of the entrance and near enough to notice who comes in, whatever the way round
+  const seen = (x: number, z: number) => Math.hypot(x + 0.5 - start.x, z + 0.5 - start.z) < QUIET && nav.lineOfSight(start, { x: x + 0.5, z: z + 0.5 });
+  const quiet = (x: number, z: number) => (walk[z * W + x]! >= 0 && walk[z * W + x]! < QUIET) || seen(x, z);
   const free = (x: number, z: number) => layout.inBounds(x, z) && layout.cells[z * W + x] === FLOOR && !taken[z * W + x];
   let target = 0;
   let spent = 0;
@@ -167,17 +211,21 @@ function planPacks(spec: LevelSpec, layout: Layout, rng: Rng, taken: Uint8Array)
       spent += RANK_COST.boss + power;
       packs.push({ id: packs.length, room: room.id, archetype: spec.boss?.archetype ?? rng.pick(archetypes), rank: 'boss', members: [{ x: at.x + 0.5, z: at.z + 0.5, rank: 'boss' }], cost: RANK_COST.boss + power, power });
     }
-    const anchors = rng.shuffle(layout.spotsOf('spawn', room.id).filter((s) => free(s.x, s.z)));
+    const anchors = rng.shuffle(layout.spotsOf('spawn', room.id).filter((s) => free(s.x, s.z) && !quiet(s.x, s.z)));
     for (let k = 0; k < count; k++) {
       const budget = SCALING.monsterBudget(depth) * rng.range(0.8, 1.2);
-      target += SCALING.monsterBudget(depth);
       let anchor = anchors[k] ?? null;
       if (!anchor) {
         const cells = layout.roomCells(room.id).filter((c) => free(c.x, c.z) && !near[c.z * W + c.x]);
         if (!cells.length) continue;
-        const c = rng.pick(cells);
+        // a room by the entrance has its pack at its far end, and no more of them than have quiet places to stand
+        const far = cells.filter((c) => !quiet(c.x, c.z));
+        if (!far.length && k > 0) continue;
+        const away = (p: { x: number; z: number }) => walk[p.z * W + p.x]! + (seen(p.x, p.z) ? 0 : 1000);
+        const c = far.length ? rng.pick(far) : cells.reduce((m, x) => (away(x) > away(m) ? x : m));
         anchor = { x: c.x, z: c.z, tag: 'spawn', room: room.id };
       }
+      target += SCALING.monsterBudget(depth);
       // Composition: a leader (rare/magic) by chance, then normals up to a pack size; the
       // rest of the budget becomes per-member power (deep packs get stronger, not bigger).
       const ranks: Rank[] = [];
@@ -197,8 +245,15 @@ function planPacks(spec: LevelSpec, layout: Layout, rng: Rng, taken: Uint8Array)
         left -= 1;
       }
       if (ranks.length < 2) ranks.push('normal');
-      const members = spread(layout, anchor.x, anchor.z, ranks, free, taken);
+      // (nobody much nearer the entrance than the spot itself)
+      const least = Math.min(QUIET, walk[anchor.z * W + anchor.x]!) - 3;
+      const hidden = !seen(anchor.x, anchor.z);
+      let members = spread(layout, anchor.x, anchor.z, ranks, (x, z) => free(x, z) && walk[z * W + x]! >= least && !(hidden && seen(x, z)), taken);
       if (!members.length) continue;
+      const er = rng.fork(`escort:${room.id}:${k}`);
+      const escorts = ESCORTS.filter((e) => depth >= e.from);
+      const last = members.length - 1;
+      if (escorts.length && members.length >= 3 && members[last]!.rank === 'normal' && er.chance(escortChance(depth))) members = members.map((m, i) => (i === last ? { ...m, escort: er.pick(escorts).archetype } : m));
       const base = members.reduce((s, m) => s + RANK_COST[m.rank], 0);
       // Whatever the ranks didn't use becomes per-member power (parts, size, elite mods).
       const power = Math.max(0, (budget - base) / members.length);

@@ -7,9 +7,11 @@
  * Monster power is shaped after the campaign bot's hero (a player who equips upgrades,
  * levels gems and spends passive points): it gears up fastest over the first depths (a
  * weapon, a full set), so monsters ramp in over depths 1–5 (`early`); through the designed
- * levels they grow a little faster than the hero (life 25%, damage 20% a depth), and in the
- * rifts, where gear and gem levels flatten out, a little slower (18% / 13%) plus 4% life a
- * depth, so difficulty overtakes the hero gradually, with no wall at one depth.
+ * levels they grow a little faster than the hero (life 27%, damage 23% a depth), and in the
+ * rifts, where gear and gem levels flatten out, slower (life 18% plus 3% of depth 12's, damage
+ * 8.5%: a hero's life gains 5 to 6% a depth there), so difficulty overtakes the hero gradually,
+ * with no wall at one depth: a boss's biggest blow takes about a third of a geared hero's life at
+ * depth 20, all of it past depth 32.
  */
 import { pow } from '../../engine/math';
 
@@ -32,13 +34,13 @@ export const SCALING = {
   /** Monster life multiplier vs depth 1. */
   monsterLife: (depth: number) => early(depth, 0.4) * twoSlope(depth, 1.27, 1.18) * (1 + 0.03 * Math.max(0, deep(depth) - DESIGNED)),
   /** Monster damage multiplier vs depth 1. */
-  monsterDamage: (depth: number) => early(depth, 0.5) * twoSlope(depth, 1.23, 1.115),
+  monsterDamage: (depth: number) => early(depth, 0.5) * twoSlope(depth, 1.23, 1.085),
   /**
    * Level mechanic damage (braziers, vines, pylons, Bloodmoon blasts…): the gentler curve the
    * mechanics were tuned on, so a hazard stays something to step around (every level has its
    * bypass) while monsters and bosses carry the challenge.
    */
-  hazardDamage: (depth: number) => early(depth, 0.5) * twoSlope(depth, 1.2, 1.11),
+  hazardDamage: (depth: number) => early(depth, 0.5) * twoSlope(depth, 1.2, 1.08),
   /**
    * Monster level (also its item level for drops): the "area level", about the hero level a
    * player reaches there (depth 1 = 4, 12 = 25, 20 = 39, 30 = 56), 100 by depth 57, then one

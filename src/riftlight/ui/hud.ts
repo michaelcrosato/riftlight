@@ -29,7 +29,8 @@ export interface MinimapModel {
   explored: Uint8Array;
   hero: { x: number; z: number };
   exit: { x: number; z: number; open: boolean } | null;
-  boss: { x: number; z: number } | null;
+  /** The boss, or the way to it at the map's edge; `far`: not met yet. */
+  boss: { x: number; z: number; far?: boolean } | null;
   /** World → cell offset (cells are 1 m). */
   origin: { x: number; z: number };
 }
@@ -1228,7 +1229,7 @@ function mapCells(ui: UiCanvas, mm: MinimapModel, v: MapView, time: number, floo
     const seen = ex >= 0 && ez >= 0 && ex < mm.width && ez < mm.height && mm.explored[ez * mm.width + ex];
     if (seen || mm.exit.open) dot(mm.exit.x, mm.exit.z, mm.exit.open ? (time % 0.8 < 0.4 ? 'cyan' : 'white') : 'sky', mark + 1, mm.exit.open);
   }
-  if (mm.boss) dot(mm.boss.x, mm.boss.z, time % 0.6 < 0.3 ? 'red' : 'orange', mark + 1, true);
+  if (mm.boss) dot(mm.boss.x, mm.boss.z, mm.boss.far || time % 0.6 >= 0.3 ? 'orange' : 'red', mark + 1, true);
   dot(mm.hero.x, mm.hero.z, 'white', mark, true);
 }
 

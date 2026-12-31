@@ -1,6 +1,6 @@
 import type { PaletteColor } from '../../engine/palette';
 import type { Mod } from '../core/mods';
-import type { Delivery, Effect, SkillDef, SupportDef } from '../core/types';
+import type { DamageType, Delivery, Effect, SkillDef, SupportDef } from '../core/types';
 import type { DamageSpec } from '../combat/damage';
 
 /** How a skill looks and sounds: data the delivery runtime reads (combat/deliveries). */
@@ -59,8 +59,10 @@ export interface SkillGem extends SkillDef {
 
 /** A support gem: core `SupportDef` plus exclusions and level growth. */
 export interface SupportGem extends SupportDef {
-  /** Skills with any of these tags can't use it (multistrike on channels). */
+  /** Skills with any of these tags of their own can't use it (multistrike on channels). */
   readonly excludes?: readonly string[];
+  /** It does nothing for a hit without damage of one of these types: the skill's own, or what its other links, the weapon or the gear add. */
+  readonly needs?: readonly DamageType[];
   /** Per gem level above 1 (values × (level − 1)). */
   readonly perLevel?: readonly Mod[];
   /**
@@ -68,6 +70,11 @@ export interface SupportGem extends SupportDef {
    * (combat/totems.ts) or throws a trap that releases it at the first enemy that comes near.
    */
   readonly placement?: 'totem' | 'trap';
+  /**
+   * The linked skill also casts itself, for no mana and no wind-up (`TRIGGER`): when its caster
+   * lands a critical strike with something else, or has lost enough of their life since the last time.
+   */
+  readonly trigger?: 'crit' | 'hurt';
 }
 
 /** A linked support, as an id or with its gem level. */
@@ -118,4 +125,6 @@ export interface ResolvedSkill {
   readonly placement: 'totem' | 'trap' | null;
   /** The skill a placed totem casts / a trap releases (`placement` set). */
   readonly inner?: ResolvedSkill;
+  /** It casts itself too, on this (a trigger support). */
+  readonly trigger?: 'crit' | 'hurt';
 }

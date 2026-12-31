@@ -244,6 +244,10 @@ const SUFFIXES: readonly Affix[] = [
     tiers: one('life.onKill', 'flat', [[1, 2, 4], [10, 5, 8], [22, 9, 13], [34, 14, 19], [48, 20, 27], [64, 28, 36]]) }),
   suffix({ id: 'mana-on-kill', name: 'of Absorption', on: ['weapon', 'gloves', 'ring'], group: 'mana-on-kill', tags: ['mana'],
     tiers: one('mana.onKill', 'flat', [[1, 1, 2], [10, 3, 4], [22, 5, 6], [34, 7, 8], [48, 9, 11], [64, 12, 14]]) }),
+  suffix({ id: 'flask-fill', name: 'of the Cask', on: ['belt'], group: 'flask', tags: ['life'],
+    tiers: one('flask.fill', 'inc', pct([[2, 10, 16], [12, 17, 24], [24, 25, 33], [38, 34, 43], [54, 44, 55]])) }),
+  suffix({ id: 'flask-effect', name: 'of the Cordial', on: ['belt', 'amulet'], group: 'flask', weight: 60, tags: ['life', 'mana'],
+    tiers: one('flask.effect', 'inc', pct([[4, 6, 10], [14, 11, 15], [28, 16, 21], [42, 22, 27], [58, 28, 34]])) }),
   // --- finding things
   suffix({ id: 'light-radius', name: 'of the Lantern', on: ['helm', 'amulet', 'weapon', 'offhand'], group: 'light-radius', tags: ['light'],
     tiers: one('light.radius', 'inc', pct([[1, 5, 9], [10, 10, 14], [22, 15, 19], [36, 20, 24], [52, 25, 30]])) }),

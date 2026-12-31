@@ -91,6 +91,12 @@ export class LevelNav {
     return this.raycastWalls(a, { x: b.x - a.x, z: b.z - a.z }, d) === null;
   }
 
+  /** Floor all the way between two ground points (no wall, no pit): a straight walk. */
+  walkableLine(a: { x: number; z: number }, b: { x: number; z: number }): boolean {
+    const d = Math.hypot(b.x - a.x, b.z - a.z);
+    return this.raycastWalls(a, { x: b.x - a.x, z: b.z - a.z }, d, true) === null;
+  }
+
   /** Point the flow field at a world position (cheap if it stays in the same cell). */
   setTarget(p: { x: number; z: number }): void {
     const x = Math.floor(p.x);

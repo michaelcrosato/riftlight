@@ -4,7 +4,9 @@
 `scripts/riftlight/tree.ts` (the inspector). 1,200–1,600 nodes (the validator's range) on a wheel of six regions:
 **Might** (top), **Edge**, **Grace**, **Guile** (bottom), **Wit** and **Zeal**, each a 60°
 sector with its own colour, cluster themes and small-node pool. A ring of six free start
-gates sits around the *Heart of the Rift*; 24 keystones sit on the rim, 40+ points out.
+gates sits around the *Heart of the Rift*; 24 keystones sit on the rim, 40+ points out, and six
+smaller ones (one per region, `inner`) a dozen points from their gates, so a hero's first is taken
+inside the twelve designed levels.
 
 ## Using it (shell, combat)
 
@@ -59,8 +61,8 @@ Everything is data; the generator queries it by tags, so adding an entry is the 
   flags anything over 60. Each notable is placed once per tree; more notables in a theme means
   more instances of that cluster.
 - **A keystone** (`data/keystones.ts`): mods plus flags, hand-written `lines` for the tooltip
-  (a sentence, a sentence with its numbers in named blanks, or a mod: `NodeLine`), and a `region`. Each region gets its keystones spread along its rim. Document any new flag
-  in `KEYSTONE_FLAGS`.
+  (a sentence, a sentence with its numbers in named blanks, or a mod: `NodeLine`), and a `region`. Each region gets its keystones spread along its rim; `inner: true` puts one on the inner
+  ring instead (keep its trade smaller). Document any new flag in `KEYSTONE_FLAGS`.
 - **A mastery** (`data/masteries.ts`): tags and three options. Shapes with a mastery slot
   (`wheel1`, `wheel2`) take the best-matching mastery not yet used in that region.
 - **A shape** (`data/shapes.ts`): slots in local units (+y points outwards, entry at -y, about
@@ -91,7 +93,11 @@ Everything is data; the generator queries it by tags, so adding an entry is the 
    that draws cleaner), with optional extra inward and sideways links; highways cross to the
    neighbouring regions at bands 2 and 5; keystones hang off the outer band. Links pick the
    closest ports whose straight line stays clear of other nodes and crosses no other link.
-5. Overrides are applied.
+5. What no slot had room for hangs off what is there, in the free space beside it (`TREE_LAYOUT.loose`):
+   the inner keystones (`innerKeystone` points from their gate), each notable still unused on a
+   cluster of its template (else of its theme, else in a region that suits it), each mastery no
+   region got. Nothing already placed moves, so saves keep their nodes; nothing hand-made is left out.
+6. Overrides are applied.
 
 **Stable ids.** Saves store ids, so ids come from structure, never from a counter:
 `start:<region>`, `n:<notable>`, `k:<keystone>`, `m:<region>:<mastery>`,

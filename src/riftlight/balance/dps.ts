@@ -11,10 +11,11 @@ import { pow } from '../../engine/math';
 import type { StatSheet } from '../core/mods';
 import { DAMAGE_TYPES, type AilmentType, type DamageType } from '../core/types';
 import { AILMENTS } from '../combat/ailments';
-import { baseRanges, expectedHit, mitigateDot, sumDamage, type Damage, type Defender } from '../combat/damage';
+import { ailmentDurationScaling, ailmentScaling, baseRanges, expectedHit, mitigateDot, sumDamage, type Damage, type Defender } from '../combat/damage';
 import { StatQuery } from '../combat/stats';
 import { FINISHER } from '../combat/tuning';
 import { TOTEM_TUNING, totemLimit } from '../combat/totems';
+import { usePeriod } from '../skills/timing';
 import type { ResolvedSkill } from '../skills/types';
 
 export interface DpsReport {
@@ -54,7 +55,8 @@ export function skillDps(sheet: StatSheet, s: ResolvedSkill, target: Defender, t
   if (s.placement === 'totem' && s.inner) {
     const inner = skillDps(sheet, s.inner, target, targets);
     const n = totemLimit(sheet);
-    const k = n / TOTEM_TUNING.castRate;
+    // a totem casts in full, however soon a hero's own next cast would start
+    const k = (n / TOTEM_TUNING.castRate) * (usePeriod(s.inner) / Math.max(1e-6, s.inner.castTime));
     const life = TOTEM_TUNING.duration * Math.max(0.1, s.inner.duration);
     const scaled = (d: DpsReport['dps']) => ({ hit: round(d.hit * k), dot: round(d.dot * k), total: round(d.total * k), pack: round(d.pack * k) });
     return {
@@ -74,8 +76,8 @@ export function skillDps(sheet: StatSheet, s: ResolvedSkill, target: Defender, t
   const q = new StatQuery(sheet, s.mods);
   const spec = s.damage;
   // uses per second (cooldowns cap it)
-  const usePeriod = Math.max(s.castTime, s.cooldown);
-  let uses = usePeriod > 0 ? 1 / usePeriod : 0;
+  const period = usePeriod(s);
+  let uses = period > 0 ? 1 / period : 0;
   let perUse = 1;
   let pack = 1;
   let scale = 1;
@@ -102,8 +104,8 @@ export function skillDps(sheet: StatSheet, s: ResolvedSkill, target: Defender, t
     case 'nova':
     case 'beam':
       if (s.channel) {
-        const period = d.kind === 'beam' ? Math.max(0.05, d.tick / s.speed) : Math.max(0.12, 0.3 / s.speed);
-        uses = 1 / period;
+        const tick = d.kind === 'beam' ? Math.max(0.05, d.tick / s.speed) : Math.max(0.12, 0.3 / s.speed);
+        uses = 1 / tick;
         scale = s.def.tickDamage ?? 1;
         notes.push(`channelled: ${uses.toFixed(1)} ticks/s at ${Math.round(scale * 100)}% of a hit`);
       }
@@ -154,11 +156,11 @@ export function skillDps(sheet: StatSheet, s: ResolvedSkill, target: Defender, t
         ailments[id] = { chance, dps: 0 };
         continue;
       }
-      const src = def.from.reduce((sum, t) => sum + (e.mitigated[t] ?? 0), 0) * scale;
-      const tick = mitigateDot(target, def.dotType!, def.magnitude(src, target.maxLife) * q.scale('ailment.effect', spec.tags));
+      const src = def.from.reduce((sum, t) => sum + (e.lingering[t] ?? 0), 0) * scale;
+      const tick = mitigateDot(target, def.dotType!, def.magnitude(src, target.maxLife) * (ailmentScaling(q, spec.tags)?.[id] ?? 1));
       // stacking ailments add up; the strongest-only ones are up while procs keep coming
       const rate = chance * e.landChance * uses * perUse;
-      const dur = def.duration * q.scale('ailment.duration', spec.tags);
+      const dur = def.duration * (ailmentDurationScaling(q, spec.tags)?.[id] ?? 1);
       const dps = def.stacks ? tick * rate * dur : tick * Math.min(1, rate * dur);
       ailments[id] = { chance, dps };
       dotDps += dps;
@@ -176,7 +178,7 @@ export function skillDps(sheet: StatSheet, s: ResolvedSkill, target: Defender, t
     };
   }
   const packMul = perUse > 0 ? pack / perUse : 1;
-  const mana = s.channel ? s.cost : s.cost * (usePeriod > 0 ? 1 / usePeriod : 0);
+  const mana = s.channel ? s.cost : s.cost * (period > 0 ? 1 / period : 0);
   return {
     skill: s.id,
     level: s.level,

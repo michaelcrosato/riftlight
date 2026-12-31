@@ -139,6 +139,19 @@ export interface HeroIntent {
   readonly dodge: boolean;
   /** Skill keys held this step, a bit per slot (channelled skills keep going while held). Optional. */
   readonly held?: number;
+  /** The flask pressed this step. */
+  readonly flask?: boolean;
+}
+
+/** The hero's flask as the HUD shows it (`actors/flask.ts`). */
+export interface FlaskView {
+  /** Whole draughts in it, of how many. */
+  readonly draughts: number;
+  readonly size: number;
+  /** How full the next one is, 0 to 1. */
+  readonly next: number;
+  /** The share of the last one still going down, 1 to 0. */
+  readonly drinking: number;
 }
 
 /** One slot of the skill bar. Slots 0..3 are skills, then `attack` and `dodge`. */
@@ -197,6 +210,8 @@ export interface HeroPort {
   vitals(): Vitals;
   skills(): readonly SkillSlotView[];
   buffs(): readonly BuffView[];
+  /** The flask, for the HUD and bots. Optional. */
+  flask?(): FlaskView;
   /** Place the hero in a stage (stage swap, respawn, teleport). */
   enter(stage: StageWorld, at: Vector3, facing: number): void;
   fixedUpdate(dt: number, intent: HeroIntent): void;
@@ -207,6 +222,10 @@ export interface HeroPort {
   setMods(source: string, mods: readonly Mod[]): void;
   /** Full life, mana and shield; clear ailments (town entry, respawn). */
   restore(): void;
+  /** Full life, mana and shield, all else going on as it is; nothing for one who is down (a level-up). */
+  refill?(): void;
+  /** Nothing hurts the hero for `seconds`, or until it first does something (arriving in a level). */
+  shelter?(seconds: number): void;
   /** Cosmetic: 'wave' | 'victory' | 'hurt' | 'death'. */
   emote(name: string): void;
   /** Move by (dx, dz) without disturbing the hero's action (a phantom following its player). */
@@ -289,7 +308,10 @@ export interface LevelHandle extends StageWorld {
   readonly exitOpen: boolean;
   /** Monsters killed / total (level progress and the clear check). */
   progress(): { killed: number; total: number };
+  /** The boss once the hero is in its arena (its bar shows), else null. */
   boss(): BossView | null;
+  /** Where the boss is, however far: the maps point the way to it (null: dead, or none). */
+  bossAt?(): Vector3 | null;
   /** Cells seen so far, `layout.width × layout.height`, row-major by z (0 unseen, 1 seen). */
   explored(): Uint8Array;
   telegraphs(): readonly Telegraph[];
@@ -374,6 +396,8 @@ export interface KillInfo {
   readonly itemRarity?: number;
   readonly itemQuantity?: number;
   readonly goldFind?: number;
+  /** The boss that fell, by its id (its trophy: `UniqueDef.boss`). Optional. */
+  readonly boss?: string;
   /** What dropped it: 'monster' (default) or 'chest' (level chests, Collapse caches). */
   readonly source?: string;
 }

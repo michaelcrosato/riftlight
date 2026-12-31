@@ -57,7 +57,8 @@ export const CANONICAL_STATS: Readonly<Record<string, string>> = {
   '<ailment>.damage': 'inc/more: damage of that damage-over-time ailment (bleed.damage, poison.damage, ignite.damage)',
   '<ailment>.effect': 'inc/more: strength of that ailment (chill.effect, shock.effect)',
   'aura.effect': 'inc/more: strength of the buffs your auras grant',
-  'weapon.<class>': 'flag set by the equipped weapon (weapon.bow, weapon.wand...): skills tagged with that class need it',
+  'weapon.<class>': 'flag set by the equipped weapon (weapon.bow, weapon.wand...): skills tagged with that class need it; `weapon.twohand`, `weapon.dual` say how it is held',
+  'offhand.<look>': 'flag set by what the off hand holds (offhand.shield, offhand.axe...): the hero carries its model',
   'minion.<stat>': "an owner's stat that applies to its minions as <stat> (minion.damage, minion.life, minion.attack.speed...)",
   'dodge.chance': 'flat fraction: ignore a hit outright (max 75%)',
   'added.fire.ratio': 'flat: monsters add this share of their hit as fire (elite Fire Enchanted)',
@@ -72,6 +73,10 @@ export const CANONICAL_STATS: Readonly<Record<string, string>> = {
   'dodge.distance': 'inc/more: a longer dodge roll',
   '<ailment>.duration': 'inc/more: duration of that ailment (stun.duration, freeze.duration...)',
   'action.speed': 'more: every action (animation, wind-ups); base 1 (Temporal Chains)',
+  // the flask (actors/flask.ts)
+  'flask.charges': 'flat: more draughts in the flask (base 3)',
+  'flask.effect': 'inc/more: life and mana each draught gives (base 35% and 25% of their maximum)',
+  'flask.fill': 'inc/more: how much a kill puts back in the flask',
   // charges (combat/charges.ts)
   'endurance.max': 'flat: more endurance charges (base 3); each: 4% physical reduction, +4% elemental resistances',
   'frenzy.max': 'flat: more frenzy charges (base 3); each: 4% more damage, 4% attack and cast speed',

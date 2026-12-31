@@ -18,11 +18,13 @@
  *             accuracy, pen.<type>, <ailment>.chance, ailment.effect, ailment.duration,
  *             knockback, cull
  *   defender  armour, evasion, block.chance, spell.block, res.<type>, res.max.<type>,
- *             damage.taken, avoid.<ailment>, stun.threshold
+ *             damage.taken, avoid.<ailment>, <ailment>.threshold, stop.recovery
  *
  * Tags: a hit's tags are the skill's effective tags plus, per damage portion, every damage
  * type it has been (converted physical → fire counts as both) and 'elemental' for fire,
- * cold and lightning. So `inc('damage', 0.3, ['fire'])` scales converted damage too.
+ * cold and lightning. So `inc('damage', 0.3, ['fire'])` scales converted damage too. The hit itself
+ * adds 'hit', what lingers of it (ignite, bleed, poison) 'dot'; an ailment's own stats add its id
+ * (`inc('ailment.duration', 0.2, ['bleed'])`).
  */
 import { pow } from '../../engine/math';
 import type { StatSheet } from '../core/mods';
@@ -201,64 +203,67 @@ export function rollHit(q: StatQuery, spec: DamageSpec, rng: Rng, opts: RollOpti
     const r = ranges[t];
     if (r) rolled[t] = r[0] + (r[1] - r[0]) * rng.next();
   }
-  const scaled = scaleDamage(q, convert(q, rolled, spec.tags), spec.tags);
-  // `added.fire.ratio`: a share of the hit added again as fire (elite Fire Enchanted)
-  const ratio = q.flat('added.fire.ratio', spec.tags);
-  if (ratio > 0) {
-    let sum = 0;
-    for (const t of DAMAGE_TYPES) sum += scaled[t] ?? 0;
-    scaled.fire = (scaled.fire ?? 0) + sum * ratio;
-  }
+  const portions = convert(q, rolled, spec.tags);
   const crit = opts.crit ?? rng.chance(critChance(q, spec));
-  const mult = (crit ? critMultiplier(q, spec) : 1) * (opts.scale ?? 1);
-  const damage: Damage = {};
-  for (const t of DAMAGE_TYPES) if ((scaled[t] ?? 0) > 0) damage[t] = scaled[t]! * mult;
+  const mult = crit ? critMultiplier(q, spec) : 1;
+  const damage = landing(q, portions, spec, 'hit', mult * (opts.scale ?? 1));
   const penetration: Damage = {};
   for (const t of DAMAGE_TYPES) {
     const p = q.flat(`pen.${t}`, spec.tags);
     if (p) penetration[t] = p;
   }
   const total = Object.values(damage).reduce((s, v) => s + v, 0);
-  const noAilments = q.has('noAilments', spec.tags);
-  // keystone `crit.affectsAilments`: a crit's multiplier also strengthens its ailments
-  const critAilments = crit && q.has('crit.affectsAilments', spec.tags) ? critMultiplier(q, spec) : 1;
+  const ailments = q.has('noAilments', spec.tags) ? null : ailmentChances(q, spec, damage, crit);
+  // keystone `crit.affectsAilments`: a crit's multiplier is in the damage over time it leaves too
+  const lingers = ailments && (ailments.ignite || ailments.bleed || ailments.poison);
   return {
     source: opts.source ?? null,
     skill: opts.skill,
     tags: spec.tags,
     damage,
     crit,
-    ailments: noAilments ? {} : ailmentChances(q, spec, damage, crit),
+    ailments: ailments ?? {},
     knockback: q.value('knockback', spec.tags, spec.knockback),
     from: opts.from,
     hitStop: hitStopFor(total, crit, spec.tags),
     // keystone `hits.cannotBeEvaded`: no accuracy roll at all
     accuracy: isAttack(spec.tags) && !q.has('hits.cannotBeEvaded', spec.tags) ? q.value('accuracy', spec.tags, 0) || undefined : undefined,
     penetration,
-    ailmentEffect: noAilments ? 0 : q.scale('ailment.effect', spec.tags) * critAilments,
-    ailmentEffects: noAilments ? undefined : ailmentScaling(q, spec.tags),
-    ailmentDuration: q.scale('ailment.duration', spec.tags),
-    ailmentDurations: noAilments ? undefined : ailmentDurationScaling(q, spec.tags),
+    lingering: lingers ? landing(q, portions, spec, 'dot', (q.has('crit.affectsAilments', spec.tags) ? mult : 1) * (opts.scale ?? 1)) : undefined,
+    ailmentEffect: ailments ? 1 : 0,
+    ailmentEffects: ailments ? ailmentScaling(q, spec.tags) : undefined,
+    ailmentDurations: ailments ? ailmentDurationScaling(q, spec.tags) : undefined,
     cull: q.has('cull', spec.tags) ? 0.1 : undefined,
   };
 }
 
-/** `<ailment>.damage` (damage over time) and `<ailment>.effect` (slows, shock) per ailment, when any is set. */
+/** What `portions` come to by type as they land: scaled for `as` (the hit itself, or what lingers of it), times `k`. */
+function landing(q: StatQuery, portions: readonly Portion[], spec: DamageSpec, as: 'hit' | 'dot', k: number): Damage {
+  const scaled = scaleDamage(q, portions, [...spec.tags, as]);
+  // `added.fire.ratio`: a share of the hit added again as fire (elite Fire Enchanted)
+  const ratio = q.flat('added.fire.ratio', spec.tags);
+  if (ratio > 0) scaled.fire = (scaled.fire ?? 0) + sumDamage(scaled) * ratio;
+  const out: Damage = {};
+  for (const t of DAMAGE_TYPES) if ((scaled[t] ?? 0) > 0) out[t] = scaled[t]! * k;
+  return out;
+}
+
+/** How strong each ailment is (`ailment.effect`, `<ailment>.effect`, `<ailment>.damage`, `ailment.damage` for those that tick), where that isn't 1. */
 export function ailmentScaling(q: StatQuery, tags: readonly string[]): Partial<Record<AilmentType, number>> | undefined {
   let out: Partial<Record<AilmentType, number>> | undefined;
   for (const def of AILMENTS.all()) {
-    // ailment.damage: every damage-over-time ailment (ignite, poison, bleed)
-    const k = q.scale(def.dotType ? [`${def.id}.damage`, `${def.id}.effect`, 'ailment.damage'] : [`${def.id}.damage`, `${def.id}.effect`], tags);
+    const own = [...tags, def.id];
+    const k = q.scale('ailment.effect', own) * q.scale(def.dotType ? [`${def.id}.damage`, `${def.id}.effect`, 'ailment.damage'] : [`${def.id}.damage`, `${def.id}.effect`], own);
     if (k !== 1) (out ??= {})[def.id] = k;
   }
   return out;
 }
 
-/** `<ailment>.duration` per ailment (`stun.duration`, `freeze.duration`...), when any is set. */
+/** How long each ailment lasts (`ailment.duration`, `<ailment>.duration`), where that isn't 1. */
 export function ailmentDurationScaling(q: StatQuery, tags: readonly string[]): Partial<Record<AilmentType, number>> | undefined {
   let out: Partial<Record<AilmentType, number>> | undefined;
   for (const def of AILMENTS.all()) {
-    const k = q.scale(`${def.id}.duration`, tags);
+    const k = q.scale(['ailment.duration', `${def.id}.duration`], [...tags, def.id]);
     if (k !== 1) (out ??= {})[def.id] = k;
   }
   return out;
@@ -312,7 +317,8 @@ export function blockChance(stats: StatSheet, tags: readonly string[]): number {
 
 /** Damage taken multiplier for one type: shock and `damage.taken` mods (base 1). */
 export function takenMultiplier(d: Defender, type: DamageType, tags: readonly string[]): number {
-  const t = d.stats.get('damage.taken', [...tags, type]);
+  // the skill's own damage types are not this part's: Vulnerability is no help to a burning sword's fire
+  const t = d.stats.get('damage.taken', [...tags.filter((x) => !(DAMAGE_TYPES as readonly string[]).includes(x)), type]);
   return (1 + d.shock) * (t > 0 ? t : 1);
 }
 
@@ -353,16 +359,16 @@ export function armourOf(stats: StatSheet): number {
   return stats.get('armour') + (stats.has('evasion.toArmour') ? stats.get('evasion') : 0);
 }
 
-/** Evasion rating (0 with the `evasion.toArmour` keystone: it became armour). */
-export function evasionOf(stats: StatSheet): number {
-  return stats.has('evasion.toArmour') ? 0 : stats.get('evasion');
+/** Evasion rating against a hit with `tags` (0 with the `evasion.toArmour` keystone: it became armour). */
+export function evasionOf(stats: StatSheet, tags: readonly string[]): number {
+  return stats.has('evasion.toArmour') ? 0 : stats.get('evasion', tags);
 }
 
 /** Defender side of a hit. `rng` is the target's (evasion, block, ailment rolls). */
 export function mitigate(hit: Hit, d: Defender, rng: Rng): Mitigated {
   if (d.life <= 0) return NOTHING;
   const attack = isAttack(hit.tags);
-  if (attack && !rng.chance(hitChance(hit.accuracy, evasionOf(d.stats)))) {
+  if (attack && !rng.chance(hitChance(hit.accuracy, evasionOf(d.stats, hit.tags)))) {
     return { ...NOTHING, result: { ...NOTHING.result, crit: hit.crit, evaded: true } };
   }
   // keystone `dodge.chance`: ignore the hit outright
@@ -403,15 +409,19 @@ export function rollAilments(hit: Hit, byType: Damage, d: Defender, rng: Rng): A
   const out: AilmentApplication[] = [];
   if (hit.ailmentEffect === 0) return out; // elemental focus & co.: no ailments at all
   for (const def of AILMENTS.all()) {
-    const dmg = ailmentDamage(def, byType);
-    if (dmg <= 0) continue;
+    const landed = ailmentDamage(def, byType);
+    if (landed <= 0) continue;
     const avoid = d.stats.get(`avoid.${def.id}`);
     if (avoid >= 1) continue;
     const chance = hit.ailments?.[def.id] ?? 0;
-    const landed = def.always || (def.threshold?.(dmg, d.maxLife * thresholdScale(d, def)) ?? false) || (chance > 0 && rng.chance(chance));
-    if (!landed) continue;
+    // its life as this ailment counts it: a target with twice the threshold is as hard to stop as one with twice the life
+    const life = d.maxLife * thresholdScale(d, def);
+    if (!(def.always || (def.threshold?.(landed, life) ?? false) || (chance > 0 && rng.chance(chance)))) continue;
     if (avoid > 0 && rng.chance(avoid)) continue;
-    out.push(ailmentFrom(def, dmg, d.maxLife, (hit.ailmentEffect ?? 1) * (hit.ailmentEffects?.[def.id] ?? 1), (hit.ailmentDuration ?? 1) * (hit.ailmentDurations?.[def.id] ?? 1)));
+    // what ticks meets the target's defences then, so it is sized from the hit before them
+    const from = def.kind === 'dot' ? ailmentDamage(def, hit.lingering ?? hit.damage) : landed;
+    const a = ailmentFrom(def, from, life, (hit.ailmentEffect ?? 1) * (hit.ailmentEffects?.[def.id] ?? 1), hit.ailmentDurations?.[def.id] ?? 1);
+    if (a.duration >= (def.least ?? 0)) out.push(a);
   }
   return out;
 }
@@ -429,7 +439,7 @@ export function ailmentFrom(def: AilmentDef, damage: number, maxLife: number, ef
 
 /** Damage-over-time tick against the target's defences: resistances apply, armour does not. */
 export function mitigateDot(d: Defender, type: DamageType, amount: number): number {
-  if (amount <= 0) return 0;
+  if (amount <= 0 || (type === 'chaos' && d.stats.has('immune.chaos'))) return 0;
   const a = type === 'physical' ? amount * (1 - Math.max(0, d.stats.get('res.physical'))) : amount * (1 - resistance(d.stats, type));
   return a * takenMultiplier(d, type, ['dot']);
 }
@@ -446,6 +456,8 @@ export interface ExpectedHit {
   readonly landChance: number;
   /** Expected ailment chance per hit. */
   readonly ailments: Partial<Record<AilmentType, number>>;
+  /** What its damage over time is sized from on average, before the target (`Hit.lingering`). */
+  readonly lingering: Damage;
 }
 
 /** Expected value of a hit (no rolls): the DPS tool and balance sims use it. */
@@ -453,7 +465,8 @@ export function expectedHit(q: StatQuery, spec: DamageSpec, target?: Defender): 
   const ranges = baseRanges(q, spec);
   const avg: Damage = {};
   for (const t of DAMAGE_TYPES) if (ranges[t]) avg[t] = (ranges[t]![0] + ranges[t]![1]) / 2;
-  const scaled = scaleDamage(q, convert(q, avg, spec.tags), spec.tags);
+  const portions = convert(q, avg, spec.tags);
+  const scaled = landing(q, portions, spec, 'hit', 1);
   const cc = critChance(q, spec);
   const cm = critMultiplier(q, spec);
   const k = 1 + cc * (cm - 1);
@@ -476,9 +489,9 @@ export function expectedHit(q: StatQuery, spec: DamageSpec, target?: Defender): 
       if (a > 0) mitigated[t] = a;
     }
     const acc = isAttack(spec.tags) ? q.value('accuracy', spec.tags, 0) || undefined : undefined;
-    landChance = (isAttack(spec.tags) ? hitChance(acc, target.stats.get('evasion')) : 1) * (1 - blockChance(target.stats, spec.tags));
+    landChance = (isAttack(spec.tags) ? hitChance(acc, evasionOf(target.stats, spec.tags)) : 1) * (1 - blockChance(target.stats, spec.tags));
   }
-  return { damage, critChance: cc, critMultiplier: cm, mitigated, landChance, ailments };
+  return { damage, critChance: cc, critMultiplier: cm, mitigated, landChance, ailments, lingering: landing(q, portions, spec, 'dot', q.has('crit.affectsAilments', spec.tags) ? k : 1) };
 }
 
 export const sumDamage = (d: Damage): number => {

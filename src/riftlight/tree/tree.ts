@@ -391,7 +391,7 @@ export type SummaryGroupId = 'rules' | 'offence' | 'ailments' | 'defence' | 'lif
 
 const GROUPS: readonly [SummaryGroupId, RegExp][] = [
   ['ailments', /^(ignite|poison|bleed|freeze|chill|shock|ailment)\./],
-  ['minions', /^(minion|totem)\./],
+  ['minions', /^(minions$|minion\.|totem\.)/],
   ['auras', /^(aura|curse)\.|^mana\.reservation$/],
   ['defence', /^(armour|evasion|block|res\.|damage\.taken|dodge|stun\.threshold|immune)/],
   ['life', /^(life|mana|energy\.shield|es\.)/],

@@ -39,7 +39,7 @@ import { LOOT_SOUNDS } from './data/sounds';
 import { filterTier, type FilterRule, type FilterTier, GOLD_COLOUR, itemClass, itemColour, LOOT_FILTER } from './filter';
 import { goldLabel, itemLabel } from './names';
 import { rollDrops } from './generate';
-import { baseOf } from './itemMods';
+import { baseOf, modelOf } from './itemMods';
 
 /** A dynamic light lent by a light pool (the levels system may provide one). */
 export interface LightHandle {
@@ -530,8 +530,12 @@ export class WorldLoot {
         g.add(weaponOnGround(look, colour));
         break;
       case 'shield':
-      case 'focus':
+        g.add(weaponOnGround(modelOf(item) === 'shield' ? 'round-shield' : modelOf(item), colour));
+        break;
       case 'quiver':
+        g.add(weaponOnGround('quiver', colour));
+        break;
+      case 'focus':
         this.box(g, 0.4, 0.06, 0.4, PALETTE.mist);
         this.box(g, 0.16, 0.08, 0.16, colour);
         break;

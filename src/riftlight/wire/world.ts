@@ -7,6 +7,8 @@ import { Combat, type CombatState, type WallQuery } from '../combat/Combat';
 import type { ActorIndex } from '../core/saved';
 import type { ActorLike, Hit, HitResult, LightRequest } from '../core/types';
 import type { ShellServices, StageWorld } from '../game/ports';
+import { raisedBody } from './raised';
+import { StageMover } from './stage';
 
 /**
  * The combat world of one stage: one `ActorManager` and one `Combat` shared by the hero,
@@ -33,6 +35,8 @@ export interface CombatWorldOptions {
   readonly depth: number;
   /** Walls between two points (projectiles, line of sight for area hits). */
   readonly wall?: WallQuery;
+  /** The stage it is in: its floor is what minions walk on. */
+  readonly stage?: StageWorld;
 }
 
 /** A stage's combat world as data (`CombatWorld.save`). */
@@ -104,8 +108,10 @@ export class CombatWorld {
       audio: ctx.audio,
       particles: ctx.particles as never,
       wall: o.wall,
+      ...(o.stage ? { mover: (at: Vector3, radius: number, pushed: () => boolean) => new StageMover(o.stage!, at, radius, pushed) } : {}),
       rng: o.services.rng.fork(`combat:${o.depth}`),
       hero: () => this.heroes[0] ?? null,
+      minionBody: raisedBody,
     });
     // Combat's trauma becomes the shell's shake (which honours the screen-shake setting).
     this.combat.shake.add = (amount: number) => {

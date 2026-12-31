@@ -1,17 +1,15 @@
 import { type Mesh, Vector3 } from 'three/webgpu';
 import type { Vec } from '../../core/saved';
+import { payCost } from '../cost';
 import { arcDecal, ringDecal } from '../visuals';
 import { areaCenter } from './slam';
 import { EffectBase, type CastContext, type CombatEffect, type EffectState, vec } from './types';
 
-/** A channel pays its cost per second and stops when the key is released or mana runs out. */
+/** A channel pays its cost per second (as any skill does: `payCost`) and stops when the key is released or its caster can't. */
 export function payChannel(c: CastContext, dt: number): boolean {
   if (!c.caster.alive || c.caster.stopped) return false;
   if (c.opts.held && !c.opts.held()) return false;
-  const cost = c.skill.cost * dt;
-  if (c.caster.mana < cost) return false;
-  c.caster.mana -= cost;
-  return true;
+  return payCost(c.caster, c.skill.cost * dt);
 }
 
 /** A nova as data: its centre, clock and pulses so far (a channel pulses on). */

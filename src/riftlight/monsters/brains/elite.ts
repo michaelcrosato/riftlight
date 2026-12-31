@@ -29,21 +29,21 @@ export const ELITE_MODS = new Registry<MonsterEliteDef>('elite mods', [
   E({ id: 'shielded', name: 'Shielded', description: 'Periodically raises a shield that absorbs most damage.', tags: ['defensive'], mods: [more('damage.taken', -0.75, undefined, 'shielded')], behaviour: 'shield', glow: 0x41a6f6, cost: 2 }),
   E({ id: 'splitter', name: 'Splitter', description: 'Splits into two smaller copies when it dies.', tags: ['summon'], mods: [], behaviour: 'split', glow: 0x38b764, cost: 2, ranks: ['magic', 'rare'] }),
   E({ id: 'frenzied', name: 'Frenzied', description: 'Every nearby ally death drives it into a frenzy.', tags: ['offensive', 'blood'], mods: [inc('attack.speed', 0.5, undefined, 'frenzy'), inc('move.speed', 0.3, undefined, 'frenzy')], behaviour: 'frenzy', glow: 0xb13e53, cost: 1 }),
-  E({ id: 'berserker', name: 'Berserker', description: 'Hits much harder below half life.', tags: ['offensive'], mods: [more('damage', 0.6, undefined, 'lowLife'), inc('attack.speed', 0.25, undefined, 'lowLife')], behaviour: 'lowLife', glow: 0xef7d57, cost: 1 }),
+  E({ id: 'berserker', name: 'Berserker', description: 'Hits much harder below half life.', tags: ['offensive'], mods: [more('damage', 0.6, undefined, 'berserk'), inc('attack.speed', 0.25, undefined, 'berserk')], behaviour: 'berserk', glow: 0xef7d57, cost: 1 }),
   E({ id: 'juggernaut', name: 'Juggernaut', description: 'Unstoppable: immune to knockback and stuns, extra life.', tags: ['defensive'], mods: [more('life', 0.4), flag('knockbackImmune'), flag('stunImmune'), flag('curse.immune'), inc('move.speed', -0.15)], glow: 0x566c86, cost: 2 }),
   E({ id: 'vengeful', name: 'Vengeful', description: 'Retaliates with a shockwave after taking heavy damage.', tags: ['offensive'], mods: [], behaviour: 'vengeful', glow: 0xffcd75, cost: 2 }),
   E({ id: 'arcane-beams', name: 'Arcane Beams', description: 'Rotating beams of arcane energy sweep around it.', tags: ['offensive', 'arcane'], mods: [], behaviour: 'beams', glow: 0x9b5de5, cost: 3 }),
   E({ id: 'molten-trail', name: 'Molten Trail', description: 'Leaves burning ground wherever it walks.', tags: ['offensive', 'fire'], mods: [flat('res.fire', 0.2)], behaviour: 'trail:fire', glow: 0xef7d57, cost: 2, excludes: ['totem'] }),
   E({ id: 'storm-caller', name: 'Storm Caller', description: 'Calls telegraphed lightning strikes on you.', tags: ['offensive', 'storm'], mods: [flat('res.lightning', 0.3)], behaviour: 'strikes:lightning', glow: 0x41a6f6, cost: 2 }),
-  E({ id: 'venomous', name: 'Venomous', description: 'Every hit poisons.', tags: ['offensive', 'poison'], mods: [flat('chance.poison', 0.6), flat('res.chaos', 0.4)], glow: 0xa7f070, cost: 1 }),
-  E({ id: 'thorned', name: 'Thorned', description: 'Reflects melee damage.', tags: ['defensive'], mods: [flat('thorns', 5), more('thorns', 0.5)], glow: 0x38b764, cost: 1 }),
+  E({ id: 'venomous', name: 'Venomous', description: 'Its hits often poison.', tags: ['offensive', 'poison'], mods: [flat('chance.poison', 0.6), flat('res.chaos', 0.4)], glow: 0xa7f070, cost: 1 }),
+  E({ id: 'thorned', name: 'Thorned', description: 'Pricks whoever strikes it up close.', tags: ['defensive'], mods: [flat('thorns', 5), more('thorns', 0.5)], glow: 0x38b764, cost: 1 }),
   E({ id: 'regenerating', name: 'Regenerating', description: 'Rapidly regenerates life out of combat and in.', tags: ['defensive', 'nature'], mods: [flat('life.regen.percent', 0.03)], glow: 0x38b764, cost: 1 }),
   E({ id: 'deathbomb', name: 'Volatile', description: 'Explodes violently a moment after death.', tags: ['offensive', 'fire'], mods: [], behaviour: 'deathNova:physical', glow: 0xffcd75, cost: 1 }),
   E({ id: 'necromancer', name: 'Necromancer', description: 'Raises minions from the ground.', tags: ['summon', 'undead'], mods: [inc('cast.speed', 0.2)], behaviour: 'summon', glow: 0x5d275d, cost: 2 }),
   E({ id: 'mirror-image', name: 'Mirror Image', description: 'Splits off illusions when badly hurt.', tags: ['summon', 'arcane'], mods: [], behaviour: 'clone', glow: 0x73eff7, cost: 2, excludes: ['totem'] }),
   E({ id: 'ghostly', name: 'Ghostly', description: 'Fades in and out of phase; hard to hit while phased.', tags: ['defensive', 'shadow'], mods: [flat('evasion.chance', 0.5, undefined, 'phased'), inc('move.speed', 0.2, undefined, 'phased')], behaviour: 'phase', glow: 0x94b0c2, cost: 1 }),
   E({ id: 'gravity-well', name: 'Gravity Well', description: 'Pulls you towards it every few seconds.', tags: ['control', 'void'], mods: [], behaviour: 'pull', glow: 0x5d275d, cost: 2 }),
-  E({ id: 'armoured', name: 'Armoured', description: 'Thick plating: lots of armour.', tags: ['defensive', 'construct'], mods: [flat('armour', 120), more('armour', 0.5)], glow: 0x94b0c2, cost: 1 }),
+  E({ id: 'armoured', name: 'Armoured', description: 'Thick plating: takes much less physical damage.', tags: ['defensive', 'construct'], mods: [more('damage.taken', -0.4, ['physical'])], glow: 0x94b0c2, cost: 1 }),
   E({ id: 'hexproof', name: 'Hexproof', description: 'Shrugs off every curse.', tags: ['defensive', 'arcane'], mods: [flag('curse.immune')], glow: 0xf4f4f4, cost: 1 }),
   E({ id: 'hexer', name: 'Hexer', description: 'Curses you with Enfeeble every few seconds.', tags: ['control', 'shadow'], mods: [], behaviour: 'hex:enfeeble', glow: 0x5d275d, cost: 2 }),
   E({ id: 'empowering', name: 'Empowering', description: 'Its aura makes nearby monsters hit harder.', tags: ['aura', 'support'], mods: [], behaviour: 'aura:empower', glow: 0xffcd75, cost: 2 }),
@@ -141,12 +141,12 @@ export const ELITE_BEHAVIOURS: Readonly<Record<string, EliteBehaviour>> = {
       }
     },
   },
-  lowLife: {
+  berserk: {
     update(c) {
       const low = c.host.lifeFraction() < 0.5 ? 1 : 0;
       if (low !== (c.state.low ?? 0)) {
         c.state.low = low;
-        c.host.body.setCondition?.('lowLife', !!low);
+        c.host.body.setCondition?.('berserk', !!low);
       }
     },
   },

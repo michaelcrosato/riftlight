@@ -33,6 +33,7 @@ import {
   type MonsterSkillDef,
   MonsterRuntime,
   monsterNameParts,
+  mostHurt,
   type TelegraphSpec,
 } from '../monsters';
 import { lang, lineKey } from '../lang';
@@ -40,7 +41,7 @@ import type { Lang } from '../../engine/lang/lang';
 import { bossNameShown, eliteName } from '../lang/monsters';
 import type { Telegraph as Decal, TelegraphColor } from '../monsters/telegraph';
 import { buildSkill } from '../skills/build';
-import type { SkillGem, SkillLook } from '../skills/types';
+import type { ResolvedSkill, SkillGem, SkillLook } from '../skills/types';
 import { type GridStage, StageMover } from './stage';
 import { bossBudget, monsterBase, monsterDepthMods } from './progression';
 import { WIRE_TUNING } from './tuning';
@@ -62,7 +63,7 @@ export interface MonsterHost {
   readonly loading: boolean;
   /** Where telegraph decals go. */
   readonly root: Object3D;
-  readonly nav: { direction(x: number, z: number, out: Vector3): Vector3; lineOfSight(a: { x: number; z: number }, b: { x: number; z: number }): boolean } | null;
+  readonly nav: { direction(x: number, z: number, out: Vector3): Vector3; walkableLine(a: { x: number; z: number }, b: { x: number; z: number }): boolean } | null;
   readonly brainWorld: BrainWorld;
   heroActor(): Actor | null;
   /** Brains and elite behaviours asking the world for something (wire/hazards.ts). */
@@ -73,6 +74,8 @@ export interface MonsterHost {
   readonly observer?: MonsterObserver | null;
 }
 
+/** A boss's buff as it enters a phase (`WIRE_TUNING.monster.steeled`). */
+const STEELED = 'steeled';
 /** Farther than this from its host's pose (metres), a puppet monster jumps there. */
 const PUPPET_JUMP = 3;
 
@@ -106,7 +109,7 @@ export function translateMods(mods: readonly Mod[]): Mod[] {
   for (const m of mods) {
     if (m.stat === 'knockbackImmune') out.push(flat('mass', 50));
     else if (m.stat === 'stunImmune') out.push(flat('avoid.stun', 1), flat('avoid.freeze', 0.5));
-    else if (m.stat === 'frontalBlock') out.push({ ...flat('block.chance', 0.3), when: m.when });
+    else if (m.stat === 'frontalBlock') out.push(m, flat('block.chance', 0.3, undefined, 'faced'));
     else out.push(m);
   }
   return out;
@@ -143,9 +146,9 @@ export function monsterGem(def: MonsterSkillDef): SkillGem {
     ...def,
     tags: def.tags.includes('damage') ? def.tags : [...def.tags, 'damage'],
     moveDuringCast: 0,
-    target: 'self',
+    target: def.target ?? 'self',
     leap: def.role === 'leap' ? { range: def.range + 1, height: 2.2 } : undefined,
-    look: def.role === 'area' || def.role === 'leap' ? { ...look, burst: type === 'physical' ? 'impact' : look.burst, shake: 0.25 } : look,
+    look: def.look ? def.look : def.role === 'area' || def.role === 'leap' ? { ...look, burst: type === 'physical' ? 'impact' : look.burst, shake: 0.25 } : look,
   } as SkillGem;
   gems.set(def.id, g);
   return g;
@@ -254,8 +257,11 @@ interface Action {
 export interface LiveTelegraph extends Telegraph {
   readonly decal: Decal | null;
   t: number;
+  /** Seconds it stays: until it lands, and while what it warned of is under way. */
   total: number;
-  /** Seconds until it lands (Telegraph.remaining). */
+  /** Seconds its sweep takes to fill: when it lands. */
+  lands: number;
+  /** Seconds until it is over (Telegraph.remaining). */
   readonly remaining: number;
   /** The decal's colour (a damage type once the attack is known). */
   readonly color: TelegraphColor;
@@ -276,12 +282,14 @@ export interface TelegraphData {
   readonly to: Vec;
   readonly color: TelegraphColor;
   readonly total: number;
+  readonly lands: number;
   readonly t: number;
   readonly source: ActorRef;
 }
 
 class TelegraphState implements LiveTelegraph {
   t = 0;
+  lands: number;
   constructor(
     readonly decal: Decal | null,
     private readonly made: { readonly spec: TelegraphSpec; readonly from: Vec; readonly to: Vec },
@@ -294,7 +302,9 @@ class TelegraphState implements LiveTelegraph {
     readonly dir?: { x: number; z: number },
     readonly length?: number,
     readonly width?: number,
-  ) {}
+  ) {
+    this.lands = total;
+  }
   get remaining(): number {
     return Math.max(0, this.total - this.t);
   }
@@ -305,7 +315,7 @@ class TelegraphState implements LiveTelegraph {
   }
 
   save(): TelegraphData {
-    return { spec: { ...this.made.spec }, from: [...this.made.from], to: [...this.made.to], color: this.color, total: this.total, t: this.t, source: refOf(this.source) };
+    return { spec: { ...this.made.spec }, from: [...this.made.from], to: [...this.made.to], color: this.color, total: this.total, lands: this.lands, t: this.t, source: refOf(this.source) };
   }
 }
 
@@ -313,6 +323,7 @@ class TelegraphState implements LiveTelegraph {
 export function loadTelegraph(root: Object3D, d: TelegraphData, actors: ActorIndex): LiveTelegraph {
   const tl = makeTelegraph(root, d.spec, new Vector3().fromArray(d.from), new Vector3().fromArray(d.to), d.total, d.color, actors(d.source) ?? undefined);
   tl.t = d.t;
+  tl.lands = d.lands;
   return tl;
 }
 
@@ -374,6 +385,27 @@ export function makeTelegraph(root: Object3D, spec: TelegraphSpec, from: Vector3
   root.add(decal.object);
   const radius = spec.shape === 'circle' ? spec.size : spec.shape === 'line' ? spec.size / 2 : spec.size;
   return new TelegraphState(decal, { spec: { ...spec }, from: from.toArray(), to: to.toArray() }, color, at, radius, seconds, spec.shape, source, dir, spec.size, spec.width);
+}
+
+/** Half the width of whoever stands on a telegraph: they are hit with their feet inside it, never beside it. */
+const FEET = 0.35;
+/** What a dash's hits add to half its `hitWidth` (combat/deliveries/dash.ts). */
+const DASH_EDGE = 0.3;
+
+/**
+ * A monster's skill as its body delivers it: a telegraphed attack lands on what its telegraph shows, a
+ * charge runs to its end (as fast as ever: a longer one takes longer), and a swing with none reaches
+ * from the edge of the body, however wide that is.
+ */
+export function onTarget(skill: ResolvedSkill, shown: Pick<LiveTelegraph, 'kind' | 'radius' | 'length' | 'width'> | null, body: number, scale: number): ResolvedSkill {
+  const d = skill.delivery;
+  if (d.kind === 'strike') return { ...skill, delivery: { ...d, range: d.range * scale + body } };
+  if ((d.kind === 'slam' || d.kind === 'nova') && shown?.kind === 'circle') return { ...skill, delivery: { ...d, radius: Math.max(0.2, shown.radius - FEET) } };
+  if (d.kind === 'dash' && shown?.kind === 'line') {
+    const distance = shown.length ?? d.distance;
+    return { ...skill, castTime: skill.castTime * Math.max(1, distance / d.distance), delivery: { ...d, distance, hitWidth: Math.max(0.1, (shown.width ?? d.hitWidth) - 2 * (FEET + DASH_EDGE)) } };
+  }
+  return skill;
 }
 
 /**
@@ -456,7 +488,7 @@ export class MonsterUnit implements MonsterHandle {
     this.actor = new Actor({
       faction: 'monster',
       name: this.name,
-      base: monsterBase(depth, genome.scale, this.add),
+      base: { ...monsterBase(depth, genome.scale, this.add), 'stop.recovery': M.steady[this.rank] ?? 0 },
       mods,
       level: SCALING.monsterLevel(depth),
       rank: this.rank,
@@ -476,7 +508,7 @@ export class MonsterUnit implements MonsterHandle {
       moveTo: (t, s) => this.moveTo(t, s),
       stop: () => this.stop(),
       face: (t) => this.face(t),
-      useSkill: (id, t) => this.useSkill(id, t),
+      useSkill: (id, t, scripted) => this.useSkill(id, t, scripted),
       busy: () => this.busy(),
       cooldown: (id) => this.cooldown(id),
       teleport: (to) => this.teleport(to),
@@ -486,7 +518,7 @@ export class MonsterUnit implements MonsterHandle {
       emit: (e) => this.emit(e),
     };
     const scale = genome.scale;
-    const brainOpts = { body: this.body, skills: this.built.skills, home: o.at.clone(), scale: Math.max(0.6, scale), maxLife: this.actor.maxLife };
+    const brainOpts = { body: this.body, skills: this.built.skills, home: o.at.clone(), scale: Math.max(0.6, scale), sight: new StatQuery(this.actor.stats).scale('aggro.radius'), maxLife: this.actor.maxLife };
     this.brain = this.boss ? new BossBrain(this.boss, brainOpts) : new MonsterBrain({ ...brainOpts, archetype: genome.archetype, elite: genome.elite });
     this.object.position.copy(o.at);
     this.object.rotation.y = this.actor.facing;
@@ -527,6 +559,16 @@ export class MonsterUnit implements MonsterHandle {
   }
 
   /** Live telegraph decal (null between attacks). */
+  /** The skill it is using, or null. */
+  get acting(): string | null {
+    return this.act?.def.id ?? null;
+  }
+
+  /** A long shot or a shell of its is being aimed (a brain counts them: `MOST_AIMED`). */
+  get aiming(): boolean {
+    return !!this.act && !this.act.fired && this.act.def.role === 'ranged' && !!this.act.def.telegraph;
+  }
+
   get liveTelegraph(): LiveTelegraph | null {
     return this.tele;
   }
@@ -556,10 +598,10 @@ export class MonsterUnit implements MonsterHandle {
     if (d < 0.15) return this.stop();
     dx /= d;
     dz /= d;
-    // around walls: the level's flow field toward the hero (where every chase ends up anyway)
+    // around walls and pits: the level's flow field toward the hero (where every chase ends up anyway)
     const nav = this.host.nav;
     const hero = this.host.heroActor();
-    if (nav && hero && Math.hypot(target.x - hero.position.x, target.z - hero.position.z) < 12 && !nav.lineOfSight(me, target)) {
+    if (nav && hero && Math.hypot(target.x - hero.position.x, target.z - hero.position.z) < 12 && !nav.walkableLine(me, target)) {
       nav.direction(me.x, me.z, this.flow);
       if (this.flow.lengthSq() > 1e-4) {
         dx = this.flow.x;
@@ -589,10 +631,14 @@ export class MonsterUnit implements MonsterHandle {
     return this.cds.get(id) ?? 0;
   }
 
-  useSkill(id: string, target: ActorLike | Vector3 | null): boolean {
+  useSkill(id: string, target: ActorLike | Vector3 | null, scripted = false): boolean {
     const a = this.actor;
-    if (this.act || !a.alive || a.stopped || a.motion || !MONSTER_SKILLS.has(id)) return false;
-    if ((this.cds.get(id) ?? 0) > 0) return false;
+    if (this.act || !a.alive || a.stopped || a.motion || !MONSTER_SKILLS.has(id) || (!scripted && (this.cds.get(id) ?? 0) > 0)) {
+      // what was shown for it warns of nothing: gone
+      this.pending?.decal?.dispose();
+      this.pending = null;
+      return false;
+    }
     const def = MONSTER_SKILLS.get(id);
     const gem = monsterGem(def);
     const q = new StatQuery(a.stats);
@@ -615,7 +661,7 @@ export class MonsterUnit implements MonsterHandle {
       this.tele.t = 0;
       this.teleType = skillDamageType(def);
       this.tele.tint(this.teleType);
-      this.tele.total = windup + (def.role === 'leap' ? windup * 0.5 : 0);
+      this.tele.total = this.tele.lands = windup + (def.role === 'leap' ? windup * 0.5 : 0);
       act.lockAim = true;
       if (this.tele.kind === 'circle') act.aim.copy(this.tele.at);
       else if (this.tele.dir) act.aim.set(a.position.x + this.tele.dir.x * (this.tele.length ?? 4), 0, a.position.z + this.tele.dir.z * (this.tele.length ?? 4));
@@ -703,6 +749,7 @@ export class MonsterUnit implements MonsterHandle {
       this.phase = e.phase;
       const mods = this.boss.phases[e.phase]?.mods ?? [];
       if (mods.length) this.actor.stats.set('phase', mods);
+      if (e.phase > 0) this.actor.addBuff(STEELED, [more('damage.taken', -M.steeled.less)], M.steeled.seconds);
     }
     if (e.type === 'heal') return void this.actor.heal(e.amount);
     this.host.monsterEvent(this, e);
@@ -714,16 +761,17 @@ export class MonsterUnit implements MonsterHandle {
   private think(dt: number): void {
     const a = this.actor;
     this.time += dt;
+    const acts = dt * Math.max(0.1, a.actionSpeed); // chill and Temporal Chains slow all it does, not its walk alone
     for (const [id, left] of this.cds) {
-      if (left - dt <= 0) this.cds.delete(id);
-      else this.cds.set(id, left - dt);
+      if (left - acts <= 0) this.cds.delete(id);
+      else this.cds.set(id, left - acts);
     }
     if (this.dieAt >= 0) {
       a.velocity.set(0, 0, 0);
       if (this.time >= this.dieAt) a.die(null);
       return;
     }
-    this.step(dt);
+    this.step(acts);
     if (this.puppet) this.follow(this.puppet, dt);
     else if (this.host.services.dev().ai) this.brain.update(dt, this.host.brainWorld);
     else a.velocity.set(0, 0, 0);
@@ -754,20 +802,21 @@ export class MonsterUnit implements MonsterHandle {
     this.wantFacing = d > 0.3 ? Math.atan2(dx, dz) : p.facing;
   }
 
+  /** Its attack and telegraph, `dt` on the clock of its actions. */
   private step(dt: number): void {
     const act = this.act;
     const a = this.actor;
     // the telegraph stays until the attack has landed (projectiles and charges travel)
     const tl = this.tele;
     if (tl) {
-      tl.t += dt * Math.max(0.1, 1 - a.chill);
+      tl.t += dt;
       if (tl.t >= tl.total && (!act || act.fired)) {
         tl.decal?.dispose();
         this.tele = null;
       }
     }
     if (!act) return;
-    act.t += dt * Math.max(0.1, 1 - a.chill);
+    act.t += dt;
     if (!act.fired) {
       // melee follows its target until late in the swing; telegraphed attacks are locked
       if (!act.lockAim && act.target && act.t < act.windup * 0.65) {
@@ -796,6 +845,7 @@ export class MonsterUnit implements MonsterHandle {
       this.host.monsterEvent(this, { type: 'summon', at: a.position.clone(), count: d.kind === 'summon' ? d.count : 2 });
       return;
     }
+    if (def.mend) return this.mend(def);
     if (def.role === 'support') {
       for (const b of this.host.world.actors.query(a.position, 6, [], (x) => x.alive && !x.hostileTo(a) && !isProp(x))) {
         for (const e of def.effects) if (e.kind === 'buff') b.addBuff(def.id, e.mods, e.duration);
@@ -803,12 +853,24 @@ export class MonsterUnit implements MonsterHandle {
       this.host.services.ctx.particles.burst('swirl', a.position.clone().setY(0.8), { count: 18 });
       return;
     }
-    let skill = buildSkill(act.gem, [], a.stats);
+    let skill = onTarget(buildSkill(act.gem, [], a.stats), act.lockAim ? this.tele : null, a.radius + a.stats.get('melee.range'), Math.sqrt(this.brain.scale));
     const role = M.roleDamage[def.role] ?? 1;
     if (role !== 1) skill = { ...skill, mods: [...skill.mods, more('damage', role - 1)] };
     this.host.world.combat.cast(a, skill, act.aim.clone().setY(a.position.y));
     if (def.loopAnim && a.motion) this.runtime.play(def.loopAnim, { fade: 0.06 });
-    if (def.selfDestruct) this.dieAt = this.time + 0.12;
+    if (def.selfDestruct && !this.puppet) this.dieAt = this.time + 0.12; // a puppet falls when its host's does (`dieNow`), and keeps to its pose until then
+  }
+
+  /** A mender's work: life for the ally that needs it most, seen on both of them. */
+  private mend(def: MonsterSkillDef): void {
+    const a = this.actor;
+    const reach = def.delivery.kind === 'aura' ? def.delivery.radius : 8;
+    const hurt = mostHurt(this.host.world.actors.query(a.position, reach, [], (x) => x.alive && x !== a && !x.hostileTo(a) && !isProp(x)));
+    if (!hurt) return;
+    hurt.heal(hurt.maxLife * def.mend! * (M.mended[hurt.rank] ?? 1));
+    const fx = this.host.services.ctx.particles;
+    for (const at of [a.position, hurt.position]) fx.burst('sparkle', at.clone().setY(1), { count: 16, colors: ['lime', 'green', 'white'] });
+    this.host.services.ctx.audio.play('shrine', { volume: 0.35, pitch: 7 });
   }
 
   // ------------------------------------------------------------- frame (visuals)
@@ -822,9 +884,10 @@ export class MonsterUnit implements MonsterHandle {
       return;
     }
     this.updateTeleLight();
+    if (a.hasBuff(STEELED) && Math.floor(this.time * 5) !== Math.floor((this.time - dt) * 5)) a.fx.flash(0.08);
     const f = this.host.focus();
     if (Math.hypot(a.position.x - f.x, a.position.z - f.z) > M.animateRange) return;
-    if (this.tele) this.tele.decal?.update(this.tele.total > 0 ? this.tele.t / this.tele.total : 1);
+    if (this.tele) this.tele.decal?.update(this.tele.lands > 0 ? Math.min(1, this.tele.t / this.tele.lands) : 1);
     const act = this.act;
     if (act) {
       if (act.fired && a.motion && act.def.loopAnim) rt.play(act.def.loopAnim, { fade: 0.06 });
@@ -870,9 +933,8 @@ export class MonsterUnit implements MonsterHandle {
     }
     this.brain.onHitTaken(result, from, this.host.brainWorld);
     // thorns: melee attackers take some back
-    const thorns = this.actor.stats.get('thorns');
-    if (thorns > 0 && from && from.alive && tags.includes('melee') && !tags.includes('thorns')) {
-      from.takeHit({ source: this.actor, tags: ['thorns', 'physical'], damage: { physical: thorns * SCALING.monsterDamage(this.host.depth) }, crit: false });
+    if (from instanceof Actor && tags.includes('melee')) {
+      from.prick(this.actor, Math.min(this.actor.stats.get('thorns') * SCALING.monsterDamage(this.host.depth) * M.damage, from.maxLife * M.thorns));
     }
   }
 
@@ -964,7 +1026,7 @@ export class MonsterUnit implements MonsterHandle {
     this.pending = s.pending ? loadTelegraph(this.host.root, s.pending, actors) : null;
     this.tele?.decal?.dispose();
     this.tele = s.tele ? loadTelegraph(this.host.root, s.tele, actors) : null;
-    if (this.tele) this.tele.decal?.update(this.tele.total > 0 ? this.tele.t / this.tele.total : 1);
+    if (this.tele) this.tele.decal?.update(this.tele.lands > 0 ? Math.min(1, this.tele.t / this.tele.lands) : 1);
     this.glow = s.glow;
     this.teleType = s.teleType;
     this.wantFacing = s.wantFacing;

@@ -163,7 +163,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     this.root.name = `level:${spec.depth}:${spec.name}`;
     this.tags = [...new Set(spec.mechanics.flatMap((m) => MECHANIC_TAGS[m] ?? []))].slice(0, 2);
     // the combat world first, so the level can hand it hits from the start
-    this.world = new CombatWorld({ services: this.services, root: this.root, depth: spec.depth, wall: (from, to) => this.wall(from, to) });
+    this.world = new CombatWorld({ services: this.services, root: this.root, depth: spec.depth, wall: (from, to) => this.wall(from, to), stage: this });
     // a monster's target, an attack's, a hazard's: one that leaves the world is kept as a ghost (save-states)
     this.world.combat.holdRefs(() => [...this.list, ...(this.bossUnit ? [this.bossUnit] : [])].flatMap((u) => u.refsHeld()).concat(this.hazards?.held() ?? []));
     this.world.host = this;
@@ -175,6 +175,8 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
       },
       rng: this.rng.fork('brains'),
       enemies: (of, r) => actors.query(of.position, r, [], (x) => x.alive && !isProp(x) && (of as Actor).hostileTo(x)),
+      sees: (from, to) => this.level.nav.lineOfSight(from, to),
+      aimed: () => this.list.reduce((n, u) => n + (u.actor.alive && u.aiming ? 1 : 0), 0),
       allies: (of, r) => this.list.filter((u) => u.actor !== of && u.actor.alive && u.actor.position.distanceTo(of.position) < r).map((u) => u.brain),
     };
     this.hazards = new Hazards(this);
@@ -255,6 +257,11 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     const hero = this.heroActor();
     if (a.alive && a.life >= a.maxLife && hero && a.position.distanceTo(hero.position) > 16) return null;
     return { name: b.name, life: a.life, maxLife: a.maxLife, phases: b.boss.phases.slice(1).map((p) => p.from), phase: b.phase, position: a.position };
+  }
+
+  bossAt(): Vector3 | null {
+    const a = this.bossUnit?.actor;
+    return a?.alive ? a.position : null;
   }
 
   explored(): Uint8Array {
@@ -733,6 +740,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     return {
       spawnMonster: (s) => this.spawnFromPlan(s),
       applyHit: (target, hit) => this.applyHit(target, hit),
+      awake: (a) => this.byActor.get(a)?.brain.state !== 'idle',
       replaySkill: (actor, skill, o) => this.replay(actor, skill, o),
       teleport: (actor, to) => {
         if (actor instanceof Actor) {
@@ -787,10 +795,11 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
         const u = this.byActor.get(target);
         if (!u) return;
         this.killed++;
+        for (const h of this.world.heroActors) h.flask?.fill(rank); // everyone's, whoever struck the blow
         if (u.add) return;
         if (this.noDrops) return;
         this.globes.drop(rank, target.position);
-        this.drop({ depth: this.depth, rank, level: target.level, at: target.position.clone() }, `kill:${target.id}`);
+        this.drop({ depth: this.depth, rank, level: target.level, at: target.position.clone(), ...(u.boss ? { boss: u.boss.id } : {}) }, `kill:${target.id}`);
       }),
     );
   }
@@ -843,6 +852,8 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   /** One body shape per pack (shared clips); elites keep it and roll their rank's mods. */
   private packGenome(s: MonsterSpawn): Genome {
     const floor = this.level.theme.palette.floor;
+    // an escort is no pack mate: a body of its own
+    if (ARCHETYPES.has(s.archetype) && ARCHETYPES.get(s.archetype).tags?.includes('escort')) return generateGenome(this.rng.fork(`escort:${s.pack}`), { depth: this.depth, tags: this.tags, archetype: s.archetype, rank: s.rank, floor, budget: genomeBudget(this.depth) });
     let base = this.packGenomes.get(s.pack);
     if (!base) {
       base = generateGenome(this.rng.fork(`pack:${s.pack}`), { depth: this.depth, tags: this.tags, archetype: ARCHETYPES.has(s.archetype) ? s.archetype : undefined, rank: 'normal', floor, budget: genomeBudget(this.depth) + s.power * 0.5 });

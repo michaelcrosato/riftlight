@@ -90,7 +90,7 @@ export interface CoopView {
 export class Guest {
   /** Its hero (null until made: a join makes it a few microtasks later). */
   hero: HeroPort | null = null;
-  readonly intent = { move: { x: 0, z: 0 }, aim: new Vector3(), attack: false, skill: -1, dodge: false, held: 0 };
+  readonly intent = { move: { x: 0, z: 0 }, aim: new Vector3(), attack: false, skill: -1, dodge: false, held: 0, flask: false };
   /** Seconds since it fell, or null while up. */
   down: number | null = null;
   ring: Mesh | null = null;
@@ -249,7 +249,7 @@ export class LocalCoop {
       if (!hero.actor.alive) {
         // down: it stands still, and rises beside player 1 in time (player 1 up)
         g.down = (g.down ?? 0) + dt;
-        Object.assign(i, { attack: false, skill: -1, dodge: false, held: 0 });
+        Object.assign(i, { attack: false, skill: -1, dodge: false, held: 0, flask: false });
         i.move.x = i.move.z = 0;
         hero.fixedUpdate(dt, i);
         if (g.down >= COOP.rise && p1.alive) this.rise(g);

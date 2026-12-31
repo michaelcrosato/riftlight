@@ -12,7 +12,7 @@ import { lang, t } from '../../lang';
 import { type StatDelta } from '../../loot/compare';
 import { CURRENCY, GEMS, UNIQUES } from '../../loot/content';
 import { itemClass, itemColour } from '../../loot/filter';
-import { baseOf, defenceStats, requiredLevel, weaponStats } from '../../loot/itemMods';
+import { baseOf, defenceStats, isEitherHanded, requiredLevel, weaponStats } from '../../loot/itemMods';
 import { tagWord } from '../../lang/mods';
 import { affixDef, affixName, baseName, className, currencyDescription, damageName, gemDescription, itemName, listText, uniqueFlavour } from '../../loot/names';
 import { gemProgress } from '../../loot/sockets';
@@ -105,7 +105,7 @@ export function tooltipLines(item: Item, opts: TooltipOptions = {}): TipLine[] {
   const w = weaponStats(item);
   const tag = (base.tags ?? []).find((x) => ['onehand', 'twohand'].includes(x));
   const kind = className(base.look ?? base.slot);
-  add(tag ? t(tag === 'twohand' ? 'item.tip.two_handed' : 'item.tip.one_handed', { class: kind }) : kind, UI.dim);
+  add(tag ? t(tag === 'twohand' ? 'item.tip.two_handed' : isEitherHanded(item) ? 'item.tip.either_hand' : 'item.tip.one_handed', { class: kind }) : kind, UI.dim);
   if (w) {
     for (const [type, r] of Object.entries(w.damage)) {
       const modded = type === 'physical' ? w.modified.physical : w.modified.elemental;

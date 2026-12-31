@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { flat, inc, StatSheet } from '../core/mods';
+import { flat, inc, type Mod, StatSheet } from '../core/mods';
 import { Rng } from '../core/rng';
 import { expectedHit, rollHit, sumDamage } from '../combat/damage';
 import { StatQuery } from '../combat/stats';
 import { ACTIVE_SKILLS, SKILLS } from './actives';
-import { baseDamageScale, buildSkill, COST_PER_LEVEL, SPELL_BASE_GROWTH, supportFits, supportsFor } from './build';
+import { baseDamageScale, buildSkill, COST_PER_LEVEL, fittingSupports, MAX_SKILL_LEVEL, SPELL_BASE_GROWTH, supportFits, supportsFor } from './build';
 import { SUPPORT_GEMS, SUPPORTS } from './supports';
 
-const hero = () => new StatSheet();
+const hero = (mods: readonly Mod[] = []) => {
+  const s = new StatSheet();
+  if (mods.length) s.set('gear', mods);
+  return s;
+};
 
 describe('gem data', () => {
   it('has the skills and supports the game needs', () => {
@@ -33,7 +37,7 @@ describe('gem data', () => {
     }
   });
   it('every support fits at least one skill', () => {
-    for (const s of SUPPORT_GEMS) expect(ACTIVE_SKILLS.some((a) => supportFits(s, a.tags!)), s.id).toBe(true);
+    for (const s of SUPPORT_GEMS) expect(ACTIVE_SKILLS.some((a) => supportFits(s, a)), s.id).toBe(true);
   });
   it('every damaging skill deals damage at level 1 and more at level 20', () => {
     for (const s of ACTIVE_SKILLS) {
@@ -48,7 +52,65 @@ describe('gem data', () => {
   });
 });
 
+describe('supports', () => {
+  const ids = (skill: string, links: string[], stats: StatSheet | null = null) => fittingSupports(SKILLS.get(skill), links.map((id) => SUPPORTS.get(id)), stats).map((g) => g.id);
+  it('every one grows with its gem’s level', () => {
+    for (const s of SUPPORT_GEMS) expect(s.perLevel?.length, s.id).toBeGreaterThan(0);
+  });
+  it('work in whatever order they are linked', () => {
+    expect(ids('fireball', ['trap-damage', 'trap-support'])).toEqual(['trap-damage', 'trap-support']);
+    expect(ids('fireball', ['trap-support', 'spell-echo'])).toEqual(['trap-support', 'spell-echo']);
+    expect(ids('fireball', ['spell-echo', 'trap-support'])).toEqual(['spell-echo', 'trap-support']);
+    expect(ids('fireball', ['trap-damage'])).toEqual([]);
+    // one way to place it
+    expect(ids('fireball', ['spell-totem', 'trap-support'])).toEqual(['spell-totem']);
+    expect(ids('fireball', ['lmp', 'lmp'])).toEqual(['lmp']);
+  });
+  it('need a hit they do something for: the skill’s own damage, or what a link, the weapon or the gear adds', () => {
+    expect(ids('cleave', ['hypothermia'])).toEqual([]);
+    expect(ids('cleave', ['hypothermia', 'added-cold'])).toEqual(['hypothermia', 'added-cold']);
+    expect(ids('cleave', ['burning-damage'], hero([flat('added.fire.max', 5, ['attack'])]))).toEqual(['burning-damage']);
+    expect(ids('cleave', ['fire-penetration'], hero([flat('weapon.fire.max', 5)]))).toEqual(['fire-penetration']);
+    expect(ids('fireball', ['brutality'])).toEqual([]);
+    expect(ids('cleave', ['brutality'])).toEqual(['brutality']);
+    expect(ids('ice-spear', ['cold-penetration', 'fire-penetration'])).toEqual(['cold-penetration']);
+    expect(buildSkill('fireball', ['brutality', 'lmp'], hero())).toMatchObject({ supports: ['lmp'], unsupported: ['brutality'] });
+  });
+  it('no fitting one leaves a skill hitting for nothing', () => {
+    const armed = hero([flat('weapon.physical.min', 5), flat('weapon.physical.max', 9)]);
+    for (const s of ACTIVE_SKILLS)
+      for (const g of supportsFor(s)) {
+        const r = buildSkill(s, [g], armed);
+        if (r.damage) expect(sumDamage(expectedHit(new StatQuery(armed, r.mods), r.damage).damage), `${s.id} + ${g.id}`).toBeGreaterThan(0);
+      }
+  });
+});
+
+describe('gem levels', () => {
+  it('auras, warcries and other buffs grow too: numbers as a spell’s damage does, percentages gently', () => {
+    const buff = (id: string, level: number) => buildSkill(id, [], hero(), { level }).effects.flatMap((e) => (e.kind === 'buff' ? e.mods : []));
+    for (const id of ['haste-aura', 'wrath', 'determination', 'war-cry', 'enduring-cry', 'molten-shell'])
+      for (const [i, m] of buff(id, 20).entries()) expect(Math.abs(m.value), `${id} ${m.stat}`).toBeGreaterThan(Math.abs(buff(id, 1)[i]!.value) * 1.3);
+    expect(buff('determination', 20)[0]!.value).toBeCloseTo(120 * Math.pow(1.15, 19), 5);
+    expect(buff('haste-aura', 20)[0]!.value).toBeCloseTo(0.15 * 1.38, 5);
+  });
+  it('gear’s levels count past the gem’s own cap', () => {
+    const fire = (level: number) => sumDamage(expectedHit(new StatQuery(hero(), []), buildSkill('fireball', [], hero(), { level }).damage!).damage);
+    expect(fire(23)).toBeGreaterThan(fire(20) * 1.4);
+    expect(buildSkill('fireball', [], hero(), { level: 99 }).level).toBe(MAX_SKILL_LEVEL);
+  });
+});
+
 describe('buildSkill', () => {
+  it('one more projectile fans out wherever it comes from', () => {
+    const d = (links: string[], mods: Mod[]) => buildSkill('fireball', links, hero(mods)).delivery as { count: number; spread: number };
+    expect(d([], [])).toMatchObject({ count: 1, spread: 0 });
+    expect(d([], [flat('projectiles', 1)])).toMatchObject({ count: 2, spread: 10 });
+    expect(d(['lmp'], [flat('projectiles', 1)])).toMatchObject({ count: 4, spread: 30 });
+    // a rain of arrows covers more ground instead
+    const rain = (links: string[]) => (buildSkill('rain-of-arrows', links, hero()).delivery as { radius: number }).radius;
+    expect(rain(['gmp'])).toBeCloseTo(rain([]) * Math.sqrt(1.48), 5);
+  });
   it('is pure: the character sheet is not touched', () => {
     const sheet = new StatSheet();
     sheet.set('tree', [inc('cast.speed', 0.2)]);
@@ -93,10 +155,11 @@ describe('buildSkill', () => {
     sheet.set('tree', [inc('attack.speed', 0.5)]);
     expect(buildSkill('cleave', [], sheet).castTime).toBeCloseTo(0.55 / 1.5);
     expect(buildSkill('fireball', [], sheet).castTime).toBeCloseTo(0.6);
-    const ms = buildSkill('cleave', ['multistrike'], hero());
-    expect(ms.repeats).toBe(3);
-    expect(ms.castTime).toBeCloseTo(0.55 / 1.6);
-    expect(ms.speed).toBeCloseTo(1.6);
+    const quick = buildSkill('cleave', ['faster-attacks'], hero());
+    expect(quick.castTime).toBeCloseTo(0.55 / 1.3);
+    expect(quick.speed).toBeCloseTo(1.3);
+    const ms = buildSkill('cleave', ['multistrike'], hero()); // three strikes in the time of one
+    expect([ms.repeats, ms.speed]).toEqual([3, 1]);
   });
   it('tag-scoped speed only applies to matching skills', () => {
     const sheet = new StatSheet();
@@ -120,15 +183,13 @@ describe('buildSkill', () => {
     expect(baseDamageScale(['spell', 'minion', 'summon'], 11)).toBeCloseTo(Math.pow(1 + SPELL_BASE_GROWTH, 10), 9);
     expect(at('heavy-strike', 20).base.physical).toEqual([6, 10]);
     expect(baseDamageScale(['attack', 'spell'], 20)).toBe(1);
-    // gem level 20 is the cap
-    expect(baseDamageScale(['spell'], 40)).toBe(baseDamageScale(['spell'], 20));
+    expect(baseDamageScale(['spell'], 99)).toBe(baseDamageScale(['spell'], MAX_SKILL_LEVEL));
   });
   it('gem levels add their perLevel mods, supports too', () => {
     const r = buildSkill('fireball', [{ gem: 'faster-casting', level: 11 }], hero(), { level: 6 });
     expect(r.level).toBe(6);
     expect(r.mods).toContainEqual({ stat: 'damage', kind: 'more', value: expect.closeTo(0.3, 5) as number, tags: undefined, when: undefined });
     expect(r.speed).toBeCloseTo(1 + 0.3 + 0.1);
-    expect(buildSkill('fireball', [], hero(), { level: 99 }).level).toBe(20);
   });
   it('support mods apply to the linked skill only', () => {
     const sheet = hero();

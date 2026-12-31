@@ -33,6 +33,7 @@ import {
   type MonsterBody,
   type MonsterEvent,
 } from '.';
+import { attackSkill } from './bosses';
 import { skinGlowMaterial, skinMaterial, skinOf, skinRegion } from './skin';
 
 describe('registries', () => {
@@ -272,8 +273,8 @@ class FakeBody implements MonsterBody {
     this.moving = null;
   }
   face(): void {}
-  useSkill(id: string): boolean {
-    if ((this.cool.get(id) ?? 0) > 0) return false;
+  useSkill(id: string, _target?: unknown, scripted = false): boolean {
+    if (this.busy() || (!scripted && (this.cool.get(id) ?? 0) > 0)) return false;
     this.used.push(id);
     this.cool.set(id, MONSTER_SKILLS.get(id).cooldown);
     this.busyFor = MONSTER_SKILLS.get(id).castTime;
@@ -344,6 +345,42 @@ describe('brains', () => {
     expect(body.used).toContain('firebolt');
   });
 
+  it('a wall hides the hero: nobody notices or shoots through it; one that knows comes round', () => {
+    const hero = new FakeActor('hero', new Vector3(0, 0, 0));
+    const body = new FakeBody(new FakeActor('monster', new Vector3(6, 0, 0)));
+    const brain = new MonsterBrain({ body, archetype: 'caster', skills: ['firebolt'] });
+    let open = false;
+    const w = { ...world(hero, [brain]), sees: () => open };
+    const at = body.actor.position.clone();
+    run([brain], [body], w, 4);
+    expect(brain.state).toBe('idle');
+    // its pack told it
+    brain.alert(hero);
+    body.actor.position.copy(at);
+    run([brain], [body], w, 2);
+    expect(brain.state).toBe('combat');
+    expect(body.used, 'not a shot into the wall').toEqual([]);
+    expect(brain.action).toBe('approach');
+    open = true;
+    body.actor.position.copy(at);
+    run([brain], [body], w, 2);
+    expect(body.used).toContain('firebolt');
+  });
+
+  it('while four others aim long shots at the hero, nobody starts a fifth: a player reads so many lines and no more', () => {
+    const hero = new FakeActor('hero', new Vector3(0, 0, 0));
+    const body = new FakeBody(new FakeActor('monster', new Vector3(8, 0, 0)));
+    const brain = new MonsterBrain({ body, archetype: 'sniper', skills: ['snipe'] });
+    let aimed = 4;
+    const w = { ...world(hero, [brain]), aimed: () => aimed };
+    brain.alert(hero);
+    run([brain], [body], w, 6);
+    expect(body.used).toEqual([]);
+    aimed = 3;
+    run([brain], [body], w, 6);
+    expect(body.used).toContain('snipe');
+  });
+
   it('a totem never moves but still shoots', () => {
     const hero = new FakeActor('hero', new Vector3(0, 0, 0));
     const totem = new FakeBody(new FakeActor('monster', new Vector3(5, 0, 0)));
@@ -404,6 +441,45 @@ describe('bosses', () => {
     brain.combatTime = boss.enrage.after;
     run([brain], [body], w, 0.1);
     expect(brain.enraged).toBe(true);
+  });
+
+  it('show every signature that hurts where it lands, and nothing that doesn’t come', () => {
+    const hero = new FakeActor('hero', new Vector3(0, 0, 0));
+    const fresh = () => {
+      const body = new FakeBody(new FakeActor('monster', new Vector3(4, 0, 0)));
+      const brain = new BossBrain(BOSSES.get('vorgath'), { body, skills: [], maxLife: 1000 });
+      brain.alert(hero);
+      return { body, brain, w: world(hero, [brain]) };
+    };
+    for (const a of BOSS_ATTACKS.all()) {
+      const { body, brain, w } = fresh();
+      const skill = MONSTER_SKILLS.get(attackSkill(a));
+      const hurts = skill.delivery.kind === 'nova' || skill.delivery.kind === 'slam' || skill.delivery.kind === 'dash';
+      expect(brain.fire(a.id, w), a.id).toBe(true);
+      expect(body.telegraphs, `${a.id} plays ${skill.id}`).toBe(hurts || a.telegraph ? 1 : 0);
+      // mid-attack it can start nothing, so it shows nothing
+      expect(brain.fire(a.id, w)).toBe(false);
+      expect(body.telegraphs).toBe(hurts || a.telegraph ? 1 : 0);
+      // its script sets its pace, not the borrowed skill's cooldown
+      body.tick(5);
+      expect(brain.fire(a.id, w), `${a.id} again`).toBe(true);
+    }
+    // a gust is told how long and wide its cone was drawn
+    const { body, brain, w } = fresh();
+    brain.fire('gust', w);
+    const gust = body.events.at(-1) as { data: Record<string, number> };
+    expect(gust.data.size).toBeCloseTo(10 * 0.6);
+    expect(gust.data.width).toBe(60);
+  });
+
+  it('charge as often as the attack says', () => {
+    const boss = { ...BOSSES.get('vorgath'), phases: [{ ...BOSSES.get('vorgath').phases[0]!, attacks: ['arena-charge'], cadence: 100 }] };
+    const hero = new FakeActor('hero', new Vector3(0, 0, 0));
+    const body = new FakeBody(new FakeActor('monster', new Vector3(4, 0, 0)));
+    const brain = new BossBrain(boss, { body, skills: [], maxLife: 1000 });
+    brain.alert(hero);
+    run([brain], [body], world(hero, [brain]), 20);
+    expect(brain.log.map((l) => l.attack)).toEqual(['arena-charge', 'arena-charge']);
   });
 
   it('generateBoss is deterministic and themed by mechanics', () => {

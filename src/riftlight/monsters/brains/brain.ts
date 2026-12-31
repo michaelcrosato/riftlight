@@ -27,6 +27,8 @@ export interface BrainOptions {
   home?: Vector3;
   /** Monster scale: ranges and telegraphs grow with it. */
   scale?: number;
+  /** How far it notices, against its archetype (1): big eyes and feelers see farther. */
+  sight?: number;
   /** Max life, for life fractions (defaults to the life at creation). */
   maxLife?: number;
   /** Override archetype brain numbers. */
@@ -68,10 +70,28 @@ interface EliteSlot {
 
 const _v = new Vector3();
 
+/** Below this share of its life an ally is worth mending. */
+const HURT = 0.75;
+
+/** The ally a mender turns to: the one with the least of its life left, if any is hurt. */
+export function mostHurt<T extends ActorLike>(allies: readonly T[]): T | null {
+  let worst: T | null = null;
+  let least = HURT;
+  for (const a of allies) {
+    const share = a.life / Math.max(1, a.stats.get('life'));
+    if (a.alive && share < least) [least, worst] = [share, a];
+  }
+  return worst;
+}
+
+/** Long shots aimed at once: as many lines as a player can read. */
+const MOST_AIMED = 4;
+
 export class MonsterBrain implements BrainLike, EliteHost {
   readonly body: MonsterBody;
   readonly archetype: string;
   readonly params: BrainParams;
+  readonly sight: number;
   readonly skills: readonly MonsterSkillDef[];
   readonly home: Vector3;
   readonly scale: number;
@@ -100,6 +120,7 @@ export class MonsterBrain implements BrainLike, EliteHost {
     this.archetype = o.archetype;
     const arch = ARCHETYPES.has(o.archetype) ? ARCHETYPES.get(o.archetype) : ARCHETYPES.get('skirmisher');
     this.params = { ...arch.brain, ...o.params };
+    this.sight = o.sight ?? 1;
     this.skills = o.skills.filter((s) => MONSTER_SKILLS.has(s)).map((s) => MONSTER_SKILLS.get(s));
     this.home = (o.home ?? o.body.actor.position).clone();
     this.scale = o.scale ?? 1;
@@ -189,7 +210,8 @@ export class MonsterBrain implements BrainLike, EliteHost {
     }
     for (const e of this.elites) e.behaviour.update?.(this.ctx(e, world), dt);
     if (this.state === 'idle') {
-      const seen = world.enemies(actor, this.params.aggro * Math.sqrt(this.scale))[0];
+      // it notices what it can see: a wall hides the hero till they come round it, wake its pack or hit it
+      const seen = world.enemies(actor, this.params.aggro * this.sight * Math.sqrt(this.scale)).find((e) => world.sees?.(actor.position, e.position) ?? true);
       if (seen) this.alert(seen);
     }
     if (this.target && !this.target.alive) {
@@ -232,21 +254,28 @@ export class MonsterBrain implements BrainLike, EliteHost {
     const d = me.distanceTo(t.position) - t.radius - this.body.actor.radius;
     const [near, far] = [p.range[0] * pow(this.scale, 0.5), p.range[1] * pow(this.scale, 0.5)];
     const life = this.lifeFraction();
+    // behind a wall, nothing it throws or charges with arrives: it comes round instead
+    const sight = world.sees?.(me, t.position) ?? true;
     for (const s of this.skills) {
       if (this.body.cooldown(s.id) > 0) continue;
+      if (!sight && s.role !== 'summon' && s.role !== 'support') continue;
+      if (s.role === 'ranged' && s.telegraph && (world.aimed?.() ?? 0) >= MOST_AIMED) continue;
       const reach = s.range * Math.sqrt(this.scale);
       const min = (s.minRange ?? 0) * Math.sqrt(this.scale);
       if (d > reach || d < min) continue;
       let score = { melee: 0.9, ranged: 0.8, area: 0.75, charge: 0.86, leap: 0.85, summon: 0.95, explode: 1.1, support: 0.6 }[s.role];
       if (s.role === 'area') score += 0.08 * Math.min(3, world.enemies(this.body.actor, (s.telegraph?.size ?? 3) * this.scale).length);
-      if (s.role === 'support') score += 0.1 * Math.min(3, world.allies(this.body.actor, 6).length);
+      if (s.mend) {
+        if (!mostHurt(world.allies(this.body.actor, s.delivery.kind === 'aura' ? s.delivery.radius : 8).map((b) => b.body.actor))) continue;
+        score = 0.97;
+      } else if (s.role === 'support') score += 0.1 * Math.min(3, world.allies(this.body.actor, 6).length);
       if (s.role === 'summon') score -= 0.3 * Math.min(2, world.allies(this.body.actor, 8).length / 4);
       add('attack', score, s.id);
     }
     if (!p.rooted) {
       if (p.flee > 0 && life < p.flee) add('flee', 0.95);
       if (this.time < this.retreatUntil) add('retreat', 0.88);
-      if (d > far) add('approach', 0.55 + 0.3 * Math.min(1, (d - far) / 5));
+      if (d > far || !sight) add('approach', 0.55 + 0.3 * Math.max(sight ? 0 : 0.5, Math.min(1, (d - far) / 5)));
       else if (d < near) add('retreat', 0.7);
       else add('strafe', 0.35 + p.strafe * 0.4);
     }

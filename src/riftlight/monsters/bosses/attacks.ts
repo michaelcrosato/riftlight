@@ -41,7 +41,7 @@ const B = (b: BossAttackDef): BossAttackDef => b;
 export const BOSS_ATTACKS = new Registry<BossAttackDef>('boss attacks', [
   // generic
   B({ id: 'quake-slam', name: 'Quake Slam', description: 'Slams the ground; three shockwave rings roll outwards.', skill: 'slam', pattern: 'slamWave', params: { rings: 3, speed: 6, gap: 1.2, damage: 'physical' }, telegraph: { shape: 'circle', size: 3, at: 'self' }, tags: ['generic', 'collapse', 'earth'] }),
-  B({ id: 'arena-charge', name: 'Arena Charge', description: 'Charges wall to wall across the arena, twice.', skill: 'charge', pattern: 'charge', params: { length: 16, repeats: 2 }, telegraph: { shape: 'line', size: 16, width: 2, at: 'self' }, tags: ['generic', 'beast'] }),
+  B({ id: 'arena-charge', name: 'Arena Charge', description: 'Charges wall to wall across the arena, twice.', skill: 'charge', pattern: 'charge', params: { length: 16, repeats: 2 }, telegraph: { shape: 'line', size: 16, width: 3, at: 'self' }, tags: ['generic', 'beast'] }),
   B({ id: 'call-brood', name: 'Call the Brood', description: 'Summons a pack of adds from the edges.', skill: 'summon', pattern: 'summon', params: { count: 4, archetype: 'swarm' }, tags: ['generic'] }),
   B({ id: 'pounce', name: 'Crushing Pounce', description: 'Leaps onto your position.', skill: 'leap', pattern: 'leap', params: { radius: 2.5 }, telegraph: { shape: 'circle', size: 2.5, at: 'target' }, tags: ['generic', 'gloom'] }),
   // embers
@@ -69,7 +69,7 @@ export const BOSS_ATTACKS = new Registry<BossAttackDef>('boss attacks', [
   B({ id: 'echo-slam', name: 'Echo Slam', description: 'A slam that repeats two seconds later at the same spot.', skill: 'slam', pattern: 'echo', params: { delay: 2, of: 'quake-slam' }, telegraph: { shape: 'circle', size: 3, at: 'self' }, tags: ['echoes', 'arcane'] }),
   B({ id: 'mirror-beam', name: 'Mirror Beams', description: 'Two beams sweep the arena in opposite directions.', skill: 'nova', pattern: 'beam', params: { count: 2, length: 12, speed: 0.7, duration: 5 }, tags: ['echoes', 'arcane'] }),
   // riftgates
-  B({ id: 'gate-charge', name: 'Gate Charge', description: 'Charges into a portal and out of another behind you.', skill: 'charge', pattern: 'portal', params: { length: 10, portals: 2 }, telegraph: { shape: 'line', size: 10, width: 2, at: 'self' }, tags: ['riftgates', 'void'] }),
+  B({ id: 'gate-charge', name: 'Gate Charge', description: 'Charges into a portal and out of another behind you.', skill: 'charge', pattern: 'portal', params: { length: 10, portals: 2 }, telegraph: { shape: 'line', size: 10, width: 3, at: 'self' }, tags: ['riftgates', 'void'] }),
   B({ id: 'void-spiral', name: 'Void Spiral', description: 'Slow void orbs spiral outwards.', skill: 'voidbolt', pattern: 'spiral', params: { arms: 6, shots: 18, turn: 0.2, damage: 'chaos' }, tags: ['riftgates', 'gravewell', 'void'] }),
   // bloodmoon
   B({ id: 'blood-nova', name: 'Blood Nova', description: 'Detonates every corpse in the arena.', skill: 'nova', pattern: 'nova', params: { radius: 5, corpses: 1, damage: 'physical' }, telegraph: { shape: 'circle', size: 5, at: 'self' }, tags: ['bloodmoon', 'blood'] }),

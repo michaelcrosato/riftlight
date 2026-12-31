@@ -18,6 +18,7 @@ beforeAll(async () => {
   h = await headlessRiftlight({ seed: 4343 });
   h.rl.newRun({ slot: 0, seed: 4343 });
   await h.rl.enterDepth(1);
+  h.game.hero.shelter?.(0); // arrived a while ago
   h.engine.step(5);
 }, T);
 afterAll(() => h?.engine.dispose());
@@ -67,7 +68,7 @@ describe('the build systems in a real level', () => {
         { stat: 'brazier.selfIgnite', kind: 'flag', value: 1 },
         { stat: 'brazier.area', kind: 'inc', value: 1 },
       ] as Mod[]);
-      expect(geared.heroLost, 'brazier.selfIgnite: no life lost').toBe(0);
+      expect(geared.heroLost, 'brazier.selfIgnite: no life lost').toBeLessThanOrEqual(0); // (what the blast kills may be a level gained)
       expect(geared.ignited, 'the hero alight').toBe(true);
       expect(events).toContain('selfIgnite');
       expect(geared.monsterLost, 'brazier.area reaches the monster').toBeGreaterThan(0);

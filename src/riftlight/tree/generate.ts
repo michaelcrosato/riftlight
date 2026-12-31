@@ -11,7 +11,10 @@
  *      pool inside clusters, the region's pool on travel paths, so regions read coherently.
  *   4. Clusters link inward band by band (plus a few sideways loops), highways cross between
  *      neighbouring regions, keystones hang off the outer edge.
- *   5. Hand-placed overrides (data/overrides.ts) are applied last and win.
+ *   5. What the slots had no room for hangs off what is there, in the free space beside it: one
+ *      inner keystone per region (a dozen points from its gate), every notable still unused on a
+ *      cluster of its own template, every mastery no region got. Nothing already placed moves.
+ *   6. Hand-placed overrides (data/overrides.ts) are applied last and win.
  *
  * Ids are derived from *where* a node is in the structure, never from a counter, because
  * saves store allocated ids: `n:<notable>`, `k:<keystone>`, `m:<region>:<mastery>`,
@@ -61,6 +64,10 @@ export const TREE_LAYOUT = {
   smallBudget: 10,
   /** Degrees left free at each sector edge (highways run there). */
   sectorMargin: 8,
+  /** An inner keystone's points from its gate, at least and at most. */
+  innerKeystone: [12, 15] as readonly number[],
+  /** A node hung beside a cluster sits this far off its port, clear of every other node and link by at least the last. */
+  loose: [70, 110, 40] as readonly number[],
   /** Bands joined to the neighbouring region by a highway. */
   highwayBands: [2, 5] as readonly number[],
   /** Chance a slot is a plain stat cluster even when templates are left (band 0 always is). */
@@ -361,34 +368,111 @@ export function generateTree(options: TreeGenOptions = {}): TreeNode[] {
   });
 
   // ---------------------------------------------------------------- 5. keystones
+  const keystone = (k: KeystoneDef, x: number, y: number): Draft =>
+    add({ id: `k:${k.id}`, name: k.name, kind: 'keystone', mods: [...k.mods], x, y, region: k.region, cluster: 'keystone', tags: ['keystone', ...(k.tags ?? [])], flavour: k.flavour, lines: k.lines, text: lineKey('tree.keystone', k.id) });
   const outer = L.innerRadius + (L.bands - 1) * L.bandSpacing + L.keystoneGap;
   for (const r of regions) {
-    const ks = keystones.query({ filter: (k) => (k as KeystoneDef).region === r.id });
+    const ks = keystones.query({ filter: (k) => (k as KeystoneDef).region === r.id && !(k as KeystoneDef).inner });
     ks.forEach((k, i) => {
       const angle = r.angle - usable / 2 + (usable * (i + 0.5)) / ks.length;
-      const node = add({
-        id: `k:${k.id}`,
-        name: k.name,
-        kind: 'keystone',
-        mods: [...k.mods],
-        x: outer * Math.cos(rad(angle)),
-        y: outer * Math.sin(rad(angle)),
-        region: r.id,
-        cluster: 'keystone',
-        tags: ['keystone', ...(k.tags ?? [])],
-        flavour: k.flavour,
-        lines: k.lines,
-        text: lineKey('tree.keystone', k.id),
-      });
+      const node = keystone(k, outer * Math.cos(rad(angle)), outer * Math.sin(rad(angle)));
       const near = [...(byRegionBand.get(`${r.id}:${L.bands - 1}`) ?? [])].sort((x, y) => angleDiff(x.angle, angle) - angleDiff(y.angle, angle))[0];
       if (near) connect(near.key, ports(near), r, node.id, [node], r, L.bands);
     });
   }
 
-  // ---------------------------------------------------------------- 6. hand-placed overrides
+  // ---------------------------------------------------------------- 6. what the slots had no room for
+  /** Hang one more node off one of `ports`, where there is the most room (false: nowhere has enough). */
+  const hang = (ports: readonly Draft[], make: (x: number, y: number) => Draft): boolean => {
+    const [near, far, room] = L.loose as [number, number, number];
+    let best: { port: Draft; x: number; y: number } | null = null;
+    let most = room;
+    for (const port of ports) {
+      const by = beside(port, far);
+      for (let d = near; d <= far; d += 20)
+        for (let a = 0; a < 360; a += 15) {
+          const x = port.x + d * Math.cos(rad(a));
+          const y = port.y + d * Math.sin(rad(a));
+          const free = clearance(by, port, x, y, most);
+          if (free > most) [most, best] = [free, { port, x, y }];
+        }
+    }
+    if (best) link(best.port, make(best.x, best.y));
+    return !!best;
+  };
+  /** The nodes and links near enough to `port` to be in the way of a node hung up to `far` from it. */
+  const beside = (port: Draft, far: number) => {
+    const reach = far + 150;
+    const close = (n: Draft) => Math.abs(n.x - port.x) < reach && Math.abs(n.y - port.y) < reach;
+    return { nodes: [...nodes.values()].filter((n) => n !== port && close(n)), links: segments.filter(([a, b]) => close(a) || close(b)) };
+  };
+  /** How far (x, y) is from every node and link but `port`'s own (0 once under `least`, or when the way there is not clear). */
+  const clearance = (by: ReturnType<typeof beside>, port: Draft, x: number, y: number, least: number): number => {
+    let free = Infinity;
+    const end = { x, y } as Draft;
+    for (const n of by.nodes) {
+      free = Math.min(free, Math.hypot(n.x - x, n.y - y));
+      if (free <= least || toSegment(n, port, end) < L.clearance) return 0;
+    }
+    for (const [a, b] of by.links) {
+      if (a !== port && b !== port && segmentsCross(port, end, a, b)) return 0;
+      free = Math.min(free, 1.4 * toSegment(end, a, b)); // a link beside it crowds it less than a node
+      if (free <= least) return 0;
+    }
+    return free;
+  };
+  /** Every node within `max` points of `start`, with how many it takes to have it. */
+  const pointsFrom = (start: Draft, max: number): Map<Draft, number> => {
+    const out = new Map([[start, 0]]);
+    for (const [n, d] of out) if (d < max && n.kind !== 'keystone' && n.kind !== 'mastery') for (const id of n.links) if (!out.has(nodes.get(id)!)) out.set(nodes.get(id)!, d + 1);
+    return out;
+  };
+  for (const k of keystones.query({ filter: (x) => !!(x as KeystoneDef).inner })) {
+    const [lo, hi] = L.innerKeystone as [number, number];
+    const from = pointsFrom(starts.get(k.region)!, hi - 1);
+    const ports = [...from].filter(([n, d]) => d >= lo - 1 && n.region === k.region && n.kind === 'small').map(([n]) => n);
+    if (!hang(ports, (x, y) => keystone(k, x, y))) throw new Error(`tree: no room for the inner keystone ${k.id} (${ports.length} places tried)`);
+  }
+  const at = (fits: (t: ClusterTemplate, s: Slot) => boolean) =>
+    slots.filter((s) => s.nodes[0]!.template && fits(clusters.get(s.nodes[0]!.template), s)).flatMap((s) => s.nodes.filter((n) => n.kind === 'small').map((n) => ({ n, s })));
+  for (const c of clusters.all())
+    for (const def of remaining.get(c.id)!) {
+      // beside a cluster of its own template, else (none, or no room there) of one that shares a theme, else in a region it suits
+      for (const ports of [at((t) => t === c), at((t) => c.tags.some((x) => t.tags.includes(x))), at((_, s) => c.tags.some((x) => s.region.themes[x]))]) {
+        const placed = hang(ports.map((p) => p.n), (x, y) => {
+          const { region, cluster } = nearest(ports, x, y);
+          return add({ id: `n:${def.id}`, name: def.name, kind: 'notable', mods: [...def.mods], x, y, region, cluster, template: c.id, tags: [...c.tags], flavour: def.flavour, ...(def.lines ? { lines: def.lines } : {}), text: lineKey('tree.notable', def.id) });
+        });
+        if (placed) break;
+      }
+    }
+  for (const m of masteries.all()) {
+    if ([...usedMasteries].some((k) => k.endsWith(`:${m.id}`))) continue;
+    const ports = at((t) => !!m.tags?.some((x) => t.tags.includes(x)));
+    hang(ports.map((p) => p.n), (x, y) => {
+      const { region, cluster } = nearest(ports, x, y);
+      return add({ id: `m:${region}:${m.id}`, name: m.name, kind: 'mastery', mods: [], x, y, region, cluster, tags: [...(m.tags ?? []), 'mastery'], options: m.options, flavour: sourceLang().t('tree.mastery.flavour'), text: lineKey('tree.mastery', m.id) });
+    });
+  }
+
+  // ---------------------------------------------------------------- 7. hand-placed overrides
   for (const o of options.overrides ?? OVERRIDES) applyOverride(nodes, o);
 
   return [...nodes.values()].map(freeze);
+}
+
+/** Which region and cluster a node hung at (x, y) joins: its closest port's. */
+function nearest(ports: readonly { n: Draft; s: Slot }[], x: number, y: number): { region: string; cluster: string } {
+  const { s } = ports.reduce((a, b) => (Math.hypot(b.n.x - x, b.n.y - y) < Math.hypot(a.n.x - x, a.n.y - y) ? b : a));
+  return { region: s.region.id, cluster: s.key };
+}
+
+/** Distance from `p` to the segment a→b. */
+function toSegment(p: { x: number; y: number }, a: Draft, b: Draft): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
 function applyOverride(nodes: Map<string, Draft>, o: NodeOverride): void {

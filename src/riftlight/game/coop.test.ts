@@ -15,6 +15,7 @@ import { currentRiftlightApi, type HeadlessRiftlight, headlessRiftlight, hudText
 import { t } from '../lang';
 import { overlaps } from '../ui/layout';
 import { project, worldBox } from '../ui/world';
+import type { LevelStage } from '../wire/levels';
 import { COOP } from './coop';
 import { cameraBasis } from './controls';
 
@@ -199,9 +200,13 @@ describe('couch co-op', () => {
     expect(it.alive).toBe(true);
     expect(guest()!.intent.aim.distanceTo(it.position), 'aim assist on the guest’s stick').toBeLessThan(1e-6);
     expect(AIM.assist).toBeGreaterThan(10);
-    // player 1's pad: player 1 moves, the guest doesn't
+    // player 1's pad: player 1 moves (over open floor, away from the open portal, which would bring up its screen), the guest doesn't
     const g0 = g.actor.position.clone();
-    setPads([{ l: [0, 1] }, {}]);
+    const { nav } = (game.level as LevelStage).level;
+    const ways = Array.from({ length: 16 }, (_, k) => new Vector3(Math.sin((k * Math.PI) / 8), 0, Math.cos((k * Math.PI) / 8))).filter((d) => nav.walkableLine(p1, p1.clone().addScaledVector(d, 2)));
+    const fromExit = p1.clone().sub(game.level!.exit);
+    const off = ways.sort((a, b) => b.dot(fromExit) - a.dot(fromExit))[0]!;
+    setPads([{ l: [off.dot(right), off.dot(forward)] }, {}]);
     engine.step(10);
     expect(game.hero.actor.position.distanceTo(p1)).toBeGreaterThan(0.5);
     expect(g.actor.position.distanceTo(g0), 'the guest stands').toBeLessThan(0.05);

@@ -14,6 +14,7 @@ export interface BossBrainState extends MonsterBrainState {
     readonly combatTime: number;
     readonly nextSignature: number;
     readonly last: string;
+    readonly again: { readonly attack: string; readonly left: number } | null;
     readonly log: readonly { readonly time: number; readonly attack: string; readonly phase: number }[];
   };
 }
@@ -33,6 +34,8 @@ export class BossBrain extends MonsterBrain {
   readonly log: { time: number; attack: string; phase: number }[] = [];
   private nextSignature = 2.5;
   private last = '';
+  /** An attack that comes several times in a row (its `repeats`), and how often still. */
+  private again: { attack: string; left: number } | null = null;
 
   constructor(
     readonly boss: BossDef,
@@ -43,7 +46,7 @@ export class BossBrain extends MonsterBrain {
 
   /** The brain and its script as data (save-states). */
   override save(): BossBrainState {
-    return { ...super.save(), boss: { phase: this.phase, enraged: this.enraged, combatTime: this.combatTime, nextSignature: this.nextSignature, last: this.last, log: this.log.map((l) => ({ ...l })) } };
+    return { ...super.save(), boss: { phase: this.phase, enraged: this.enraged, combatTime: this.combatTime, nextSignature: this.nextSignature, last: this.last, again: this.again && { ...this.again }, log: this.log.map((l) => ({ ...l })) } };
   }
 
   override load(s: MonsterBrainState, actors: ActorIndex): void {
@@ -55,6 +58,7 @@ export class BossBrain extends MonsterBrain {
     this.combatTime = b.combatTime;
     this.nextSignature = b.nextSignature;
     this.last = b.last;
+    this.again = b.again && { ...b.again };
     this.log.length = 0;
     for (const l of b.log) this.log.push({ ...l });
   }
@@ -76,11 +80,18 @@ export class BossBrain extends MonsterBrain {
         this.body.emit?.({ type: 'roar', at: this.body.actor.position.clone() });
       }
       this.nextSignature -= dt * (this.enraged ? 1.5 : 1);
-      if (this.nextSignature <= 0 && !this.body.busy() && this.target) {
+      if (this.again && !this.body.busy() && this.target) {
+        const { attack, left } = this.again;
+        this.fire(attack, world);
+        this.again = left > 1 ? { attack, left: left - 1 } : null;
+      } else if (this.nextSignature <= 0 && !this.body.busy() && this.target) {
         const list = this.currentPhase.attacks.filter((a) => a !== this.last || this.currentPhase.attacks.length === 1);
         const id = world.rng.pick(list);
-        if (this.fire(id, world)) this.nextSignature = this.currentPhase.cadence;
-        else this.nextSignature = 0.5;
+        if (this.fire(id, world)) {
+          this.nextSignature = this.currentPhase.cadence;
+          const repeats = Number(BOSS_ATTACKS.get(id).params.repeats ?? 1);
+          if (repeats > 1) this.again = { attack: id, left: repeats - 1 };
+        } else this.nextSignature = 0.5;
       }
     }
     super.update(dt, world);
@@ -101,22 +112,33 @@ export class BossBrain extends MonsterBrain {
     this.nextSignature = Math.min(this.nextSignature, 2);
   }
 
-  /** Telegraph, play and stage one boss attack. */
+  /**
+   * Telegraph, play and stage one boss attack. It shows only what it can start (mid-attack it can't:
+   * a decal then would warn of nothing), and it always shows it: with its own sign, else that of the
+   * skill it borrows. `free` (a phase begins): what the world does of it comes either way.
+   */
   fire(id: string, _world: BrainWorld, free = false): boolean {
     const a = BOSS_ATTACKS.get(id);
     const t = this.target;
     const skill = attackSkill(a);
-    if (t) this.body.face(t.position);
-    const cast = MONSTER_SKILLS.has(skill) ? MONSTER_SKILLS.get(skill).castTime : 1;
-    if (a.telegraph && this.body.telegraph) {
-      const from = this.body.actor.position.clone();
-      const to = a.telegraph.at === 'target' && t ? t.position.clone() : t ? t.position.clone() : from;
-      this.body.telegraph({ ...a.telegraph, size: a.telegraph.size * Math.sqrt(this.scale) * 0.6 }, from, a.telegraph.shape === 'circle' && a.telegraph.at === 'self' ? from : to, cast);
+    const borrowed = MONSTER_SKILLS.has(skill) ? MONSTER_SKILLS.get(skill) : null;
+    const cast = borrowed?.castTime ?? 1;
+    const ready = !this.body.busy();
+    if (!ready && !free) return false;
+    const sign = a.telegraph ?? borrowed?.telegraph;
+    const size = (sign?.size ?? 0) * Math.sqrt(this.scale) * 0.6;
+    if (ready) {
+      if (t) this.body.face(t.position);
+      if (sign && this.body.telegraph) {
+        const from = this.body.actor.position.clone();
+        this.body.telegraph({ ...sign, size }, from, sign.shape === 'circle' && sign.at === 'self' ? from : (t?.position.clone() ?? from), cast);
+      }
+      if (!this.body.useSkill(skill, t, true) && !free) return false;
     }
-    const started = this.body.useSkill(skill, t);
-    if (!started && !free) return false;
     this.body.setGlow?.(1);
-    this.body.emit?.({ type: 'hazard', id: a.pattern, at: (t ?? this.body.actor).position.clone(), data: { attack: a.id, delay: cast, ...a.params } });
+    // the pattern is told what was shown, so what comes stays inside it
+    const shown: Record<string, number> = sign ? { size, width: sign.width ?? 0 } : {};
+    this.body.emit?.({ type: 'hazard', id: a.pattern, at: (t ?? this.body.actor).position.clone(), data: { attack: a.id, delay: cast, ...a.params, ...shown } });
     this.last = id;
     this.log.push({ time: this.combatTime, attack: id, phase: this.phase });
     return true;

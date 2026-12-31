@@ -90,12 +90,13 @@ export interface Hit {
   readonly accuracy?: number;
   /** Resistance penetration per type (0..1), subtracted from the target's resistance. */
   readonly penetration?: Partial<Record<DamageType, number>>;
-  /** Multipliers for the ailments this hit applies (1 = base). */
+  /** What its damage over time is sized from, where that isn't `damage`: without its crit and what only hits gain. */
+  readonly lingering?: Partial<Record<DamageType, number>>;
+  /** Multipliers for the ailments this hit applies (1 = base; 0: it applies none). */
   readonly ailmentEffect?: number;
   /** Per-ailment multipliers on top (`bleed.damage`, `chill.effect`...; 1 = base). */
   readonly ailmentEffects?: Partial<Record<AilmentType, number>>;
-  readonly ailmentDuration?: number;
-  /** Per-ailment duration multipliers on top (`stun.duration`, `freeze.duration`...; 1 = base). */
+  /** Per-ailment duration multipliers (`ailment.duration`, `stun.duration`...; 1 = base). */
   readonly ailmentDurations?: Partial<Record<AilmentType, number>>;
   /** Culling strike: a target left below this fraction of its life dies. */
   readonly cull?: number;
@@ -287,6 +288,8 @@ export interface UniqueDef extends Entry {
   readonly mods: readonly Mod[];
   readonly flavour: string;
   readonly level: number;
+  /** A trophy: only this boss drops it (its id, `monsters/bosses/designed.ts`), the first time it falls and now and then after. */
+  readonly boss?: string;
 }
 
 // ------------------------------------------------------------------ monsters ("Spore")
@@ -494,6 +497,8 @@ export interface SaveData {
   settings: Record<string, unknown>;
   /** Mechanic ids the codex has unlocked (first seen). Optional: older saves lack it. */
   codex?: string[];
+  /** What was bought on this visit to town (its vendors' key), by uid: gone from their stock however often the save is opened. */
+  bought?: { visit: string; uids: string[] };
   /** Lifetime counters for the save slot (game shell). Optional: older saves lack it. */
   stats?: SaveStats;
   /** The best result of each trial played from the board (trials/record.ts), by its id. Optional: older saves lack it. */

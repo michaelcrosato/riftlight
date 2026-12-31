@@ -5,7 +5,8 @@
 import { REGIONS } from './data/regions';
 import { hasStatName } from '../lang/mods';
 import { modBudget, modsBudget } from './data/stats';
-import { KEYSTONE_FLAGS } from './data/keystones';
+import { KEYSTONE_FLAGS, KEYSTONES } from './data/keystones';
+import { TREE_LAYOUT } from './generate';
 import { PassiveTree } from './tree';
 import type { TreeNode } from './types';
 
@@ -17,7 +18,7 @@ export interface TreeProblem {
 }
 
 export interface ValidateOptions {
-  /** A keystone must be at least this many points from the nearest start. */
+  /** A keystone must be at least this many points from the nearest start (one of the inner ring: within the layout's). */
   minKeystoneDistance?: number;
   minNodes?: number;
   maxNodes?: number;
@@ -131,7 +132,7 @@ export function validateTree(nodes: readonly TreeNode[], options: ValidateOption
   for (const n of nodes) {
     if (n.kind !== 'keystone') continue;
     const d = dist.get(n.id) ?? -1;
-    if (d >= 0 && d < o.minKeystoneDistance) err('keystone-close', `${n.id} is only ${d} points from a start (min ${o.minKeystoneDistance})`, [n.id]);
+    if (d >= 0 && d < (KEYSTONES.has(n.id.slice(2)) && KEYSTONES.get(n.id.slice(2)).inner ? TREE_LAYOUT.innerKeystone[0]! : o.minKeystoneDistance)) err('keystone-close', `${n.id} is only ${d} points from a start (min ${o.minKeystoneDistance})`, [n.id]);
   }
 
   // Regions.

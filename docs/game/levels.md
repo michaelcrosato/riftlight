@@ -115,6 +115,9 @@ Each room gets packs by area × `SCALING.density(depth)`; each pack has a power 
 `SCALING.monsterBudget(depth)`: a rare or magic leader by chance, normals up to 4–7 members,
 and the rest as per-member `power` for the monsters system (bigger bodies, parts, elite
 mods), so deep packs get stronger rather than bigger. The boss room holds the boss plus packs.
+None stands within `QUIET` (18) metres' walk of the entrance, or in plain view that near, unless its whole room does, and from
+depth 3 a pack may bring an escort (`ESCORTS`: docs/game/monsters.md). The maps point to the boss from
+the start (`LevelHandle.bossAt`).
 The game spawns the monsters system's boss there: `designedBoss(depth)` for depths 1–12,
 `generateBoss` for rifts (`wire/levels.ts`, docs/game/monsters.md). The spec's `boss` genome is a
 placeholder (`bossGenome`): the plan takes the boss pack's archetype from it, nothing builds it.

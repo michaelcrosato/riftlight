@@ -166,6 +166,7 @@ export const SOUNDS = {
   equip: { wave: 'noise', freq: 2400, freqEnd: 900, attack: 0.001, decay: 0.07, volume: 0.16, layers: [{ wave: 'square', duty: 0.5, freq: 330, freqEnd: 220, decay: 0.06, volume: 0.08 }] },
   error: { wave: 'square', duty: 0.5, freq: 160, attack: 0.002, sustain: 0.06, decay: 0.06, volume: 0.12, arp: [0, -1], arpRate: 0.05 },
   buy: { wave: 'square', duty: 0.5, freq: 987.77, arp: [0, 7, 12], arpRate: 0.05, attack: 0.002, sustain: 0.08, decay: 0.15, volume: 0.14 },
+  flask: { wave: 'sine', freq: 240, freqEnd: 560, attack: 0.01, sustain: 0.12, decay: 0.16, volume: 0.26, layers: [{ wave: 'triangle', freq: 523.25, arp: [0, 4, 7], arpRate: 0.06, attack: 0.02, sustain: 0.18, decay: 0.3, volume: 0.12 }] },
   levelUp: { wave: 'square', duty: 0.25, freq: 523.25, arp: [0, 4, 7, 12, 16, 19, 24], arpRate: 0.07, attack: 0.004, sustain: 0.5, decay: 0.4, volume: 0.2, layers: [{ wave: 'triangle', freq: 261.63, sustain: 0.5, decay: 0.4, volume: 0.2 }] },
   // game
   swing: { wave: 'noise', freq: 900, freqEnd: 3800, attack: 0.02, decay: 0.08, volume: 0.13 },
