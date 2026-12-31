@@ -2,7 +2,7 @@
  * Trials (docs/game/trials.md): short stretches of the game with a goal, a hero made for it and the
  * clock running. One table (`table.ts`) is played in two places: from the Trials board in Emberfall,
  * where the player's best results are kept, and by 52in1, which opens straight into one (its
- * moments, short, medium and long challenges: docs/game/session.md, *Challenges*).
+ * moments, short, medium and long challenges: docs/engine/hub.md *Challenges*).
  */
 import type { Mod } from '../core/mods';
 import type { DifficultyTuning } from '../core/types';

@@ -241,7 +241,7 @@ export {
 } from './hub/settings';
 export { DualSense, type DualSenseSent } from './hub/dualsense';
 export { Microphone } from './hub/microphone';
-export { PLAY_EVENT, playBegan } from './hub/play';
+export { PLAY_EVENT, playBegan, playHasBegun } from './hub/play';
 export { lerpAngle, RemoteClock, type RemoteClockOptions, RemoteTrack, type RemoteTrackOptions } from './hub/track';
 export { DEFAULT_TOUCH_BUTTONS, TouchControls, TouchFollow, type TouchButton, type TouchButtonState, type TouchControlsOptions, type TouchCorner, type TouchStick } from './TouchControls';
 export { PALETTE, type PaletteColor } from './palette';

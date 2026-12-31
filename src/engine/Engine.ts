@@ -315,7 +315,7 @@ export interface EngineOptions {
   touchBar?: boolean;
   background?: number;
   /**
-   * The player's 52in1 settings (`engine.hubSettings`, docs/engine/hub.md *The player's settings*):
+   * The player's 52in1 settings (`engine.hubSettings`, docs/engine/hub-settings.md *The player's settings*):
    * default the page's `window.AIHubSettings` (none outside 52in1, none headless). Tests pass a fake.
    */
   hubSettings?: HubSettingsSource | null;

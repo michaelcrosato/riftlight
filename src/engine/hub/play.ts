@@ -12,9 +12,12 @@ export const PLAY_EVENT = '52in1:playing';
 /** The engines whose play began: the hub takes the first signal alone. */
 const began = new WeakSet<object>();
 
-/** The player has control now. Sent once for an engine, and never in a replay (nobody plays it). */
-export function playBegan(engine: { readonly input: { readonly playing: boolean } }): void {
-  if (began.has(engine) || engine.input.playing || typeof window === 'undefined') return;
+/** The player has control now. Sent once for an engine, and never in a replay (nobody plays it). `page` hears it: the window, in a browser. */
+export function playBegan(engine: { readonly input: { readonly playing: boolean } }, page: EventTarget | null = typeof window === 'undefined' ? null : window): void {
+  if (began.has(engine) || engine.input.playing) return;
   began.add(engine);
-  window.dispatchEvent(new Event(PLAY_EVENT));
+  page?.dispatchEvent(new Event(PLAY_EVENT));
 }
+
+/** Whether `engine`'s play has begun. */
+export const playHasBegun = (engine: object): boolean => began.has(engine);

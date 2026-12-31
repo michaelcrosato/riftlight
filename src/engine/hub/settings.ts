@@ -7,7 +7,7 @@
  * The engine applies the volumes itself (`AudioManager.setHubVolumes`: music × `music`, every other
  * sound × `effects`, never a master volume of the hub's, nothing stored) and hands a game the rest
  * as `engine.hubSettings` (the microphone's gate, the vibration) and `ctx.dualsense` (the
- * controller's extras, src/engine/hub/dualsense.ts). docs/engine/hub.md *The player's settings*.
+ * controller's extras, src/engine/hub/dualsense.ts). docs/engine/hub-settings.md *The player's settings*.
  *
  * Never read `dualsense.gyro`, `accel` or `touches` here. They are input, and input reaches a game
  * through `ctx.input` (recorded): `hubPadInput` hands them to `input.dualsense`, which reads them only

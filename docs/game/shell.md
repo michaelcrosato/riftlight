@@ -167,29 +167,9 @@ over a full-width button, and the loot window breaks its summary between parts, 
 and stacked buttons: every tap target is at least 14 art pixels (42 CSS pixels at 3×). A panel's
 close box takes presses around it too; the passive tree has one in its top bar.
 
-## Saves (`game/save.ts`)
+## Saves and settings
 
-`localStorage` `riftlight:slot:<0..2>` holds `{ format: 'riftlight-save', version, slot,
-savedAt, data: SaveData }`; `riftlight:meta` remembers the last slot (Continue). Every access is
-in try/catch; blocked storage (or `?save=memory`) keeps saves in memory for the session.
-`migrate()` upgrades older shapes step by step (v0 = pre-release saves) and fills missing fields;
-a save from a newer build is refused, not mangled. Export / import is the same envelope as a
-JSON file (Load / Import menu with the keyboard and mouse outside 52in1, `slotFiles`; or
-`__RIFTLIGHT__.exportSave()`). Autosave on town entry and
-level clear. `SaveData` gained optional `codex` and `stats` (runs, clears, deaths, kills,
-playtime, best time per depth); `positions` (grid cells of the bag and the stash) and the skill
-sockets survive a load. Device settings (look, the look studio's custom look, quality, zoom,
-damage numbers, loot filter, shake) live in `riftlight:settings`; volumes in the engine's audio
-store (`pixel-engine:audio:riftlight`: every key has the game's name in it, as 52in1's shared
-storage asks), and the engine's own settings (the controller's button prompts and vibration, motion aim
-and its sensitivity while 52in1 lets games read a DualSense's motion, the voice in 52in1: Settings → Controller, so the
-Settings list fits a 1920×1080 screen with them; pixel art, pixel size, frame rate, debug info:
-Settings → Engine) in
-`pixel-engine:settings:riftlight`. Prompts follow the input used last (`engine.controls.device`: a
-touch names the keys while no touch controls show) by themselves, the HUD's glyphs as the lines'
-`{key:action}`: there is no setting for which device they show. The menus never read storage: they read `Riftlight.saves` (`SavesView`),
-read from storage once at setup (and recorded: docs/game/actors.md *The hero's controls*) and kept by the game's own
-saves, deletes and imports, so a replay shows the slots the recorded run saw.
+Three slots, written as play goes on, and the device's settings: docs/game/saves.md.
 
 ## Agent API: `window.__RIFTLIGHT__`
 
@@ -244,9 +224,9 @@ rl.newRun({ seed: 1 }); await rl.enterDepth(1); rl.bot.start(); rl.bot.advance(1
 engine.input.send({ rl: 'tree', action: { kind: 'activate', id } }); engine.step(2); // as the tree's view sends it
 ```
 
-`headlessMoment(moment, { seed?, store? })` is a 52in1 moment's one copy against the hub in memory
-(engine `LocalHub`), loaded and ready; `playMoment(r, 'decent' | 'idle')` starts it and plays it
-until the hub has the result (docs/game/session.md, *Moments*).
+`headlessTrial(trial, { seed?, store? })` is a trial's one copy against the hub in memory (engine
+`LocalHub`), loaded and ready; `playTrial(r, 'decent' | 'idle')` starts it and plays it until the hub
+has the result (docs/game/trials.md).
 
 Without a page the passive tree opens with no view and applies the actions it is sent
 (`ui/tree/actions.ts`, shared with `TreeView`); the item windows keep their state and layout and

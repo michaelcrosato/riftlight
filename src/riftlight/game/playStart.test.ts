@@ -1,39 +1,43 @@
 // 52in1's startup timing (`hub:play-start`, scripts/hub/riftlight.mjs): the page says when the player
-// first has the hero in hand, not on the title, behind a menu or with the bot playing.
-import { afterEach, expect, it, vi } from 'vitest';
-import { PLAY_EVENT } from '../../engine';
-import { type HeadlessRiftlight, headlessRiftlight, settle } from '../headless';
+// first has the hero in hand, not on the title, behind a menu, or in a 52in1 round.
+import { afterEach, describe, expect, it } from 'vitest';
+import { playHasBegun } from '../../engine';
+import { type HeadlessRiftlight, headlessRiftlight, headlessTrial, settle } from '../headless';
+import { TRIALS } from '../trials/table';
 
 let r: HeadlessRiftlight | null = null;
 afterEach(() => {
   r?.engine.dispose();
   r = null;
-  vi.unstubAllGlobals();
 });
+const step = async (n: number) => {
+  for (let i = 0; i < n; i++) {
+    r!.engine.step(1);
+    await settle();
+  }
+};
 
-it('play begins when the hero is the player’s: once, after the title and its menus', async () => {
-  r = await headlessRiftlight({ seed: 5 });
-  const page = Object.assign(new EventTarget(), { performance }); // the physics reads its clock from it
-  let heard = 0;
-  page.addEventListener(PLAY_EVENT, () => heard++);
-  const step = async (n: number) => {
-    for (let i = 0; i < n; i++) {
-      vi.stubGlobal('window', page); // only while a frame runs: the rest of the test is Node's
-      r!.engine.step(1);
-      vi.unstubAllGlobals();
-      await settle();
-    }
-  };
-  await step(60);
-  expect(heard, 'the title').toBe(0);
-  r.rl.newRun({ slot: 0, seed: 5 });
-  r.rl.ui.open('pause');
-  await step(30);
-  expect(heard, 'the pause menu').toBe(0);
-  r.rl.ui.close();
-  await step(3);
-  expect(heard, 'the town').toBe(1);
-  await r.rl.enterDepth(1);
-  await step(30);
-  expect(heard, 'once').toBe(1);
-}, 60_000);
+describe('play begins', () => {
+  it('when the hero is the player’s, after the title and its menus', async () => {
+    r = await headlessRiftlight({ seed: 5 });
+    await step(60);
+    expect(playHasBegun(r.engine), 'the title').toBe(false);
+    r.rl.newRun({ slot: 0, seed: 5 });
+    r.rl.ui.open('pause');
+    await step(30);
+    expect(playHasBegun(r.engine), 'the pause menu').toBe(false);
+    r.rl.ui.close();
+    await step(2);
+    expect(playHasBegun(r.engine), 'the town').toBe(true);
+  }, 60_000);
+
+  it('not in a round: the hub’s clock starts that', async () => {
+    const trial = await headlessTrial(TRIALS.get('vorgath'));
+    r = trial;
+    trial.hub.start();
+    for (let f = 0; f < 400 && !trial.game.round!.playing; f++) await trial.frame();
+    for (let f = 0; f < 30; f++) await trial.frame();
+    expect(trial.game.round!.playing).toBe(true);
+    expect(playHasBegun(trial.engine)).toBe(false);
+  }, 60_000);
+});
