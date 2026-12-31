@@ -47,7 +47,7 @@ this file is how the work is done.
 | The game as one HTML file (CI publishes `main`'s); the 52in1 package (docs/game/hub.md) | `npm run build:single`; `npm run hub -- --model <name> --effort <level>` |
 | Look at a page of the build: PNG + `report.json` (`engine.state()`, errors) | `npm run build && npm run look -- "?game=riftlight" [--keys KeyD*60]` |
 | Replay a recording in Node, no browser | `npm run replay -- <recording.json> [--expect <fingerprint>]` |
-| Other CLIs; `-- help` prints each one's manual | `npm run inspect`, `balance`, `loot`, `tree`, `level`, `combat`, `monster`, `gate-b` |
+| Other CLIs; `-- help` prints each one's manual | `npm run inspect`, `balance`, `loot`, `tree`, `level`, `combat`, `monster`, `trial`, `gate-b` |
 
 `scripts/check.sh` auto-detects the stack (Node, Python, Go, Rust) and runs
 whatever exists. When you add a stack, wire its lint/test/build into the

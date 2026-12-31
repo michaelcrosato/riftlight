@@ -8,7 +8,7 @@ LMB / J / pad Cross is the 3-hit combo (hold to keep swinging), RMB or 1 Q · 2 
 Square Triangle L1 R1 are the skill bar, Space / pad Circle is the dodge roll, F / pad R2 interacts.
 Pad buttons are `Pad*` codes, not keys, so menus tell Cross = confirm from Space = dodge.
 
-**A shout uses War Cry** (52in1's microphone: `RIFTLIGHT_OPTIONS.settings.voice`, docs/engine/hub.md
+**A shout uses War Cry** (52in1's microphone: `RIFTLIGHT_OPTIONS.settings.voice`, docs/engine/hub-settings.md
 *Shouts*): while War Cry (`SHOUT_SKILL`) is on the bar in town or a level, the shell listens
 (`input.voice`), so the engine opens the microphone while the player allows it, its Voice setting is
 on and it isn't muted; a shout presses `VoiceShout` (`KEYS.shout`, recorded), and `readIntent` asks

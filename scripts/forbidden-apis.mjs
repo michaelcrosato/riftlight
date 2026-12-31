@@ -30,7 +30,7 @@ const RULES = [
     allow: /^\/\/ real time: \S/,
     tools: true,
   },
-  // The player's 52in1 settings (docs/engine/hub.md *The player's settings*): every sound plays on
+  // The player's 52in1 settings (docs/engine/hub-settings.md *The player's settings*): every sound plays on
   // ctx.audio's buses, which follow the player's music and effects volumes, and the hub holds the
   // controller and the microphone.
   {

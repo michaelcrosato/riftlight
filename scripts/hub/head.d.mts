@@ -12,7 +12,7 @@ export function hubHead(o: {
   icon: string;
   tags: Record<string, string | undefined>;
   session: Record<string, string> | null;
-  moments?: readonly string[];
+  challenges?: Readonly<Record<string, readonly string[]>>;
   lines: unknown;
   translations?: unknown;
   client?: boolean;

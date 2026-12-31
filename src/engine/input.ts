@@ -166,7 +166,7 @@ export const VOICE_KEYS = { shout: 'VoiceShout' } as const;
  * shout over it presses; the first `learnS` seconds of each stream learn it (their average; nothing
  * presses then). While a sound plays from the controller's speaker, and for `echoS` seconds after,
  * nothing heard makes a shout or moves the floor (`VoiceInput.echo`). Tuned on simulated rooms and a
- * test tone, not yet on a DualSense (docs/engine/hub.md *Shouts*).
+ * test tone, not yet on a DualSense (docs/engine/hub-settings.md *Shouts*).
  */
 export const SHOUT = {
   loud: 0.2,

@@ -36,12 +36,13 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   touchAimAssist: true,
 };
 
-const KEY = 'riftlight:settings';
+/** Where the settings are kept: the device's, so 52in1 never takes them to another (`PROGRESS_KEYS`, save.ts). */
+export const SETTINGS_KEY = 'riftlight:settings';
 
 export function loadSettings(): Settings {
   const out: Settings = { ...DEFAULT_SETTINGS };
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Settings> | null;
+    const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Partial<Settings> | null;
     if (raw && typeof raw === 'object') {
       if (typeof raw.damageNumbers === 'boolean') out.damageNumbers = raw.damageNumbers;
       if (typeof raw.lootFilter === 'number') out.lootFilter = Math.max(0, Math.min(2, Math.round(raw.lootFilter)));
@@ -65,7 +66,7 @@ export function loadSettings(): Settings {
 
 export function storeSettings(s: Settings): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(s));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
   } catch {
     /* storage blocked: settings last for the session */
   }

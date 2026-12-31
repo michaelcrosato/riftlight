@@ -402,10 +402,10 @@ describe('docs/GUIDE-CONTROLS.md', () => {
         step(1);
       }
       expect([a!.game.got, a!.game.over]).toEqual([moments['gem-hunt']!.gems, 'cleared']);
-      expect(hub.results.get(0)).toEqual({ won: true, time: 2500 });
+      expect(hub.results.get(0)).toEqual({ won: true, time: 2500, score: 6, target: 6, label: 'gems' });
       hub.advance(moments['gem-hunt']!.seconds * 1000 - 2500 + 10); // time-up: the other copy fails it
       step(2);
-      expect([b!.game.over, hub.results.get(1)?.won]).toEqual(['failed', false]);
+      expect([b!.game.over, hub.results.get(1)]).toEqual(['failed', expect.objectContaining({ won: false, score: 0, target: 6, label: 'gems' })]);
       hub.advance(3000);
       expect([hub.endReason, hub.standings(), hub.problems]).toEqual(['finished', [[0], [1]], []]);
       step(90);
@@ -634,7 +634,8 @@ describe('docs/GUIDE-CONTROLS.md', () => {
     expect(one('hub:controls').split(';').filter((c) => !opensWithKeys(c.trim()))).toEqual([]);
     expect([one('hub:tags').split(', ').filter((t) => t === 'gamepad' || t === 'touch'), /\bgamepad\b/.test(one('hub:controls'))]).toEqual([['gamepad', 'touch'], true]);
     expect(readMultiplayer(one('hub:multiplayer')).modes.map((m) => m.where)).toEqual(['parallel', 'moments']);
-    const { moments } = readMoments(all('hub:moment'));
+    const { moments, problems: odd } = readMoments(all('hub:moment'));
+    expect([moments.length >= 5, odd ?? []]).toEqual([true, []]);
     const { MOMENTS } = await load('gem-rush');
     expect(Object.fromEntries(moments.map((m) => [m.id, m.seconds]))).toEqual(Object.fromEntries(Object.entries(MOMENTS as Record<string, { seconds: number }>).map(([id, m]) => [id, m.seconds])));
     // what the game joins with, read from its page's tags as the page does

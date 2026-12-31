@@ -72,6 +72,8 @@ export interface MenuHost {
   photoMode?(): void;
   /** The look studio (filters per layer): optional, so other hosts can leave it out. */
   lookStudio?(): void;
+  /** Open the Trials board (trials/board.ts): optional, so other hosts can leave it out. */
+  trials?(): void;
   /** Open Engine World (the engine's tech demo), at one of its rooms: optional, so other hosts can leave it out. */
   engineWorld?(room?: string): unknown;
   /**
@@ -422,7 +424,32 @@ export function slotFiles(h: MenuHost): boolean {
   return h.engine?.controls.device === 'keyboard' && !h.engine.hubSettings.present;
 }
 
+/** Ask before a save is lost (52in1 has no browser dialogs, and a tap is easily wrong): what goes, then keep it (first) or not. */
+function askMenu(h: MenuHost, o: { title: string; loses: string; yes: string; act: () => void }): Menu {
+  return new Menu(
+    [
+      { kind: 'label', id: 'loses', label: o.loses, color: 'orange' },
+      { kind: 'gap', id: 'g' },
+      { kind: 'button', id: 'no', label: t('menu.ask.keep'), onClick: () => h.closeMenu('ask'), accent: 'teal' },
+      { kind: 'button', id: 'yes', label: o.yes, onClick: () => (h.closeMenu('ask'), o.act()), accent: 'plum' },
+    ],
+    { id: 'ask', title: o.title, width: 220, onSound: sound(h) },
+  );
+}
+
 export function slotsMenu(h: MenuHost, mode: 'new' | 'load'): Menu {
+  /** What slot `i` holds, in words, or null when it is empty. */
+  const holds = (i: number): string | null => {
+    const s = h.saves.slots[i]!;
+    return s.empty ? null : s.error ? t('menu.slots.unreadable', { slot: i + 1 }) : t('menu.slots.saved', { slot: i + 1, level: s.level, depth: s.deepest });
+  };
+  /** Do it, asking first when slot `i` holds something it would replace. */
+  const ask = (i: number, title: string, yes: string, act: () => void): void => {
+    const loses = holds(i);
+    if (loses === null) act();
+    // (another tab may play on in the slot while the question stands: then it is asked again, about what is there now)
+    else h.openMenu(askMenu(h, { title, loses: t('menu.ask.loses', { save: loses }), yes, act: () => (holds(i) === loses ? act() : ask(i, title, yes, act)) }));
+  };
   return new Menu(
     () => {
       const w: Widget[] = [];
@@ -433,18 +460,21 @@ export function slotsMenu(h: MenuHost, mode: 'new' | 'load'): Menu {
           kind: 'button',
           id: `slot${s.slot}`,
           label,
-          onClick: () => h.play({ kind: mode === 'new' || s.empty ? 'new' : 'load', slot: s.slot }),
+          onClick: () =>
+            mode === 'load' && !s.empty && !s.error
+              ? h.play({ kind: 'load', slot: s.slot })
+              : ask(s.slot, t('menu.ask.new'), t('menu.ask.new.yes'), () => h.play({ kind: 'new', slot: s.slot })),
           accent: mode === 'new' && !s.empty ? 'plum' : 'teal',
-          hint: s.empty ? t('menu.slots.hint.start') : mode === 'new' ? t('menu.slots.hint.overwrite') : t('menu.slots.hint.load', { slot }),
+          hint: s.empty ? t('menu.slots.hint.start') : mode === 'new' || s.error ? t('menu.slots.hint.overwrite') : t('menu.slots.hint.load', { slot }),
         });
       }
       w.push({ kind: 'gap', id: 'g' });
       w.push({ kind: 'choice', id: 'target', label: t('menu.slots.target'), options: [1, 2, 3].map((n) => num(n)), get: () => h.slot, set: (i) => (h.slot = i), hint: t('menu.slots.target.hint') });
       if (slotFiles(h)) {
         w.push({ kind: 'button', id: 'export', label: t('menu.slots.export'), onClick: () => h.exportSlot(h.slot) });
-        w.push({ kind: 'button', id: 'import', label: t('menu.slots.import'), onClick: () => h.importSlot(h.slot) });
+        w.push({ kind: 'button', id: 'import', label: t('menu.slots.import'), onClick: () => ask(h.slot, t('menu.slots.import'), t('menu.ask.import.yes'), () => h.importSlot(h.slot)) });
       }
-      w.push({ kind: 'button', id: 'delete', label: t('menu.slots.delete'), onClick: () => h.deleteSlot(h.slot), accent: 'plum' });
+      w.push({ kind: 'button', id: 'delete', label: t('menu.slots.delete'), onClick: () => holds(h.slot) !== null && ask(h.slot, t('menu.slots.delete'), t('menu.ask.delete.yes'), () => h.deleteSlot(h.slot)), accent: 'plum' });
       if (h.saves.volatile) w.push({ kind: 'label', id: 'vol', label: t('menu.slots.volatile'), color: 'orange' });
       // what the browser said (its own words: not a line), in a line
       if (h.saves.lastError) w.push({ kind: 'label', id: 'err', label: t('menu.slots.error', { error: h.saves.lastError }), color: 'red' });
@@ -491,6 +521,7 @@ export function riftMenu(h: MenuHost): Menu {
       const done = list.filter((d) => !d.next).reverse().slice(0, 7);
       const w: Widget[] = [];
       if (next) w.push({ kind: 'button', id: `depth${next.depth}`, label: next.title, onClick: () => h.enterDepth(next.depth), accent: 'teal', hint: t('menu.rift.next.hint') });
+      if (h.trials) w.push({ kind: 'button', id: 'trials', label: t('menu.rift.trials'), onClick: () => h.trials!(), hint: t('menu.rift.trials.hint') });
       if (done.length) w.push({ kind: 'label', id: 'cleared', label: t('menu.rift.cleared'), color: 'slate' });
       for (const d of done) w.push({ kind: 'button', id: `depth${d.depth}`, label: d.best ? t('menu.rift.best', { level: d.title, time: formatTime(d.best) }) : d.title, onClick: () => h.enterDepth(d.depth), hint: t('menu.rift.done.hint') });
       return w;
