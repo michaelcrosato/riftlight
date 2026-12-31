@@ -131,20 +131,22 @@ describe('save', () => {
     const sums = store.summaries();
     expect(sums.map((s) => s.empty)).toEqual([true, false, true]);
     expect(sums[1]).toMatchObject({ level: 1, deepest: 3, gold: 77 });
-    // Continue: the slot saved last, then the one before it, then nothing
-    store.save(2, save, 4e12); // later than the first
-    store.save(0, save, 1); // long before it
+    // Continue: the slot saved last, whatever the clock says, then the one before it, then nothing
+    store.save(2, save, 4e12); // the clock was far ahead
+    expect(store.view().last).toBe(2);
+    expect(freeSlot(store.summaries()), 'a run nobody chose a slot for starts in an empty one').toBe(0);
+    store.save(0, save, 1); // and is set right again
     const view = store.view();
-    expect(view.last).toBe(2);
-    viewSaved(view, 0, save);
+    expect(view.last).toBe(0);
+    expect(new SaveStore(store['storage' as never]).view().last, 'as the next page reads it').toBe(0);
+    viewSaved(view, 1, save);
+    expect(view.last).toBe(1);
+    viewRemoved(view, 1);
     expect(view.last).toBe(0);
     viewRemoved(view, 0);
-    expect(view.last).toBe(2);
     viewRemoved(view, 2);
-    viewRemoved(view, 1);
     expect(view.last).toBe(null);
-    // a run nobody chose a slot for starts in an empty one
-    expect(freeSlot(store.summaries())).toBe(0);
+    expect(freeSlot(store.summaries()), 'none when every one holds something: nobody asked').toBeNull();
     store.remove(1);
     expect(freeSlot(store.summaries())).toBe(1);
   });
@@ -177,8 +179,8 @@ describe('save', () => {
     const store = new SaveStore(mem);
     mem.fail = true;
     expect(store.save(0, newSave(1))).toBe(false);
-    expect(store.load(0)?.seed).toBe(1);
     expect(store.lastError).toMatch(/quota|blocked/);
+    expect(store.load(0)?.seed).toBe(1);
   });
 });
 

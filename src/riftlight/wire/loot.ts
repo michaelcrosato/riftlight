@@ -446,7 +446,7 @@ export class RealLoot implements LootPort {
     if (state.equipment !== this.lastEquipment) {
       this.lastEquipment = state.equipment;
       host.changed('gear');
-    }
+    } else if (spent === 0) host.changed('items'); // moved, stashed, crafted
   }
 
   /** This visit's vendor stock: one per trip to town (`stats.runs`), both tabs. */

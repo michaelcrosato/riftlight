@@ -336,10 +336,12 @@ export interface JoinOptions {
 }
 
 /**
- * One packet, which may be lost: its number (`n`), the steps it carries again or for the first time
- * (`s`: the first one's number, then each), and a stream's newest state (`d`; `k` which stream, 0 left out).
+ * One packet, which may be lost: the page it comes from (`p`), its number there (`n`), the steps it
+ * carries again or for the first time (`s`: the first one's number, then each), and a stream's newest
+ * state (`d`; `k` which stream, 0 left out).
  */
 interface Packet {
+  readonly p: string;
   readonly n: number;
   readonly s?: readonly [number, ...unknown[]];
   readonly k?: number;
@@ -360,10 +362,13 @@ interface Stream {
   readonly k: number;
 }
 
-/** What has come from another copy: its last step, and its last packet in each stream. */
+/** What has come from another copy's page: its last step, and its last packet in each stream. */
 interface Heard {
+  readonly page: string;
   step: number;
   readonly state: Map<number, number>;
+  /** The pages this player had before (one that reloads is taken back into the round): what still comes of them is old news. */
+  readonly past: readonly string[];
 }
 
 /** One bundled message: what the game sent since the last flush, in order. */
@@ -405,7 +410,14 @@ const SHARE = 0.9;
 const RESERVE = 4;
 
 /** Bytes a packet's own keys and numbers take, beside its steps and its state. */
-const PACKET_KEYS = 40;
+const PACKET_KEYS = 50;
+
+/**
+ * Which page a packet comes from: a player's page that reloads mid-round counts its packets from 1
+ * again, and the others must not take them for old ones. Real time, of which nothing in the game comes.
+ */
+const pageTag = (): string => ((Date.now() * 16 + (pages++ % 16)) % 36 ** 5).toString(36); // real time: names this page's packets
+let pages = 0;
 
 /** The session's phases: `card` until the hub's start, `countdown` (time() < 0), then play, `time-up`, `ended`. */
 export type HubPhase = 'card' | 'countdown' | 'time-up' | 'ended';
@@ -453,6 +465,7 @@ export class HubSession {
   /** When the next packet is due, on `clock`. */
   private nextAt = -Infinity;
   private packets = 0;
+  private readonly page = pageTag();
   private readonly streams: Stream[] = [];
   /** Steps still going out, oldest first; `stepAt` is the first one's number. */
   private steps: Step[] = [];
@@ -849,7 +862,7 @@ export class HubSession {
       const going = this.steps.slice(from, to);
       const state = first?.fill(most - bytes);
       if (going.length || state !== undefined) {
-        this.packet({ n: ++this.packets, ...(going.length ? { s: [this.stepAt + from, ...going.map((s) => s.item)] as const } : {}), ...(state !== undefined ? { ...(first!.k ? { k: first!.k } : {}), d: state } : {}) });
+        this.packet({ p: this.page, n: ++this.packets, ...(going.length ? { s: [this.stepAt + from, ...going.map((s) => s.item)] as const } : {}), ...(state !== undefined ? { ...(first!.k ? { k: first!.k } : {}), d: state } : {}) });
         for (const s of going) s.sent++;
         // done with: those sent often enough, and older ones there is no room to say again
         let done = from;
@@ -863,7 +876,7 @@ export class HubSession {
       // an extra stream leaves half the burst for what matters more, and the bytes a poor line can carry
       if (this.tokens <= RESERVE || (s.extra && (this.tokens < this.limits.burst / 2 || this.byteTokens < HUB_PACKETS.bytes))) continue;
       const state = s.fill(HUB_PACKETS.bytes - PACKET_KEYS);
-      if (state !== undefined) this.packet({ n: ++this.packets, k: s.k, d: state });
+      if (state !== undefined) this.packet({ p: this.page, n: ++this.packets, k: s.k, d: state });
     }
   }
 
@@ -889,7 +902,9 @@ export class HubSession {
     if (Array.isArray(items)) for (const item of items) this.deliver({ type: 'message', data: item, from });
     else if (p && typeof p === 'object' && Number.isInteger(p.n)) {
       let heard = this.heard.get(from);
-      if (!heard) this.heard.set(from, (heard = { step: 0, state: new Map() }));
+      const page = String(p.p ?? '');
+      if (heard?.past.includes(page)) return; // from before that player's page reloaded
+      if (heard?.page !== page) this.heard.set(from, (heard = { page, step: 0, state: new Map(), past: heard ? [...heard.past, heard.page] : [] }));
       if (Array.isArray(p.s)) {
         const [first, ...steps] = p.s as [number, ...unknown[]];
         for (const [i, item] of steps.entries()) {

@@ -29,6 +29,17 @@ describe('CI', () => {
     expect((JSON.parse(`[${matrix}]`) as string[]).sort()).toEqual(groups.sort());
   });
 
+  it('plays every trial through: CI’s `npm test` leaves those files to the e2e suite `trials`, which is in a group', () => {
+    const files = (env: Record<string, string>) =>
+      execFileSync('npx', ['vitest', 'list', '--filesOnly', 'src/riftlight/trials'], { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '', TRIAL_PLAYS: '', ...env } })
+        .split('\n')
+        .filter((l) => /trials\/play\./.test(l)).length;
+    const all = files({});
+    expect(all).toBeGreaterThan(5);
+    expect([files({ CI: 'true' }), files({ CI: 'true', TRIAL_PLAYS: '1' })]).toEqual([0, all]);
+    expect(readFileSync(new URL('../scripts/e2e.mjs', import.meta.url), 'utf8')).toMatch(/^ {2}trials: async \(\) => \{\n.*'src\/riftlight\/trials\/play'\], \{ env: \{ TRIAL_PLAYS: '1' \}/m);
+  }, 60_000);
+
   it('keeps what the e2e suites leave: their frames, and a failed harness run’s evidence (the hub suite)', () => {
     const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
     const job = /^ {2}e2e:\n([\s\S]*?)(?=^ {2}\S)/m.exec(ci)?.[1];

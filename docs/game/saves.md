@@ -8,26 +8,34 @@ docs/game/save-states.md.
 `localStorage` `riftlight:slot:<0..2>` holds `{ format: 'riftlight-save', version, slot,
 savedAt, data: SaveData }`; Continue offers the slot saved last. `riftlight:profile` holds what the
 player keeps for good, whichever run it was made in (`Profile`: the codex, trial medals, best times, the
-showcase's records): a new run starts with it. Those are the player's progress (`PROGRESS_KEYS`, the
+showcase's records): a new run starts with it. It is read with what every slot's run holds (a run from
+before there was a profile keeps its records), and written with what is stored already (another tab's).
+Nothing of a 52in1 round or of a trial's own run goes into either. Those are the player's progress (`PROGRESS_KEYS`, the
 page's `hub:saves`: https://52in1.com/lib/hub/saves.md); everything else is the device's.
 
 - **When.** A find, gold, XP, a purchase or a codex entry (`stepForward`) is written at the end of its frame, every
-  `SAVE_EVERY` seconds at the most while a fight brings more, and as the page is hidden or goes away
-  (`saveNow`: a phone drops a page without a word). Going home, a clear, a trial and leaving save too
-  (`autosave`). `saveNow` works on a copy and changes nothing of the game: an item on the cursor is saved where
+  `SAVE_EVERY` seconds at the most while a fight brings more, as the page is hidden or goes away
+  (`saveNow`: a phone drops a page without a word), and before a level is built (no frame runs then).
+  Crafting and moving items count. Going home, a clear and leaving save too (`autosave`), and what a
+  trial earned is stored as it is decided (`trialDone`), not once its banner is read. `saveNow` works on a copy and changes nothing of the game: an item on the cursor is saved where
   it came from and stays on the cursor. Nothing is written before the player goes on or starts anew.
 - **What it costs.** What a death costs is taken as the hero falls, and saved: closing the page before the
   recap keeps nothing back.
 - **Asking first.** A new run, an import or a delete over a slot that holds something asks (`askMenu`), with
-  "Keep it" the first answer.
+  "Keep it" the first answer. Before it goes ahead the slot is read again: one another tab filled since
+  is listed as it is now (`savesMoved`), and the next click asks. A run that went on in another tab is
+never written over by the one left behind, which says so (`ELSEWHERE`).
 - **What can't be read** (broken, or a newer build's) is never offered, never mangled, and left as it is
   until the player agrees to replace it. `migrate()` upgrades older shapes step by step (v0 =
   pre-release saves) and fills missing fields.
 
 Every access is in try/catch; blocked storage (or `?save=memory`) keeps saves in memory for the
-session, and a write that fails is said, never claimed. Export / import is the same envelope as a
+session. A write that finds no room is said (once in the feed as play goes on, and in the slots menu),
+tried again with the next save or once a run is deleted, and until then this page reads what it could not store; an import that
+can't be stored is refused. Export / import is the same envelope as a
 JSON file (Load / Import menu with the keyboard and mouse outside 52in1, `slotFiles`; or
-`__RIFTLIGHT__.exportSave()`). `saves.test.ts` closes the page at every one of these moments. `SaveData` has the
+`__RIFTLIGHT__.exportSave()`). `saves.test.ts` closes the page, fills its storage and opens it twice at
+these moments. `SaveData` has the
 codex and `stats` (runs, clears, deaths, kills, playtime, best time per depth) beside the hero; `positions`
 (grid cells of the bag and the stash) and the skill sockets survive a load.
 

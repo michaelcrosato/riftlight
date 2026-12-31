@@ -28,7 +28,7 @@ export interface RemoteClockOptions {
    * unevenness and spacing need, and no more (`min` to `max`).
    */
   readonly delay?: number | 'auto';
-  /** The least and most an automatic delay is, in seconds (default 0.05 and 0.3). */
+  /** The least and most an automatic delay is, in seconds (default 0.05 and 0.2: the hub's harness allows a quarter of a second past the network's own). */
   readonly min?: number;
   readonly max?: number;
 }
@@ -55,7 +55,7 @@ export class RemoteClock {
   constructor(options: RemoteClockOptions = {}) {
     this.delay = options.delay ?? 'auto';
     this.min = options.min ?? 0.05;
-    this.max = options.max ?? 0.3;
+    this.max = options.max ?? 0.2;
   }
 
   /** A message stamped with the sender's time `senderTime` arrived at the receiver's `now`. */

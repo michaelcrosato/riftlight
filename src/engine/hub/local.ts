@@ -398,13 +398,20 @@ export class LocalHub {
       for (const problem of challengeProblems(outcome, { early })) this.problems.push(`${id}: ${problem}`);
       const time = Number.isFinite(outcome.time) ? outcome.time! : this.now - this.goAt;
       this.results.set(id, { ...outcome, won: outcome.won === true, time: Math.round(Math.min(Math.max(0, time), this.limitMs)) });
-    } else this.results.set(id, outcome);
+    } else {
+      // a run takes some time: a time of 0 would rank first, so it is none, and a score sent beside it counts instead
+      const timed = Number.isFinite(outcome.time) && outcome.time! > 0;
+      if (Number.isFinite(outcome.time) && !timed) this.problems.push(`${id}: result time must be more than 0, not ${outcome.time}`);
+      if (!timed && !Number.isFinite(outcome.score)) return;
+      const { time, ...rest } = outcome;
+      this.results.set(id, timed ? { ...rest, time: time! } : rest);
+    }
     this.settle();
   }
 
   /** A shared world's host finished the round: it ends with the host's standings. */
   finishFrom(outcome: HubFinish): void {
-    if (this.goAt === null) return void this.problems.push(`${this.host}: finish before start`);
+    if (this.goAt === null || this.now < this.goAt) return void this.problems.push(`${this.host}: finish before start`); // the countdown is before it
     this.finished ??= outcome;
     this.end('finished');
   }

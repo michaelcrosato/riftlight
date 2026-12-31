@@ -545,7 +545,7 @@ export interface PanelHost {
    * Tell the shell the save changed: 'tree' / 'gear' re-apply the Mod sources, 'skills'
    * tells the hero to rebuild its skill bar (`HeroPort.setSkills`).
    */
-  changed(what: 'tree' | 'gear' | 'stash' | 'gold' | 'skills'): void;
+  changed(what: 'tree' | 'gear' | 'items' | 'gold' | 'skills'): void;
   sound(name: 'click' | 'open' | 'close' | 'equip' | 'error' | 'buy' | 'sell'): void;
   close(): void;
   /** Controller glyphs instead of keys. */

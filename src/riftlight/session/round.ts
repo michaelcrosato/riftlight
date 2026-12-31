@@ -66,7 +66,9 @@ export interface RoundHost extends TrialHost {
   startTrial(run: TrialRun, seed: number): Promise<void>;
   /** The trial's next stage: its level built, the hero whole again and placed in it. */
   nextStage(run: TrialRun): Promise<void>;
-  /** A trial played from the board is over (`null`: given up): the board takes it from here. */
+  /** A trial played from the board is decided: what the player made of it is kept now. */
+  trialDone(run: TrialRun, result: TrialResult): void;
+  /** Back from a trial played from the board (`null`: given up before it was decided): the board takes it from here. */
   trialOver(run: TrialRun, result: TrialResult | null): void;
 }
 
@@ -277,7 +279,7 @@ export class SessionRound {
     if (run.update(this.playTime)) {
       if (run.last) return this.finishTrial(true);
       this.building = true;
-      run.stage++;
+      run.next();
       this.depth = run.on.depth;
       void this.host
         .nextStage(run)
@@ -291,8 +293,8 @@ export class SessionRound {
   /** Time is up for the trial, its own or the hub's: reached when its goal is to last or to make the most of it. */
   private trialTimeUp(run: TrialRun): void {
     if (this.outcome !== null) return;
-    if (this.phase === 'playing') run.update(this.playTime);
-    this.finishTrial(this.holdsAtTimeUp(run));
+    const there = this.phase === 'playing' && run.update(this.playTime) && run.last; // reached in this very frame
+    this.finishTrial(there || this.holdsAtTimeUp(run));
   }
 
   /** Time running out reaches the trial's goal: still standing where that is it, or enough made of the time. */
@@ -305,7 +307,7 @@ export class SessionRound {
   giveUp(): void {
     if (!this.local || this.phase === 'ended') return;
     this.phase = 'ended';
-    this.host.trialOver(this.trial!, null);
+    this.host.trialOver(this.trial!, this.result);
   }
 
   /** Score for the hub's board: kills, and the boss's lost life (it weighs most). */
@@ -366,6 +368,7 @@ export class SessionRound {
     const { spec } = run;
     const most = spec.aim.is === 'gold';
     this.result = this.trialResult(run, won);
+    if (this.local) this.host.trialDone(run, this.result);
     this.reportTrial(run, this.result);
     // already open: the last result in ends the round at once, and the end stills the game (its
     // banner too), so one still opening would stay shut, its words never shown
@@ -380,7 +383,8 @@ export class SessionRound {
     const time = Math.round(Math.min(this.info!.limitMs, Math.max(0, Number.isFinite(now) ? now : this.playTime * 1000)));
     const most = spec.aim.is === 'gold';
     // time called early finds one who still holds out at the seconds they lasted; a miss is always short of the target
-    const lasted = Math.min(run.target, Math.floor(time / 100) / 10);
+    // (clocks differ by some hundredths of a second from device to device: the last quarter of one is the whole time)
+    const lasted = time / 1000 > run.target - 0.25 ? run.target : Math.floor(time / 100) / 10;
     const score = most ? run.score : won ? (spec.aim.is === 'survive' ? lasted : run.target) : Math.min(run.score, run.target - (spec.aim.is === 'survive' ? 0.1 : 1));
     return { ...(most ? {} : { won }), score: Math.max(0, score), target: run.target, seconds: time / 1000 };
   }

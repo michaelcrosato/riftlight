@@ -7,8 +7,9 @@ import type { Item } from '../core/types';
 import { BASES } from '../loot/content';
 import { rollItem } from '../loot/generate';
 import { INVENTORY_SIZE, ITEM_SIZES, STASH_SIZE, STASH_TABS } from '../loot/inventory';
+import { t } from '../lang';
 import type { RealLoot } from '../wire/loot';
-import { type KeyValueStore, parseSave, PROGRESS_KEYS, SaveStore } from './save';
+import { exportSave, type KeyValueStore, newSave, pageStorage, parseSave, PROGRESS_KEYS, SaveStore } from './save';
 
 const T = 90_000;
 let open: HeadlessRiftlight | null = null;
@@ -262,6 +263,279 @@ describe('the player’s progress', () => {
       r.rl.continueRun();
       expect(r.game.save.hero.gold).toBe(850);
       expect(r.game.save.stats!.deaths).toBe(1);
+    },
+    T,
+  );
+
+  it(
+    'crafting on the bench and moving to the stash are kept as they happen, and so is what was bought just before a level',
+    async () => {
+      const storage = new Storage();
+      const r = await page(storage);
+      r.rl.newRun({ slot: 0, seed: 9 });
+      await step(r, 3 * 60);
+      const loot = r.game.ports.loot as RealLoot;
+      const item = (uid: string, base: string, more: Partial<Item> = {}) => loot.add({ uid, base, name: uid, rarity: 'normal', level: 8, affixes: [], ...more });
+      item('boots', 'rawhide-boots');
+      item('orb', 'kindling-shard', { quantity: 3 });
+      r.game.autosave('test');
+      const click = async (at: { x: number; y: number }, ctrl = false) => {
+        pointAtArt(r.engine, at.x, at.y);
+        r.engine.input.setKey('ControlLeft', ctrl);
+        for (const button of [0, 1, 0]) {
+          r.engine.input.setButtons(button);
+          await step(r, 1);
+        }
+        r.engine.input.setKey('ControlLeft', false);
+      };
+      const saved = () => parseSave(storage.items.get('riftlight:slot:0')!);
+      r.rl.ui.open('crafting');
+      await step(r, 5);
+      await click(loot.ui!.itemCenter('boots')!);
+      await click(loot.ui!.orbCenter('kindling-shard')!);
+      await step(r, 3 * 60);
+      expect(saved().hero.inventory.map((x) => `${x.uid} ${x.rarity} ${x.quantity ?? 1}`)).toEqual(expect.arrayContaining(['boots magic 1', 'orb normal 2']));
+      r.rl.ui.open('stash');
+      await step(r, 5);
+      await click(loot.ui!.itemCenter('boots')!, true);
+      await step(r, 3 * 60);
+      expect([saved().stash.map((x) => x.uid), saved().hero.inventory.some((x) => x.uid === 'boots')]).toEqual([['boots'], false]);
+      r.rl.press('Escape');
+      await step(r, 3 * 60);
+      r.rl.give({ gold: 1 });
+      await step(r, 1);
+      r.rl.give({ gold: 500 }); // at once after a save: it waits for the next
+      const going = r.rl.enterDepth(1);
+      expect(r.game.screen).toBe('loading');
+      r.game.saveNow(); // hidden while the level builds: no frame runs
+      expect(saved().hero.gold).toBe(501);
+      await going;
+    },
+    T,
+  );
+
+  it(
+    'a trial from the board: what it earned is kept as it is decided, not when its banner is read; nothing else of its run is',
+    async () => {
+      const storage = new Storage();
+      const r = await page(storage);
+      r.rl.newRun({ slot: 0, seed: 42 });
+      await step(r, 30);
+      const disk = () => ({ run: parseSave(storage.items.get('riftlight:slot:0')!), profile: new SaveStore(storage).profile() });
+      const before = disk();
+      r.game.chooseTrial('vorgath');
+      for (let f = 0; f < 900 && !r.game.round?.playing; f++) await step(r, 1);
+      r.game.round!.trial!.targets[0]!.actor.takeHit({ source: r.game.hero.actor, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
+      await step(r, 30); // its boss fell, which ends the level too: the banner shows
+      expect(r.game.round!.outcome).toBe('cleared');
+      const { run, profile } = disk();
+      expect([run.trials!.vorgath!.medal, profile.trials.vorgath!.medal]).toEqual([3, 3]);
+      expect(run.hero.gold).toBeGreaterThan(0);
+      expect(run.stats!.best, 'the trial’s level is no clear of the player’s').toEqual({});
+      expect(profile.best).toEqual({});
+      expect({ ...run, trials: 0, hero: { ...run.hero, gold: 0 }, stats: 0, codex: 0 }).toEqual({ ...before.run, trials: 0, hero: { ...before.run.hero, gold: 0 }, stats: 0, codex: 0 });
+      r.rl.press('Escape');
+      await step(r, 2);
+      r.rl.ui.click('quit'); // "Give up", when it is won already
+      await step(r, 5);
+      expect(r.game.screen).toBe('town');
+      expect([r.game.save.trials!.vorgath!.medal, r.game.save.hero.gold]).toEqual([3, run.hero.gold]);
+      r.rl.give({ gold: 1 });
+      await step(r, 3 * 60);
+      expect([r.game.depths().map((d) => d.best), disk().profile.best, disk().run.stats!.best], 'nor when the run goes on').toEqual([[undefined], {}, {}]);
+    },
+    T,
+  );
+
+  it(
+    'two tabs: what each keeps for good is kept, and a slot the other one filled is not written over unasked',
+    async () => {
+      const storage = new Storage();
+      const b = await headlessRiftlight({ seed: 6, store: new SaveStore(storage) }); // opened first: it knows three empty slots
+      try {
+        await step(b, 5);
+        const a = await page(storage);
+        a.rl.newRun({ slot: 0, seed: 5 });
+        a.rl.give({ levels: 12 });
+        a.game.unlockCodex('embers');
+        a.game.save.stats!.best['1'] = 33;
+        a.game.autosave('test');
+        b.rl.ui.click('new');
+        await step(b, 1);
+        expect(b.game.saves.slots[0]!.empty, 'as the menu lists it').toBe(true);
+        b.rl.ui.click('slot0');
+        await step(b, 2);
+        expect([b.game.screen, b.game.saves.slots[0]!.level], 'it looked again, and lists the run').toEqual(['title', 13]);
+        b.rl.ui.click('slot0');
+        await step(b, 1);
+        expect(b.rl.ui.stack()).toContain('ask');
+        b.rl.ui.click('no');
+        await step(b, 1);
+        b.rl.ui.click('slot1');
+        await step(b, 3);
+        expect(b.game.slot).toBe(1);
+        a.game.unlockCodex('gale'); // both play on, neither reading what the other stored
+        a.game.autosave('test');
+        b.game.unlockCodex('gloom');
+        await step(b, 3 * 60);
+        const kept = new SaveStore(storage).view();
+        expect([[...new SaveStore(storage).profile().codex].sort(), kept.profile.best]).toEqual([['embers', 'gale', 'gloom'], { 1: 33 }]);
+        expect(kept.slots.map((s) => s.level)).toEqual([13, 1, 0]);
+      } finally {
+        b.engine.dispose();
+      }
+    },
+    T,
+  );
+
+  it(
+    'records made before there was a profile (0.82) are kept too when a new run goes over the slot they are in',
+    async () => {
+      const storage = new Storage();
+      const old = newSave(3);
+      old.codex = ['embers', 'gale'];
+      old.stats!.best = { 1: 40, 2: 55 };
+      new SaveStore(storage).save(0, old);
+      expect([...storage.items.keys()]).toEqual(['riftlight:slot:0']);
+      let r = await page(storage);
+      r.rl.newRun({ slot: 0, seed: 9 });
+      expect([r.game.save.codex, r.game.save.stats!.best]).toEqual([['embers', 'gale'], { 1: 40, 2: 55 }]);
+      r = await page(storage);
+      r.game.deleteSlot(0);
+      await step(r, 2);
+      expect(new SaveStore(storage).view()).toMatchObject({ last: null, profile: { codex: ['embers', 'gale'], best: { 1: 40, 2: 55 } } });
+    },
+    T,
+  );
+
+  it(
+    'the same run open in two tabs: the one left behind says so and writes nothing over the one that went on',
+    async () => {
+      const storage = new Storage();
+      const a = await page(storage);
+      a.rl.newRun({ slot: 0, seed: 5 });
+      await step(a, 3 * 60);
+      const b = await headlessRiftlight({ seed: 6, store: new SaveStore(storage) });
+      try {
+        await step(b, 5);
+        b.rl.continueRun();
+        b.rl.give({ levels: 12, gold: 5000 });
+        await step(b, 3 * 60);
+        const there = storage.items.get('riftlight:slot:0');
+        expect(parseSave(there!).hero.level).toBe(13);
+        a.rl.give({ gold: 1 }); // back in the first tab, a coin
+        await step(a, 5 * 60);
+        expect(storage.items.get('riftlight:slot:0')).toBe(there);
+        expect(a.game.log.filter((l) => l.type === 'storage').map((l) => l.text), 'told once').toEqual([t('menu.slots.error.elsewhere')]);
+        a.game.saveAndQuit();
+        await step(a, 3);
+        expect(storage.items.get('riftlight:slot:0')).toBe(there);
+        expect(a.game.saves.slots[0]!.level, 'the title lists the run that is there').toBe(13);
+        a.rl.ui.click('continue');
+        await step(a, 3);
+        expect(a.game.save.hero.level).toBe(13);
+      } finally {
+        b.engine.dispose();
+      }
+    },
+    T,
+  );
+
+  it(
+    'a question about replacing a run is asked again when another tab played on in it meanwhile',
+    async () => {
+      const storage = new Storage();
+      const a = await page(storage);
+      a.rl.newRun({ slot: 0, seed: 5 });
+      a.rl.toTitle();
+      await step(a, 2);
+      a.rl.ui.click('new');
+      await step(a, 1);
+      a.rl.ui.click('slot0');
+      await step(a, 1);
+      expect(a.rl.ui.stack()).toContain('ask');
+      const other = new SaveStore(storage);
+      const run = other.load(0)!;
+      run.hero.level = 13;
+      other.save(0, run);
+      a.engine.input.send({ rl: 'slots', saves: a.game.store.view() }); // what the page's `storage` event does
+      await step(a, 2);
+      a.rl.ui.click('yes');
+      await step(a, 2);
+      expect([a.game.screen, a.rl.ui.stack().at(-1), parseSave(storage.items.get('riftlight:slot:0')!).hero.level]).toEqual(['title', 'ask', 13]);
+      a.rl.ui.click('yes'); // now it is about the run that is there
+      await step(a, 2);
+      expect([a.game.screen, parseSave(storage.items.get('riftlight:slot:0')!).hero.level]).toEqual(['town', 1]);
+    },
+    T,
+  );
+
+  it(
+    'a run deleted to make room lets in the one that found none; an import keeps what the run it goes over made for good',
+    async () => {
+      const storage = new Storage();
+      const old = newSave(3);
+      old.codex = ['embers', 'gale'];
+      new SaveStore(storage).save(1, old);
+      let r = await page(storage);
+      r.rl.newRun({ slot: 0, seed: 9 });
+      await step(r, 3 * 60);
+      storage.full = true;
+      r.rl.give({ gold: 1000, levels: 9 });
+      r.game.saveAndQuit();
+      await step(r, 3);
+      storage.full = false; // the browser has room again once something goes
+      r.game.deleteSlot(2);
+      await step(r, 3);
+      r = await page(storage);
+      expect(r.game.saves.slots.map((s) => [s.level, s.gold])).toEqual([[10, 1000], [1, 0], [0, 0]]);
+      const other = new Storage(new Map([['riftlight:slot:1', storage.items.get('riftlight:slot:1')!]])); // a 0.82 player’s: no profile
+      r = await page(other);
+      r.game.importText(1, exportSave(newSave(4), 1));
+      await step(r, 2);
+      r = await page(other);
+      expect(r.game.saves.profile.codex).toEqual(['embers', 'gale']);
+      expect(r.game.store.load(1)!.seed).toBe(4);
+    },
+    T,
+  );
+
+  it(
+    'no room: the player is told once, what they did goes on in this page, and an import that can’t be stored is refused',
+    async () => {
+      const storage = new Storage();
+      const r = await page(storage);
+      r.rl.newRun({ slot: 0, seed: 9 });
+      await step(r, 3 * 60);
+      storage.full = true;
+      r.rl.give({ gold: 1000 });
+      for (let i = 0; i < 4; i++) {
+        r.rl.give({ gold: 1 });
+        await step(r, 2 * 60);
+      }
+      const told = () => r.game.log.filter((l) => l.type === 'storage').length;
+      expect(told(), 'once, though every save failed').toBe(1);
+      r.rl.ui.open('pause');
+      r.rl.ui.click('quit');
+      await step(r, 3);
+      expect(r.game.saves.lastError).toMatch(/Quota/);
+      r.rl.ui.click('continue');
+      await step(r, 3);
+      expect([r.game.screen, r.game.save.hero.gold], 'as the slot list said').toEqual(['town', 1004]);
+      const data = newSave(3);
+      data.hero.level = 40;
+      expect(() => r.game.store.importSlot(1, exportSave(data, 1))).toThrow(/Quota/);
+      expect(r.game.store.load(1)).toBeNull();
+      storage.full = false;
+      r.rl.give({ gold: 1 });
+      await step(r, 3 * 60);
+      expect(parseSave(storage.items.get('riftlight:slot:0')!).hero.gold, 'and stored once there is room').toBe(1005);
+      // a page opened while it is full, and where there is none to use
+      storage.full = true;
+      const opened = (search: string, get = () => storage as KeyValueStore) => new SaveStore(pageStorage({ location: { search }, get localStorage() { return get(); } })).view();
+      expect(opened('?game=riftlight'), 'the runs there are the player’s all the same').toMatchObject({ last: 0, volatile: false });
+      expect(opened('?save=memory')).toMatchObject({ last: null, volatile: true });
+      expect(opened('', () => { throw new Error('SecurityError'); })).toMatchObject({ last: null, volatile: true });
     },
     T,
   );

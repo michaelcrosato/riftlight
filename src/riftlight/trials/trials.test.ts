@@ -155,6 +155,43 @@ describe('in a 52in1 round', () => {
   );
 
   it(
+    'on the stroke of time: a boss that falls in that very frame counts, one whose next arena still builds counts once, and holding out is the whole time by a clock a little slow',
+    async () => {
+      const playing = async (id: string) => {
+        open?.engine.dispose();
+        const r = await load(TRIALS.get(id));
+        r.hub.start();
+        for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
+        for (let f = 0; f < 60; f++) await r.frame();
+        return r;
+      };
+      const fell = (r: HeadlessRiftlight) => void r.game.round!.trial!.targets[0]!.actor.takeHit({ source: r.game.hero.actor, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
+      let r = await playing('vorgath');
+      fell(r);
+      r.hub.timeUp();
+      await r.frame();
+      await r.frame();
+      expect(r.hub.results.get(0)).toMatchObject({ won: true, score: 100, target: 100 });
+      r = await playing('boss-rush');
+      fell(r);
+      r.engine.step(1); // the frame that sees it: the second arena starts to build
+      expect([r.game.screen, r.game.round!.trial!.stage]).toEqual(['loading', 1]);
+      r.hub.timeUp();
+      r.engine.step(1);
+      for (let f = 0; f < 5; f++) await r.frame();
+      expect(r.hub.results.get(0)).toMatchObject({ won: false, score: 1, target: 5 });
+      r = await playing('hollow-star');
+      const client = r.hub.client(0);
+      const time = client.time.bind(client);
+      client.time = () => time() - 20; // the hub's clock here, give or take what devices differ by
+      for (let f = 0; f < 20 * 60 && !r.hub.results.has(0); f++) await r.frame(() => void ((r.game.hero.actor as unknown as { iframes: number }).iframes = 1));
+      expect(r.hub.results.get(0)).toMatchObject({ won: true, score: 12, target: 12 });
+      expect(r.hub.problems).toEqual([]);
+    },
+    T,
+  );
+
+  it(
     'a page that draws no frame when time is called (a hidden tab) still says how it went, and nothing of the game changes',
     async () => {
       for (const id of ['bog-bombers', 'hollow-star'] as const) {
@@ -313,6 +350,34 @@ describe('from the board in town', () => {
       expect(r.game.save.trials!['crypt-hall']).toMatchObject({ medal: 0 });
       expect(r.game.save.stats!.deaths).toBe(0);
       expect(r.game.save.hero.gold).toBe(0);
+    },
+    T,
+  );
+
+  it(
+    'a save-state restored while one is on: the run it holds, the trial gone with its hero',
+    async () => {
+      const r = (open = await headlessRiftlight({ seed: 42 }));
+      const frame = async (n = 1) => {
+        for (let i = 0; i < n; i++) {
+          r.engine.step(1);
+          await settle();
+        }
+      };
+      r.rl.newRun({ slot: 0, seed: 42 });
+      r.rl.give({ gold: 500, levels: 3 });
+      await frame(30);
+      const there = await r.engine.snapshot();
+      const was = r.engine.fingerprint();
+      r.game.chooseTrial('vorgath');
+      for (let f = 0; f < 900 && !r.game.round?.playing; f++) await frame();
+      expect(r.game.hero.actor.stats.entries().some((e) => e.source === 'trial')).toBe(true);
+      await r.engine.restore(there);
+      expect([r.game.round, r.game.screen, r.engine.fingerprint()]).toEqual([null, 'town', was]);
+      expect(r.game.hero.actor.stats.entries().filter((e) => e.source === 'trial')).toEqual([]);
+      await frame(5 * 60); // past any of its banners: nobody is brought home from it
+      expect([r.game.screen, r.game.save.hero.gold, r.game.save.hero.level]).toEqual(['town', 500, 4]);
+      expect(r.engine.errors).toEqual([]);
     },
     T,
   );

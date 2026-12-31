@@ -141,6 +141,41 @@ describe('couch co-op is not offered in a 52in1 round or the showcase', () => {
   );
 });
 
+describe('couch co-op: a trial from the board', () => {
+  it(
+    'a guest plays it too: the trial’s hero and what sustains it, their strip on the HUD; home again as they were',
+    async () => {
+      const h = (open = await headlessRiftlight({ seed: 5 }));
+      h.rl.newRun({ seed: 5 });
+      h.engine.step(5);
+      for (const pads of [[pad(0, [3]), pad(1)], [pad(0), pad(1)], [pad(0), pad(1, [0])], [pad(0), pad(1)]]) {
+        h.engine.input.setGamepads(pads);
+        h.engine.step(Math.ceil(TWIN_SECONDS.wait * 60) + 1);
+        await settle();
+      }
+      const guest = () => h.game.coop.guests[0]!.hero!;
+      const mana = () => [guest().actor.stats.get('mana'), h.game.hero.actor.stats.get('mana')];
+      const [before] = mana();
+      expect(mana()).toEqual([before, before]);
+      const strips = () => (h.game as unknown as { hudModel(): HudModel }).hudModel().guests!.length;
+      h.game.chooseTrial('vorgath');
+      for (let f = 0; f < 900 && !h.game.round?.playing; f++) {
+        h.engine.step(1);
+        await settle();
+      }
+      expect(guest().skills().map((s) => s.id)).toEqual(h.game.hero.skills().map((s) => s.id));
+      expect(mana()[0]).toBe(mana()[1]);
+      expect(mana()[0]).toBeGreaterThan(before! + 50);
+      expect(strips()).toBe(1);
+      h.game.round!.giveUp();
+      h.engine.step(5);
+      expect([h.game.screen, mana()[0]]).toEqual(['town', before]);
+      expect(h.engine.errors).toEqual([]);
+    },
+    240_000,
+  );
+});
+
 describe('couch co-op: the level card on a short landscape phone', () => {
   it(
     'keeps off the heroes all the while it shows (three guests, the tuning’s rows: 640×360 and 568×320 with touch controls)',

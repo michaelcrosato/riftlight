@@ -17,6 +17,7 @@ import { type Camera, Color, Vector3 } from 'three/webgpu';
 import { chooseLanguage, defaultLook, GAMEPAD_BUTTONS, type Game, type GameContext, HubSession, type Look, LOOK_PRESETS, lookPresetOf, looksEqual, MAX_PADS, MenuInput, PALETTE, pageLanguageSources, type PaletteColor, playBegan, rebindDebugKeys, SWIPE_KEYS, type SwipeDirection, TOUCH_KEY, wrapText } from '../../engine';
 import { HERO_MODEL } from '../../game/hero';
 import { EventBus } from '../core/events';
+import type { Mod } from '../core/mods';
 import { Rng } from '../core/rng';
 import { RANK, SCALING } from '../core/scaling';
 import { type ActorLike, DAMAGE_COLORS, type DifficultyTuning, dominantType, type GameEvents, type LevelSpec, type SaveData } from '../core/types';
@@ -46,7 +47,7 @@ import { type DevFlags, type HeroIntent, type HeroPort, ITEM_GROUP, type LevelHa
 import { addGemXp } from '../loot/sockets';
 import { addXp, applyDeath, emptyStats, formatTime, killXp, levelTitle, type Penalty, recordClear, unlockedDepths, xpFraction } from './progress';
 import { RecapTracker, type RecapState } from './recap';
-import { freeSlot, keepForGood, lastPlayed, newSave, SaveStore, type SavesView, viewRemoved, viewSaved, withProfile } from './save';
+import { ELSEWHERE, freeSlot, keepForGood, lastPlayed, newProfile, newSave, type Profile, SaveStore, type SavesView, viewRemoved, viewSaved, withProfile } from './save';
 import { loadSettings, playSettings, type Settings, storeSettings } from './settings';
 import { corePorts } from '../wire';
 import { realLootPort } from '../wire/loot';
@@ -61,7 +62,7 @@ import { localInfo, type LocalTrial, type RoundCommand, type RoundHost, type Rou
 import { GhostMode } from '../session/ghosts';
 import { trialBoard, trialPause, trialsMenu } from '../trials/board';
 import { TRIAL_HEROES, TRIAL_SUSTAIN, trialSave } from '../trials/heroes';
-import { recordTrial } from '../trials/record';
+import { recordTrial, type TrialOutcome } from '../trials/record';
 import { TRIAL_REACH, type TrialRun, trialSpot } from '../trials/run';
 import { TRIALS } from '../trials/table';
 import type { TrialResult } from '../trials/types';
@@ -404,6 +405,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (typeof document !== 'undefined' && this.ctx.engine.renderer.container) {
       document.addEventListener('visibilitychange', this.onHide);
       window.addEventListener('pagehide', this.saveNow);
+      window.addEventListener('storage', this.onStorage);
     }
     // the page's touch controls are made after setup (`Engine.start`), shown: sync them now, so a
     // 52in1 round's loading screen (no frame runs till its level is built) shows none, ≡ included
@@ -419,6 +421,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onHide);
       window.removeEventListener('pagehide', this.saveNow);
+      window.removeEventListener('storage', this.onStorage);
     }
     this.pointer?.dispose();
     this.fileInput?.remove();
@@ -523,6 +526,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   /** Title screen: the town at dusk behind the logo and menu, no hero. */
   toTitle(): void {
+    if (this.time > 0) this.savesMoved(); // while this one played, another tab may have
     this.leaveLevel();
     this.coop.leaveAll(); // couch guests leave with the run
     this.screen = 'title';
@@ -544,8 +548,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.startRun();
     this.slot = slot;
     this.save = withProfile(newSave(seed), this.saves.profile); // what the player keeps for good outlives the run it replaces
-    if (this.storing) this.store.save(slot, this.save);
-    viewSaved(this.saves, slot, this.save);
+    this.keep(slot, this.save, true);
     this.applySave();
     this.note('run', `new run in slot ${slot + 1} seed ${seed}`);
     this.goTown('new');
@@ -553,9 +556,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   continueRun(): void {
     const slots = this.store.summaries();
-    const last = lastPlayed(slots);
-    if (last === null) return this.newRun(freeSlot(slots));
-    this.loadSlot(last);
+    const slot = lastPlayed(slots) ?? freeSlot(slots);
+    if (slot === null) throw new Error('continueRun: every slot holds a save this build cannot read (newRun(slot) replaces one)');
+    if (slots[slot]!.empty) this.newRun(slot);
+    else this.loadSlot(slot);
   }
 
   loadSlot(slot: number): boolean {
@@ -586,14 +590,52 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   play(choice: { readonly kind: 'new' | 'load' | 'continue'; readonly slot?: number }): void {
     if (choice.kind === 'new') {
       const slot = choice.slot ?? 0;
+      if (this.savesMoved(slot)) return; // another tab played there since: the menu shows its run, and asks before it goes
       this.ctx.input.send({ rl: 'run', slot, seed: this.seed ?? (Date.now() ^ (slot * 7919)) >>> 0 }); // real time: a new run's seed when none is given (the save keeps it)
       return;
     }
     const slot = choice.kind === 'continue' ? this.saves.last : (choice.slot ?? null);
-    if (slot === null) return this.play({ kind: 'new', slot: freeSlot(this.saves.slots) });
+    if (slot === null) {
+      const free = freeSlot(this.saves.slots);
+      return free === null ? this.openMenu(slotsMenu(this, 'new')) : this.play({ kind: 'new', slot: free });
+    }
     const data = this.store.load(slot);
     if (!data) return this.ctx.input.send({ rl: 'storage', error: this.store.lastError || t('menu.slots.error.empty', { slot: slot + 1 }) });
     this.ctx.input.send({ rl: 'load', slot, data });
+  }
+
+  /**
+   * Another tab played, deleted or imported a run since this one last read the slots (`slot`: that
+   * one): what storage holds now is on its way to the menus, as data (a replay has the recording's).
+   */
+  private savesMoved(slot?: number): boolean {
+    if (this.replaying || this.round) return false;
+    const now = this.store.view();
+    const listed = (v: SavesView) => JSON.stringify(v.slots.filter((s) => slot === undefined || s.slot === slot).map((s) => [s.empty, s.error ?? '', s.level, s.deepest, s.gold]));
+    if (listed(now) === listed(this.saves)) return false;
+    this.ctx.input.send({ rl: 'slots', saves: now });
+    return true;
+  }
+
+  private readonly onStorage = (e: StorageEvent): void => {
+    if (this.screen === 'title' && (e.key === null || e.key.startsWith('riftlight:'))) this.savesMoved();
+  };
+
+  /** Write run `save` to its slot, and what it adds for good beside it (true: both are stored); the menus list it. */
+  private keep(slot: number, save: SaveData, over = false): boolean {
+    keepForGood(this.saves.profile, save);
+    const ok = !this.storing || this.write(slot, save, this.saves.profile, over);
+    viewSaved(this.saves, slot, save);
+    return ok;
+  }
+
+  /** Both writes, the second whatever became of the first. */
+  private write(slot: number, save: SaveData, profile: Profile, over = false): boolean {
+    const run = this.store.save(slot, save, undefined, over);
+    const error = this.store.lastError;
+    const ok = this.store.saveProfile(profile) && run;
+    if (!run) this.store.lastError = error;
+    return ok;
   }
 
   /** This frame's data from the page (`play`, the settings at setup), live or replayed. */
@@ -612,8 +654,13 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       if (JSON.stringify(playSettings(this.settings)) === this.sentAtSetup.settings) Object.assign(this.settings, playSettings(m.settings));
     } else if (m?.rl === 'saves' && m.saves) {
       if (JSON.stringify(this.saves) !== this.sentAtSetup.saves) return;
-      this.saves = m.saves;
+      this.saves = whole(m.saves);
       if (this.screen === 'title') this.openTitleMenu(); // as these slots make it, its focus on the first
+    } else if (m?.rl === 'slots' && m.saves) {
+      this.saves = whole(m.saves); // another tab saved, deleted or imported a run: the menus follow (their items are made anew each frame)
+    } else if (m?.rl === 'deleted' && typeof m.slot === 'number') {
+      viewRemoved(this.saves, m.slot);
+      this.sound('close');
     } else if (m?.rl === 'imported' && typeof m.slot === 'number') {
       if (m.data) viewSaved(this.saves, m.slot, m.data);
       this.saves.lastError = m.error ?? '';
@@ -622,7 +669,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       this.touchPad.hub = m.hub; // a replay lays the touch controls out as the recorded page had them
     } else if (m?.rl === 'storage' && typeof m.error === 'string') {
       this.saves.lastError = m.error; // a save that failed to load or to write
+      this.note('storage', m.error);
       this.sound('error');
+      if (this.screen === 'town' || this.screen === 'level') this.feedLine(t('menu.slots.error', { error: m.error }), 'red'); // in play there is no menu to say it
     }
   }
 
@@ -727,6 +776,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   /** `only`: just these of its monsters (`LevelSpec.only`: a trial's stage). */
   private async loadDepth(depth: number, only?: LevelSpec['only']): Promise<void> {
     const d = Math.max(1, Math.floor(depth));
+    this.saveNow(); // no frame runs while the level builds, and the page may be gone by the end of it
     this.layer.closeAll();
     this.endTalk();
     this.screen = 'loading';
@@ -883,7 +933,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.startRun();
     this.save = trialSave(spec, seed);
     this.applySave();
-    this.hero.setMods('trial', [...TRIAL_SUSTAIN, ...(TRIAL_HEROES.get(spec.hero).mods ?? [])]);
+    this.trialMods = [...TRIAL_SUSTAIN, ...(TRIAL_HEROES.get(spec.hero).mods ?? [])];
+    this.hero.setMods('trial', this.trialMods);
     this.feed = [];
     await this.enterStage(run);
   }
@@ -929,15 +980,17 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     }
   }
 
-  /** The player's own run while they play a trial from the board (its save waits here, untouched). */
-  private away: { readonly slot: number; readonly save: SaveData } | null = null;
+  /** The player's own run while they play a trial from the board (its save waits here, untouched but for what the trial made: `trialDone`). */
+  private away: { readonly slot: number; readonly save: SaveData; outcome: TrialOutcome | null } | null = null;
+  /** What the trial on gives its hero, and the couch guests who play it too. */
+  private trialMods: readonly Mod[] = [];
 
   /** A trial from the board, by the recorded command that starts it. */
   private playTrial(o: LocalTrial): void {
     if (this.round || this.screen !== 'town' || !TRIALS.has(o.id)) return;
     this.autosave('trial');
     this.layer.closeAll();
-    this.away = { slot: this.slot, save: this.save };
+    this.away = { slot: this.slot, save: this.save, outcome: null };
     const info = localInfo(o);
     this.round = new SessionRound(HubSession.offline(info), this, true);
     this.round.begin(info);
@@ -953,7 +1006,16 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.ctx.input.send({ rl: 'trial', id, seed: this.rng.fork(`trial:${id}:${this.save.trials?.[id]?.seconds ?? 0}`).int(1, 2 ** 31 - 2) } satisfies LocalTrial);
   }
 
-  /** Home from a trial: the player's own run as they left it, what they made of the trial kept in it, the board open on it. */
+  /** A trial from the board is decided: what the player made of it is in their own run, and stored, before its banner is read. */
+  trialDone(run: TrialRun, result: TrialResult): void {
+    const away = this.away;
+    if (!away) return;
+    away.outcome = recordTrial(away.save, run.spec, result);
+    keepForGood(this.saves.profile, away.save);
+    if (!this.replaying) this.saved(this.write(away.slot, away.save, this.saves.profile), true);
+  }
+
+  /** Home from a trial: the player's own run as they left it, with what they made of the trial (`trialDone`), the board open on it. */
   trialOver(run: TrialRun, result: TrialResult | null): void {
     const away = this.away;
     if (!away) return;
@@ -962,9 +1024,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.startRun();
     this.slot = away.slot;
     this.save = away.save;
+    this.trialMods = [];
     this.hero.setMods('trial', []);
     this.applySave();
-    const outcome = result ? recordTrial(this.save, run.spec, result) : null;
+    const { outcome } = away;
     this.goldShown = this.save.hero.gold;
     this.goTown('trial');
     this.layer.open(trialBoard(this, run.spec.id, result && outcome ? { result, outcome } : null), { modal: true });
@@ -1066,6 +1129,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   fitGuest(hero: HeroPort): void {
     this.fitAsOurs(hero);
     hero.setMods('difficulty', difficultyMods(this.save.difficulty, 'hero'));
+    hero.setMods('trial', this.trialMods);
   }
 
   /**
@@ -1255,9 +1319,21 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const copy: SaveData = { ...this.save, hero: { ...this.save.hero }, stats: { ...stats, playtime: Math.round(this.playtime) } };
     this.ports.loot.write(copy);
     const kept = structuredClone(this.saves.profile);
-    this.stepped = !this.store.save(this.slot, copy) || (keepForGood(kept, copy) && !this.store.saveProfile(kept));
-    this.sinceSave = 0;
+    keepForGood(kept, copy);
+    this.saved(this.write(this.slot, copy, kept), false);
   };
+
+  /** The last save was written, or not: then it is tried again as play goes on, and the player told (`always`: each time, not the first alone). */
+  private saved(ok: boolean, always: boolean): void {
+    const error = this.store.lastError === ELSEWHERE ? t('menu.slots.error.elsewhere') : this.store.lastError || t('menu.slots.error.unwritable');
+    if (!ok && (always || !this.unsaved)) this.ctx.input.send({ rl: 'storage', error });
+    this.unsaved = !ok;
+    this.stepped = !ok;
+    this.sinceSave = 0;
+  }
+
+  /** What was saved last is not in storage: there is no room for it, or it is blocked. */
+  private unsaved = false;
 
   private readonly onHide = (): void => {
     if (document.hidden) this.saveNow();
@@ -1265,15 +1341,12 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   autosave(why: string): boolean {
     if (this.screen === 'title' && why !== 'quit') return false;
+    if (this.round) return true; // a round's run is the hub's, a trial's is the trial's: nothing of either is the player's to keep but what the trial pays (`trialDone`)
     this.ports.loot.write(this.save);
     const stats = (this.save.stats ??= emptyStats());
     stats.playtime = Math.round(this.playtime);
-    const more = keepForGood(this.saves.profile, this.save);
-    const ok = !this.storing || (this.store.save(this.slot, this.save) && (!more || this.store.saveProfile(this.saves.profile)));
-    viewSaved(this.saves, this.slot, this.save);
-    this.stepped = !ok;
-    this.sinceSave = 0;
-    if (!ok) this.ctx.input.send({ rl: 'storage', error: this.store.lastError || t('menu.slots.error.unwritable') });
+    const ok = this.keep(this.slot, this.save);
+    this.saved(ok, true);
     this.note('save', `${why} → slot ${this.slot + 1}${ok ? '' : ' (memory only)'}`);
     return ok;
   }
@@ -1345,7 +1418,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   }
 
   importSlot(slot: number): void {
-    if (this.replaying) return; // the recording carries what was imported (the 'imported' command)
+    if (this.replaying || this.savesMoved(slot)) return; // the recording carries what was imported (the 'imported' command)
     if (!this.ctx.engine.renderer.container) return; // headless: no file to pick (send the 'imported' command instead)
     const input = (this.fileInput ??= Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' }));
     input.style.display = 'none';
@@ -1354,22 +1427,29 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       const f = input.files?.[0];
       if (!f) return;
       void f.text().then((text) => {
-        // the file is data from the page: what the slot holds now reaches the game as a command
-        try {
-          this.ctx.input.send({ rl: 'imported', slot, data: this.store.importSlot(slot, text) });
-        } catch (e) {
-          this.ctx.input.send({ rl: 'imported', slot, error: e instanceof Error ? e.message : String(e) });
-        }
+        this.importText(slot, text);
         input.value = '';
       });
     };
     input.click();
   }
 
+  /** A run's exported text into `slot`: data from the page, so what the slot holds then reaches the game as a command. */
+  importText(slot: number, text: string): void {
+    if (this.storing) this.store.saveProfile(this.saves.profile); // what the run it goes over made for good stays
+    try {
+      this.ctx.input.send({ rl: 'imported', slot, data: this.store.importSlot(slot, text) });
+    } catch (e) {
+      this.ctx.input.send({ rl: 'imported', slot, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  /** The menu's delete (asked already): gone from storage now, from the menus at the next frame, as data (a replay deletes nothing). */
   deleteSlot(slot: number): void {
-    if (!this.replaying) this.store.remove(slot);
-    viewRemoved(this.saves, slot);
-    this.sound('close');
+    if (this.replaying || this.savesMoved(slot)) return;
+    if (this.storing) this.store.saveProfile(this.saves.profile); // what its run made for good stays
+    this.store.remove(slot);
+    this.ctx.input.send({ rl: 'deleted', slot });
   }
 
   depths(): { depth: number; title: string; best?: number; next: boolean }[] {
@@ -2965,7 +3045,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       wake: this.touchPad.wakeArt(),
       progress: level && !this.round?.trial ? level.progress() : null,
       timeLeft: left === null ? null : { text: secondsLeft(left), urgent: left <= (this.round!.trial!.spec.seconds > 15 ? 10 : 3) },
-      guests: this.round ? this.round.strips() : this.coop.strips(),
+      guests: this.round && !this.away ? this.round.strips() : this.coop.strips(), // a trial from the board has no other players but the couch's
       // as the strips were placed, on this screen (a new stage's are taken once its heroes are known)
       heroes: this.stripHeroes && this.stripHeroes.w === this.ui.w && this.stripHeroes.h === this.ui.h ? this.stripHeroes.boxes : undefined,
     };
@@ -3041,7 +3121,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
    */
   engineWorld(room?: string): boolean {
     if (this.screen === 'town') {
-      const kept = this.autosave('engine world'); // a failed write says so itself (the storage toast)
+      const kept = this.autosave('engine world'); // a failed write says so itself (the feed)
       if (!this.replaying && (!kept || this.store.volatile)) {
         if (kept) this.feedLine(t('menu.slots.volatile'), 'orange');
         return false;
@@ -3145,6 +3225,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
         cleared: this.cleared,
         dead: this.dead,
         deathTimer: this.deathTimer,
+        penalty: this.penalty,
         dialogueLine: this.dialogueLine,
         gifts: this.gifts,
         clearEmitted: this.clearEmitted,
@@ -3196,6 +3277,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
    */
   async restore(_ctx: GameContext, state: unknown): Promise<void> {
     const s = state as RiftSnapshot;
+    if (this.round && !this.away) throw new Error('Riftlight.restore: a 52in1 round is on (its run is the hub’s)');
     if (s?.format !== 1 || (s.screen !== 'town' && s.screen !== 'level') || (s.screen === 'level' && !s.level)) throw new Error('Riftlight.restore: not a Riftlight snapshot this game can restore');
     const hero = this.hero;
     const loot = this.ports.loot;
@@ -3223,10 +3305,13 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     await this.beforeRestore(); // done already through engine.restore(); here for a direct call
     this.leaveLevel();
     this.coop.leaveAll(); // a save-state holds no couch guests
+    this.round = this.away = null; // nor a trial from the board
+    this.trialMods = [];
+    hero.setMods('trial', []);
     // the run as data
     this.slot = s.slot;
     this.save = s.save;
-    this.saves = s.saves;
+    this.saves = whole(s.saves);
     Object.assign(this.settings, s.settings);
     Object.assign(this.dev, s.dev);
     hero.object.visible = true;
@@ -3273,6 +3358,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.cleared = t.cleared;
     this.dead = t.dead;
     this.deathTimer = t.deathTimer;
+    this.penalty = t.penalty ?? { xp: 0, gold: 0 };
     this.dialogueLine = t.dialogueLine;
     this.gifts = t.gifts;
     this.clearEmitted = t.clearEmitted;
@@ -3415,6 +3501,8 @@ interface RiftSnapshot {
     readonly cleared: boolean;
     readonly dead: boolean;
     readonly deathTimer: number;
+    /** What the last death cost (not in save-states from before 0.83). */
+    readonly penalty?: Penalty;
     readonly dialogueLine: string | null;
     readonly gifts: number;
     readonly clearEmitted: boolean;
@@ -3457,12 +3545,18 @@ interface RiftSnapshot {
   readonly menuInput: ReturnType<MenuInput['save']>;
 }
 
+/** The slots of a recording or a save-state, whole: those from before 0.83 have no profile. */
+const whole = (v: SavesView): SavesView => ({ ...v, profile: v.profile ?? newProfile() });
+
 /** Data the shell takes from the page, through `ctx.input.send` (recorded with the frame it arrives in). */
 type RiftCommand =
   | { readonly rl: 'run'; readonly slot: number; readonly seed: number }
   | { readonly rl: 'load'; readonly slot: number; readonly data: SaveData }
   | { readonly rl: 'settings'; readonly settings: Partial<Settings> }
   | { readonly rl: 'saves'; readonly saves: SavesView }
+  /** Another tab changed the slots (`savesMoved`). */
+  | { readonly rl: 'slots'; readonly saves: SavesView }
+  | { readonly rl: 'deleted'; readonly slot: number }
   | { readonly rl: 'imported'; readonly slot: number; readonly data?: SaveData; readonly error?: string }
   | { readonly rl: 'storage'; readonly error: string }
   /** The page's touch controls (sent at setup): in 52in1 ≡ is below the hub's wake band (`TouchPad.hub`). */

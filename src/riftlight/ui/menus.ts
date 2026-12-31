@@ -447,7 +447,8 @@ export function slotsMenu(h: MenuHost, mode: 'new' | 'load'): Menu {
   const ask = (i: number, title: string, yes: string, act: () => void): void => {
     const loses = holds(i);
     if (loses === null) act();
-    else h.openMenu(askMenu(h, { title, loses: t('menu.ask.loses', { save: loses }), yes, act }));
+    // (another tab may play on in the slot while the question stands: then it is asked again, about what is there now)
+    else h.openMenu(askMenu(h, { title, loses: t('menu.ask.loses', { save: loses }), yes, act: () => (holds(i) === loses ? act() : ask(i, title, yes, act)) }));
   };
   return new Menu(
     () => {

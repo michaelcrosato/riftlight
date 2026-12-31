@@ -121,7 +121,7 @@ describe('Riftlight’s 52in1 head', () => {
     const storage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
     const store = new SaveStore(storage);
     for (let slot = 0; slot < SLOT_COUNT; slot++) expect(store.save(slot, newSave(1))).toBe(true);
-    expect(store.saveProfile(newProfile())).toBe(true);
+    expect(store.saveProfile({ ...newProfile(), codex: ['embers'] })).toBe(true);
     expect([...kept.keys()].filter((k) => !named(k))).toEqual([]);
     expect(kept.size).toBe(SLOT_COUNT + 1);
     for (const n of names) expect(n).toMatch(/^riftlight:/);

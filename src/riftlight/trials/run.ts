@@ -104,6 +104,12 @@ export class TrialRun {
     return this.spec.stages[this.stage]!;
   }
 
+  /** On to the next stage: its targets are found once its level is built (`begin`). */
+  next(): void {
+    this.stage++;
+    this.targets = [];
+  }
+
   /** The stage's level is built: its targets, or why it has none. */
   find(): readonly MonsterHandle[] {
     const want = this.on.target;

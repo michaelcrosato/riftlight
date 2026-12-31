@@ -59,9 +59,9 @@ export function recordTrial(save: SaveData, trial: TrialSpec, r: TrialResult): T
   const record: TrialRecord = { score: r.score, seconds: Math.round(r.seconds * 10) / 10, medal: medalOf(trial, r) };
   const kept = (save.trials ??= {});
   const was = kept[trial.id];
-  const improved = !was || better(trial, record, was);
+  const improved = was ? better(trial, record, was) : record.medal > 0 || record.score > 0; // nothing at all is no best
   const gold = Math.round(Math.max(0, record.medal - (was?.medal ?? 0)) * PAY[trial.kind] * (1 + save.deepest * 0.5));
-  if (improved) kept[trial.id] = record;
+  if (improved || !was) kept[trial.id] = record;
   save.hero.gold += gold;
   return { record, best: kept[trial.id]!, improved, gold };
 }

@@ -161,6 +161,7 @@ describe('HubSession', () => {
 
     const shared = await round('shared-world', 2);
     shared.hub.start();
+    shared.hub.advance(3000); // nor a finish before the countdown is over
     shared.copies[1]!.session.finish({ standings: [[1], [0]] }); // not the host
     shared.copies[0]!.session.result({ score: 3 }); // not in a shared world
     expect(shared.hub.finished).toBeNull();
@@ -540,6 +541,33 @@ describe('packets: what may be lost', () => {
     expect(hub.client(0).stats.bytes / 60).toBeLessThan(HUB_PACKETS.bytesPerS / 10);
   });
 
+  it('a player whose page reloads mid-round is heard again at once, and what still comes of the old page is not', async () => {
+    const hub = new LocalHub({ mode: 'ghost', players: 2, latencyMs: 100, jitterMs: 90 });
+    const join = async (id: number) => (await HubSession.join({ mode: 'ghost', seats: [1, 4], client: hub.client(id), autoFlush: false, clock: () => hub.now }))!;
+    const engine = fakeEngine();
+    (await join(1)).attach(engine);
+    hub.start();
+    hub.advance(3000);
+    const steps: number[] = [];
+    let last: HubSession | null = null;
+    for (let page = 0; page < 8; page++) {
+      last?.dispose(); // its last packets are still on their way
+      const s = (last = await join(0));
+      s.stream(() => ({ page }));
+      let n = 0;
+      play(hub, [{ session: s }], 2, (f) => void (f % 2 === 0 && s.step({ page, n: ++n })));
+      steps.push(n);
+    }
+    play(hub, [{ session: last! }], 1, () => {}); // what is still going out
+    const got = messages(engine.commands);
+    expect(got.map((d) => d.page), 'never back to a page before').toEqual(got.map((d) => d.page!).sort((x, y) => x - y));
+    for (const [page, n] of steps.entries()) {
+      const its = got.filter((d) => d.page === page && 'n' in d).map((d) => d.n!);
+      expect(its, 'each step once, from the first').toEqual([...Array(its.length).keys()].map((i) => i + 1));
+      expect(its.length, 'but for what was on its way as the page went').toBeGreaterThan(n - 12);
+    }
+  });
+
   it('steps too many for a packet wait for the next, whole and in order', async () => {
     const { hub, copies } = await round('shared-world', 2);
     hub.start();
@@ -716,6 +744,26 @@ describe('moments', () => {
     hub.client(1).result({ time: 400 } as HubResult);
     expect(hub.problems).toEqual(['0: result before start', '0: progress is for parallel and ghost, not moments', '0: send in moments, where the copies send nothing', "1: a challenge's result says won: true or false, or gives a score", '1: no score']);
     expect(hub.results.get(1)).toEqual({ won: false, time: 400 });
+  });
+
+  it('LocalHub takes no finish in the countdown, and no run of no time at all', async () => {
+    const world = new LocalHub({ mode: 'shared-world', players: 2 });
+    await Promise.all([0, 1].map((id) => world.client(id).connect({ mode: 'shared-world', seats: [1, 4] })));
+    world.start();
+    world.advance(1000);
+    world.client(0).finish({ standings: [[0], [1]] });
+    expect([world.problems, world.endReason]).toEqual([['0: finish before start'], null]);
+    world.advance(2500);
+    world.client(0).finish({ standings: [[0], [1]] });
+    expect(world.endReason).toBe('finished');
+    const race = new LocalHub({ mode: 'ghost', players: 2 });
+    await Promise.all([0, 1].map((id) => race.client(id).connect({ mode: 'ghost', seats: [1, 4] })));
+    race.start();
+    race.advance(4000);
+    race.client(0).result({ time: 0, score: 5 });
+    race.client(1).result({ score: 9 });
+    expect(race.problems).toEqual(['0: result time must be more than 0, not 0']);
+    expect(race.standings(), 'its score counts instead').toEqual([[1], [0]]);
   });
 
   it('LocalHub.timeUp() before the start does nothing, as the hub’s: time is called only in the countdown or play', async () => {

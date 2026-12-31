@@ -133,8 +133,9 @@ reported, so the game can send a good one.
 ## Sending
 
 A ghost race and a shared world are played at a distance: 30 packets a second, most of them allowed
-to be lost, each small enough for one packet between two browsers (1,100 bytes), at most 66 KB a
-second to each other copy. Three ways to send, by what losing one would cost:
+to be lost, each small enough for one packet between two browsers (1,100 bytes). A poor line carries
+some 66 KB a second (`HUB_PACKETS.bytesPerS`): an `extra` stream gives way so that steps and one full
+stream stay well inside it; what `send` adds is yours to keep small. Three ways to send, by what losing one would cost:
 
 ```ts
 session.stream((room) => worldFrame(room));   // how things stand now: asked as each packet leaves, only the newest arrives
@@ -181,7 +182,7 @@ What arrives from another copy comes late, unevenly, and now and then not at all
 keeps the last snapshots, stamped with the sender's game time, and samples them a little behind the
 newest, extrapolating a little past it, so ghosts and a shared world's monsters move evenly. How far
 behind is the sender's `RemoteClock`'s to say: with `delay: 'auto'` as short as the last arrivals'
-unevenness allows (0.05 to 0.3 s), sliding, never jumping, unless the page stalled. One clock for
+unevenness allows (0.05 to 0.2 s), sliding, never jumping, unless the page stalled. One clock for
 everything a sender tells of keeps its hero, its monsters and its events in step:
 
 ```ts
