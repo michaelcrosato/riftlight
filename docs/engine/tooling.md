@@ -68,7 +68,8 @@ Chromium (`scripts/browser.mjs`, the one launcher every browser tool uses: Chrom
 shell by default, or `CHROMIUM_PATH`; with ANGLE on SwiftShader too, Chromium keeps WebGPU on
 SwiftShader's Vulkan and presents). Frames are written to `.scratch/e2e/*.png`. Run one suite with
 `-- <suite>`, a CI group with `-- @core` (`@cameras`, `@filters`, `@world`; `@assets`, `@assets-2`,
-`@assets-3`: the Asset Lab, and the library's models drawn in three slices), and set
+`@assets-3`: the Asset Lab, and the library's models drawn in three slices; `@assets-2` also has Engine
+World and, in Node, `trials`: every trial of Riftlight's played through, which CI's `npm test` leaves to it), and set
 `E2E_PORT` when another run uses the default port. Software rendering runs at a few frames per
 second, so suites wait for conditions, game time or `Engine.step()` frames, never for a fixed number
 of rendered frames.

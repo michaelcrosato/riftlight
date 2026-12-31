@@ -15,6 +15,7 @@
  * Leaving: walk back out of the door, or Esc.
  */
 import { Color, type Object3D, PerspectiveCamera, Vector3 } from 'three/webgpu';
+import { pow } from '../../../engine/math';
 import { type CameraConfig, FirstPersonRig, FreeRig, KEYMAP, type LightHandle, PALETTE, type PaletteColor, readMoveInput, wrapText } from '../../../engine';
 import { setLookLayer } from '../../../engine/render/lookLayer';
 import { Rng } from '../../core/rng';
@@ -451,7 +452,7 @@ export class BestiaryMode implements ShowcaseMode {
       o.yaw -= input.mouseDelta.x * 0.008 + ((input.isDown('KeyE') ? 1 : 0) - (input.isDown('KeyQ') ? 1 : 0)) * 1.6 * dt;
       o.pitch = Math.min(1.1, Math.max(-0.05, o.pitch + input.mouseDelta.y * 0.005));
       const held = (input.isDown('PadLB') ? 1 : 0) - (input.isDown('PadRB') ? 1 : 0);
-      if (input.wheel || held) o.dist = Math.min(14, Math.max(2, o.dist * Math.pow(1.1, input.wheel) * Math.pow(2.2, held * dt)));
+      if (input.wheel || held) o.dist = Math.min(14, Math.max(2, o.dist * pow(1.1, input.wheel) * pow(2.2, held * dt)));
       const rig = ctx.engine.camera;
       if (rig instanceof FreeRig) {
         const cam = rig.camera;

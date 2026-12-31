@@ -1,4 +1,5 @@
 import { type AnimationClip, MathUtils, type Object3D, Quaternion, Vector3 } from 'three/webgpu';
+import { pow } from '../math';
 import type { FootPlacementState, GroundHit, GroundProbe } from '../animation/footPlacement';
 import type { RigSpec } from '../animation/types';
 import { PopGuard } from '../animation/popGuard';
@@ -568,7 +569,7 @@ export class PlatformerCharacter {
       if (speed < G.slowTurnSpeed) rate *= G.slowTurnBoost;
       this.facing = turnToward(this.facing, want, rate * dt);
       // the stick's tilt is squared (Mario 64): a gentle tilt is a slow tiptoe
-      const target = maxSpeed * mag ** G.stickCurve;
+      const target = maxSpeed * pow(mag, G.stickCurve);
       const a = accel ?? G.accel + (G.accelTop - G.accel) * u;
       speed = approach(speed, target, (speed > target ? (accel ?? G.brake) : a) * dt);
     } else {

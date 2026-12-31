@@ -11,6 +11,8 @@
  * rifts, where gear and gem levels flatten out, a little slower (18% / 13%) plus 4% life a
  * depth, so difficulty overtakes the hero gradually, with no wall at one depth.
  */
+import { pow } from '../../engine/math';
+
 const DESIGNED = 12;
 /**
  * Endless depth, softened: the depth itself up to `knee`, then logarithmic (`knee + scale ×
@@ -24,7 +26,7 @@ const deep = (depth: number) => soften(depth, KNEE.depth, KNEE.scale);
 /** 1 at depth 1, rising linearly to 1 + k by depth 5. */
 const early = (depth: number, k: number) => 1 + k * Math.min(1, Math.max(0, depth - 1) / 4);
 /** g1 per depth up to depth 12, g2 per (softened) depth after. */
-const twoSlope = (depth: number, g1: number, g2: number) => Math.pow(g1, Math.min(depth, DESIGNED) - 1) * Math.pow(g2, Math.max(0, deep(depth) - DESIGNED));
+const twoSlope = (depth: number, g1: number, g2: number) => pow(g1, Math.min(depth, DESIGNED) - 1) * pow(g2, Math.max(0, deep(depth) - DESIGNED));
 
 export const SCALING = {
   /** Monster life multiplier vs depth 1. */
@@ -42,14 +44,14 @@ export const SCALING = {
    * player reaches there (depth 1 = 4, 12 = 25, 20 = 39, 30 = 56), 100 by depth 57, then one
    * per depth so item levels keep rising in deep rifts.
    */
-  monsterLevel: (depth: number) => Math.min(100, Math.round(1 + 2.6 * Math.pow(Math.max(0, depth), 0.9))) + Math.max(0, Math.floor(depth) - 57),
+  monsterLevel: (depth: number) => Math.min(100, Math.round(1 + 2.6 * pow(Math.max(0, depth), 0.9))) + Math.max(0, Math.floor(depth) - 57),
   /** XP for killing a normal monster of `level`. */
-  monsterXp: (level: number) => Math.round(6 * Math.pow(level, 1.35)),
+  monsterXp: (level: number) => Math.round(6 * pow(level, 1.35)),
   /**
    * XP needed to go from `level` to `level + 1`: with the area levels above and the bot's
    * clears, 2–3 levels per early depth (depth 1 → 4, 6 → 15), ~1.5 later (12 → 24, 20 → 37).
    */
-  xpToNext: (level: number) => Math.round(70 * Math.pow(level, 2.25) + 200 * level),
+  xpToNext: (level: number) => Math.round(70 * pow(level, 2.25) + 200 * level),
   /**
    * Share of a kill's XP a hero of `heroLevel` gets from a monster of `monsterLevel`
    * (PoE-style): full inside a safe zone of 3 + heroLevel/16 levels, then falling fast for a
@@ -58,7 +60,7 @@ export const SCALING = {
    */
   xpPenalty: (heroLevel: number, monsterLevel: number) => {
     const over = Math.max(0, heroLevel - monsterLevel - (3 + Math.floor(heroLevel / 16)));
-    return over <= 0 ? 1 : Math.max(0.01, Math.pow((heroLevel + 5) / (heroLevel + 5 + Math.pow(over, 2.5)), 1.5));
+    return over <= 0 ? 1 : Math.max(0.01, pow((heroLevel + 5) / (heroLevel + 5 + pow(over, 2.5)), 1.5));
   },
   /**
    * Hero level a skill or support gem of `gemLevel` needs: fast early (2, 4, 6, 9, 12 …),
@@ -66,9 +68,9 @@ export const SCALING = {
    * `gemXpToNext` is the hero XP between two requirements, so a gem socketed from the start
    * is ready for each level just as the hero reaches it.
    */
-  gemLevelReq: (gemLevel: number) => (gemLevel <= 1 ? 1 : Math.round(1 + 69 * Math.pow((Math.min(20, gemLevel) - 1) / 19, 1.4))),
+  gemLevelReq: (gemLevel: number) => (gemLevel <= 1 ? 1 : Math.round(1 + 69 * pow((Math.min(20, gemLevel) - 1) / 19, 1.4))),
   /** Gold per normal kill (before rarity/elite multipliers). */
-  gold: (depth: number) => Math.round(2 + depth * 1.5 + Math.pow(depth, 1.3)),
+  gold: (depth: number) => Math.round(2 + depth * 1.5 + pow(depth, 1.3)),
   /** Power budget a generator may spend on a monster / pack / level (see GAME.md rule 4). */
   monsterBudget: (depth: number) => 4 + depth * 1.6,
   eliteBudget: (depth: number) => Math.min(6, 1 + Math.floor(depth / 4)),

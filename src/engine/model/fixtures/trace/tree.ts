@@ -1,3 +1,4 @@
+import { pow } from '../../../math';
 import { model } from '../..';
 
 /**
@@ -21,8 +22,8 @@ export default model({
   parts: (p) => [
     { cyl: [0.4, 0.9, 0.35], seg: 6, top: 0.7, at: [0, 0.45, -0.04], rot: [0, -30, 0], c: 'trunk', name: 'trunk' },
     ...Array.from({ length: p.tiers! }, (_, i) => {
-      const k = 0.7 ** i;
-      return { cone: [1.62 * k, 1.1 * 0.82 ** i, 1.66 * k] as const, seg: 7, at: [0.04 * k, 1.25 + 0.6 * i, -0.05 * k] as const, rot: [0, 12.8, 0] as const, c: i ? 'leavesHigh' : 'leavesLow', name: `canopy-${i + 1}` };
+      const k = pow(0.7, i);
+      return { cone: [1.62 * k, 1.1 * pow(0.82, i), 1.66 * k] as const, seg: 7, at: [0.04 * k, 1.25 + 0.6 * i, -0.05 * k] as const, rot: [0, 12.8, 0] as const, c: i ? 'leavesHigh' : 'leavesLow', name: `canopy-${i + 1}` };
     }),
   ],
   source: { url: 'public/assets/tree.glb', licence: 'LicenseRef-own', author: 'riftlight', file: 'tree.glb', sha256: 'c9662f53b6dcb0e44e9f33899661d10a4d3f58625de0d9832cc702d58dcac916', tool: 'trace', fidelity: { iou: 0.9827, iouClose: 0.9778, colour: 0.0005, bounds: [0.004, 0.001, 0.003] } },

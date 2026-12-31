@@ -1,4 +1,5 @@
 import { Color, type ColorRepresentation, Group, type Object3D, PointLight, Vector3 } from 'three/webgpu';
+import { sq } from '../math';
 
 /**
  * Dynamic lighting: a fixed pool of real `PointLight`s shared by any number of *light
@@ -375,7 +376,7 @@ export class LightPool {
         continue;
       }
       // Bright, close to the focus and important first; smooth so ranks don't jump.
-      const near = 1 / (1 + (d / Math.max(4, r.radius)) ** 2);
+      const near = 1 / (1 + sq(d / Math.max(4, r.radius)));
       const edge = Math.min(1, (reach - d) / 3); // eases out at the range edge
       r.score = r.intensity * r.priority * near * edge;
     }

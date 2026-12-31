@@ -7,6 +7,7 @@
  *   r.dps.total   // single target, hits + ailment DoTs
  *   r.dps.pack    // the same over `targets` enemies (areas, chains, pierce)
  */
+import { pow } from '../../engine/math';
 import type { StatSheet } from '../core/mods';
 import { DAMAGE_TYPES, type AilmentType, type DamageType } from '../core/types';
 import { AILMENTS } from '../combat/ailments';
@@ -194,7 +195,7 @@ export function skillDps(sheet: StatSheet, s: ResolvedSkill, target: Defender, t
 }
 
 export function round(v: number, digits = 1): number {
-  const k = 10 ** digits;
+  const k = pow(10, digits);
   return Math.round(v * k) / k;
 }
 

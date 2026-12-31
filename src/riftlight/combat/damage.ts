@@ -24,6 +24,7 @@
  * type it has been (converted physical → fire counts as both) and 'elemental' for fire,
  * cold and lightning. So `inc('damage', 0.3, ['fire'])` scales converted damage too.
  */
+import { pow } from '../../engine/math';
 import type { StatSheet } from '../core/mods';
 import type { Rng } from '../core/rng';
 import { DAMAGE_TYPES, type ActorLike, type AilmentType, type DamageType, type Hit, type HitResult } from '../core/types';
@@ -286,7 +287,7 @@ export interface Defender {
 /** chance to evade = 1 − 1.25·acc / (acc + (eva/5)^0.9), hit chance clamped to [5%, 100%]. */
 export function hitChance(accuracy: number | undefined, evasion: number): number {
   if (accuracy === undefined || evasion <= 0) return 1;
-  const c = (1.25 * accuracy) / (accuracy + Math.pow(evasion / 5, 0.9));
+  const c = (1.25 * accuracy) / (accuracy + pow(evasion / 5, 0.9));
   return Math.min(1, Math.max(0.05, c));
 }
 

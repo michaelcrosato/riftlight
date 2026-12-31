@@ -9,8 +9,8 @@
 // a guest who joins mid-stage is among the heroes they keep off once its hero is made.
 import { afterEach, describe, expect, it } from 'vitest';
 import { type GamepadLike, TWIN_SECONDS, type Viewport } from '../../engine';
-import { type HeadlessRiftlight, headlessMoment, headlessRiftlight, type HudTextBox, hudOverlap, hudTexts, settle } from '../headless';
-import { momentById } from '../session/moments';
+import { type HeadlessRiftlight, headlessTrial, headlessRiftlight, type HudTextBox, hudOverlap, hudTexts, settle } from '../headless';
+import { TRIALS } from '../trials/table';
 import { t } from '../lang';
 import { type HudModel, hudZones } from '../ui/hud';
 import { miniCovers, miniWidth } from '../ui/kit';
@@ -97,7 +97,7 @@ describe('couch co-op is not offered in a 52in1 round or the showcase', () => {
     'a round: no Couch co-op in the pause menu, nobody joins; the showcase (photo mode): no line, nobody joins',
     async () => {
       // a 52in1 moment: its players are the hub's
-      const r = await headlessMoment(momentById('gale-escape')!, { seed: 1 });
+      const r = await headlessTrial(TRIALS.get('gale-escape'), { seed: 1 });
       open = r;
       r.hub.start();
       for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
@@ -135,6 +135,41 @@ describe('couch co-op is not offered in a 52in1 round or the showcase', () => {
       expect(h.game.coop.guests.length, 'nobody joined').toBe(0);
       h.game.showcase.photo.close();
       h.engine.step(2);
+      expect(h.engine.errors).toEqual([]);
+    },
+    240_000,
+  );
+});
+
+describe('couch co-op: a trial from the board', () => {
+  it(
+    'a guest plays it too: the trial’s hero and what sustains it, their strip on the HUD; home again as they were',
+    async () => {
+      const h = (open = await headlessRiftlight({ seed: 5 }));
+      h.rl.newRun({ seed: 5 });
+      h.engine.step(5);
+      for (const pads of [[pad(0, [3]), pad(1)], [pad(0), pad(1)], [pad(0), pad(1, [0])], [pad(0), pad(1)]]) {
+        h.engine.input.setGamepads(pads);
+        h.engine.step(Math.ceil(TWIN_SECONDS.wait * 60) + 1);
+        await settle();
+      }
+      const guest = () => h.game.coop.guests[0]!.hero!;
+      const mana = () => [guest().actor.stats.get('mana'), h.game.hero.actor.stats.get('mana')];
+      const [before] = mana();
+      expect(mana()).toEqual([before, before]);
+      const strips = () => (h.game as unknown as { hudModel(): HudModel }).hudModel().guests!.length;
+      h.game.chooseTrial('vorgath');
+      for (let f = 0; f < 900 && !h.game.round?.playing; f++) {
+        h.engine.step(1);
+        await settle();
+      }
+      expect(guest().skills().map((s) => s.id)).toEqual(h.game.hero.skills().map((s) => s.id));
+      expect(mana()[0]).toBe(mana()[1]);
+      expect(mana()[0]).toBeGreaterThan(before! + 50);
+      expect(strips()).toBe(1);
+      h.game.round!.giveUp();
+      h.engine.step(5);
+      expect([h.game.screen, mana()[0]]).toEqual(['town', before]);
       expect(h.engine.errors).toEqual([]);
     },
     240_000,

@@ -4,6 +4,7 @@
  * frame, one instanced draw shows them. They swirl round an attractor, which can follow you.
  */
 import { Vector3 } from 'three/webgpu';
+import { sq } from '../../engine/math';
 import { GpuSwarm, PALETTE } from '../../engine';
 import type { Knob, RoomDef } from '../types';
 
@@ -142,7 +143,7 @@ p.addAssign(v.mul(dt));`,
           }
           const k = Math.max(1, finite);
           // spread: the standard deviation of x (a swarm that never got placed moves as one point)
-          return { n, finite, placed, dist: dist / k, y: y / k, z: zs / k, spread: Math.sqrt(Math.max(0, xx / k - (xs / k) ** 2)), stride };
+          return { n, finite, placed, dist: dist / k, y: y / k, z: zs / k, spread: Math.sqrt(Math.max(0, xx / k - sq(xs / k))), stride };
         },
         /**
          * How many pixels of the frame the swarm covers: captured without it and with it,

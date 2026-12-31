@@ -1,3 +1,4 @@
+import { sq } from '../../math';
 import { around, model, rowOf } from '../helpers';
 import type { Part } from '../types';
 import { levels, masonry } from './architecture';
@@ -282,7 +283,7 @@ export const clothesline = model({
     const L = p.length!;
     const top = 1.82;
     const sag = 0.05 * L;
-    const lineY = (x: number) => top - sag * (1 - ((2 * x) / L) ** 2);
+    const lineY = (x: number) => top - sag * (1 - sq((2 * x) / L));
     const slope = (x: number) => (Math.atan((sag * 8 * x) / (L * L)) * 180) / Math.PI;
     const out: Part[] = [
       { mirror: [{ box: [0.12, 2.0, 0.12], at: [L / 2, 1.0, 0], c: 'post' }] },

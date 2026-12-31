@@ -219,12 +219,12 @@ Engine.start(game, { settings: { motion: true, voice: true } }); // Motion aim, 
 ctx.input.rumble({ strong: 0.3, weak: 0.6, ms: 120 }); // the pad in use, × the player's vibration
 ctx.dualsense.light(PALETTE.red); // the light bar; null gives it back
 ctx.dualsense.trigger('right', { kind: 'weapon', from: 0.3, to: 0.6, strength: 0.8 }); // resist | weapon | vibrate
-ctx.dualsense.trigger('right', null); // let it go after
-const throttle = ctx.input.triggers.right; // 0..1, every pad's analog trigger
-const aim = ctx.input.lookAxis; // the right stick, y up (motion aim adds to it)
-ctx.input.touchpad = true; // swipes and taps press PadTouchpadLeft ... Tap
-ctx.audio.play('hurt', { bus: 'speaker' }); // from the controller's speaker, else with the rest
-ctx.input.voice = true; // a shout presses VOICE_KEYS.shout once 52in1 allows the mic
+ctx.dualsense.trigger('right', null); // let it go
+const throttle = ctx.input.triggers.right; // 0..1, every pad's
+const aim = ctx.input.lookAxis; // the right stick, y up (and motion)
+ctx.input.touchpad = true; // swipes press PadTouchpadLeft ... Tap
+ctx.audio.play('hurt', { bus: 'speaker' }); // from the controller, else with the rest
+ctx.input.voice = true; // a shout presses VOICE_KEYS.shout
 ```
 
 - A button does what a touchpad swipe does. The engine gives the light bar back between levels
@@ -240,22 +240,21 @@ ctx.input.voice = true; // a shout presses VOICE_KEYS.shout once 52in1 allows th
 
 52in1 deals rounds for up to four friends, a device each. A game joins with
 every online mode it can and plays the one the hub picks (`info.mode`): `parallel` (the same start
-each, best time or score), `ghost` (the others as ghosts: `session.send`, `RemoteTrack`),
-`shared-world` (one world, the host's: `session.finish`), `moments` (three short moments, each a
-fresh load). Gem Rush plays parallel and moments, and alone outside 52in1
+each, best time or score), `ghost` (the others as ghosts), `shared-world` (one world, the host's:
+`session.finish`), `moments` (a challenge a load). Gem Rush plays parallel and moments, and alone outside 52in1
 (`examples/gem-rush.html`):
 
 ```js gem-rush
-// Gem Rush: grab every gem in time; in 52in1 a parallel round (fastest wins) or a moment a load.
+// Gem Rush: grab every gem in time; in 52in1 a parallel round (fastest wins) or a challenge a load.
 import { Engine, headSession, HubSession, hubEvents, langFor, PALETTE, THREE, toonMaterial, withUrlOptions } from './pixel-engine.js';
 
 const { BoxGeometry, Mesh, OctahedronGeometry, Vector3 } = THREE;
 /** Its words (the page's game-lines block, which 52in1 translates). */
-export const LINES = { version: 1, language: 'en', lines: { 'hud.gems': 'GEMS {got}/{all}', 'hud.time': 'TIME {left}', 'hud.cleared': 'CLEARED!', 'hud.failed': 'TIME!', 'hud.again': 'AGAIN' }, names: ['Gem Rush'], brief: 'Gems against the clock; short HUD words.' };
+export const LINES = { version: 1, language: 'en', lines: { 'hud.gems': 'GEMS {got}/{all}', 'hud.time': 'TIME {left}', 'hud.cleared': 'CLEARED!', 'hud.failed': 'TIME!', 'hud.again': 'AGAIN', 'round.gems': 'gems' }, names: ['Gem Rush'], brief: 'Gems against the clock; short HUD words.' };
 const lang = langFor(LINES);
 
 /** Each moment's set-up by its hub:moment id; RUN: a round's, or a run alone. */
-export const MOMENTS = { 'gem-dash': { gems: 3, seconds: 8 }, 'gem-hunt': { gems: 6, seconds: 15 }, 'gem-sweep': { gems: 10, seconds: 25 } };
+export const MOMENTS = { 'gem-pair': { gems: 2, seconds: 5 }, 'gem-dash': { gems: 3, seconds: 8 }, 'gem-loop': { gems: 5, seconds: 10 }, 'gem-hunt': { gems: 6, seconds: 12 }, 'gem-sweep': { gems: 9, seconds: 15 } };
 const RUN = { gems: 12, seconds: 60 };
 
 class GemRush {
@@ -277,7 +276,7 @@ class GemRush {
   }
 
   setup(ctx) {
-    // the same gems on every copy: the session's numbers, else the engine's seed
+    // the same gems on every copy
     const rng = this.session ? this.session.rng(this.moment ?? 'run') : ctx.random;
     const floor = new Mesh(new BoxGeometry(18, 1, 12), toonMaterial(PALETTE.navy));
     floor.position.y = -0.5;
@@ -302,7 +301,7 @@ class GemRush {
     this.at.x = Math.max(-8.5, Math.min(8.5, this.at.x + m.x * 6 * dt));
     this.at.z = Math.max(-5.5, Math.min(5.5, this.at.z - m.y * 6 * dt));
     for (const gem of this.gems) if (gem.visible && gem.position.distanceTo(this.at) < 0.8) this.grab(ctx, gem);
-    this.session?.progress(this.got, 'GEMS'); // the hub's scoreboard, from the start
+    this.session?.progress(this.got, lang.t('round.gems')); // the hub's scoreboard, from the start
     this.left -= dt;
     if (this.got === this.gems.length) this.finish(ctx, true);
     else if (this.left <= 0) this.finish(ctx, false);
@@ -320,7 +319,7 @@ class GemRush {
     if (this.over) return;
     this.over = won ? 'cleared' : 'failed';
     ctx.audio.play(won ? 'fanfare' : 'hurt');
-    if (this.moment) this.session.result({ won, time: this.session.time() });
+    if (this.moment) this.session.result({ won, time: this.session.time(), score: this.got, target: this.gems.length, label: lang.t('round.gems') });
     else this.session?.result(won ? { time: this.session.time() } : { score: this.got });
   }
 
@@ -364,13 +363,11 @@ if (typeof document !== 'undefined') await Engine.start(createGame(session), wit
 - **In a session** it opens straight into the round (no title, menu, prompt or ⚙: a round never
   pauses), sets up from `session.rng(label)` (the same on every copy and in a replay), readies up
   by itself, waits still until `start` and counts the countdown in game time.
-- **Moments** are short stretches it already has (3 to 30 s), one a load: `info.moment` names it,
-  `session.result({ won, time })` reports it once; at `time-up` it is cleared only if its goal is
-  to last.
+- **Challenges**, one a load (`info.moment`): five moments or more (3 to 15 s), and longer ones
+  (`hub:short`, `hub:medium`, `hub:long`), each reported once, missed or not.
 - **Reports**: parallel and ghost `session.progress(score)`, then one `result({ time })` or
   `result({ score })`; a shared world's host one `session.finish({ standings })`.
-- **Test without the hub**: a `LocalHub` round (GUIDE.md section 8), then 52in1's harness on the
-  built page, every mode.
+- **Sending, testing** (`LocalHub`): GUIDE.md section 8.
 
 Its head is 52in1's catalogue (https://52in1.com/lib/hub/catalogue.md), after `<meta charset>`
 and the session client: copy both, fill in yours, and hand in the package (three covers) once its
@@ -378,14 +375,14 @@ checker passes (https://52in1.com/lib/hub/catalogue-check.mjs):
 
 ```html gem-rush
 <title>Gem Rush — Grab every gem in time</title>
-<meta name="description" content="Grab every gem before the clock runs out, alone or racing friends.">
+<meta name="description" content="Grab every gem in time, alone or racing friends.">
 <meta name="theme-color" content="#73eff7">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'><path d='M1 0 2 1 1 2 0 1z' fill='%2373eff7'/></svg>">
 <meta name="hub:catalogue" content="1">
 <meta name="hub:type" content="Game">
 <meta name="hub:genre" content="Action">
-<meta name="hub:tags" content="3d, arcade, top-down, gamepad, touch">
-<meta name="hub:controls" content="WASD or arrows to walk; gamepad to play it all; touch to play on a phone">
+<meta name="hub:tags" content="3d, low-poly, top-down, arcade, gamepad, touch">
+<meta name="hub:controls" content="WASD or arrows to walk; gamepad or touch to play it all">
 <meta name="hub:model" content="TBD">
 <meta name="hub:effort" content="high">
 <meta name="hub:harness" content="Claude Code">
@@ -394,12 +391,14 @@ checker passes (https://52in1.com/lib/hub/catalogue-check.mjs):
 <meta name="hub:session-mode" content="parallel">
 <meta name="hub:session-players" content="1-4">
 <meta name="hub:session-goal" content="Grab every gem, fastest">
-<meta name="hub:session-howto" content="WASD, arrows, a stick or touch to run over the gems">
+<meta name="hub:session-howto" content="WASD, arrows or a stick to run over the gems">
 <meta name="hub:multiplayer" content="parallel 1-4, moments 1-4">
-<meta name="hub:moment" content="gem-dash collect 8 Grab three gems in eight seconds">
-<meta name="hub:moment" content="gem-hunt collect 15 Grab six gems in fifteen seconds">
-<meta name="hub:moment" content="gem-sweep collect 25 Grab all ten gems in time">
-<script type="application/json" id="game-lines">{"version":1,"language":"en","lines":{"hud.gems":"GEMS {got}/{all}","hud.time":"TIME {left}","hud.cleared":"CLEARED!","hud.failed":"TIME!","hud.again":"AGAIN"},"names":["Gem Rush"],"brief":"Gems against the clock; short HUD words."}</script>
+<meta name="hub:moment" content="gem-pair collect 5 Grab both gems">
+<meta name="hub:moment" content="gem-dash collect 8 Grab three gems">
+<meta name="hub:moment" content="gem-loop collect 10 Grab five gems">
+<meta name="hub:moment" content="gem-hunt collect 12 Grab six gems">
+<meta name="hub:moment" content="gem-sweep collect 15 Grab all nine gems">
+<script type="application/json" id="game-lines">{"version":1,"language":"en","lines":{"hud.gems":"GEMS {got}/{all}","hud.time":"TIME {left}","hud.cleared":"CLEARED!","hud.failed":"TIME!","hud.again":"AGAIN","round.gems":"gems"},"names":["Gem Rush"],"brief":"Gems against the clock; short HUD words."}</script>
 ```
 
 - `hub:model`, `hub:effort`, `hub:harness`: yours (the model as its maker names it, not TBD; its

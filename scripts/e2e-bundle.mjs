@@ -53,6 +53,7 @@ import { tmpdir } from 'node:os';
 import { extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync, inflateSync } from 'node:zlib';
+import { shellPath } from './browser.mjs';
 import { harness, HARNESS_FILES } from './e2e-hub.mjs';
 import { checkGame } from './hub/catalogue-check.mjs';
 import { readHead, SESSION_CLIENT } from './hub/head.mjs';
@@ -174,7 +175,7 @@ export async function runBundle(h) {
     check(
       (pages['examples/gem-rush.html'] ?? '').includes(`<meta charset="utf-8" />\n    <script>${SESSION_CLIENT}</script>\n    <meta name="viewport"`) &&
         (pages['examples/gem-rush.html'] ?? '').includes('<title>Gem Rush — ') &&
-        gem.one('hub:session') === '1' && gem.one('hub:multiplayer') === 'parallel 1-4, moments 1-4' && gem.all('hub:moment').length === 3 &&
+        gem.one('hub:session') === '1' && gem.one('hub:multiplayer') === 'parallel 1-4, moments 1-4' && gem.all('hub:moment').length === 5 &&
         Object.entries(pages).every(([p, html]) => p === 'examples/gem-rush.html' || !html.includes('aihub-session')),
       `examples/gem-rush.html carries 52in1's session client (unmodified, its first script) and its head tags (hub:session ${gem.one('hub:session')}, ${gem.all('hub:moment').length} moments); no other page has the client`,
     );
@@ -374,9 +375,9 @@ void Engine.start(game, { camera: { preset: 'sideways' } });
     // by a wrapper): no game can start in it, which is the environment's fault, not the game's
     const wrapper = fileURLToPath(new URL('no-webgpu-chromium.sh', out));
     const drop = '--enable-unsafe-webgpu|--use-webgpu-adapter=*|--enable-features=Vulkan|--use-vulkan=*';
-    await writeFile(wrapper, `#!/bin/sh\nfor a; do shift; case "$a" in ${drop}) ;; *) set -- "$@" "$a" ;; esac; done\nexec "${exe}" "$@" --disable-features=WebGPU\n`, { mode: 0o755 });
+    await writeFile(wrapper, `#!/bin/sh\nfor a; do shift; case "$a" in ${drop}) ;; *) set -- "$@" "$a" ;; esac; done\nexec "${await shellPath()}" "$@" --disable-features=WebGPU\n`, { mode: 0o755 });
     const noGpu = await checkTool(join(kitPath, 'index.html'), ['--out', fileURLToPath(new URL('flags-nowebgpu', out))], { CHROMIUM_PATH: wrapper });
-    check(!!exe && noGpu.code === 2 && /WebGPU unavailable/.test(noGpu.out) && /has no WebGPU, so no game can start/.test(noGpu.out), `a browser without WebGPU: exit 2, saying so (exit ${noGpu.code})${noGpu.code !== 2 ? ':\n    ' + tail(noGpu.out) : ''}`);
+    check(noGpu.code === 2 && /WebGPU unavailable/.test(noGpu.out) && /has no WebGPU, so no game can start/.test(noGpu.out), `a browser without WebGPU: exit 2, saying so (exit ${noGpu.code})${noGpu.code !== 2 ? ':\n    ' + tail(noGpu.out) : ''}`);
   } catch (e) {
     check(false, `check.mjs flags: ${e.message}`);
   }

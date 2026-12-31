@@ -13,6 +13,8 @@
  * Pure (no three.js): `Tweens.update(dt)` is all it needs, so it is unit-tested.
  */
 
+import { cube, pow, sq } from './math';
+
 export type EaseName =
   | 'linear'
   | 'inQuad'
@@ -55,23 +57,23 @@ export const EASES: Readonly<Record<EaseName, (u: number) => number>> = {
   linear: (u) => u,
   inQuad: (u) => u * u,
   outQuad: (u) => 1 - (1 - u) * (1 - u),
-  inOutQuad: (u) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2),
+  inOutQuad: (u) => (u < 0.5 ? 2 * u * u : 1 - sq(-2 * u + 2) / 2),
   inCubic: (u) => u * u * u,
-  outCubic: (u) => 1 - (1 - u) ** 3,
-  inOutCubic: (u) => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2),
+  outCubic: (u) => 1 - cube(1 - u),
+  inOutCubic: (u) => (u < 0.5 ? 4 * u * u * u : 1 - cube(-2 * u + 2) / 2),
   inSine: (u) => 1 - Math.cos((u * Math.PI) / 2),
   outSine: (u) => Math.sin((u * Math.PI) / 2),
   inOutSine: (u) => -(Math.cos(Math.PI * u) - 1) / 2,
-  inExpo: (u) => (u <= 0 ? 0 : 2 ** (10 * u - 10)),
-  outExpo: (u) => (u >= 1 ? 1 : 1 - 2 ** (-10 * u)),
-  inOutExpo: (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u < 0.5 ? 2 ** (20 * u - 10) / 2 : (2 - 2 ** (-20 * u + 10)) / 2),
+  inExpo: (u) => (u <= 0 ? 0 : pow(2, 10 * u - 10)),
+  outExpo: (u) => (u >= 1 ? 1 : 1 - pow(2, -10 * u)),
+  inOutExpo: (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u < 0.5 ? pow(2, 20 * u - 10) / 2 : (2 - pow(2, -20 * u + 10)) / 2),
   inBack: (u) => (back + 1) * u * u * u - back * u * u,
-  outBack: (u) => 1 + (back + 1) * (u - 1) ** 3 + back * (u - 1) ** 2,
+  outBack: (u) => 1 + (back + 1) * cube(u - 1) + back * sq(u - 1),
   inOutBack: (u) => {
     const c = back * 1.525;
-    return u < 0.5 ? ((2 * u) ** 2 * ((c + 1) * 2 * u - c)) / 2 : ((2 * u - 2) ** 2 * ((c + 1) * (u * 2 - 2) + c) + 2) / 2;
+    return u < 0.5 ? (sq(2 * u) * ((c + 1) * 2 * u - c)) / 2 : (sq(2 * u - 2) * ((c + 1) * (u * 2 - 2) + c) + 2) / 2;
   },
-  outElastic: (u) => (u <= 0 ? 0 : u >= 1 ? 1 : 2 ** (-10 * u) * Math.sin((u * 10 - 0.75) * ((2 * Math.PI) / 3)) + 1),
+  outElastic: (u) => (u <= 0 ? 0 : u >= 1 ? 1 : pow(2, -10 * u) * Math.sin((u * 10 - 0.75) * ((2 * Math.PI) / 3)) + 1),
   outBounce: bounce,
   smooth: (u) => u * u * (3 - 2 * u),
   // Stepped: motion "on twos / fours", like sprite animation that holds poses.

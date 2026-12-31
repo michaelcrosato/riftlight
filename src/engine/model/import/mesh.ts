@@ -7,6 +7,7 @@
  * Everything else in the group stays one `mesh` part, its faces listed per slot.
  */
 import { Euler, Matrix4, Vector3 } from 'three/webgpu';
+import { cube, sq } from '../../math';
 import { compileParts } from '../compile';
 import { ring } from '../prims';
 import type { MeshData, Prim, Slot, Vec3 } from '../types';
@@ -94,7 +95,7 @@ function matches(part: Prim, vs: readonly V[], tris: readonly Tri[]): boolean {
   if (c.tris.length !== tris.length || !samePoints(vs, c.vs)) return false;
   const m = measure(vs, tris);
   const n = measure(c.vs, c.tris);
-  return Math.abs(m.area - n.area) <= 0.005 * n.area + TOL * TOL && Math.abs(m.volume - n.volume) <= 0.01 * Math.abs(n.volume) + TOL ** 3;
+  return Math.abs(m.area - n.area) <= 0.005 * n.area + TOL * TOL && Math.abs(m.volume - n.volume) <= 0.01 * Math.abs(n.volume) + cube(TOL);
 }
 
 /** Degrees XYZ (the compiler's order) of the frame with these unit axes as columns. */
@@ -204,7 +205,7 @@ function asCyl(vs: readonly V[], tris: readonly Tri[]): Prim | null {
       const want = [...shape, ...shape].map(([x, , z]) => [x * w0, 0, z * d0] as V);
       const m = pairs(local, want, 2 * TOL);
       if (!m) continue;
-      const fit = (k: 0 | 2) => local.reduce((s, q, i) => s + q[k] * shape[m[i]! % n]![k], 0) / local.reduce((s, _, i) => s + shape[m[i]! % n]![k] ** 2, 0);
+      const fit = (k: 0 | 2) => local.reduce((s, q, i) => s + q[k] * shape[m[i]! % n]![k], 0) / local.reduce((s, _, i) => s + sq(shape[m[i]! % n]![k]), 0);
       const score = X[0] + Y[1] + Z[2];
       if (!found || score > found.score + 1e-9) found = { X, Z, w: fit(0), d: Math.abs(fit(2)), score };
     }

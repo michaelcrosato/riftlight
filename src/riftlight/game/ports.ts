@@ -186,8 +186,14 @@ export interface HeroPort {
   readonly juice?: boolean;
   /** Visual root (the shell adds it to the active stage). */
   readonly object: Object3D;
+  /** Where the hero is drawn this frame (between two fixed steps), when that isn't its actor's place. */
+  readonly shownAt?: Vector3;
   /** Seconds the current attack/dodge still locks movement (the bot waits on it). */
   readonly busy: number;
+  /** What the hero began in its last fixed step, for the other copies of a round: 0 nothing, 1 an attack, 2 a dodge, 3 + i the skill in slot i. */
+  readonly began?: number;
+  /** Another player's hero (`create`'s `follows`): what its own copy began, for the next fixed step, and its life there (0 to 1). */
+  follow?(began: number, life: number): void;
   vitals(): Vitals;
   skills(): readonly SkillSlotView[];
   buffs(): readonly BuffView[];
@@ -222,8 +228,11 @@ export interface HeroPort {
 }
 
 export interface HeroFactory {
-  /** `phantom`: another player's hero in a 52in1 round, touching nothing in this copy (docs/game/session.md). */
-  create(services: ShellServices, save: SaveData['hero'], options?: { readonly phantom?: boolean }): Promise<HeroPort>;
+  /**
+   * `follows`: another player's hero in a 52in1 round, played from what its own copy did and owned
+   * by it (docs/game/session.md); `phantom`: it touches nothing in this copy.
+   */
+  create(services: ShellServices, save: SaveData['hero'], options?: { readonly phantom?: boolean; readonly follows?: boolean }): Promise<HeroPort>;
 }
 
 // ------------------------------------------------------------------ levels
@@ -391,10 +400,11 @@ export interface LootPort {
   clearGround(): void;
   /** Mod sources from equipped gear, keyed by source ("item:weapon"...). */
   gearMods(): Readonly<Record<string, readonly Mod[]>>;
-  /** Restore from / write into a save. */
+  /** Restore from a save. */
   load(save: SaveData): void;
+  /** Write into a save, changing nothing of its own (saves are taken while the player plays: an item on the cursor is saved where it came from, and stays on the cursor). */
   write(save: SaveData): void;
-  /** The bags, gear and sockets as data, changing nothing (a fingerprint; `write` also returns the item on the cursor). Optional. */
+  /** The bags, gear and sockets as data, changing nothing (a fingerprint). Optional. */
   peek?(): unknown;
   /** The shell changed the skill sockets (gems earned XP or levelled): take them as they are (optional). */
   setSockets?(skills: SaveData['hero']['skills']): void;
@@ -535,7 +545,7 @@ export interface PanelHost {
    * Tell the shell the save changed: 'tree' / 'gear' re-apply the Mod sources, 'skills'
    * tells the hero to rebuild its skill bar (`HeroPort.setSkills`).
    */
-  changed(what: 'tree' | 'gear' | 'stash' | 'gold' | 'skills'): void;
+  changed(what: 'tree' | 'gear' | 'items' | 'gold' | 'skills'): void;
   sound(name: 'click' | 'open' | 'close' | 'equip' | 'error' | 'buy' | 'sell'): void;
   close(): void;
   /** Controller glyphs instead of keys. */

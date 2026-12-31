@@ -1,3 +1,4 @@
+import { sq } from '../../math';
 import type { Part, Vec3 } from '../types';
 import { model } from '../helpers';
 
@@ -105,7 +106,7 @@ export const pickaxe = model({
 
 /** Where a coin on a dome of radius `r` and height `h` sits: `d` out from the middle (m). */
 const onDome = (r: number, h: number, d: number): { y: number; tilt: number } => {
-  const y = h * Math.sqrt(Math.max(0, 1 - (d / r) ** 2));
+  const y = h * Math.sqrt(Math.max(0, 1 - sq(d / r)));
   return { y, tilt: (Math.atan2(d / (r * r), Math.max(y, 0.001) / (h * h)) * 180) / Math.PI };
 };
 

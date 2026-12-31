@@ -85,16 +85,18 @@ replays it with `npm run replay -- … --expect <the browser's fingerprint>`.
 
 ## Node and the browser
 
-The same game code, input and seed give the same frames in Node and in Chromium, with one
-exception: `Math.sin`, `Math.cos` and `Math.pow` are approximations that the language lets each
-runtime implement, and Node 22's V8 differs from Chromium's in the last bit (Chrome builds V8
-with glibc's trigonometry, Node with fdlibm's; `pow` changed in V8 13). A gameplay path that feeds
-such a result into a decision (a facing angle into a hit test, say) can part ways after enough
-frames: the bot's depth 3 run, seed 1, does after ~160 frames. The parity checks (e2e
-`riftlight-replay`'s session and the depth-1 playtest) match bit for bit; a change that makes one of
-them differ has made gameplay depend on one of these last bits, so look there first. Each runtime
-on its own is deterministic: a recording replays exactly where it was made, and a Node run replays
-in Node. Deterministic math across runtimes is an open decision (michaelcrosato/riftlight#111).
+The same game code, input and seed give the same frames, bit for bit, in Node and in every
+browser: a recording made anywhere replays anywhere. What stands in the way of that is `Math`: the
+language lets each runtime approximate `sin`, `atan2`, `exp`, `pow` and their kin its own way, and
+Node, each Chrome, Firefox and Safari differ in the last bit, which a facing angle or a hit test then
+turns into another game. So importing the engine puts its own on `Math` (`src/engine/math.ts`,
+fdlibm's functions in plain arithmetic: `pow` and the logarithms cost a few times more, the rest and a
+frame of play about the same), for the game, three and the tools alike. `**` can't be replaced: game
+code uses `pow`, `sq` and `cube` from there (`npm run lint` says where), and the builds keep the
+minifier from making one of `Math.pow` (vite.config.ts).
+Parity is checked in Chromium by the e2e suites: `Math`'s checksums and a session
+(`riftlight-replay`), and the bot's depth 3 run, 10,800 frames (`tools`). If one turns red, look for
+what else a runtime may do its own way (sorting with an inconsistent comparison, a locale).
 
 ## Writing headless tests
 
@@ -103,7 +105,7 @@ in Node. Deterministic math across runtimes is an open decision (michaelcrosato/
   that reads the page's URL outside the engine (a room's `?asset=`) guards on `typeof location`.
 - `stepUntil(engine, done, { max, every, what })` and `settle()` (`src/engine/node.ts`) step and let
   promise callbacks run between frames, as a page's `waitForFunction` waits. Riftlight's tests add
-  `headlessRiftlight`, `headlessMoment`, `headlessGame`, `pointAtArt`, `hudTexts` (where each HUD line lands, to
+  `headlessRiftlight`, `headlessTrial`, `headlessGame`, `pointAtArt`, `hudTexts` (where each HUD line lands, to
   check it fits `engine.hud.width`) and `hudOverlap(a, b)` (whether two of those boxes overlap) (`src/riftlight/headless.ts`); Engine World's
   `headlessWorld`, `expectNoLeak` (`src/world/testWorld.ts`); the Playground's `bootPlayground`
   (`src/game/testPlayground.ts`).

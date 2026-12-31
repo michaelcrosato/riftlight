@@ -9,6 +9,7 @@ import { clusters, type HudColor, type InputDevice, type PadGlyphs, type Palette
 import type { ControlAction } from '../game/controls';
 import type { BossView, BuffView, SkillSlotView, Vitals } from '../game/ports';
 import { HUB_WAKE } from '../game/touch';
+import { formatTime } from '../game/progress';
 import { lang, t } from '../lang';
 import { clip, miniCovers, miniWidth, UI, type UiCanvas } from './kit';
 import { BANNER_OPENS, type BannerKind, type Box, type HudLayout, overlaps } from './layout';
@@ -94,6 +95,9 @@ export interface GuestStrip {
   readonly skills: readonly number[];
   readonly rise: number | null;
 }
+
+/** A trial's seconds left, as the HUD says them (`HudModel.timeLeft`): counted under a minute, a clock over it. */
+export const secondsLeft = (n: number): string => (n > 60 ? formatTime(n) : t('round.moment_left', { count: n }));
 
 /** A guest's strip, in art pixels: its width (narrower beside a phone's minimap, down to `min`), its height, the gap between strips. */
 const STRIP = { w: 66, min: 46, h: 13, gap: 2 } as const;
@@ -715,7 +719,7 @@ interface BannerSub {
 }
 
 /** Most rows a banner's line under its title takes (the last one cut to fit). */
-const BANNER_SUB_ROWS = 4;
+const BANNER_SUB_ROWS = 5;
 
 /**
  * The line under a banner's title in `room` art pixels: one row in the normal font, else one in the

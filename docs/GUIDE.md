@@ -754,8 +754,9 @@ await Engine.start(new CliffRun(), withUrlOptions({ container: document.getEleme
    the fixed 60 Hz step; animate, spin pickups and draw the HUD per frame. Use `ctx.time`
    (it stops while paused) and the `dt` you are given, never `performance.now()`. Anything
    random comes from `ctx.random` (`range`, `int`, `chance`, `pick`, `fork`), never
-   `Math.random`: the same seed (`?seed=`) and input then replay the same game
-   (`engine.recording()`, `engine.replay()`, section 8). Draw it in `setup`, `fixedUpdate` and
+   `Math.random`, and a power that decides something from `pow(x, y)`, `sq(x)` or `cube(x)`, never
+   `**` (each browser has its own; the engine's `Math` is the same in all): the same seed (`?seed=`)
+   and input then replay the same game anywhere (`engine.recording()`, `engine.replay()`, section 8). Draw it in `setup`, `fixedUpdate` and
    event handlers; randomness drawn per frame in `update` (cosmetic) comes from a fork made in
    `setup`, so the frame rate never changes what gameplay draws. Read buttons from `ctx.input`
    (mouse buttons are keys: `isDown('MouseLeft')`; a finger is `Touch`), and data from the page (a save in storage, a
@@ -875,7 +876,12 @@ Code that touches `document` guards it, as the starter does.
 **A 52in1 round in Node** (CONTROLS.md section 6): `LocalHub` plays one in memory, on a manual
 clock: `new LocalHub({ mode: 'moments', moment: { id: 'gem-dash', seconds: 8 }, players: 2 })`,
 its `client(i)` passed to `HubSession.join` for each copy of the game, `hub.advance(ms)` to move
-time. Then run 52in1's harness on the built page, in every mode the game offers.
+time. Others on screen (`ghost`, `shared-world`): each copy moves its own player and tells the rest, 30
+packets a second: `session.step(item)` what the player did, `session.stream((room) => state)` how things
+stand now, `session.send(data)` what must arrive. A `RemoteTrack` on a `RemoteClock({ delay: 'auto' })`
+draws them evenly, and `session.drawn(id, x, y, z)` says each frame where. Test on a poor line
+(`latencyMs: 150, jitterMs: 50, loss: 0.05`), then run 52in1's harness on the built page, in every
+mode the game offers.
 
 ## 9. Before you hand back
 

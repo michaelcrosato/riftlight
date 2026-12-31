@@ -1,3 +1,4 @@
+import { pow } from '../math';
 import { noteSound, parseSong, type ParsedSong, type Song } from './music';
 import { SFX } from './sfx';
 import { renderSound, type SoundDef } from './synth';
@@ -72,7 +73,7 @@ export interface Voice {
 }
 
 /** Low-pass cutoff (Hz) for a muffle of 0..1: wide open to a dull thud. */
-export const muffleCutoff = (muffle: number): number => 20000 * Math.pow(400 / 20000, Math.max(0, Math.min(1, muffle)));
+export const muffleCutoff = (muffle: number): number => 20000 * pow(400 / 20000, Math.max(0, Math.min(1, muffle)));
 
 /**
  * Where a game's volumes and mute are saved: `pixel-engine:audio:<key>`, the game's settings key
@@ -93,7 +94,7 @@ const UNLOCK_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'touchend', 'cli
 /**
  * Shows the page which AudioContext is the game's, before anything resumes it: a silent
  * ConstantSourceNode (connected to nothing) started and stopped at once. 52in1's companion (the
- * hub's first script in a game's page: docs/engine/hub.md *The player's settings*) knows a game's
+ * hub's first script in a game's page: docs/engine/hub-settings.md *The player's settings*) knows a game's
  * context by a source started in it, and holds it while the hub's cards are up (a game night's
  * round loads under them, `?aihub=1`) until play starts. It hears every source's `start` (an
  * AudioBufferSourceNode's own too, since 52in1 `a6139e95`; before, only
@@ -289,7 +290,7 @@ export class AudioManager {
     if (!buffer) return false;
     this.start(buffer, bus, ctx.currentTime, options);
     // how long it sounds (its pitch plays it faster or slower): `speakerPlaying`
-    if (options.bus === 'speaker') this.speakerUntil = Math.max(this.speakerUntil, ctx.currentTime + buffer.length / ctx.sampleRate / Math.pow(2, (options.pitch ?? 0) / 12));
+    if (options.bus === 'speaker') this.speakerUntil = Math.max(this.speakerUntil, ctx.currentTime + buffer.length / ctx.sampleRate / pow(2, (options.pitch ?? 0) / 12));
     return true;
   }
 
@@ -589,7 +590,7 @@ export class AudioManager {
     const ctx = this.context!;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
-    if (o.pitch) src.playbackRate.value = Math.pow(2, o.pitch / 12);
+    if (o.pitch) src.playbackRate.value = pow(2, o.pitch / 12);
     let node: AudioNode = src;
     if (o.volume !== undefined && o.volume !== 1) {
       const g = ctx.createGain();
@@ -710,7 +711,7 @@ class LoopVoice implements Voice {
     const go = (p: AudioParam, v: number) => (now ? (p.value = v) : p.setTargetAtTime(v, t, 0.03));
     go(n.gain.gain, this.settings.volume);
     go(n.filter.frequency, muffleCutoff(this.settings.muffle));
-    go(n.src.playbackRate, Math.pow(2, this.settings.pitch / 12));
+    go(n.src.playbackRate, pow(2, this.settings.pitch / 12));
     if (n.panner) go(n.panner.pan, this.settings.pan);
   }
 }

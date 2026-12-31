@@ -22,6 +22,7 @@ import {
   Vector3,
 } from 'three/webgpu';
 // Direct module imports (not the engine index) so node tools can load this file without Rapier.
+import { sq } from '../../engine/math';
 import { buildModel } from '../../engine/model/build';
 import type { ModelBuild } from '../../engine/model/build';
 import type { Binding } from '../../engine/model/expand';
@@ -339,7 +340,7 @@ export function overlapsBlocker(x: number, z: number, radius: number, b: Blocker
   const dx = x - b.x;
   const dz = z - b.z;
   const r = radius - 1e-3;
-  if (b.kind === 'circle') return dx * dx + dz * dz < (b.r + r) ** 2;
+  if (b.kind === 'circle') return dx * dx + dz * dz < sq(b.r + r);
   const c = Math.cos(b.rot);
   const s = Math.sin(b.rot);
   const ox = Math.max(0, Math.abs(dx * c - dz * s) - b.hw);

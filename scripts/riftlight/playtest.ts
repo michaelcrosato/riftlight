@@ -1,8 +1,8 @@
 // Riftlight playtest bot CLI: the scripted player (src/riftlight/game/bot.ts) plays the real
 // game frame-exactly through Engine.step, and reports what happened. It runs headless, in Node
 // (headlessRiftlight: no server, no browser), unless --film, --gif or --browser asks for Chromium.
-// The e2e tools suite checks that depth 1 gives the same report both ways (other runs may part
-// ways in the last bit of Math.sin / cos / pow: docs/engine/headless.md *Node and the browser*).
+// Both ways it is the same game, bit for bit (docs/engine/headless.md *Node and the browser*): the e2e
+// tools suite compares the reports of depths 1 and 3.
 //
 //   npm run playtest -- <depth> [--runs 3] [--jobs 4] [--seed 1] [--level N] [--film] [--every 6] [--gif]
 //                               [--max 10800] [--difficulty hard] [--browser] [--preview] [--json] [--out dir]

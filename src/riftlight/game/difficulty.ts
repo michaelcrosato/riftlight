@@ -7,6 +7,7 @@
  *   playerLife    → `life` + `es` more     enemyLife   → `life` + `es` more
  *   playerSpeed   → move/attack/cast speed enemySpeed  → move/attack/cast speed
  */
+import { pow } from '../../engine/math';
 import { more, type Mod } from '../core/mods';
 import type { DifficultyTuning } from '../core/types';
 
@@ -92,7 +93,7 @@ export function presetOf(t: DifficultyTuning): DifficultyPreset | null {
 export function sliderToMultiplier(u: number): number {
   const lo = Math.log2(DIFFICULTY_MIN);
   const hi = Math.log2(DIFFICULTY_MAX);
-  return clampMultiplier(Math.pow(2, lo + (hi - lo) * Math.min(1, Math.max(0, u))));
+  return clampMultiplier(pow(2, lo + (hi - lo) * Math.min(1, Math.max(0, u))));
 }
 
 export function multiplierToSlider(v: number): number {

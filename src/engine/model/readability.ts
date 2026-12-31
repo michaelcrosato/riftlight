@@ -8,6 +8,7 @@
  * model stays readable.
  */
 import { Vector3 } from 'three/webgpu';
+import { sq } from '../math';
 import { PALETTE } from '../palette';
 import { bindingHex } from './build';
 import type { CompiledPart } from './compile';
@@ -237,7 +238,7 @@ function gameScaleWarnings(w: readonly World[]): string[] {
       if (w[id - 1]!.part.glow) lit++;
     }
     if (!total) continue;
-    if (lit >= MIN_GLOW_PX * (scale / gamePxPerMetre(GAME_VIEW.zooms.level)) ** 2) glow = Math.max(glow, lit / total);
+    if (lit >= MIN_GLOW_PX * sq(scale / gamePxPerMetre(GAME_VIEW.zooms.level))) glow = Math.max(glow, lit / total);
     const seen = new Uint8Array(ids.length);
     for (let k = 0; k < ids.length; k++) {
       if (!ids[k] || seen[k]) continue;

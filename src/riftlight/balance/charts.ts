@@ -4,6 +4,7 @@
  * per build (solid = geared, dotted = naked), and a dashboard that stacks everything with
  * the top outliers. The CLI encodes them to PNG.
  */
+import { pow } from '../../engine/math';
 import { Canvas, type RGB, type SheetImage } from '../../engine/animation/raster';
 import type { BuildArchetype } from './builds';
 import { findOutliers } from './outliers';
@@ -48,13 +49,13 @@ export interface LineChartOptions {
 
 const niceLog = (lo: number, hi: number): number[] => {
   const out: number[] = [];
-  for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) for (const m of [1, 2, 5]) out.push(m * 10 ** e);
+  for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) for (const m of [1, 2, 5]) out.push(m * pow(10, e));
   const inside = out.filter((v) => v >= lo * 0.999 && v <= hi * 1.001);
   return inside.length > 7 ? inside.filter((v) => String(v).startsWith('1')) : inside;
 };
 const niceLinear = (lo: number, hi: number): number[] => {
   const span = hi - lo || 1;
-  const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000].map((s) => s * 10 ** Math.floor(Math.log10(span / 50))).find((s) => span / s <= 6) ?? span / 5;
+  const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000].map((s) => s * pow(10, Math.floor(Math.log10(span / 50)))).find((s) => span / s <= 6) ?? span / 5;
   const out: number[] = [];
   for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(6));
   return out;
@@ -92,8 +93,8 @@ export function lineChart(o: LineChartOptions): SheetImage {
   if (o.log) {
     lo = Math.max(1e-3, lo);
     if (hi <= lo) hi = lo * 10;
-    lo = 10 ** (Math.floor(Math.log10(lo) * 2) / 2);
-    hi = 10 ** (Math.ceil(Math.log10(hi) * 2) / 2);
+    lo = pow(10, Math.floor(Math.log10(lo) * 2) / 2);
+    hi = pow(10, Math.ceil(Math.log10(hi) * 2) / 2);
   } else {
     if (o.yMin === undefined) lo = Math.min(0, lo);
     if (hi <= lo) hi = lo + 1;

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { defineConfig, type Plugin } from 'vitest/config';
+import { configDefaults, defineConfig, type Plugin } from 'vitest/config';
 
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
@@ -37,6 +37,9 @@ export default defineConfig({
       // Monster Lab (/monster-lab.html) and the Asset Lab (/asset-lab.html).
       input: { main: 'index.html', lab: 'lab.html', tree: 'tree.html', 'monster-lab': 'monster-lab.html', 'asset-lab': 'asset-lab.html' },
       output: {
+        // Without a target of its own the minifier writes `Math.pow(a, b)` as `a ** b`, each browser's
+        // own: three's powers would escape the engine's `Math` (src/engine/math.ts). es2015 has no `**`.
+        minify: { compress: { target: 'es2015' }, mangle: true },
         codeSplitting: {
           groups: [
             { name: 'rapier', test: /@dimforge[\\/]rapier3d/ },
@@ -78,6 +81,9 @@ export default defineConfig({
     // Unit tests live next to the code. Without this, vitest also picks up throwaway
     // *.test.ts files under .scratch/ and other untracked folders.
     include: ['src/**/*.test.ts'],
+    // Every trial played through (minutes of simulated play): in CI the e2e job runs them, beside the
+    // other checks (scripts/e2e.mjs `trials`), so that the check job stays well inside its time.
+    exclude: [...configDefaults.exclude, ...(process.env.CI && !process.env.TRIAL_PLAYS ? ['src/riftlight/trials/play.*.test.ts'] : [])],
     alias: [{ find: /^@dimforge\/rapier3d$/, replacement: '@dimforge/rapier3d/rapier.js' }],
     server: { deps: { inline: [/@dimforge[\\/]rapier3d/] } },
   },

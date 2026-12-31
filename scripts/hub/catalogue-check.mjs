@@ -37,7 +37,7 @@ export const TAGS = [
   'demolition', 'dungeon crawler', 'educational', 'exploration', 'fantasy', 'first-person', 'gamepad', 'isometric',
   'loot', 'low-poly', 'military', 'music', 'open world', 'party', 'physics', 'pixel art', 'procedural', 'race',
   'rail-shooter', 'retro', 'sandbox', 'sci-fi', 'side-scrolling', 'space', 'stealth', 'story', 'third-person',
-  'top-down', 'touch', 'turn-based', 'tycoon', 'vehicles', 'versus',
+  'top-down', 'touch', 'turn-based', 'tycoon', 'vehicles', 'versus', 'vr',
 ];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 export const MODES = ['parallel', 'ghost', 'shared-world', 'moments'];
@@ -46,34 +46,121 @@ export const LOCAL = ['same-screen', 'split-screen', 'hot-seat'];
 export const PLAYS = ['co-op', 'versus', 'other'];
 /** The most players: online, the four seats of a session; on one device, eight. */
 export const MOST = Object.freeze({ online: 4, local: 8 });
-/** AI Hub Languages v1, *Languages*: both sets. */
-export const LANGUAGES = ['en', 'zh-Hans', 'hi', 'es-419', 'ar', 'fr', 'bn', 'pt-BR', 'ru', 'id', 'ja', 'de', 'ko', 'zh-Hant', 'ur', 'tr', 'vi', 'sw', 'ha', 'am', 'yo'];
-
 export const LIMITS = Object.freeze({
   name: 40, tagline: 60, description: 200, controls: 160, source: 60, series: 60, model: 40, harness: 40,
-  sessionGoal: 60, sessionHowto: 80, icon: 32 * 1024, charset: 1024,
-  page: 25 * MiB, folder: 95 * MiB, folderFiles: 100,
+  sessionGoal: 60, sessionHowto: 80, saves: 300, saveNames: 16, icon: 32 * 1024, charset: 1024,
+  // A whole game, in one file or a folder: a bigger one waits for the owner's approval (the hub's import,
+  // scripts/lib/intake.mjs tooBig). GitHub, where the wall's games are kept, refuses any one file over it.
+  game: 100 * MiB, folderFiles: 100,
 });
-export const STRIP = Object.freeze({ frames: ['0.jpg', '1.jpg', '2.jpg'], width: 640, height: 480, quality: 58, small: 6000 });
+// The wall's strip. A package's may come big instead, the same 960×720 window at a device scale of 2: the hub keeps that
+// copy for big screens and makes the wall's 640×480 one from it. `small` is the size under which a frame is near blank.
+export const STRIP = Object.freeze({
+  frames: ['0.jpg', '1.jpg', '2.jpg'], width: 640, height: 480, quality: 58, small: 6000,
+  big: Object.freeze({ width: 1920, height: 1440, quality: 90, small: 54000 }),
+});
 
-/** The hub:* tags a game may carry: this page's, then the session protocol's. Any other becomes a stray field on the wall. */
-export const CATALOGUE_TAGS = ['hub:catalogue', 'hub:type', 'hub:genre', 'hub:tags', 'hub:controls', 'hub:model', 'hub:effort', 'hub:harness', 'hub:session', 'hub:source', 'hub:series', 'hub:players', 'hub:multiplayer', 'hub:webgpu', 'hub:dualsense', 'hub:name', 'hub:tagline'];
-export const SESSION_TAGS = ['hub:session-players', 'hub:session-mode', 'hub:session-goal', 'hub:session-howto', 'hub:session-minutes', 'hub:moment'];
+/** The hub:* tags a game may carry: this page's, then the session protocol's. checkPage flags any other; scan.mjs reads only these and the four the README adds (hub:collection, hub:engine, hub:goal, hub:howto). */
+export const CATALOGUE_TAGS = ['hub:catalogue', 'hub:type', 'hub:genre', 'hub:tags', 'hub:controls', 'hub:model', 'hub:effort', 'hub:harness', 'hub:session', 'hub:source', 'hub:series', 'hub:players', 'hub:multiplayer', 'hub:saves', 'hub:webgpu', 'hub:vr', 'hub:play-start', 'hub:dualsense', 'hub:name', 'hub:tagline'];
+export const SESSION_TAGS = ['hub:session-players', 'hub:session-mode', 'hub:session-goal', 'hub:session-howto', 'hub:session-minutes', 'hub:moment', 'hub:short', 'hub:medium', 'hub:long'];
 /** The card's text for one online mode of several: hub:session-goal-versus. WORD is the mode's own, or a shared world's play. */
 export const MODE_TEXT = /^hub:session-(goal|howto|minutes)-(parallel|ghost|moments|co-op|versus|other)$/;
 /** What a game does with a DualSense, beyond what every controller does (hub:dualsense, *Settings and the DualSense*). */
 export const DUALSENSE = ['light bar', 'adaptive triggers', 'haptics', 'motion', 'touchpad', 'speaker', 'microphone'];
-/** The tags a page gives once a moment, and so the one tag it may give many times. */
-export const REPEATED = ['hub:moment'];
+/** How a game tagged vr is played in the headset (hub:vr): with VR controls alone, or with a gamepad or a mouse and keyboard. */
+export const VR = ['controllers', 'gamepad'];
+/** The tags a page gives once a challenge (the session protocol, *Challenges*), and so the tags it may give many times. */
+export const REPEATED = ['hub:moment', 'hub:short', 'hub:medium', 'hub:long'];
+/** The challenges longer than a moment, each with its own tag (hub:short, hub:medium, hub:long). */
+export const CHALLENGE_KINDS = ['short', 'medium', 'long'];
 /** What a player does in a moment (hub:moment), the session protocol's list; the hub's is lib/hub/round.js VERBS. */
 export const VERBS = [
   'aim', 'balance', 'block', 'build', 'catch', 'climb', 'collect', 'defeat', 'defend', 'destroy',
   'dodge', 'drift', 'escape', 'find', 'fly', 'hide', 'hit', 'jump', 'land', 'park',
   'race', 'reach', 'score', 'shoot', 'sneak', 'solve', 'steer', 'stop', 'survive', 'throw',
 ];
-/** Moments, as the session protocol bounds them: at least three a game, each 3 to 30 seconds. */
-export const MOMENTS = Object.freeze({ least: 3, shortest: 3, longest: 30, id: 24, goal: 60 });
+/** Kept in step with round.js so the downloadable checker can run on its own: a hub:moment up to `read` seconds reads, one over `longest` playing as a short challenge. */
+export const MOMENTS = Object.freeze({
+  least: 5, perRound: 3, shortest: 3, longest: 15, read: 60, id: 24, goal: 60,
+  grandfatheredThrough: Date.parse('2026-11-20T20:01:12Z'),
+});
 const isSessionTag = (name) => SESSION_TAGS.includes(name) || MODE_TEXT.test(name);
+
+const hubGames = fileURLToPath(new URL('../../games/', import.meta.url));
+const arrivalFile = new URL('../../data/added.json', import.meta.url);
+const madeFile = new URL('../../data/source-dates.json', import.meta.url);
+let arrivals, made;
+/** Only the hub's own records of a page in its games/ can qualify it under the previous minimum: it arrived by then,
+ *  or it was made by then (its source date; for a game from my-game-matrix, when its run started), so a game built
+ *  when three moments were asked keeps them though it reaches the wall later (round.js, hasMoments). */
+export function minimumMomentsForFile(file) {
+  return arrivedOrMadeBy(file, MOMENTS.grandfatheredThrough) ? MOMENTS.perRound : MOMENTS.least;
+}
+
+/**
+ * The least a copy sends a second in a ghost race or a shared world while the round plays (lib/hub/bridge.js
+ * LIMITS.leastPerS, kept in step here so the downloadable checker can run on its own), and the last moment a build
+ * could be made without it: the owner's standard of 2026-11-30, live from 19:03:36 UTC that day (the deploy that
+ * put it in the protocol and the harness), which the games made before then meet with their next build. A run
+ * started after it read the standard, so it is held to it (the owner, the same day: not from the day's end).
+ */
+export const SENDS = Object.freeze({ least: 30, grandfatheredThrough: Date.parse('2026-11-30T19:03:36Z') });
+
+/**
+ * What the harness asks a page in the hub's games/ to send a second (`&sendMinimum=`): none for a build made before
+ * the standard went live, the standard's for any other page. The build's own made date decides (data/source-dates.json),
+ * never its arrival: a new build of a game keeps the old build's arrival date (scripts/nightly.mjs, settle), and
+ * the standard is for every build made after it. The arrival date stands in only where no made date is recorded.
+ */
+export function minimumSendsForFile(file) {
+  const rel = hubPath(file);
+  if (rel === null) return SENDS.least;
+  const date = records().made[rel] ?? records().arrivals[rel];
+  return Date.parse(date) <= SENDS.grandfatheredThrough ? 0 : SENDS.least;
+}
+
+/**
+ * The harness's newer checks (lib/hub/README.md, *Test it*): each challenge's score, target and label, a run through
+ * every challenge, a shared world hosted by another seat than 0, what the copies' messages weigh, a result from every
+ * copy in parallel and ghost, and a ghost race or a shared world played by one; and the last moment a build could be
+ * made without them, once the deploy that put them on the protocol page was live. A run started after it read them.
+ * When more such checks join, this moves on to their deploy.
+ */
+export const STRICT = Object.freeze({ grandfatheredThrough: Date.parse('2026-12-26T00:00:00Z') });
+
+/**
+ * Whether the harness holds a page to those checks (`&strict=`): not a build in the hub's games/ from before them,
+ * by its own made date, as minimumSendsForFile reads it. A game on the wall keeps its game nights, and its next build
+ * is held to them.
+ */
+export function strictForFile(file) {
+  const rel = hubPath(file);
+  if (rel === null) return true;
+  return !(Date.parse(records().made[rel] ?? records().arrivals[rel]) <= STRICT.grandfatheredThrough);
+}
+
+/** A page's path in the hub's games/, or null for one outside it. */
+function hubPath(file) {
+  const rel = path.relative(hubGames, file).split(path.sep).join('/');
+  return rel.startsWith('../') || path.isAbsolute(rel) ? null : rel;
+}
+
+/** The hub's records of when its pages arrived and were made, read once. */
+function records() {
+  const read = (url) => (existsSync(url) ? JSON.parse(readFileSync(url, 'utf8')) : {});
+  arrivals ??= read(arrivalFile);
+  made ??= read(madeFile);
+  return { arrivals, made };
+}
+
+/** Whether the hub's own records say a page in its games/ arrived, or was made, by `when` (never one outside games/). */
+function arrivedOrMadeBy(file, when) {
+  const rel = hubPath(file);
+  if (rel === null) return false;
+  const { arrivals: a, made: m } = records();
+  const by = (date) => Date.parse(date) <= when;
+  return by(a[rel]) || by(m[rel]);
+}
 
 /* --- text ------------------------------------------------------------------ */
 
@@ -144,10 +231,12 @@ const NO_VALUE = /^(unknown|none|n\/?a|null|original|-|—|tbd)$/i;
 /** An id as an API writes it (claude-opus-5-5), rather than the model's name. */
 const API_ID = /^[a-z0-9.]+(?:-[a-z0-9.]+)+$/;
 
-/* --- controls: what the Couch draws as keycaps (assets/js/couch/howto.js) -- */
+/* --- controls: what the hub draws as keycaps (assets/js/ui/howto.js) -------- */
 
-const KEY_WORDS = new Set(['wasd', 'arrows', 'space', 'spacebar', 'shift', 'enter', 'return', 'esc', 'escape', 'tab', 'ctrl', 'alt', 'backspace', 'mouse', 'click', 'drag', 'scroll', 'wheel', 'pointer', 'tap', 'swipe', 'touch', 'joystick', 'gamepad', 'gamepads', 'up', 'down', 'left', 'right']);
-const KEY_PHRASES = [/^(left|right) shift$/i, /^right mouse$/i, /^mouse wheel$/i, /^right click$/i, /^left click$/i, /^arrow keys$/i, /^number keys$/i, /^movement pad$/i, /^point and click$/i];
+const KEY_WORDS = new Set(['wasd', 'arrows', 'space', 'spacebar', 'shift', 'enter', 'return', 'esc', 'escape', 'tab', 'ctrl', 'alt', 'backspace', 'mouse', 'click', 'drag', 'scroll', 'wheel', 'pointer', 'tap', 'swipe', 'touch', 'joystick', 'gamepad', 'gamepads', 'lmb', 'rmb', 'up', 'down', 'left', 'right', 'stick', 'sticks', 'd-pad', 'dpad']);
+const KEY_PHRASES = [/^(left|right) shift$/i, /^right mouse$/i, /^mouse wheel$/i, /^right click$/i, /^left click$/i, /^arrow keys$/i, /^number keys$/i, /^movement pad$/i, /^point and click$/i, /^(left|right) (?:stick|analog|thumbstick)$/i];
+/** A controller's buttons, written as a how-to writes them: a PlayStation's with a capital, shoulders and triggers. */
+const PAD_KEYS = /^(?:Cross|Circle|Square|Triangle|Options|Share|Create|Start|Select|Touchpad|PS|[LR][123]|[LR][BT]|[LR]S|Z[LR])$/;
 const TOKENS = /[A-Za-z0-9–'!.-]+|[/+−,]/g;
 
 function keyAt(words, i, first) {
@@ -157,14 +246,14 @@ function keyAt(words, i, first) {
     const run = words.slice(i, i + n);
     if (run.length === n && KEY_PHRASES.some((p) => p.test(run.join(' ')))) return true;
   }
-  if (KEY_WORDS.has(word.toLowerCase())) return true;
+  if (KEY_WORDS.has(word.toLowerCase()) || PAD_KEYS.test(word)) return true;
   if (/^(shift|ctrl|alt|right)-(click|drag)$/i.test(word)) return true;
   if (/^[A-Z]$/.test(word) || /^F\d{1,2}$/.test(word)) return true;
   if (/^\d+(?:[–-]\d+)?$/.test(word)) return true;
   return word === '+' || word === '−' || (first && word === '/');
 }
 
-/** Whether a control opens with keys the Couch draws as keycaps ("WASD or arrows to move" does; "Move with WASD" doesn't). */
+/** Whether a control opens with keys the hub draws as keycaps ("WASD or arrows to move" does; "Move with WASD" doesn't). */
 export function opensWithKeys(control) {
   const words = String(control ?? '').trim().replace(/^or\s+/i, '').match(TOKENS) || [];
   if (/^(hold|the|keys)$/i.test(words[0] ?? '') && keyAt(words, 1, false)) return true;
@@ -283,7 +372,7 @@ export function parseError({ code, module }) {
  */
 export const SHELF = Object.freeze({
   hosts: ['cdn.jsdelivr.net', 'unpkg.com', 'esm.sh', 'cdn.skypack.dev', 'ga.jspm.io', 'cdnjs.cloudflare.com'],
-  three: ['0.180.0', '0.181.0', '0.181.1', '0.181.2', '0.182.0', '0.183.0', '0.183.1', '0.183.2', '0.184.0', '0.185.0', '0.185.1', '0.186.0', '0.186.1'],
+  three: ['0.180.0', '0.181.0', '0.181.1', '0.181.2', '0.182.0', '0.183.0', '0.183.1', '0.183.2', '0.184.0', '0.185.0', '0.185.1', '0.186.0', '0.186.1', '0.187.0', '0.188.0'],
   rapier: ['0.19.3', '0.20.0', '0.21.0'],
 });
 const SHELF_PACKAGE = /^(three|@dimforge\/rapier(?:2d|3d)(?:-(?:simd|deterministic))?(?:-compat)?)@([^/]+)(?:\/|$)/;
@@ -385,103 +474,6 @@ export function importMapProblems(json, where) {
     .map((url) => ({ level: 'error', text: `${where}: the import map loads ${url} from another site (${SHELF_NOTE})` }));
 }
 
-/* --- the line list (AI Hub Languages v1) ----------------------------------- */
-
-const LINE_ID = /^[a-z0-9_]+(\.[a-z0-9_]+)*$/;
-const PLURAL_FORMS = ['zero', 'one', 'two', 'few', 'many', 'other'];
-
-function blockOf(page, id) {
-  const found = page.scripts.filter((s) => s.attrs.id === id);
-  return found.length ? found : null;
-}
-
-/** Problems with a game-lines block's text. Returns { problems, block } with the parsed block when it parses. */
-export function linesProblems(raw, { lang } = {}) {
-  const problems = [];
-  const error = (text) => problems.push({ level: 'error', text: `game-lines: ${text}` });
-  if (raw.includes('<')) error('write every < as \\u003c, so no line can end the block early');
-  let block;
-  try {
-    block = JSON.parse(raw);
-  } catch (e) {
-    error(`not valid JSON (${e.message})`);
-    return { problems, block: null };
-  }
-  if (!block || typeof block !== 'object' || Array.isArray(block)) {
-    error('not a JSON object');
-    return { problems, block: null };
-  }
-  if (block.version !== 1) error('"version" is 1');
-  if (!LANGUAGES.includes(block.language)) error(`"language" is one of the codes: ${list(LANGUAGES)}`);
-  else if (lang && lang.toLowerCase() !== block.language.toLowerCase()) problems.push({ level: 'warning', text: `game-lines: "language" is ${block.language} and <html lang> is ${lang}` });
-  const lines = block.lines;
-  if (!lines || typeof lines !== 'object' || Array.isArray(lines) || !Object.keys(lines).length) {
-    error('"lines" holds the words players read, each under its id');
-    return { problems, block };
-  }
-  const bad = [];
-  for (const [id, line] of Object.entries(lines)) {
-    if (!LINE_ID.test(id)) bad.push(`${id}: not a valid id (lowercase words joined by dots)`);
-    const texts = typeof line === 'string' ? [line] : line && typeof line === 'object' && !Array.isArray(line) ? Object.values(line) : null;
-    if (!texts) {
-      bad.push(`${id}: a line is text, or plural forms of text`);
-      continue;
-    }
-    if (typeof line === 'string' && !line.trim()) bad.push(`${id}: empty`);
-    if (typeof line === 'object') {
-      const forms = Object.keys(line);
-      if (forms.some((f) => !PLURAL_FORMS.includes(f))) bad.push(`${id}: plural forms are ${list(PLURAL_FORMS)}`);
-      if (!line.other || (block.language === 'en' && !line.one)) bad.push(`${id}: plural forms need ${block.language === 'en' ? 'one and other' : 'other'}`);
-      if (texts.some((s) => typeof s !== 'string')) bad.push(`${id}: a plural form isn't text`);
-    }
-    for (const s of texts) {
-      if (typeof s !== 'string') continue;
-      if (s.split('{').length !== s.split('}').length) bad.push(`${id}: unbalanced { }`);
-      if (/<[a-z/!]/i.test(s)) bad.push(`${id}: a line is plain text, without HTML`);
-    }
-  }
-  for (const key of ['notes', 'max']) {
-    const value = block[key];
-    if (value === undefined) continue;
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      bad.push(`"${key}" is an object, by line id`);
-      continue;
-    }
-    for (const [id, v] of Object.entries(value)) {
-      if (!(id in lines)) bad.push(`${key}.${id}: no such line`);
-      if (key === 'max' && !(Number.isInteger(v) && v > 0)) bad.push(`max.${id}: a width in letters`);
-      if (key === 'notes' && typeof v !== 'string') bad.push(`notes.${id}: a note is text`);
-    }
-  }
-  for (const text of bad.slice(0, 8)) error(text);
-  if (bad.length > 8) error(`… and ${bad.length - 8} more like these`);
-  if (!Array.isArray(block.names) || block.names.some((n) => typeof n !== 'string')) error('"names" is the list of proper names, as written (an empty list when there are none)');
-  if (typeof block.brief !== 'string' || !block.brief.trim()) error('"brief" is the translator\'s brief');
-  if (block.wordPlay !== undefined && typeof block.wordPlay !== 'boolean') error('"wordPlay" is true or false');
-  return { problems, block };
-}
-
-function translationsProblems(raw, source) {
-  const problems = [];
-  const error = (text) => problems.push({ level: 'error', text: `game-translations: ${text}` });
-  if (raw.includes('<')) error('write every < as \\u003c');
-  let block;
-  try {
-    block = JSON.parse(raw);
-  } catch (e) {
-    error(`not valid JSON (${e.message})`);
-    return problems;
-  }
-  if (!block || typeof block !== 'object' || Array.isArray(block)) return (error('an object, one entry per language code'), problems);
-  for (const [code, entry] of Object.entries(block)) {
-    if (!LANGUAGES.includes(code)) error(`${code} is not one of the codes: ${list(LANGUAGES)}`);
-    else if (code === source?.language) error(`${code} is the game's own language`);
-    if (!entry || typeof entry !== 'object') error(`${code}: an entry has "by" and "lines"`);
-    else if (typeof entry.by !== 'string' || !entry.lines || typeof entry.lines !== 'object') error(`${code}: an entry has "by" and "lines"`);
-  }
-  return problems;
-}
-
 /* --- one page -------------------------------------------------------------- */
 
 /**
@@ -573,8 +565,8 @@ export function readMoments(texts) {
       continue;
     }
     const seconds = Number(secondsText);
-    if (!/^\d+$/.test(secondsText) || seconds < MOMENTS.shortest || seconds > MOMENTS.longest) {
-      wrong(`lasts a whole number of seconds, ${MOMENTS.shortest} to ${MOMENTS.longest}`);
+    if (!/^\d+$/.test(secondsText) || seconds < MOMENTS.shortest || seconds > MOMENTS.read) {
+      wrong(`lasts a whole number of seconds, ${MOMENTS.shortest} to ${MOMENTS.longest} (one up to ${MOMENTS.read} is played as a short challenge)`);
       continue;
     }
     if (!goal) {
@@ -594,7 +586,30 @@ export function readMoments(texts) {
   return { moments, problems };
 }
 
-export function checkPage(html, { folder = null, parse = true, where = 'the page' } = {}) {
+/**
+ * hub:short, hub:medium or hub:long, read: one tag a challenge, "ID VERB GOAL", as a moment reads but for the
+ * seconds, which the kind gives. The hub reads them the same way (lib/hub/round.js, parseChallenges).
+ */
+export function readChallenges(texts) {
+  const challenges = [];
+  const problems = [];
+  for (const raw of texts) {
+    const text = squish(raw);
+    if (!text) continue;
+    const [id, verb = '', ...rest] = text.split(' ');
+    const goal = rest.join(' ');
+    const wrong = (why) => problems.push(`${quoted(text)}: ${why}`);
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || id.length > MOMENTS.id) wrong(`ID, then VERB and GOAL: the id is lowercase letters, digits and hyphens, at most ${MOMENTS.id} characters`);
+    else if (!VERBS.includes(verb.toLowerCase())) wrong(`${verb ? `${quoted(verb)} is not` : 'the verb is'} one of ${list(VERBS)}`);
+    else if (!goal) wrong('ends with its goal: what clears it');
+    else if (goal.length > MOMENTS.goal) wrong(`its goal is ${goal.length} characters: at most ${MOMENTS.goal}`);
+    else if (challenges.some((c) => c.id === id)) wrong(`the id ${id} is given twice`);
+    else challenges.push({ id, verb: verb.toLowerCase(), goal });
+  }
+  return { challenges, problems };
+}
+
+export function checkPage(html, { folder = null, parse = true, where = 'the page', minimumMoments = MOMENTS.least } = {}) {
   const page = readPage(html);
   const problems = [];
   let checks = 0;
@@ -618,7 +633,7 @@ export function checkPage(html, { folder = null, parse = true, where = 'the page
 
   // Before anything else in the head: the scan reads the first 512 KB and takes the first of each tag.
   const client = sessionClient(page);
-  check(page.lang, () => error('<html> has no lang: give the game\'s own language code, as in its game-lines block'));
+  check(page.lang, () => error('<html> has no lang: give the game\'s own language code'));
   if (check(page.charset, () => error('no <meta charset="utf-8">'))) {
     check(page.charset.value === 'utf-8', () => error(`<meta charset> is ${page.charset.value}: use utf-8`));
     check(Buffer.byteLength(page.text.slice(0, page.charset.end)) <= LIMITS.charset, () => error('<meta charset> sits in the first 1,024 bytes of the page'));
@@ -635,7 +650,7 @@ export function checkPage(html, { folder = null, parse = true, where = 'the page
   // The tags this page defines, and only those.
   for (const name of tags.keys()) {
     if (!name.startsWith('hub:')) continue;
-    check(CATALOGUE_TAGS.includes(name) || isSessionTag(name), () => error(`${name} is not a tag of this page or the session protocol: every hub:* tag becomes a field on the wall, so leave it out`));
+    check(CATALOGUE_TAGS.includes(name) || isSessionTag(name), () => error(`${name} is not a tag of this page or the session protocol, so leave it out`));
   }
   check(one('hub:catalogue') === String(VERSION), () => error(tags.has('hub:catalogue') ? `hub:catalogue is ${quoted(one('hub:catalogue'))}: it is 1` : 'no <meta name="hub:catalogue" content="1">'));
 
@@ -686,11 +701,11 @@ export function checkPage(html, { folder = null, parse = true, where = 'the page
   check(genres.includes(genre), () => error(genre ? `hub:genre is ${quoted(genre)}: for ${type === 'Game' || !type ? 'a game' : 'a tech demo or tool'}, one of ${list(genres)}` : `no hub:genre: one of ${list(genres)}`));
 
   const tagList = tags.has('hub:tags') ? one('hub:tags').split(',').map((t) => t.trim()).filter(Boolean) : [];
-  if (check(tags.has('hub:tags'), () => error('no hub:tags: 2 to 5 tags from the list, comma-separated'))) {
+  if (check(tags.has('hub:tags'), () => error('no hub:tags: every tag from the list that fits, at least 2, comma-separated'))) {
     const unknown = tagList.filter((t) => !TAGS.includes(t));
     check(!unknown.length, () => error(`hub:tags has ${list(unknown.map(quoted))}, not in the list${unknown.map(near).filter(Boolean).map((s) => ` (${s})`).join('')}`));
     check(new Set(tagList).size === tagList.length, () => error('hub:tags names a tag twice'));
-    check(tagList.length >= 2 && tagList.length <= 5, () => error(`hub:tags has ${tagList.length}: 2 to 5`));
+    check(tagList.length >= 2, () => error(`hub:tags has ${tagList.length}: at least 2`));
   }
 
   const controls = one('hub:controls');
@@ -698,7 +713,7 @@ export function checkPage(html, { folder = null, parse = true, where = 'the page
     check(controls.length <= LIMITS.controls, () => error(`hub:controls is ${controls.length} characters: at most ${LIMITS.controls}`));
     check(!/<[a-z/!]/i.test(controls), () => error('hub:controls is plain text, without HTML'));
     const plain = controls.split(';').map((c) => c.trim()).filter(Boolean).filter((c) => !opensWithKeys(c.split(',')[0]));
-    if (plain.length) warning(`the Couch shows ${list(plain.slice(0, 3).map(quoted))} as words, not keycaps: start each control with its keys`);
+    if (plain.length) warning(`52in1 shows ${list(plain.slice(0, 3).map(quoted))} as words, not keycaps: start each control with its keys`);
   }
 
   const model = one('hub:model');
@@ -736,6 +751,15 @@ export function checkPage(html, { folder = null, parse = true, where = 'the page
     }
   }
   if (tags.has('hub:webgpu')) check(one('hub:webgpu') === 'required', () => error('hub:webgpu is "required", or left out'));
+  // How a game tagged vr is played in the headset: the wall sorts VR's games by it. Asked for since 2026-12-21, never required.
+  const vr = one('hub:vr');
+  if (tags.has('hub:vr')) {
+    check(VR.includes(vr), () => error(`hub:vr is ${quoted(vr)}: one of ${list(VR)}`));
+    check(tagList.includes('vr'), () => error('hub:vr is for a game tagged vr'));
+  } else {
+    check(!tagList.includes('vr'), () => warning('no hub:vr on a game tagged vr: controllers when VR controllers play all of it in the headset, gamepad when any of it needs a gamepad or a mouse and keyboard'));
+  }
+  if (tags.has('hub:play-start')) check(one('hub:play-start') === '1', () => error('hub:play-start is "1", or left out'));
 
   // A DualSense's extras: named from the list, each once, on a game that plays fully on any controller, and reached through AIHubSettings.
   if (tags.has('hub:dualsense')) {
@@ -751,6 +775,28 @@ export function checkPage(html, { folder = null, parse = true, where = 'the page
   }
   check(!/\bnavigator\s*\.\s*hid\b/.test(html), () => warning("the page opens a controller itself (navigator.hid): in the hub it cannot, and a DualSense's extras come through window.AIHubSettings"));
 
+  // The player's progress (AI Hub Saves v1): the localStorage keys it is under, each whole or ending in *, all the game's own.
+  const bodies = page.scripts.slice(client ? 1 : 0).map((s) => html.slice(s.bodyStart, s.bodyEnd));
+  if (tags.has('hub:saves')) {
+    const text = one('hub:saves');
+    const names = text.split(',').map((x) => x.trim()).filter(Boolean);
+    if (check(names.length, () => error('hub:saves is empty: leave it out for a game that keeps nothing its player would miss'))) {
+      check(text.length <= LIMITS.saves, () => error(`hub:saves is ${text.length} characters: at most ${LIMITS.saves}`));
+      check(names.length <= LIMITS.saveNames, () => error(`hub:saves has ${names.length} names: at most ${LIMITS.saveNames}`));
+      check(new Set(names).size === names.length, () => error('hub:saves names a key twice'));
+      const odd = names.filter((name) => !/^[^\s*]{2,}\*?$/.test(name));
+      check(!odd.length, () => error(`hub:saves has ${list(odd.map(quoted))}: a whole key, or the start of one with a * at its end, and no space in it`));
+      const others = names.filter((name) => /^(?:ai-hub|lang):/.test(name));
+      check(!others.length, () => error(`hub:saves has ${list(others.map(quoted))}: ai-hub: is the hub's own, and lang: the player's language, which stays on the device`));
+      let shared = names[0];
+      while (!names.every((name) => name.startsWith(shared))) shared = shared.slice(0, -1);
+      check(shared.length >= 3, () => warning('hub:saves names keys with no prefix in common: every key of a game starts with one of its own'));
+      // A folder game's code may be in files of its own.
+      const unseen = folder ? [] : names.filter((name) => !bodies.some((body) => body.includes(name.replace(/\*$/, ''))));
+      check(!unseen.length, () => warning(`hub:saves names ${list(unseen.map(quoted))}, which the page's code never writes out: look that the game stores under ${unseen.length === 1 ? 'that key' : 'those keys'}`));
+    }
+  } else check(!bodies.some((body) => /\blocalStorage\s*(?:\?\.|\.)\s*setItem\s*\(/.test(body)), () => warning('the game stores something and has no hub:saves: name the keys that hold the player\'s progress (https://52in1.com/lib/hub/saves.md), or leave it out when it stores the device\'s settings alone'));
+
   // Every way it plays together: hub:multiplayer names each, and the older tags agree with it.
   const multiplayerText = one('hub:multiplayer');
   const multiplayer = tags.has('hub:multiplayer') ? readMultiplayer(multiplayerText) : null;
@@ -761,14 +807,34 @@ export function checkPage(html, { folder = null, parse = true, where = 'the page
   const modes = multiplayer?.modes ?? [];
   const online = modes.filter((m) => MODES.includes(m.where));
 
-  // Moments: one hub:moment a moment, at least three, for a game that plays them (moments in hub:multiplayer).
+  // Challenges (the session protocol, *Challenges*): a submission's moments are five or more. The hub supplies the
+  // applicable minimum when auditing its published builds. A short, medium or long challenge gives the mode a round
+  // of its own, whatever the moments.
   const momentTexts = (tags.get('hub:moment') ?? []).map((m) => m.content);
+  const kindTexts = CHALLENGE_KINDS.map((kind) => [kind, (tags.get(`hub:${kind}`) ?? []).map((m) => m.content)]);
   const playsMoments = online.some((m) => m.where === 'moments') || (!multiplayer && one('hub:session-mode') === 'moments');
-  if (momentTexts.length || playsMoments) {
+  if (momentTexts.length || kindTexts.some(([, texts]) => texts.length) || playsMoments) {
     const { moments, problems: momentProblems } = readMoments(momentTexts);
     for (const problem of momentProblems) error(`hub:moment ${problem}`);
-    if (playsMoments) check(moments.length >= MOMENTS.least, () => error(`moments are played ${MOMENTS.least} at a time: give at least ${MOMENTS.least} hub:moment tags that read (it has ${moments.length})`));
-    else error('hub:moment goes with moments in hub:multiplayer, the mode that plays them');
+    const ids = moments.map((m) => m.id);
+    let others = 0;
+    for (const [kind, texts] of kindTexts) {
+      const { challenges, problems } = readChallenges(texts);
+      for (const problem of problems) error(`hub:${kind} ${problem}`);
+      others += challenges.length;
+      ids.push(...challenges.map((c) => c.id));
+    }
+    const twice = ids.find((id, i) => ids.indexOf(id) !== i);
+    if (twice) error(`the challenge id ${twice} is given twice: each challenge's id is its own, whatever its kind`);
+    if (playsMoments) {
+      const enough = check(moments.length >= minimumMoments || others > 0, () => error(`give at least ${minimumMoments} hub:moment tags that read, or a hub:short, hub:medium or hub:long (it has ${moments.length} moments)`));
+      // What reads and is dealt otherwise than its tag says (round.js momentsOf, hasMoments): a moment over 15 seconds, from
+      // before the kinds, is a short challenge, and moments too few for a round never come up. A game with either passes.
+      const slow = moments.filter((m) => m.seconds > MOMENTS.longest);
+      if (slow.length) warning(`hub:moment ${list(slow.map((m) => m.id))}: over ${MOMENTS.longest} seconds, so 52in1 plays ${slow.length === 1 ? 'it as a short challenge' : 'them as short challenges'}. A moment lasts ${MOMENTS.shortest} to ${MOMENTS.longest}; give a longer one as hub:short`);
+      const quick = moments.length - slow.length;
+      if (enough && quick && quick < minimumMoments) warning(`${quick} moment${quick === 1 ? '' : 's'} of ${MOMENTS.longest} seconds or less: 52in1 deals moments only from a game with at least ${minimumMoments}, so ${quick === 1 ? 'it never comes' : 'they never come'} up`);
+    } else error('hub:moment, hub:short, hub:medium and hub:long go with moments in hub:multiplayer, the mode that plays them');
   }
 
   // Sessions: the protocol's tags and client, and what the wall asks of a game friends play together.
@@ -847,25 +913,6 @@ export function checkPage(html, { folder = null, parse = true, where = 'the page
     if (client && session === '0') warning('the session client is only for hub:session 1');
   }
 
-  // Languages: the line list.
-  const linesBlocks = blockOf(page, 'game-lines');
-  let lines = null;
-  if (check(linesBlocks, () => error('no game-lines block: AI Hub Languages v1, *The line list*'))) {
-    check(linesBlocks.length === 1, () => error('game-lines is given twice'));
-    const block = linesBlocks[0];
-    check(block.start < page.headEnd, () => error('the game-lines block goes in <head>'));
-    check((block.attrs.type || '').toLowerCase() === 'application/json', () => error('the game-lines block is <script type="application/json" id="game-lines">'));
-    const result = linesProblems(block.body, { lang: page.lang });
-    problems.push(...result.problems);
-    lines = result.block;
-    checks++;
-  }
-  const translations = blockOf(page, 'game-translations');
-  if (translations) {
-    problems.push(...translationsProblems(translations[0].body, lines));
-    check(!linesBlocks || translations[0].start > linesBlocks[0].start, () => error('the game-translations block comes after game-lines'));
-  }
-
   // The page's code.
   const json = page.scripts.filter((s) => (s.attrs.type || '').toLowerCase() === 'application/json').map((s) => [s.bodyStart, s.bodyEnd]);
   const skip = [...json, ...(client ? [[client.bodyStart, client.bodyEnd]] : [])];
@@ -887,7 +934,7 @@ export function checkPage(html, { folder = null, parse = true, where = 'the page
 
   const fields = {
     name, tagline, description, themeColor: theme, type, genre, tags: tagList, controls, model, effort, harness, source, series,
-    players: playersText, multiplayer: multiplayerText, session, sessionMode: mode, sessionPlayers: one('hub:session-players'), lang: page.lang, client: client?.version ?? null, language: lines?.language ?? null,
+    players: playersText, multiplayer: multiplayerText, session, sessionMode: mode, sessionPlayers: one('hub:session-players'), lang: page.lang, client: client?.version ?? null,
   };
   return { fields, problems, checks };
 }
@@ -978,11 +1025,22 @@ export function jpegInfo(buffer) {
   return out;
 }
 
-/** A strip's problems: covers/SLUG/0.jpg, 1.jpg and 2.jpg, 640×480 baseline JPEG at quality 58, no two alike. `frames` maps a name to its bytes. */
-export function stripProblems(frames, where = 'covers/SLUG') {
+/** Whether a strip was taken big, its 0.jpg 1920×1440: the hub keeps it and makes the wall's copy from it. */
+export function isBigStrip(frames) {
+  const info = jpegInfo(frames.get(STRIP.frames[0]) ?? Buffer.alloc(0));
+  return info.width === STRIP.big.width && info.height === STRIP.big.height;
+}
+
+/** A strip's problems: covers/SLUG/0.jpg, 1.jpg and 2.jpg, 640×480 baseline JPEG at quality 58, no two alike. With `big`
+ *  (a package's strip) it may be taken big instead, 1920×1440 at quality 90, the three one size. `frames` maps a name to
+ *  its bytes. */
+export function stripProblems(frames, where = 'covers/SLUG', { big = false } = {}) {
   const problems = [];
   const error = (text) => problems.push({ level: 'error', text: `${where}/${text}` });
   const seen = new Map();
+  const spec = big && isBigStrip(frames) ? STRIP.big : STRIP;
+  const size = (s) => `${s.width}×${s.height}`;
+  const sizes = big ? `${size(STRIP.big)} or ${size(STRIP)}, the three one size` : size(STRIP);
   for (const name of STRIP.frames) {
     const data = frames.get(name);
     if (!data) {
@@ -994,10 +1052,10 @@ export function stripProblems(frames, where = 'covers/SLUG') {
       error(`${name} is not a JPEG`);
       continue;
     }
-    if (info.width !== STRIP.width || info.height !== STRIP.height) error(`${name} is ${info.width}×${info.height}: ${STRIP.width}×${STRIP.height}`);
+    if (info.width !== spec.width || info.height !== spec.height) error(`${name} is ${info.width}×${info.height}: ${sizes}`);
     if (info.progressive) error(`${name} is a progressive JPEG: baseline`);
-    if (info.quality !== STRIP.quality || !info.exact) error(`${name} is quality ${info.quality ?? '?'}${info.exact ? '' : ' or a table of its own'}: JPEG quality ${STRIP.quality}`);
-    if (data.length < STRIP.small) problems.push({ level: 'warning', text: `${where}/${name} is ${(data.length / 1024).toFixed(1)} KB: very little in it, as in a blank, flat or loading screen` });
+    if (info.quality !== spec.quality || !info.exact) error(`${name} is quality ${info.quality ?? '?'}${info.exact ? '' : ' or a table of its own'}: JPEG quality ${spec.quality}`);
+    if (data.length < spec.small) problems.push({ level: 'warning', text: `${where}/${name} is ${(data.length / 1024).toFixed(1)} KB: very little in it, as in a blank, flat or loading screen` });
     const key = Buffer.from(data).toString('base64');
     if (seen.has(key)) error(`${name} is the same picture as ${seen.get(key)}: three different views`);
     else seen.set(key, name);
@@ -1041,18 +1099,19 @@ export function checkGame({ file, folder = null, coversDir = null, rel, library 
   else if (!/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(base)) problems.push({ level: 'warning', text: `${rel}: name the file with letters, digits and hyphens (the wall calls it ${slug})` });
 
   let folderInfo = null;
+  const waits = (size) => ({ level: 'warning', text: `${rel}: ${(size / MiB).toFixed(1)} MiB: a game over ${LIMITS.game / MiB} MiB waits for the owner's approval` });
   if (folder) {
     const files = filesIn(folder);
     folderInfo = { files: new Set(files.map((f) => f.rel)) };
     const total = files.reduce((n, f) => n + f.size, 0);
     checks += 3;
     if (files.length > LIMITS.folderFiles) problems.push({ level: 'error', text: `${rel}: ${files.length} files: at most ${LIMITS.folderFiles}` });
-    if (total > LIMITS.folder) problems.push({ level: 'error', text: `${rel}: ${(total / MiB).toFixed(1)} MiB: at most 95 MiB` });
+    if (total > LIMITS.game) problems.push(waits(total));
     for (const f of files) {
       if (f.link) problems.push({ level: 'error', text: `${rel}/${f.rel} is a link: put the file itself there` });
       else if (SECRET.test(f.rel)) problems.push({ level: 'error', text: `${rel}/${f.rel} looks like a key or login: never ship one` });
       else if (CLUTTER.test(f.rel)) problems.push({ level: 'error', text: `${rel}/${f.rel}: leave out ${f.rel.match(CLUTTER)[2]}` });
-      else if (f.size > LIMITS.page) problems.push({ level: 'error', text: `${rel}/${f.rel} is ${(f.size / MiB).toFixed(1)} MiB: no file over 25 MiB` });
+      else if (f.size > LIMITS.game) problems.push({ level: 'error', text: `${rel}/${f.rel} is ${(f.size / MiB).toFixed(1)} MiB: no file over ${LIMITS.game / MiB} MiB, as GitHub refuses it` });
       else if (/\.(m?js|css|html?)$/i.test(f.rel) && f.rel !== 'index.html') {
         const text = readFileSync(f.abs, 'utf8');
         problems.push(...codeProblems(text, `${rel}/${f.rel}`));
@@ -1063,11 +1122,11 @@ export function checkGame({ file, folder = null, coversDir = null, rel, library 
   } else {
     const size = lstatSync(file).size;
     checks++;
-    if (size > LIMITS.page) problems.push({ level: 'error', text: `${rel}: ${(size / MiB).toFixed(1)} MiB: a game in one file is at most 25 MiB` });
+    if (size > LIMITS.game) problems.push(waits(size), { level: 'error', text: `${rel}: no file over ${LIMITS.game / MiB} MiB, as GitHub refuses it: a bigger game comes as a folder` });
   }
 
   const html = readFileSync(file, 'utf8');
-  const result = checkPage(html, { folder: folderInfo, parse, where: folder ? `${rel}/index.html` : rel });
+  const result = checkPage(html, { folder: folderInfo, parse, where: folder ? `${rel}/index.html` : rel, minimumMoments: minimumMomentsForFile(file) });
   problems.push(...result.problems);
   checks += result.checks;
   if (folder) {
@@ -1080,8 +1139,10 @@ export function checkGame({ file, folder = null, coversDir = null, rel, library 
     checks++;
     if (!existsSync(strip)) problems.push({ level: 'error', text: `no screenshots: covers/${slug}/0.jpg, 1.jpg and 2.jpg` });
     else {
-      const frames = new Map(readdirSync(strip).filter((name) => !name.startsWith('.')).map((name) => [name, readFileSync(path.join(strip, name))]));
-      problems.push(...stripProblems(frames, `covers/${slug}`));
+      // Regular files alone: a folder or a link beside the frames is no frame, and must not stop the check.
+      const files = readdirSync(strip, { withFileTypes: true }).filter((entry) => !entry.name.startsWith('.') && entry.isFile());
+      const frames = new Map(files.map((entry) => [entry.name, readFileSync(path.join(strip, entry.name))]));
+      problems.push(...stripProblems(frames, `covers/${slug}`, { big: true }));
     }
   }
 

@@ -1,4 +1,5 @@
 import { type Mesh, Vector3 } from 'three/webgpu';
+import { sq } from '../../../engine/math';
 import { inc, more } from '../../core/mods';
 import type { ActorLike } from '../../core/types';
 import { toonMaterial } from '../../../engine/render/toon';
@@ -106,10 +107,10 @@ export const GLOOM: LevelMechanicDef = {
     };
     const inLight = (a: ActorLike): boolean => {
       const p = a.position;
-      for (const l of lanterns) if (l.lit && (p.x - l.at.x) ** 2 + (p.z - l.at.z) ** 2 < LANTERN_RADIUS ** 2) return true;
-      for (const w of wisps) if ((p.x - w.at.x) ** 2 + (p.z - w.at.z) ** 2 < WISP_RADIUS ** 2) return true;
+      for (const l of lanterns) if (l.lit && sq(p.x - l.at.x) + sq(p.z - l.at.z) < sq(LANTERN_RADIUS)) return true;
+      for (const w of wisps) if (sq(p.x - w.at.x) + sq(p.z - w.at.z) < sq(WISP_RADIUS)) return true;
       const hero = level.hero();
-      if (hero && a !== hero && (p.x - hero.position.x) ** 2 + (p.z - hero.position.z) ** 2 < (HERO_RADIUS * 0.7) ** 2) return true;
+      if (hero && a !== hero && sq(p.x - hero.position.x) + sq(p.z - hero.position.z) < sq(HERO_RADIUS * 0.7)) return true;
       return false;
     };
     const lightUp = (l: Lantern) => {
@@ -136,7 +137,7 @@ export const GLOOM: LevelMechanicDef = {
         // Lanterns light up when the hero walks up to them.
         if (hero)
           for (const l of lanterns) {
-            if (l.lit || (hero.position.x - l.at.x) ** 2 + (hero.position.z - l.at.z) ** 2 > 1.8 ** 2) continue;
+            if (l.lit || sq(hero.position.x - l.at.x) + sq(hero.position.z - l.at.z) > sq(1.8)) continue;
             lightUp(l);
             st.litCount++;
             level.burst('wisp', l.at, { count: 10 });

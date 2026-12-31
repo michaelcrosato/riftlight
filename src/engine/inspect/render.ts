@@ -9,6 +9,7 @@
  */
 import type { BufferAttribute, Color, InstancedMesh, InterleavedBufferAttribute, Material, Mesh, Object3D, SkinnedMesh, Texture } from 'three/webgpu';
 import { Box3, Matrix4, RepeatWrapping, SRGBColorSpace, Vector3 } from 'three/webgpu';
+import { pow } from '../math';
 import { Canvas, outlineId, presetTriangleColour, texelSampler, texturedShader, type Rect, type RGB, type SheetImage, type TexelSampler } from '../animation/raster';
 import type { InspectReport, ReportDiff } from './report';
 
@@ -136,7 +137,7 @@ export function worldTriangles(object: Object3D): Tri[] {
             flat = preset.unlit;
           } else if (useVc) {
             const cs = [ia, ib, ic].map((i) => [colors!.getX(i), colors!.getY(i), colors!.getZ(i)]);
-            color = [0, 1, 2].map((ch) => (Math.pow((cs[0]![ch]! + cs[1]![ch]! + cs[2]![ch]!) / 3, 1 / 2.2) * 255 * base[ch]!) / 255) as RGB;
+            color = [0, 1, 2].map((ch) => (pow((cs[0]![ch]! + cs[1]![ch]! + cs[2]![ch]!) / 3, 1 / 2.2) * 255 * base[ch]!) / 255) as RGB;
           }
           const tex = sample && !preset ? { uv: [ia, ib, ic].flatMap((i) => [uvs!.getX(i), uvs!.getY(i)]), sample } : undefined;
           tris.push({ a: v[0]!, b: v[1]!, c: v[2]!, color, unlit: flat, id: outlineId(id, preset), ...(tex ? { tex } : {}) });

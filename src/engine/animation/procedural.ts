@@ -14,6 +14,8 @@
  * All pure (no three.js), deterministic, unit-tested; the Animation wing's rooms draw them.
  */
 
+import { pow } from '../math';
+
 type Vec3 = [number, number, number];
 
 // ------------------------------------------------------------------ spring chains
@@ -74,7 +76,7 @@ export class SpringChain {
     if (!this.started) this.reset(root, basis);
     if (dt <= 0) return;
     const o = this.o;
-    const keep = Math.pow(o.keep, CHAIN_STEP * 60);
+    const keep = pow(o.keep, CHAIN_STEP * 60);
     const pull = 1 - Math.exp(-o.stiffness * CHAIN_STEP);
     const sag = o.gravity * CHAIN_STEP * CHAIN_STEP;
     const d = this.restDir(basis);

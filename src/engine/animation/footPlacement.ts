@@ -1,4 +1,5 @@
 import { Euler, Matrix4, type Object3D, Quaternion, Vector3 } from 'three/webgpu';
+import { sq } from '../math';
 import { twoBoneX } from './ik';
 import { PopGuard } from './popGuard';
 import type { LegRig, RigSpec } from './types';
@@ -591,7 +592,7 @@ export class FootPlacement {
         const p = f.pts[f.sref]!;
         f.cx = (f.sx - p.x) * (1 - e);
         f.cz = (f.sz - p.z) * (1 - e);
-        f.lift = T.stepLift * Math.sin(Math.PI * f.step) ** 2;
+        f.lift = T.stepLift * sq(Math.sin(Math.PI * f.step));
         if (f.step >= 1) {
           f.step = -1;
           // it comes down where the clip has it, and is planted from this frame on (`settleSteps`)
@@ -650,7 +651,7 @@ export class FootPlacement {
         f.ax = p.x + f.cx;
         f.az = p.z + f.cz;
         const was = f.last[f.ref]!;
-        if (f.wasDown && (was.x - f.ax) ** 2 + (was.z - f.az) ** 2 < T.maxDrift * T.maxDrift) {
+        if (f.wasDown && sq(was.x - f.ax) + sq(was.z - f.az) < T.maxDrift * T.maxDrift) {
           f.ax = was.x;
           f.az = was.z;
           f.cx = f.ax - p.x;

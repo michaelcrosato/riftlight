@@ -6,6 +6,8 @@
  * (bricks, tiles, planks, stripes, checker) that fit a whole number of cells, spreading any
  * remainder over them a texel at a time, so no sliver of a cell lands on the wrap.
  */
+import { pow } from '../math';
+
 export interface PatternParams {
   readonly [k: string]: number | string;
 }
@@ -81,9 +83,9 @@ function noiseField({ w, h, tile, seed, p }: FieldInput): Float32Array {
   const octaves = num(p, 'octaves');
   const smooth = (t: number) => t * t * (3 - 2 * t);
   for (let o = 0; o < octaves; o++) {
-    const cx = Math.max(1, Math.round(scale * 2 ** o));
-    const cy = Math.max(1, Math.round((scale * 2 ** o * h) / w));
-    const amp = 0.5 ** o;
+    const cx = Math.max(1, Math.round(scale * pow(2, o)));
+    const cy = Math.max(1, Math.round((scale * pow(2, o) * h) / w));
+    const amp = pow(0.5, o);
     const lattice = (ix: number, iy: number) => hash01(seed + o * 101, tile ? mod(ix, cx) : ix, tile ? mod(iy, cy) : iy);
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {

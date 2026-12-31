@@ -1,3 +1,4 @@
+import { sq } from '../../../math';
 import { around, model } from '../..';
 import type { Part, Vec3 } from '../../types';
 
@@ -10,7 +11,7 @@ const D = 0.16;
 const HEAP = { r: 0.3, h: 0.15 };
 
 /** The ash's top at `r` out from the centre: the heap's dome, then the bed. */
-const ashTop = (r: number) => 0.03 + (r < HEAP.r ? (HEAP.h - 0.015) * Math.sqrt(1 - (r / HEAP.r) ** 2) : 0);
+const ashTop = (r: number) => 0.03 + (r < HEAP.r ? (HEAP.h - 0.015) * Math.sqrt(1 - sq(r / HEAP.r)) : 0);
 
 /**
  * One log fed in along its frame's +Z, nearly level: its inner end on the ash heap just past the

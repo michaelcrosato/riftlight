@@ -94,7 +94,7 @@ await build({
     assetsInlineLimit: Number.MAX_SAFE_INTEGER,
     chunkSizeWarningLimit: 8000,
     lib: { entry: join(root, 'src/bundle.ts'), formats: ['es'], fileName: () => 'pixel-engine.js' },
-    rolldownOptions: { input: join(root, 'src/bundle.ts'), output: { codeSplitting: false, minify: true } },
+    rolldownOptions: { input: join(root, 'src/bundle.ts'), output: { codeSplitting: false } }, // minified as vite.config.ts says
   },
 });
 const built = readdirSync(tmp);

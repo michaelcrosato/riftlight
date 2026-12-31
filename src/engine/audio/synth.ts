@@ -4,6 +4,8 @@
  * sounds are unit-testable and identical on every machine.
  */
 
+import { pow } from '../math';
+
 export type Wave = 'square' | 'triangle' | 'saw' | 'sine' | 'noise';
 
 export interface SoundDef {
@@ -62,13 +64,13 @@ export function frequencyAt(def: SoundDef, t: number): number {
   if (def.freqEnd !== undefined && def.freqEnd > 0 && f > 0) {
     const span = def.sweepTime ?? soundDuration({ ...def, layers: undefined, delay: 0 });
     const k = Math.min(1, Math.max(0, t / Math.max(span, 1e-4)));
-    f = f * Math.pow(def.freqEnd / f, k);
+    f = f * pow(def.freqEnd / f, k);
   }
   if (def.arp?.length) {
     const step = Math.floor(t / (def.arpRate ?? 0.06));
-    f *= Math.pow(2, def.arp[Math.min(step, def.arp.length - 1)]! / 12);
+    f *= pow(2, def.arp[Math.min(step, def.arp.length - 1)]! / 12);
   }
-  if (def.vibrato) f *= Math.pow(2, (def.vibrato.depth * Math.sin(2 * Math.PI * def.vibrato.rate * t)) / 12);
+  if (def.vibrato) f *= pow(2, (def.vibrato.depth * Math.sin(2 * Math.PI * def.vibrato.rate * t)) / 12);
   return f;
 }
 
@@ -142,5 +144,5 @@ export function noteFrequency(note: string): number | null {
   if (!m) return null;
   const semis = NOTE_INDEX[m[1]!.toUpperCase()]! + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
   const midi = (Number(m[3]) + 1) * 12 + semis;
-  return 440 * Math.pow(2, (midi - 69) / 12);
+  return 440 * pow(2, (midi - 69) / 12);
 }

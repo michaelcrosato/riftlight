@@ -1,3 +1,4 @@
+import { pow } from '../../engine/math';
 import type { PaletteColor } from '../../engine/palette';
 import { Registry, type Entry } from '../core/registry';
 import type { AilmentType, DamageType } from '../core/types';
@@ -48,7 +49,7 @@ export interface AilmentDef extends Entry {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 /** PoE-style "effect from damage vs threshold": 50% × (damage / max life)^0.4. */
-const relative = (damage: number, maxLife: number) => (maxLife > 0 ? 0.5 * Math.pow(damage / maxLife, 0.4) : 0);
+const relative = (damage: number, maxLife: number) => (maxLife > 0 ? 0.5 * pow(damage / maxLife, 0.4) : 0);
 
 export const AILMENTS = new Registry<AilmentDef>('ailment', [
   {

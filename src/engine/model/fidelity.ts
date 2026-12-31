@@ -11,6 +11,7 @@
  *   score.iou       // the worst game-scale view; an import below 0.98 is an importer bug
  */
 import { Box3, Group, Vector3 } from 'three/webgpu';
+import { pow } from '../math';
 import { Canvas, type RGB, type SheetImage } from '../animation/raster';
 import { column, renderView, row, textBox, titleBar, viewBasis, worldTriangles, type Line } from '../inspect/render';
 import { TEXTURE_LIBRARY } from '../texture/library';
@@ -119,7 +120,7 @@ export function fidelityViews(source: ColouredTris, translation: ColouredTris): 
   return scales.flatMap((s) => FIDELITY_YAWS.map((yaw) => ({ yaw, ...s, side: Math.ceil(diag * s.ppm) + 4, frame })));
 }
 
-const round = (v: number, k = 4) => Math.round(v * 10 ** k) / 10 ** k;
+const round = (v: number, k = 4) => Math.round(v * pow(10, k)) / pow(10, k);
 
 /** Score a translation against its source (see the file comment). */
 export function scoreFidelity(source: ColouredTris, translation: ColouredTris): FidelityScore {

@@ -1,4 +1,5 @@
 import { type AnimationClip, type Camera, type Object3D, Vector3 } from 'three/webgpu';
+import { sq } from '../../engine/math';
 import { compileClip, restPoseOf, type ClipDef, type FootPlacementInput, type FootPlacementState, type GroundProbe } from '../../engine/animation';
 import { CharacterController } from '../../engine/physics/CharacterController';
 import type { Physics } from '../../engine/physics/Physics';
@@ -227,6 +228,16 @@ export class HeroController {
   readonly stats = { attacks: 0, casts: 0, dodges: 0, cancels: 0, buffered: 0, noMana: 0 };
   /** Last thing that failed (UI feedback: "NO MANA", "COOLDOWN"). */
   feedback: { text: string; until: number } | null = null;
+  /**
+   * What the last fixed step began: 0 nothing, 1 an attack, 2 a dodge, 3 + i the skill in slot i. The
+   * other copies of a 52in1 round begin the same (`follows`): what was pressed but refused is not in it.
+   */
+  began = 0;
+  /**
+   * Another player's hero, played from what its own copy began (docs/game/session.md): that copy has
+   * paid for it and waited for it, so nothing is refused here, and what is on gives way to it.
+   */
+  follows = false;
   private specs: { basic: SlotSpec; slots: (SlotSpec | null)[] };
   private action: ActionState | null = null;
   private buffered: { kind: 'attack' | 'dodge' | 'slot'; slot: number; at: number } | null = null;
@@ -487,6 +498,7 @@ export class HeroController {
    */
   fixedUpdate(ctx: { input: InputLike; camera: { camera: Camera; groundBasis(): { right: Vector3; forward: Vector3 } } }, dt: number): void {
     this.time += dt;
+    this.began = 0;
     this.camera = ctx.camera.camera;
     this.mouse.tick(this.time);
     const a = this.actor;
@@ -559,9 +571,16 @@ export class HeroController {
     if (this.action && !this.action.released && this.action.skill.delivery.kind === 'strike' && v.lengthSq() < 0.01) this.lunging = this.lunge(v);
     a.velocity.copy(v);
     if (!this.action && this.state !== 'dodge') {
-      this.state = v.lengthSq() > HERO_TUNING.idleBelow ** 2 ? 'run' : 'idle';
+      this.state = v.lengthSq() > sq(HERO_TUNING.idleBelow) ? 'run' : 'idle';
       if (v.lengthSq() > 0.01) this.turnToward(Math.atan2(v.x, v.z), dt);
     }
+  }
+
+  /** A follower (`follows`): begin in the next fixed step what its own copy began (`began`). */
+  follow(began: number): void {
+    if (began === 1) this.buffer('attack', -1);
+    else if (began === 2) this.buffer('dodge', -1);
+    else if (began >= 3) this.buffer('slot', began - 3);
   }
 
   private buffer(kind: 'attack' | 'dodge' | 'slot', slot: number): void {
@@ -571,6 +590,7 @@ export class HeroController {
 
   /** Ready for a new action: nothing running, or the running one is past its cancel point. */
   private free(): boolean {
+    if (this.follows && this.buffered) return this.giveWay();
     if (this.state === 'dodge') return false;
     const act = this.action;
     if (!act) return true;
@@ -582,6 +602,17 @@ export class HeroController {
       return true;
     }
     return false;
+  }
+
+  /** A follower's next action has begun on its own copy: what is on here lands now, if it hasn't yet, and ends. */
+  private giveWay(): boolean {
+    const act = this.action;
+    if (act && !act.released) this.release(act, this.input!);
+    if (act && this.state === 'channel') this.combat.stop(this.actor, act.skill.id);
+    if (this.state === 'dodge') this.actor.endMotion(true);
+    this.endAction();
+    this.state = 'idle';
+    return true;
   }
 
   private stepAction(dt: number, input: InputLike): void {
@@ -643,17 +674,17 @@ export class HeroController {
   /** Start a skill: pay mana, start its cooldown, face the aim, play its clip at its speed. */
   startSkill(skill: ResolvedSkill, slot: number, keys: readonly string[]): boolean {
     const a = this.actor;
-    if ((this.cooldowns.get(skill.id) ?? 0) > 0) return this.fail('COOLDOWN');
+    if (!this.follows && (this.cooldowns.get(skill.id) ?? 0) > 0) return this.fail('COOLDOWN');
     // weapon-class skills need that weapon (the equipped weapon sets the `weapon.<class>` flag)
     for (const cls of WEAPON_CLASSES) if (skill.tags.includes(cls) && !a.stats.has(`weapon.${cls}`)) return this.fail(`NEEDS A ${cls.toUpperCase()}`);
     // auras reserve instead of paying: turning one on needs room in the pool, turning it off is free
     const aura = skill.delivery.kind === 'aura' && skill.reservation > 0;
-    if (aura && !this.auraOn(skill.id) && !a.canReserve(skill.id, skill.reservation)) {
+    if (!this.follows && aura && !this.auraOn(skill.id) && !a.canReserve(skill.id, skill.reservation)) {
       this.stats.noMana++;
       return this.fail(a.reservesLife ? 'NO LIFE' : 'NO MANA');
     }
     const upfront = aura ? 0 : skill.channel ? skill.cost * 0.25 : skill.cost;
-    if (!payCost(a, upfront)) {
+    if (!this.follows && !payCost(a, upfront)) {
       this.stats.noMana++;
       return this.fail(a.stats.has('skills.costLife') ? 'NO LIFE' : 'NO MANA');
     }
@@ -691,6 +722,7 @@ export class HeroController {
       keys,
     };
     this.state = skill.tags.includes('attack') ? 'attack' : 'cast';
+    this.began = slot < 0 ? 1 : 3 + slot;
     if (slot < 0) this.stats.attacks++;
     else this.stats.casts++;
     this.animator.setTime(anim, 0);
@@ -710,6 +742,7 @@ export class HeroController {
     const dir = this.moveWish.lengthSq() > 0.04 ? this.moveWish.clone().normalize() : tmp.set(Math.sin(a.facing), 0, Math.cos(a.facing)).clone();
     a.facing = Math.atan2(dir.x, dir.z);
     this.state = 'dodge';
+    this.began = 2;
     this.stats.dodges++;
     this.rollAnim = this.fresh('Roll');
     this.animator.setTime(this.rollAnim, 0);
