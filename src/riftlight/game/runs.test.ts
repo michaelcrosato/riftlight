@@ -5,6 +5,7 @@
 // loitered in town: the town right after, gifts, a pickup, and the bot on depth 1 the same.
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../core/types';
+import { newProfile } from './save';
 import { type HeadlessRiftlight, headlessRiftlight } from '../headless';
 import type { Drop } from './ports';
 
@@ -47,7 +48,7 @@ describe('runs', () => {
       const alone = await seed2();
       expect(alone.report.kills, 'the bot fights').toBeGreaterThan(0);
       expect(alone.gold, 'the gold picked up').toBe(50);
-      const after = await seed2(async ({ engine, rl }) => {
+      const after = await seed2(async ({ engine, rl, game }) => {
         rl.newRun({ seed: 1 });
         rl.ui.open('inventory'); // an item window hooks the loot up to the shell
         engine.step(2);
@@ -58,6 +59,7 @@ describe('runs', () => {
         rl.bot.advance(600);
         rl.toTown();
         engine.step(240); // the town lives on: townsfolk walk, the cat roams, the day turns
+        game.saves.profile = newProfile(); // what the player keeps for good (the codex, best times) is meant to outlive the run
       });
       expect(after.town, 'the town after newRun').toBe(alone.town);
       expect(after.gifts, 'what give hands out').toBe(alone.gifts);

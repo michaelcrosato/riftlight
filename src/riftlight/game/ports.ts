@@ -400,10 +400,11 @@ export interface LootPort {
   clearGround(): void;
   /** Mod sources from equipped gear, keyed by source ("item:weapon"...). */
   gearMods(): Readonly<Record<string, readonly Mod[]>>;
-  /** Restore from / write into a save. */
+  /** Restore from a save. */
   load(save: SaveData): void;
+  /** Write into a save, changing nothing of its own (saves are taken while the player plays: an item on the cursor is saved where it came from, and stays on the cursor). */
   write(save: SaveData): void;
-  /** The bags, gear and sockets as data, changing nothing (a fingerprint; `write` also returns the item on the cursor). Optional. */
+  /** The bags, gear and sockets as data, changing nothing (a fingerprint). Optional. */
   peek?(): unknown;
   /** The shell changed the skill sockets (gems earned XP or levelled): take them as they are (optional). */
   setSockets?(skills: SaveData['hero']['skills']): void;

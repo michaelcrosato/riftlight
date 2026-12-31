@@ -57,6 +57,16 @@ export function showcaseOf(save: SaveData): ShowcaseSave {
   return (save.showcase ??= emptyShowcase());
 }
 
+/** The better of two runs' records (what the player keeps for good: `game/save.ts` `Profile`): the best times and counts, every species met. */
+export function mergeShowcase(a: ShowcaseSave | undefined, b: ShowcaseSave): ShowcaseSave {
+  if (!a) return structuredClone(b);
+  const best = a.arcade.best && b.arcade.best ? Math.min(a.arcade.best, b.arcade.best) : a.arcade.best || b.arcade.best;
+  const most = (k: 'coins' | 'plays' | 'clears' | 'paid') => Math.max(a.arcade[k], b.arcade[k]);
+  const bestiary = new Map(a.bestiary.map((e) => [e.key, e]));
+  for (const e of b.bestiary) if ((bestiary.get(e.key)?.kills ?? -1) < e.kills) bestiary.set(e.key, structuredClone(e));
+  return { arcade: { best, coins: most('coins'), plays: most('plays'), clears: most('clears'), paid: most('paid') }, bestiary: [...bestiary.values()].slice(0, BESTIARY_LIMIT), bred: Math.max(a.bred, b.bred) };
+}
+
 /**
  * The species a genome belongs to: pack mates share a body shape (plan + parts) and an
  * archetype, so they count as one; bosses are one of a kind and go by name.

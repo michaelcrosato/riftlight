@@ -289,13 +289,14 @@ export class RealLoot implements LootPort {
   }
 
   write(save: SaveData): void {
-    this.ui?.returnHeld();
-    const l = lootToSave(this.store.state);
+    // an item on the cursor is saved where it came from, and stays on the cursor
+    const { state, skills } = this.ui?.putBack() ?? this.store;
+    const l = lootToSave(state);
     save.hero.equipment = l.hero.equipment;
     save.hero.inventory = l.hero.inventory;
     save.stash = l.stash;
     save.positions = l.positions;
-    save.hero.skills = this.store.skills.map((x) => ({ ...x, supports: [...x.supports] }));
+    save.hero.skills = skills.map((x) => ({ ...x, supports: [...x.supports] }));
   }
 
   /**

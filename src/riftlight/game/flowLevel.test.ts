@@ -184,7 +184,7 @@ describe('Riftlight flow: menus in a level, death, reload and Continue', () => {
       let bar: string | null = null;
       let gold = rl.state().hero.gold;
       for (let i = 0; i < 900 && !rl.state().ui.includes('death'); i++) {
-        gold = rl.state().hero.gold; // the penalty is taken when the recap opens
+        if (!rl.state().dead) gold = rl.state().hero.gold; // the penalty is taken as the hero falls
         others();
         engine.step(1);
         bar ??= rl.state().boss?.name ?? null;

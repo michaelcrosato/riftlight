@@ -88,9 +88,11 @@ export const multiplayerTag = () => MULTIPLAYER.map((m) => [m.where, m.how, m.pl
  * default's card as the plain `hub:session-goal`/`-howto`, each online mode's own beside it (couch
  * co-op has no card: it is no session's), and one tag per challenge, by kind
  * (`challenges`: their contents, from the game's table of trials: src/riftlight/trials/table.ts).
- * `model` and `effort` name what built this build (the hand-over build is given them).
+ * `saves` are the storage keys of the player's progress (game/save.ts `PROGRESS_KEYS`), which 52in1
+ * takes with them from device to device. `model` and `effort` name what built this build (the
+ * hand-over build is given them).
  */
-export function riftlightTags({ model, effort, challenges = {} } = {}) {
+export function riftlightTags({ model, effort, saves = [], challenges = {} } = {}) {
   const main = MULTIPLAYER.find((m) => m.where === DEFAULT_MODE);
   const own = {};
   for (const m of MULTIPLAYER.filter(isOnline)) {
@@ -112,7 +114,10 @@ export function riftlightTags({ model, effort, challenges = {} } = {}) {
       // how many play at once: the most a ghost, a shared world or the couch seats (parallel and moments aside)
       'hub:players': '1-4',
       'hub:multiplayer': multiplayerTag(),
+      'hub:saves': saves.join(', '),
       'hub:webgpu': CATALOGUE.webgpu,
+      // it says when the player first has the hero in hand (the engine's `playBegan`)
+      'hub:play-start': '1',
       'hub:dualsense': CATALOGUE.dualsense,
     },
     session: {

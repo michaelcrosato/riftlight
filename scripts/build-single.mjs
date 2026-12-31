@@ -91,7 +91,8 @@ registerEngineHooks();
 const { riftlightLines } = await import('../src/riftlight/lang/index.ts');
 const { riftlightTranslations } = await import('../src/riftlight/lang/translations.ts');
 const { trialTags } = await import('../src/riftlight/trials/words.ts');
-const { tags, session, challenges } = riftlightTags({ model: opt('model'), effort: opt('effort'), challenges: trialTags() });
+const { PROGRESS_KEYS } = await import('../src/riftlight/game/save.ts');
+const { tags, session, challenges } = riftlightTags({ model: opt('model'), effort: opt('effort'), saves: PROGRESS_KEYS, challenges: trialTags() });
 const head = hubHead({
   client: true,
   title: `${CATALOGUE.name} — ${CATALOGUE.tagline}`,

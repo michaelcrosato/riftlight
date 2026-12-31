@@ -23,7 +23,7 @@ import { generateGenome } from '../monsters/genome';
 import { DESIGNED_BOSSES } from '../monsters/bosses/designed';
 import { monsterName } from '../wire/monsters';
 import { SONGS, SOUNDS } from './audio';
-import { exportSave, type KeyValueStore, migrate, newSave, parseSave, SAVE_VERSION, SaveStore } from './save';
+import { exportSave, type KeyValueStore, migrate, newSave, parseSave, SAVE_VERSION, SaveStore, freeSlot, viewRemoved, viewSaved } from './save';
 
 class MemoryStore implements KeyValueStore {
   map = new Map<string, string>();
@@ -121,16 +121,32 @@ describe('progress', () => {
 describe('save', () => {
   it('round-trips slots and remembers the last one', () => {
     const store = new SaveStore(new MemoryStore());
-    expect(store.lastSlot()).toBe(null);
+    expect(store.view().last).toBe(null);
     const save = newSave(42);
     save.hero.gold = 77;
     save.deepest = 3;
     expect(store.save(1, save)).toBe(true);
     expect(store.load(1)).toEqual(save);
-    expect(store.lastSlot()).toBe(1);
+    expect(store.view().last).toBe(1);
     const sums = store.summaries();
     expect(sums.map((s) => s.empty)).toEqual([true, false, true]);
     expect(sums[1]).toMatchObject({ level: 1, deepest: 3, gold: 77 });
+    // Continue: the slot saved last, then the one before it, then nothing
+    store.save(2, save, 4e12); // later than the first
+    store.save(0, save, 1); // long before it
+    const view = store.view();
+    expect(view.last).toBe(2);
+    viewSaved(view, 0, save);
+    expect(view.last).toBe(0);
+    viewRemoved(view, 0);
+    expect(view.last).toBe(2);
+    viewRemoved(view, 2);
+    viewRemoved(view, 1);
+    expect(view.last).toBe(null);
+    // a run nobody chose a slot for starts in an empty one
+    expect(freeSlot(store.summaries())).toBe(0);
+    store.remove(1);
+    expect(freeSlot(store.summaries())).toBe(1);
   });
 
   it('exports and imports JSON, and migrates v0 saves', () => {
