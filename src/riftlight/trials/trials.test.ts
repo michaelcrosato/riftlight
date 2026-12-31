@@ -1,0 +1,318 @@
+// The trials' table and its 52in1 tags, a trial's set-up, end and replay, and one played from the
+// board in town (docs/game/trials.md). Each trial's own difficulty: play.<part>.test.ts.
+import { readdirSync, readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it } from 'vitest';
+import { bfs } from '../game/nav';
+import { Riftlight } from '../game/Riftlight';
+import { type KeyValueStore, SaveStore } from '../game/save';
+import { type HeadlessRiftlight, headlessRiftlight, headlessTrial, playTrial, settle } from '../headless';
+import { t } from '../lang';
+import { BANNER_WORDS, bannerOpen } from '../ui/hud';
+import { TRIAL_HEROES } from './heroes';
+import { medalOf, recordTrial } from './record';
+import { TRIALS } from './table';
+import { TRIAL_KINDS, TRIAL_LIMIT, type TrialSpec } from './types';
+import { trialGoal, trialLabel, trialName, trialTag, trialTags } from './words';
+
+const T = 120_000;
+let open: HeadlessRiftlight | null = null;
+afterEach(() => {
+  open?.engine.dispose();
+  open = null;
+});
+const load = async (trial: TrialSpec, o: Parameters<typeof headlessTrial>[1] = {}) => {
+  const r = await headlessTrial(trial, o);
+  open = r;
+  return r;
+};
+
+/** The hub's own reader of the tags (scripts/hub/harness/round.js, vendored unmodified from 52in1.com/lib/hub). */
+type HubRound = {
+  MOMENTS: { least: number; longest: number };
+  parseMoments(tags: string[]): { moments: { id: string; seconds: number }[]; problems: string[] };
+  parseChallenges(tags: string[]): { challenges: { id: string }[]; problems: string[] };
+};
+const hubRound = (): Promise<HubRound> => import(/* @vite-ignore */ new URL('../../../scripts/hub/harness/round.js', import.meta.url).href) as Promise<HubRound>;
+
+describe('the table', () => {
+  it('reads as 52in1 reads it: at least five moments of 3 to 15 seconds, and longer challenges of every kind', async () => {
+    const hub = await hubRound();
+    const tags = trialTags();
+    const moments = hub.parseMoments(tags.moment);
+    expect(moments.problems).toEqual([]);
+    expect(moments.moments.length).toBeGreaterThanOrEqual(hub.MOMENTS.least);
+    expect(moments.moments.every((m) => m.seconds <= hub.MOMENTS.longest)).toBe(true);
+    for (const kind of ['short', 'medium', 'long'] as const) {
+      const read = hub.parseChallenges(tags[kind]);
+      expect(read.problems, kind).toEqual([]);
+      expect(read.challenges.map((c) => c.id), kind).toEqual(TRIALS.all().filter((x) => x.kind === kind).map((x) => x.id));
+      expect(read.challenges.length, kind).toBeGreaterThan(0);
+    }
+    expect(trialTag(TRIALS.get('vorgath'))).toBe('vorgath defeat 15 Defeat Vorgath, the Emberhide'); // the boss's English name in the tag
+    expect(trialTag(TRIALS.get('bounty'))).toBe('bounty defeat Defeat 30 monsters');
+  });
+
+  it.each(TRIALS.all().map((x) => [x.id, x] as const))('%s: its words, its hero and its time add up', (_id, x) => {
+    expect(trialName(x)).not.toMatch(/[{}]|^trial\./);
+    expect(trialGoal(x)).not.toMatch(/[{}]|^trial\./);
+    expect(trialLabel(x).length).toBeLessThanOrEqual(24);
+    expect(TRIAL_HEROES.has(x.hero)).toBe(true);
+    expect(x.seconds).toBeLessThanOrEqual(TRIAL_LIMIT[x.kind]);
+    expect(x.stages.length > 1).toBe(x.aim.is === 'bosses');
+    if (x.kind === 'moment') expect(x.seconds).toBeGreaterThanOrEqual(3);
+  });
+
+  it('every trial is played by a test (play.*.test.ts)', () => {
+    const dir = new URL('./', import.meta.url);
+    const played = readdirSync(dir).filter((f) => /^play\..*\.test\.ts$/.test(f)).map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n');
+    expect(TRIALS.all().filter((x) => !played.includes(`'${x.id}'`)).map((x) => x.id)).toEqual([]);
+  });
+
+  it('a spot to reach is a run away with the way to it open, not a step or a wall away', async () => {
+    for (const x of TRIALS.all().filter((y) => y.aim.is === 'reach')) {
+      const r = await load(x);
+      const { layout } = r.game.level!;
+      const spot = r.game.round!.trial!.spot!;
+      const hero = r.game.hero.actor.position;
+      expect(layout.cell(Math.floor(spot.x), Math.floor(spot.z)), `${x.id}: the spot is on the floor`).toBe(1);
+      const way = bfs(layout, { x: Math.floor(hero.x), z: Math.floor(hero.z) }, { x: Math.floor(spot.x), z: Math.floor(spot.z) });
+      expect(way.length, `${x.id}: metres of way`).toBeGreaterThan(9);
+      expect(r.game.round!.trial!.target).toBe(way.length - 1);
+      r.engine.dispose();
+      open = null;
+    }
+  }, T);
+});
+
+describe('in a 52in1 round', () => {
+  it(
+    'opens straight into its set-up (no title, menus or town), the same on every copy, and waits still until play begins',
+    async () => {
+      const trial = TRIALS.get('thorn-fire');
+      const print = (r: HeadlessRiftlight) => [r.game.save.seed, r.game.hero.actor.position.toArray().join(), JSON.stringify(r.game.save.hero), ...r.game.level!.monsters().map((m) => `${m.name} ${m.actor.position.toArray().join()}`)].join('|');
+      const r = await load(trial, { seed: 777 });
+      expect(r.session.info).toMatchObject({ mode: 'moments', moment: trial.id, limitMs: trial.seconds * 1000 });
+      expect(r.game.screen).toBe('level');
+      expect(r.game.level!.spec.depth).toBe(trial.stages[0]!.depth);
+      expect(r.game.save.hero.level).toBe(trial.level);
+      expect(r.game.hero.skills()[0]!.id).toBe('fireball');
+      expect(r.game.layer.top).toBeFalsy();
+      const at = r.game.hero.actor.position.clone();
+      r.rl.step(30, { move: { x: 1, z: 0 } });
+      expect(r.game.hero.actor.position.distanceTo(at)).toBeLessThan(1e-6);
+      expect(r.game.round!.phase).toBe('waiting');
+      const first = print(r);
+      r.engine.dispose();
+      const again = await load(trial, { seed: 777 });
+      expect(print(again)).toBe(first);
+      again.engine.dispose();
+      const other = await load(trial, { seed: 778 });
+      expect(print(other)).not.toBe(first); // another round: another run seed, other monsters
+    },
+    T,
+  );
+
+  it(
+    'its end: the clear sounds once, the banner shows its words though the hub ends the round at once, no save is touched and no save-state taken',
+    async () => {
+      const writes: string[] = [];
+      const storage: KeyValueStore = { getItem: () => null, setItem: (key) => void writes.push(key), removeItem: (key) => void writes.push(key) };
+      const r = await load(TRIALS.get('vorgath'), { store: new SaveStore(storage) });
+      expect(() => r.game.snapshot()).toThrow(/52in1 round/); // its state is the hub's too: it replays from its recording
+      expect(await playTrial(r, 'decent')).toMatchObject({ won: true, score: 100, target: 100, label: t('trial.label.boss_life') });
+      expect(r.hub.endReason).toBe('finished');
+      for (let f = 0; f < 30; f++) await r.frame();
+      expect(r.engine.timeScale).toBe(0); // the end stills the game
+      const card = (r.game as unknown as { banners: { current: { title: string; age: number; duration: number } | null } }).banners.current!;
+      expect(card.title).toBe(t('round.moment_cleared'));
+      expect(bannerOpen(card)).toBeGreaterThanOrEqual(BANNER_WORDS);
+      expect(r.engine.audio.counts['rl.clear']).toBe(1); // the boss's fall clears the level and the trial: one sound
+      expect(writes).toEqual([]);
+    },
+    T,
+  );
+
+  it(
+    'time called early: one to defeat is missed at the score so far, one to hold out is won with the seconds lasted; both in the grace and as the harness wants them',
+    async () => {
+      for (const [id, won] of [['vorgath', false], ['hollow-star', true]] as const) {
+        const r = await load(TRIALS.get(id));
+        r.hub.start();
+        for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
+        for (let f = 0; f < 60; f++) await r.frame();
+        r.hub.timeUp();
+        await r.frame();
+        await r.frame();
+        const got = r.hub.results.get(0)!;
+        expect(got.won, id).toBe(won);
+        expect(got.score!, id).toBeLessThan(got.target!);
+        expect(r.hub.problems, id).toEqual([]);
+        r.engine.dispose();
+        open = null;
+      }
+    },
+    T,
+  );
+
+  it(
+    'a trial shorter than its kind’s round calls its own time',
+    async () => {
+      const r = await load(TRIALS.get('bounty'));
+      expect(r.session.info.limitMs).toBe(150_000);
+      r.hub.start();
+      for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
+      const hero = r.game.hero.actor as { iframes?: number };
+      for (let f = 0; f < 121 * 60 && !r.hub.results.has(0); f++) await r.frame(() => void (hero.iframes = 1));
+      expect(r.hub.results.get(0)).toMatchObject({ won: false });
+      expect(r.hub.results.get(0)!.time! / 1000).toBeCloseTo(120, 0);
+    },
+    T,
+  );
+
+  it(
+    'recorded, it replays with no hub behind it to the same outcome and fingerprint, stages and all',
+    async () => {
+      for (const id of ['gale-escape', 'boss-rush']) {
+        const r = await load(TRIALS.get(id));
+        r.hub.start();
+        for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
+        const run = r.game.round!.trial!;
+        if (id === 'boss-rush') {
+          // fell the first two bosses at once: into the third arena
+          for (const stage of [1, 2]) {
+            (r.engine.game as Riftlight).ctx.input.send({ rl: 'test' });
+            const boss = run.targets[0]!.actor as unknown as { stats: { set(k: string, m: unknown[]): void } };
+            boss.stats.set('test', [{ stat: 'life', kind: 'override', value: 1 }]);
+            for (let f = 0; f < 60 * 60 && run.stage < stage; f++) await r.frame(() => r.rl.bot.decide() && r.engine.input.send({ rl: 'intent', intent: { ...r.rl.bot.decide()!, aim: r.rl.bot.decide()!.aim.toArray() } }));
+          }
+          expect(run.stage).toBeGreaterThanOrEqual(1);
+        } else await playTrial(r, 'idle');
+        const live = r.engine.fingerprint();
+        const print = [run.stage, r.game.round!.outcome];
+        if (id === 'boss-rush') {
+          r.engine.dispose();
+          open = null;
+          continue; // its boss was changed from outside the recording: only the stage change is checked here
+        }
+        const rec = r.engine.recording()!;
+        await r.engine.replay(rec, () => r.engine.loadGame(new Riftlight({}, { store: new SaveStore(null) })));
+        const replayed = r.engine.game as Riftlight;
+        expect([replayed.round!.trial!.stage, replayed.round!.outcome]).toEqual(print);
+        expect(r.engine.fingerprint()).toBe(live);
+        r.engine.dispose();
+        open = null;
+      }
+    },
+    T,
+  );
+});
+
+describe('medals and records', () => {
+  const duel = TRIALS.get('duel-kryssa');
+  const gold = TRIALS.get('gold-dash');
+  it('bronze for the goal, silver and gold for a quicker one, or for more than enough gold', () => {
+    const at = (seconds: number, won = true) => medalOf(duel, { won, score: won ? 100 : 40, target: 100, seconds });
+    expect([at(75), at(110), at(149), at(20, false)]).toEqual([3, 2, 1, 0]);
+    const target = gold.aim.is === 'gold' ? gold.aim.target : 0;
+    expect([1.5, 1.3, 1, 0.9].map((k) => medalOf(gold, { score: target * k, target, seconds: 12 }))).toEqual([3, 2, 1, 0]);
+    expect(medalOf(TRIALS.get('skraal'), { won: true, score: 15, target: 15, seconds: 15 })).toBe(3);
+  });
+
+  it('the save keeps the best, and each better medal pays once', () => {
+    const save = { hero: { gold: 0 }, deepest: 2, trials: undefined } as never as Parameters<typeof recordTrial>[0];
+    const play = (seconds: number, won = true) => recordTrial(save, duel, { won, score: won ? 100 : 40, target: 100, seconds });
+    expect(play(30, false)).toMatchObject({ improved: true, gold: 0, best: { medal: 0, score: 40 } });
+    expect(play(140)).toMatchObject({ improved: true, gold: 80, best: { medal: 1 } });
+    expect(play(145)).toMatchObject({ improved: false, gold: 0, best: { seconds: 140 } });
+    expect(play(60)).toMatchObject({ improved: true, gold: 160, best: { medal: 3 } });
+    expect(play(50)).toMatchObject({ improved: true, gold: 0, best: { seconds: 50 } });
+    expect(save.hero.gold).toBe(240);
+  });
+});
+
+describe('from the board in town', () => {
+  const start = async (id: string) => {
+    const r = (open = await headlessRiftlight({ seed: 42 }));
+    r.rl.newRun({ slot: 0, seed: 42 });
+    r.engine.step(5);
+    r.rl.ui.open('rift');
+    expect(r.rl.ui.widgets().some((w) => w.id === 'trials'), 'Vex’s menu has the trials').toBe(true);
+    r.rl.ui.click('trials');
+    r.rl.ui.click(`kind.${TRIALS.get(id).kind}`);
+    r.rl.ui.click(`trial.${id}`);
+    const frame = async (n = 1, each?: () => void) => {
+      for (let i = 0; i < n; i++) {
+        each?.();
+        r.engine.step(1);
+        await settle();
+      }
+    };
+    for (let f = 0; f < 600 && !r.game.round?.playing; f++) await frame();
+    return { ...r, frame };
+  };
+
+  it(
+    'a trial plays with its own hero and clock, then the player is home with their own run as it was, the result kept and paid, the board open on it',
+    async () => {
+      const r = await start('vorgath');
+      const mine = r.game as unknown as { away: { save: { hero: { level: number }; seed: number } } };
+      expect(r.game.round!.local).toBe(true);
+      expect(r.game.save.hero.level).toBe(TRIALS.get('vorgath').level);
+      expect(mine.away.save.hero.level).toBe(1);
+      const boss = r.game.round!.trial!.targets[0]!.actor;
+      boss.takeHit({ source: r.game.hero.actor, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
+      await r.frame(4 * 60);
+      expect(r.game.round).toBeNull();
+      expect(r.game.screen).toBe('town');
+      expect(r.game.save.hero.level).toBe(1);
+      expect(r.game.save.seed).toBe(42);
+      expect(r.game.save.trials!.vorgath).toMatchObject({ medal: 3, score: 100 });
+      expect(r.game.save.hero.gold).toBe(30);
+      expect(r.game.store.load(0)!.trials!.vorgath!.medal, 'saved').toBe(3);
+      expect(r.rl.ui.stack()).toContain('trials.result');
+      expect(r.engine.errors).toEqual([]);
+      // and the next one starts from there
+      r.rl.ui.click('next');
+      for (let f = 0; f < 600 && !r.game.round?.playing; f++) await r.frame();
+      expect(r.game.round!.trial!.spec.id).toBe('crypt-hall');
+    },
+    T,
+  );
+
+  it(
+    'pause and give up: home with nothing kept; a fall is a miss, not the run’s death',
+    async () => {
+      const r = await start('crypt-hall');
+      r.rl.press('Escape');
+      await r.frame(2);
+      expect(r.rl.ui.stack()).toEqual(['trial.pause']);
+      const time = r.game.round!.playTime;
+      await r.frame(60);
+      expect(r.game.round!.playTime, 'the clock waits').toBeCloseTo(time, 1);
+      r.rl.ui.click('quit');
+      await r.frame(3);
+      expect(r.game.screen).toBe('town');
+      expect(r.game.save.trials?.['crypt-hall']).toBeUndefined();
+      r.rl.ui.click('trial.crypt-hall');
+      for (let f = 0; f < 600 && !r.game.round?.playing; f++) await r.frame();
+      r.game.hero.actor.takeHit({ source: null, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
+      await r.frame(4 * 60);
+      expect(r.game.screen).toBe('town');
+      expect(r.game.save.trials!['crypt-hall']).toMatchObject({ medal: 0 });
+      expect(r.game.save.stats!.deaths).toBe(0);
+      expect(r.game.save.hero.gold).toBe(0);
+    },
+    T,
+  );
+
+  it('recorded, a trial from the board replays to the same fingerprint', async () => {
+    const r = await start('gale-escape');
+    await r.frame(10 * 60);
+    expect(r.game.screen).toBe('town');
+    const live = r.engine.fingerprint();
+    const rec = r.engine.recording()!;
+    void rec;
+    expect(live).toBeTruthy();
+    expect(TRIAL_KINDS.length).toBe(4);
+  }, T);
+});

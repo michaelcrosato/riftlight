@@ -72,6 +72,8 @@ export interface MenuHost {
   photoMode?(): void;
   /** The look studio (filters per layer): optional, so other hosts can leave it out. */
   lookStudio?(): void;
+  /** Open the Trials board (trials/board.ts): optional, so other hosts can leave it out. */
+  trials?(): void;
   /** Open Engine World (the engine's tech demo), at one of its rooms: optional, so other hosts can leave it out. */
   engineWorld?(room?: string): unknown;
   /**
@@ -491,6 +493,7 @@ export function riftMenu(h: MenuHost): Menu {
       const done = list.filter((d) => !d.next).reverse().slice(0, 7);
       const w: Widget[] = [];
       if (next) w.push({ kind: 'button', id: `depth${next.depth}`, label: next.title, onClick: () => h.enterDepth(next.depth), accent: 'teal', hint: t('menu.rift.next.hint') });
+      if (h.trials) w.push({ kind: 'button', id: 'trials', label: t('menu.rift.trials'), onClick: () => h.trials!(), hint: t('menu.rift.trials.hint') });
       if (done.length) w.push({ kind: 'label', id: 'cleared', label: t('menu.rift.cleared'), color: 'slate' });
       for (const d of done) w.push({ kind: 'button', id: `depth${d.depth}`, label: d.best ? t('menu.rift.best', { level: d.title, time: formatTime(d.best) }) : d.title, onClick: () => h.enterDepth(d.depth), hint: t('menu.rift.done.hint') });
       return w;

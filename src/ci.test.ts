@@ -45,14 +45,13 @@ describe('CI', () => {
       writeFileSync(join(dir, 'moments_old.json'), '{}');
       const evidenceOf = await evidenceFolder(dir);
       expect(existsSync(join(dir, 'moments_old.json')), 'an earlier run’s evidence, gone: a green run leaves none').toBe(false);
-      // a page with many moments, long named: its moments runs differ only after them all (`&players=`)
-      const moments = Array.from({ length: 8 }, (_, i) => `the-long-named-moment-${i + 1}`);
+      const challenges = ['moment', 'short', 'medium', 'long'].flatMap((kind) => Array.from({ length: 5 }, (_, i) => ({ id: `the-long-named-${kind}-${i + 1}`, kind })));
       const modes = [
         { where: 'moments', play: null, seats: [1, 4] as const },
         { where: 'shared-world', play: 'co-op', seats: [1, 4] as const },
       ];
       for (const full of [true, false]) {
-        const runs = protocolRuns({ modes, moments }, { full });
+        const runs = protocolRuns({ modes, challenges }, { full });
         const names = runs.map((q, i) => evidenceOf(i, q));
         expect(new Set(names).size, `${full ? 'the hub’s' : 'the suite’s'} ${runs.length} runs, ${names.length} names`).toBe(runs.length);
         expect(names.every((n) => dirname(n) === dir)).toBe(true);

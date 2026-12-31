@@ -126,7 +126,9 @@ export function planLevel(spec: LevelSpec): LevelPlan {
     else if (s.tag === 'shrine') features.push({ kind: 'shrine', x: s.x + 0.5, z: s.z + 0.5, room: s.room, shrine: SHRINES.pick(fr).id });
     if (s.tag === 'treasure' || s.tag === 'shrine') taken[s.z * W + s.x] = 1;
   }
-  const { packs, spent, target } = planPacks(spec, layout, rng.fork('packs'), taken);
+  const planned = planPacks(spec, layout, rng.fork('packs'), taken);
+  const { spent, target } = planned;
+  const packs = spec.only ? planned.packs.filter((p) => spec.only!.includes(p.rank === 'boss' ? 'boss' : p.id)) : planned.packs;
   timings.encounters = now() - t0;
 
   // ---- props

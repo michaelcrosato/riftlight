@@ -9,8 +9,8 @@
 // a guest who joins mid-stage is among the heroes they keep off once its hero is made.
 import { afterEach, describe, expect, it } from 'vitest';
 import { type GamepadLike, TWIN_SECONDS, type Viewport } from '../../engine';
-import { type HeadlessRiftlight, headlessMoment, headlessRiftlight, type HudTextBox, hudOverlap, hudTexts, settle } from '../headless';
-import { momentById } from '../session/moments';
+import { type HeadlessRiftlight, headlessTrial, headlessRiftlight, type HudTextBox, hudOverlap, hudTexts, settle } from '../headless';
+import { TRIALS } from '../trials/table';
 import { t } from '../lang';
 import { type HudModel, hudZones } from '../ui/hud';
 import { miniCovers, miniWidth } from '../ui/kit';
@@ -97,7 +97,7 @@ describe('couch co-op is not offered in a 52in1 round or the showcase', () => {
     'a round: no Couch co-op in the pause menu, nobody joins; the showcase (photo mode): no line, nobody joins',
     async () => {
       // a 52in1 moment: its players are the hub's
-      const r = await headlessMoment(momentById('gale-escape')!, { seed: 1 });
+      const r = await headlessTrial(TRIALS.get('gale-escape'), { seed: 1 });
       open = r;
       r.hub.start();
       for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();

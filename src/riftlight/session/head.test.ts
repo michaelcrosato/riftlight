@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { checkPage, DUALSENSE, readMultiplayer } from '../../../scripts/hub/catalogue-check.mjs';
+import { checkPage, DUALSENSE, opensWithKeys, readMultiplayer, TAGS as WALL_TAGS } from '../../../scripts/hub/catalogue-check.mjs';
 import { hubHead, hubPage, readHead } from '../../../scripts/hub/head.mjs';
 import { CATALOGUE, riftlightTags } from '../../../scripts/hub/riftlight.mjs';
 import { headSession, TOUCHPAD_KEYS, VOICE_KEYS } from '../../engine';
@@ -14,10 +14,10 @@ import { COOP } from '../game/coop';
 import { KEYS, MOUSE } from '../game/controls';
 import { RIFTLIGHT_OPTIONS } from '../index';
 import { riftlightLines } from '../lang';
-import { momentTags } from './moments';
+import { trialTags } from '../trials/words';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const { tags, session, moments } = riftlightTags({ model: 'Claude Opus 5.5', effort: 'max', moments: momentTags() });
+const { tags, session, challenges } = riftlightTags({ model: 'Claude Opus 5.6', effort: 'max', challenges: trialTags() });
 /** The page's head as build:single writes it, on a page with no game code but the hub settings it reads. */
 const page = hubPage(
   '<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body><script type="module">window.AIHubSettings?.addEventListener("change", () => {});</script></body>\n</html>\n',
@@ -29,7 +29,7 @@ const page = hubPage(
     icon: `data:image/svg+xml;base64,${readFileSync(join(root, 'public/favicon.svg')).toString('base64')}`,
     tags,
     session,
-    moments,
+    challenges,
     lines: riftlightLines(),
   }),
   'en',
@@ -42,8 +42,20 @@ describe('Riftlight’s 52in1 head', () => {
     expect(checkPage(page).problems).toEqual([]);
   });
 
-  it('is tagged for its inputs: a controller and touch alone play it all', () => {
-    expect(one('hub:tags')).toBe('action-rpg, pixel art, co-op, gamepad, touch');
+  it('has every tag of the wall’s that fits, its inputs and its ways to play together among them', () => {
+    const own = one('hub:tags').split(', ');
+    expect(own.filter((x) => !WALL_TAGS.includes(x))).toEqual([]);
+    expect(own).toEqual(expect.arrayContaining(['pixel art', 'isometric', 'action-rpg', 'loot', 'touch', 'gamepad']));
+    // the together ones say what hub:multiplayer does
+    const ways = one('hub:multiplayer');
+    expect(own.filter((x) => ['co-op', 'versus', 'race'].includes(x)).sort()).toEqual([...(ways.includes('co-op') ? ['co-op'] : []), ...(ways.includes('versus') ? ['versus'] : []), ...(ways.includes('ghost') ? ['race'] : [])].sort());
+  });
+
+  it('the card before a round has a row for each control, keys first', () => {
+    const rows = one('hub:session-howto').split('; ');
+    expect(rows.length).toBeGreaterThan(2);
+    for (const row of rows) expect(opensWithKeys(row), row).toBe(true);
+    expect(one('hub:session-howto').length).toBeLessThanOrEqual(80);
   });
 
   it('names the keys the game binds, then a pad or touch, then couch co-op’s pads', () => {

@@ -422,6 +422,8 @@ export interface LevelSpec {
    * (`designedBoss(depth)` for depths 1–12, `generateBoss` beyond: `wire/levels.ts`), not this.
    */
   readonly boss: Genome | null;
+  /** Only these monsters, of all the plan's: packs by id, or the boss (a trial's duel). The rest of the level is as designed. */
+  readonly only?: readonly (number | 'boss')[];
 }
 
 // ------------------------------------------------------------------ events & save
@@ -494,6 +496,8 @@ export interface SaveData {
   codex?: string[];
   /** Lifetime counters for the save slot (game shell). Optional: older saves lack it. */
   stats?: SaveStats;
+  /** The best result of each trial played from the board (trials/record.ts), by its id. Optional: older saves lack it. */
+  trials?: Record<string, import('../trials/record').TrialRecord>;
   /** The showcase's records: arcade best times, the bestiary (showcase/save.ts). Optional. */
   showcase?: import('../showcase/save').ShowcaseSave;
 }

@@ -59,13 +59,14 @@ export const CATALOGUE = {
 };
 
 /**
- * The wall's tags (2 to 5, the catalogue's *The lists*): what it is, co-op (online by default, and
- * on the couch; `hub:multiplayer` says the rest), and the inputs it plays fully on, a controller
- * and touch alone (52in1's filters and the Friends view go by them).
+ * The wall's tags: every one of the catalogue's *The lists* that fits, by its kinds (look, view,
+ * play, setting, together, input). `co-op`, `versus` and `race` are its online modes (a ghost race);
+ * `gamepad` and `touch` because it plays fully on a controller and by touch alone.
  */
-export const TAGS = ['action-rpg', 'pixel art', 'co-op', 'gamepad', 'touch'];
+export const TAGS = ['3d', 'pixel art', 'low-poly', 'isometric', 'combat', 'boss fights', 'action-rpg', 'dungeon crawler', 'loot', 'procedural', 'fantasy', 'co-op', 'versus', 'race', 'touch', 'gamepad'];
 
-const HOWTO = 'WASD move · click attack · 1-4 skills · Space dodge · or a gamepad or touch';
+/** The card before a round draws each control on a row of its own, keys first (at most 80 characters). */
+const HOWTO = 'WASD to move; click to attack; 1–4 for skills; Space to dodge';
 
 /** What the hub's card says, per mode's word (goal at most 60 characters, controls 80). */
 export const CARD = {
@@ -73,10 +74,10 @@ export const CARD = {
   versus: { goal: 'Outscore the others: most kills, and hit the boss hardest', howto: HOWTO },
   ghost: { goal: 'Slay the rift boss first; most kills if time runs out', howto: HOWTO },
   parallel: { goal: 'Slay the rift boss first; most kills if time runs out', howto: HOWTO },
-  moments: { goal: 'Clear each moment, and quicker than your friends', howto: HOWTO },
+  moments: { goal: 'Reach the goal, and quicker than your friends', howto: HOWTO },
 };
 
-/** Minutes a round takes (the hub calls time at half again as long); a moment lasts its own seconds. */
+/** Minutes a round takes (the hub calls time at half again as long); a challenge lasts its own kind's time. */
 export const ROUND_MINUTES = 5;
 
 /** `hub:multiplayer`'s text. */
@@ -85,11 +86,11 @@ export const multiplayerTag = () => MULTIPLAYER.map((m) => [m.where, m.how, m.pl
 /**
  * The page's catalogue and session tags: every way to play together in `hub:multiplayer`, the
  * default's card as the plain `hub:session-goal`/`-howto`, each online mode's own beside it (couch
- * co-op has no card: it is no session's), and one `hub:moment` per moment
- * (`moments`: their tags' contents, from the game's table: src/riftlight/session/moments.ts).
+ * co-op has no card: it is no session's), and one tag per challenge, by kind
+ * (`challenges`: their contents, from the game's table of trials: src/riftlight/trials/table.ts).
  * `model` and `effort` name what built this build (the hand-over build is given them).
  */
-export function riftlightTags({ model, effort, moments = [] } = {}) {
+export function riftlightTags({ model, effort, challenges = {} } = {}) {
   const main = MULTIPLAYER.find((m) => m.where === DEFAULT_MODE);
   const own = {};
   for (const m of MULTIPLAYER.filter(isOnline)) {
@@ -123,6 +124,6 @@ export function riftlightTags({ model, effort, moments = [] } = {}) {
       'hub:session-minutes': String(ROUND_MINUTES),
       ...own,
     },
-    moments,
+    challenges,
   };
 }

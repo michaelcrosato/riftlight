@@ -263,6 +263,8 @@ const MENUS: LineArea = {
     'menu.rift.title': 'The Rift Obelisk',
     'menu.rift.next.hint': 'Deeper: new territory',
     'menu.rift.cleared': 'Cleared',
+    'menu.rift.trials': 'Trials',
+    'menu.rift.trials.hint': 'Short challenges with a goal, a clock and a hero made for them',
     'menu.rift.best': '{level}  {time}',
     'menu.rift.done.hint': 'Replay for loot and xp',
 
@@ -340,6 +342,7 @@ const MENUS: LineArea = {
     'menu.rift.title': 'Title of the list of levels the rift keeper (Vex) can send the hero to. The Rift Obelisk is a stone in town.',
     'menu.rift.next.hint': 'Under the next, never-played level in the list.',
     'menu.rift.cleared': 'Heading over the levels already cleared.',
+    'menu.rift.trials': 'A button in the list of levels: opens the list of trials, short challenges with a goal.',
     'menu.rift.best': 'A cleared level in the list: its title and the best time it was cleared in (as 1:23).',
     'menu.rift.done.hint': 'Under a cleared level: playing it again still gives items and experience.',
     'menu.on': 'Beside an on/off switch in a menu: on.',
