@@ -5,13 +5,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { bfs } from '../game/nav';
 import { Riftlight } from '../game/Riftlight';
 import { type KeyValueStore, SaveStore } from '../game/save';
-import { type HeadlessRiftlight, headlessRiftlight, headlessTrial, playTrial, settle } from '../headless';
+import { type HeadlessRiftlight, headlessRiftlight, headlessTrial, playTrial, settle, trialPlayer } from '../headless';
 import { t } from '../lang';
 import { BANNER_WORDS, bannerOpen } from '../ui/hud';
 import { TRIAL_HEROES } from './heroes';
 import { medalOf, recordTrial } from './record';
 import { TRIALS } from './table';
-import { TRIAL_KINDS, TRIAL_LIMIT, type TrialSpec } from './types';
+import { TRIAL_LIMIT, type TrialSpec } from './types';
 import { trialGoal, trialLabel, trialName, trialTag, trialTags } from './words';
 
 const T = 120_000;
@@ -169,39 +169,27 @@ describe('in a 52in1 round', () => {
     T,
   );
 
-  it(
-    'recorded, it replays with no hub behind it to the same outcome and fingerprint, stages and all',
-    async () => {
-      for (const id of ['gale-escape', 'boss-rush']) {
-        const r = await load(TRIALS.get(id));
-        r.hub.start();
-        for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
-        const run = r.game.round!.trial!;
-        if (id === 'boss-rush') {
-          // fell the first two bosses at once: into the third arena
-          for (const stage of [1, 2]) {
-            (r.engine.game as Riftlight).ctx.input.send({ rl: 'test' });
-            const boss = run.targets[0]!.actor as unknown as { stats: { set(k: string, m: unknown[]): void } };
-            boss.stats.set('test', [{ stat: 'life', kind: 'override', value: 1 }]);
-            for (let f = 0; f < 60 * 60 && run.stage < stage; f++) await r.frame(() => r.rl.bot.decide() && r.engine.input.send({ rl: 'intent', intent: { ...r.rl.bot.decide()!, aim: r.rl.bot.decide()!.aim.toArray() } }));
-          }
-          expect(run.stage).toBeGreaterThanOrEqual(1);
-        } else await playTrial(r, 'idle');
-        const live = r.engine.fingerprint();
-        const print = [run.stage, r.game.round!.outcome];
-        if (id === 'boss-rush') {
-          r.engine.dispose();
-          open = null;
-          continue; // its boss was changed from outside the recording: only the stage change is checked here
-        }
-        const rec = r.engine.recording()!;
-        await r.engine.replay(rec, () => r.engine.loadGame(new Riftlight({}, { store: new SaveStore(null) })));
-        const replayed = r.engine.game as Riftlight;
-        expect([replayed.round!.trial!.stage, replayed.round!.outcome]).toEqual(print);
-        expect(r.engine.fingerprint()).toBe(live);
-        r.engine.dispose();
-        open = null;
-      }
+  it.each([
+    ['gale-escape', 'the run over'],
+    ['boss-rush', 'a second into its second arena'],
+  ])(
+    'recorded, %s replays with no hub behind it to the same outcome and fingerprint: %s',
+    async (id) => {
+      const r = await load(TRIALS.get(id));
+      let second = 0;
+      await playTrial(r, 'decent', () => id === 'boss-rush' && r.game.round!.trial!.stage === 1 && ++second > 60);
+      const how = () => {
+        const round = (r.engine.game as Riftlight).round!;
+        return [round.trial!.stage, round.trial!.score, round.outcome, round.playTime];
+      };
+      const live = [how(), r.engine.fingerprint()];
+      expect(r.game.round!.trial!.stage).toBe(id === 'boss-rush' ? 1 : 0);
+      expect(r.game.round!.outcome).toBe(id === 'boss-rush' ? null : 'cleared');
+      const rec = r.engine.recording()!;
+      expect(rec.frames.length).toBeGreaterThan(200);
+      await r.engine.replay(rec, () => r.engine.loadGame(new Riftlight({}, { store: new SaveStore(null) })));
+      expect(r.engine.game).not.toBe(r.game);
+      expect([how(), r.engine.fingerprint()]).toEqual(live);
     },
     T,
   );
@@ -305,14 +293,27 @@ describe('from the board in town', () => {
     T,
   );
 
-  it('recorded, a trial from the board replays to the same fingerprint', async () => {
-    const r = await start('gale-escape');
-    await r.frame(10 * 60);
+  it('recorded, a trial from the board replays to the same fingerprint, the player home again with its result', async () => {
+    const r = (open = await headlessRiftlight({ seed: 42 }));
+    const frame = async (each?: () => void) => {
+      each?.();
+      r.engine.step(1);
+      await settle();
+    };
+    r.game.play({ kind: 'new', slot: 0 }); // as the title's button sends it
+    for (let f = 0; f < 30; f++) await frame();
+    r.game.chooseTrial('gale-escape'); // as the board's does
+    for (let f = 0; f < 600 && !r.game.round?.playing; f++) await frame();
+    const player = trialPlayer(r);
+    for (let f = 0; f < 20 * 60 && r.game.round; f++) await frame(player);
+    for (let f = 0; f < 60; f++) await frame();
     expect(r.game.screen).toBe('town');
+    expect(r.game.save.trials!['gale-escape']!.medal).toBeGreaterThan(0);
     const live = r.engine.fingerprint();
-    const rec = r.engine.recording()!;
-    void rec;
-    expect(live).toBeTruthy();
-    expect(TRIAL_KINDS.length).toBe(4);
+    await r.engine.replay(r.engine.recording()!, () => r.engine.loadGame(new Riftlight({}, { store: new SaveStore(null) })));
+    const again = r.engine.game as Riftlight;
+    expect(again).not.toBe(r.game);
+    expect(again.save.trials).toEqual(r.game.save.trials);
+    expect(r.engine.fingerprint()).toBe(live);
   }, T);
 });

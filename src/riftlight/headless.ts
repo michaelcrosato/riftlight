@@ -154,11 +154,19 @@ const REACT = 24;
 /**
  * Start trial `r` and play it until the hub has the player's result (or the round ended): `decent`
  * plays it as the playtest bot (to reach a spot or to gather gold: a run for it, a beat after Go),
- * `idle` stands still.
+ * `idle` stands still. `until`: stop there instead, mid-trial.
  */
-export async function playTrial(r: HeadlessTrial, how: 'decent' | 'idle'): Promise<HubResult | undefined> {
+export async function playTrial(r: HeadlessTrial, how: 'decent' | 'idle', until: () => boolean = () => false): Promise<HubResult | undefined> {
   r.hub.start();
   for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
+  const { kind } = r.game.round!.trial!.spec;
+  const decent = trialPlayer(r);
+  for (let f = 0; f < (TRIAL_LIMIT[kind] + 4) * 60 && !r.hub.results.has(0) && !r.hub.endReason && !until(); f++) await r.frame(how === 'idle' ? undefined : decent);
+  return r.hub.results.get(0);
+}
+
+/** The decent player of the trial that is on (`playTrial`): called before each frame, it sends that frame's intent as recorded input. */
+export function trialPlayer(r: HeadlessRiftlight): () => void {
   const run = r.game.round!.trial!;
   const { aim } = run.spec;
   let bot = new PlaytestBot();
@@ -169,7 +177,7 @@ export async function playTrial(r: HeadlessTrial, how: 'decent' | 'idle'): Promi
     const step = r.rl.steer(at.x, at.z);
     if (step) r.engine.input.send({ rl: 'intent', intent: step });
   };
-  const decent = (): void => {
+  return (): void => {
     frames++;
     const level = r.game.level;
     if (!level || r.game.screen !== 'level') return;
@@ -186,6 +194,4 @@ export async function playTrial(r: HeadlessTrial, how: 'decent' | 'idle'): Promi
     const it = bot.decide({ hero: r.game.hero, level, loot: r.game.ports.loot.ground(), frame: frames });
     r.engine.input.send({ rl: 'intent', intent: { ...it, aim: it.aim.toArray() } });
   };
-  for (let f = 0; f < (TRIAL_LIMIT[run.spec.kind] + 4) * 60 && !r.hub.results.has(0) && !r.hub.endReason; f++) await r.frame(how === 'idle' ? undefined : decent);
-  return r.hub.results.get(0);
 }
