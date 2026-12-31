@@ -383,7 +383,7 @@ export async function runSystems(h) {
   }
 
   /**
-   * The player's 52in1 settings in a real page (docs/engine/hub-settings.md *The player's settings*): a
+   * The player's 52in1 settings in a real page (docs/engine/hub.md *The player's settings*): a
    * fake `window.AIHubSettings`, as the hub's companion script makes it, from the page's first
    * script on. The real buses' gains are the game's own volumes × the hub's (its master never),
    * again on `change`; the speaker bus reaches the node `openSpeaker` gives (an analyser hears it);

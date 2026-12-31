@@ -27,22 +27,17 @@ export const TIMINGS = Object.freeze({
   againLastMs: 30_000,
   /** Moments: after time-up, a moment's games have this long to report, where a round's have graceMs. */
   momentGraceMs: 2_000,
-  /** Moments: how the last one went stays this long at least. The next one's cue then shows through its 3-2-1. */
-  momentFlashMs: 1_200,
+  /** Moments: the last moment's results, then the next one's cue, stay this long at least before it starts. */
+  momentCueMs: 2_500,
 });
-
-/**
- * What a round keeps of the problems its games report: enough to tell what
- * went wrong, never so much that one page can fill the round's status (a world
- * match saves it every second): twenty a copy, then one line saying more were
- * not kept, a hundred in all, each cut to 300 characters.
- */
-const ISSUES = Object.freeze({ perCopy: 20, total: 100, chars: 300 });
 
 /** P1 red, P2 blue, P3 green, P4 yellow: the colour follows the seat. */
 export const SLOT_COLORS = Object.freeze(['#e8443a', '#3b82f6', '#22c55e', '#f5b700']);
 
 export const MODES = Object.freeze(['parallel', 'ghost', 'shared-world', 'moments']);
+
+/** Each mode's name on screen. */
+export const MODE_NAMES = Object.freeze({ parallel: 'Parallel', ghost: 'Ghost', 'shared-world': 'Shared world', moments: 'Moments' });
 
 /** Older tags, still played: race as ghost, co-op and versus as a shared world. */
 const MODE_ALIASES = Object.freeze({ race: 'ghost', 'co-op': 'shared-world', versus: 'shared-world' });
@@ -78,24 +73,8 @@ export const VERBS = Object.freeze([
   'race', 'reach', 'score', 'shoot', 'sneak', 'solve', 'steer', 'stop', 'survive', 'throw',
 ]);
 
-/**
- * New submissions supply five or more moments. Games on main at fcdaa0b4 keep their three-moment minimum. A moment
- * lasts 3 to `longest` seconds (the session protocol, *Challenges*); a hub:moment tag from before the kinds may say up
- * to `read`, and one over `longest` is played as a short challenge (challengesOf).
- */
-export const MOMENTS = Object.freeze({
-  least: 5, perRound: 3, shortest: 3, longest: 15, read: 60, id: 24, goal: 60,
-  grandfatheredThrough: Date.parse('2026-11-20T20:01:12Z'),
-});
-
-/**
- * The challenges longer than a moment (the session protocol, *Challenges*): a hub:short, hub:medium or hub:long tag
- * each, "ID VERB GOAL", and the time its round ends at. The moments mode deals them too, one a round.
- */
-export const CHALLENGES = Object.freeze({ short: 150_000, medium: 300_000, long: 600_000 });
-export const CHALLENGE_KINDS = Object.freeze(Object.keys(CHALLENGES));
-/** Every kind of challenge a round in the moments mode can deal, shortest first: three moments in a row, or one of the others. */
-export const KINDS = Object.freeze(['moment', ...CHALLENGE_KINDS]);
+/** Moments as the protocol bounds them: at least three a game, each 3 to 30 seconds; a round plays three. */
+export const MOMENTS = Object.freeze({ least: 3, perRound: 3, shortest: 3, longest: 30, id: 24, goal: 60 });
 
 const MOMENT_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -124,8 +103,8 @@ export function parseMoments(list) {
       continue;
     }
     const seconds = Number(secondsText);
-    if (!/^\d+$/.test(secondsText) || seconds < MOMENTS.shortest || seconds > MOMENTS.read) {
-      wrong(`lasts a whole number of seconds, ${MOMENTS.shortest} to ${MOMENTS.longest} (one up to ${MOMENTS.read} is played as a short challenge)`);
+    if (!/^\d+$/.test(secondsText) || seconds < MOMENTS.shortest || seconds > MOMENTS.longest) {
+      wrong(`lasts a whole number of seconds, ${MOMENTS.shortest} to ${MOMENTS.longest}`);
       continue;
     }
     if (!goal) {
@@ -145,67 +124,11 @@ export function parseMoments(list) {
   return { moments, problems };
 }
 
-/** A game's moments as they read (`moments`, the hub:moment tags' contents): those of MOMENTS.longest seconds or less. */
-export const momentsOf = (game) => parseMoments(game?.moments).moments.filter((m) => m.seconds <= MOMENTS.longest);
+/** A game's moments as they read (`moments`, the hub:moment tags' contents). */
+export const momentsOf = (game) => parseMoments(game?.moments).moments;
 
-/**
- * hub:short, hub:medium or hub:long, read: one tag a challenge, "ID VERB GOAL", as hub:moment reads but for the
- * seconds, which the kind gives (CHALLENGES). Challenges that do not read are left out, each with a problem in words.
- */
-export function parseChallenges(list) {
-  const challenges = [];
-  const problems = [];
-  for (const raw of Array.isArray(list) ? list : list == null ? [] : [list]) {
-    const text = String(raw ?? '').trim().replace(/\s+/g, ' ');
-    if (!text) continue;
-    const [id, verb = '', ...rest] = text.split(' ');
-    const goal = rest.join(' ');
-    const wrong = (why) => problems.push(`"${text}": ${why}`);
-    if (!MOMENT_ID.test(id) || id.length > MOMENTS.id) wrong(`ID, then VERB and GOAL: the id is lowercase letters, digits and hyphens, at most ${MOMENTS.id} characters`);
-    else if (!VERBS.includes(verb.toLowerCase())) wrong(`${verb ? `"${verb}" is not` : 'the verb is'} one of ${VERBS.join(', ')}`);
-    else if (!goal) wrong('ends with its goal: what clears it');
-    else if (goal.length > MOMENTS.goal) wrong(`its goal is ${goal.length} characters: at most ${MOMENTS.goal}`);
-    else if (challenges.some((c) => c.id === id)) wrong(`the id ${id} is given twice`);
-    else challenges.push({ id, verb: verb.toLowerCase(), goal });
-  }
-  return { challenges, problems };
-}
-
-/**
- * A game's challenges of one kind (`short`, `medium` or `long`), each { id, verb, seconds, goal }: its own tags,
- * lasting until its kind's round ends (CHALLENGES), and for short, its hub:moment tags over MOMENTS.longest, moments
- * before the kinds, which keep their own seconds. An id a moment already has is not taken again.
- */
-export function challengesOf(game, kind) {
-  const own = parseChallenges(game?.[kind]).challenges.map((c) => ({ ...c, seconds: CHALLENGES[kind] / 1000 }));
-  if (kind !== 'short') return own;
-  const ids = new Set(own.map((c) => c.id));
-  return [...own, ...parseMoments(game?.moments).moments.filter((m) => m.seconds > MOMENTS.longest && !ids.has(m.id))];
-}
-
-/** Published builds carry their arrival and source dates: one that arrived by then, or was made by then, keeps the
- *  previous minimum (catalogue-check.mjs, minimumMomentsForFile). A bare session head needs enough moments to play
- *  one round. */
-export function hasMoments(game) {
-  const build = game?.builds?.[0];
-  const added = build?.added ?? game?.added, made = build?.sourceDate ?? game?.sourceDate;
-  const by = (date) => Date.parse(date) <= MOMENTS.grandfatheredThrough;
-  const minimum = !added || by(added) || by(made) ? MOMENTS.perRound : MOMENTS.least;
-  return momentsOf(game).length >= minimum;
-}
-
-/** The kinds of challenge a game can be dealt in (KINDS): moments when it has enough for a round (hasMoments), the others when it has one. */
-export const kindsOf = (game) => KINDS.filter((kind) => (kind === 'moment' ? hasMoments(game) : challengesOf(game, kind).length > 0));
-
-/** Whether the moments mode has something to deal a game in, of any kind. */
-export const hasChallenges = (game) => kindsOf(game).length > 0;
-
-/**
- * Every challenge a game names, each with its `kind` (KINDS), its moments first, then its short, medium and long ones:
- * what the harness opens by ID and runs through. Its moments count however few they are, where a deal wants enough of
- * them for a round (kindsOf).
- */
-export const everyChallenge = (game) => KINDS.flatMap((kind) => (kind === 'moment' ? momentsOf(game) : challengesOf(game, kind)).map((c) => ({ ...c, kind })));
+/** Whether a game has the moments a round of moments needs. */
+export const hasMoments = (game) => momentsOf(game).length >= MOMENTS.least;
 
 /** mulberry32, as the client's: numbers in [0, 1), the same sequence everywhere for the same 32-bit start. */
 function generator(a) {
@@ -235,24 +158,6 @@ export function pickMoments(moments, seed, count = MOMENTS.perRound) {
     [deck[i], deck[j]] = [deck[j], deck[i]];
   }
   return deck.slice(0, count);
-}
-
-/** What a round deals when nothing says which kinds: the quick ones, and only a game with neither its longer ones. */
-const QUICK = ['moment', 'short'];
-
-/**
- * What a round in the moments mode plays (the session protocol, *Challenges*): three of the game's moments, or one of
- * its other challenges, picked by the seed, so every seat agrees. `kinds` says which of KINDS it may be (Solo's
- * Moments deals moments alone, its Short short challenges alone); with none given, QUICK. A game with several of them
- * takes turns by the seed. Empty when the game has none of them.
- */
-export function pickChallenges(game, seed, kinds = null) {
-  const has = kindsOf(game);
-  const asked = kinds?.length ? has.filter((kind) => kinds.includes(kind)) : has.filter((kind) => QUICK.includes(kind));
-  const from = asked.length || kinds?.length ? asked : has;
-  if (!from.length) return [];
-  const kind = from[(seed >>> 0) % from.length];
-  return kind === 'moment' ? pickMoments(momentsOf(game), seed) : pickMoments(challengesOf(game, kind), seed, 1);
 }
 
 /* --- every way a game plays together (hub:multiplayer) ------------------------- */
@@ -364,14 +269,14 @@ const rangeOf = (text) => {
  * hub:session-mode tag names; one that names no local modes has one screen's,
  * from hub:players and its co-op or versus tag. Online modes are listed
  * whatever hub:session says: whether a session can deal one is the hub's call.
- * Moments are listed only for a game with the challenges a round needs, and they
+ * Moments are listed only for a game with the moments a round needs, and they
  * add to a game's modes: one whose hub:multiplayer names moments and no other
  * online mode still plays the mode its session tag names, as it did before
  * (an older race game keeps its unseeded start).
  */
 export function modesOf(game) {
-  // Moments are a mode only for a game that has what a round needs: enough moments, or another challenge.
-  const declared = (game?.multiplayer ? parseMultiplayer(game.multiplayer).modes : []).filter((m) => m.where !== 'moments' || hasChallenges(game));
+  // Moments are a mode only for a game that has the moments a round needs (hub:moment).
+  const declared = (game?.multiplayer ? parseMultiplayer(game.multiplayer).modes : []).filter((m) => m.where !== 'moments' || hasMoments(game));
   const online = declared.filter(isOnline);
   const local = declared.filter((m) => !isOnline(m));
   const tags = Array.isArray(game?.tags) ? game.tags : [];
@@ -379,7 +284,7 @@ export function modesOf(game) {
   const sessionMode = modeOf(tag);
   // hub:multiplayer naming moments alone adds them to what the older tags say, which still count.
   const onlyMoments = declared.length > 0 && declared.every((m) => m.where === 'moments');
-  if ((!online.length || (onlyMoments && sessionMode !== 'moments')) && sessionMode && Number(game?.session) >= 1 && (sessionMode !== 'moments' || hasChallenges(game))) {
+  if ((!online.length || (onlyMoments && sessionMode !== 'moments')) && sessionMode && Number(game?.session) >= 1 && (sessionMode !== 'moments' || hasMoments(game))) {
     let play = null;
     if (sessionMode === 'shared-world') {
       const coop = tags.includes('co-op');
@@ -445,32 +350,21 @@ function grouped(list, order) {
 }
 
 /**
- * One challenge's order, a moment's or a short challenge's (the session protocol, *Scoring*): the players who reached
- * its goal, the quickest first; then the rest with a score, the highest first, an equal score going to whoever lasted
- * longer; then those with none, the last to fail first; then anyone who reported nothing, tied last. Equal results
- * share a place.
+ * One moment's order: the players who cleared it, the quickest first; then
+ * those who failed it, the last to fail first; then anyone who reported
+ * nothing, tied last. Equal times share a place.
  */
 export function rankMoment(results, ids) {
   const cleared = [];
-  const scored = [];
   const failed = [];
   const silent = [];
   for (const id of ids) {
     const r = results.get(id);
     if (r && r.won === true && Number.isFinite(r.time)) cleared.push([id, r.time]);
-    else if (r && Number.isFinite(r.score) && Number.isFinite(r.time)) scored.push([id, r.score, r.time]);
     else if (r && r.won === false && Number.isFinite(r.time)) failed.push([id, r.time]);
     else silent.push(id);
   }
-  // A score, highest first, then the time it was given at, latest first: equal in both, a shared place.
-  scored.sort((a, b) => b[1] - a[1] || b[2] - a[2] || a[0] - b[0]);
-  const byScore = [];
-  for (const [id, score, time] of scored) {
-    const last = byScore.at(-1);
-    if (last && last.score === score && last.time === time) last.ids.push(id);
-    else byScore.push({ score, time, ids: [id] });
-  }
-  return [...grouped(cleared, 1), ...byScore.map((g) => g.ids), ...grouped(failed, -1), ...(silent.length ? [silent] : [])];
+  return [...grouped(cleared, 1), ...grouped(failed, -1), ...(silent.length ? [silent] : [])];
 }
 
 /** How many players each player beat in one set of standings: everyone in the groups below theirs. */
@@ -525,55 +419,10 @@ export function betterResult(a, b) {
 /** A time or score as a number: finite, given as a number or as text; NaN for null, '' or true, which Number() would make 0. */
 const asNumber = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : NaN);
 
-/** What a challenge's score counts, as the game names it (`label`): one line of at most LABEL characters, or ''. */
-const LABEL = 24;
-const oneLine = (v) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, ' ').trim() : '');
-const labelOf = (v) => oneLine(v).slice(0, LABEL).trim();
-
-/**
- * A challenge's result as it travels (the session protocol, *The goal*): { won, time }, with its score, the score that
- * reaches the goal (`target`, more than 0) and what the score counts when it gave them. `most` marks a challenge with
- * no goal to reach, only the most to make: it is never cleared, and its player missed nothing.
- */
-const challengeResult = (r) => ({
-  won: r.won,
-  time: r.time,
-  ...(Number.isFinite(r.score) ? { score: r.score } : {}),
-  ...(Number.isFinite(r.score) && Number.isFinite(r.target) && r.target > 0 ? { target: r.target } : {}),
-  ...(typeof r.label === 'string' && r.label ? { label: r.label } : {}),
-  ...(r.most === true && r.won === false ? { most: true } : {}),
-});
-
-/**
- * What does not add up in a challenge's result as its game gave it, in words, or an empty list (the session protocol,
- * *The goal* and *Reporting*): a score, a moment's too; the target that reaches the goal and what the score counts;
- * and a won that says the same as the two numbers. The hub takes the result all the same (momentResult): the harness
- * asks this of a game. `early`: time was called before the challenge's own was up, so a player still holding out has
- * reached the goal with the seconds they lasted, short of the target.
- */
-export function resultProblems(result, { early = false } = {}) {
-  const [score, target, time] = [result?.score, result?.target, result?.time].map(asNumber);
-  const won = typeof result?.won === 'boolean' ? result.won : null;
-  if (!Number.isFinite(score)) return ['no score'];
-  const problems = [];
-  if (score < 0) problems.push(`a score of ${score}: it starts at 0`);
-  if (!(target > 0)) problems.push(Number.isFinite(target) ? `a target of ${target}: it is more than 0` : 'no target');
-  else {
-    const level = Math.abs(score - target) <= target * 1e-6;
-    const heldOut = early && score < target && Math.abs(score - time / 1000) <= 1;
-    if (won === true && !level && !heldOut) problems.push(`won with ${score} of ${target}: a goal is reached at its target`);
-    if (won === false && (level || score > target)) problems.push(`not won with ${score} of ${target}`);
-  }
-  const { length } = oneLine(result?.label);
-  if (!length) problems.push('no label');
-  else if (length > LABEL) problems.push(`a label of ${length} characters: at most ${LABEL}`);
-  return problems;
-}
-
-/** A player's result as a status carries it: { time } or { score }, finite, or a challenge's (challengeResult); else null. */
+/** A player's result as a status carries it: { time } or { score }, finite, or a moment's { won, time }; else null. */
 const reported = (r) =>
   r && typeof r.won === 'boolean' && Number.isFinite(r.time)
-    ? challengeResult(r)
+    ? { won: r.won, time: r.time }
     : r && Number.isFinite(r.time) ? { time: r.time } : r && Number.isFinite(r.score) ? { score: r.score } : null;
 
 /** How much of a round's highlights the results card shows: a game cannot flood it. */
@@ -661,9 +510,6 @@ export function checkStandings(standings, presentIds, allIds) {
  *                                    games ready up once loaded, and the round starts on release()
  * @param {object} [o.resume]         carry on a round another coordinator left, from the last status of
  *                                    it (onStatus's), with `gone`: the keys that left with it (resumeRound)
- * @param {number|null} [o.hiddenCallMs]  parallel and ghost: time is called once somebody here is done and everyone
- *                                    without a result has had their page hidden this long, so that nobody waits for
- *                                    them to the limit (settle); given none, they are waited for
  */
 export function createRound({
   round,
@@ -682,7 +528,6 @@ export function createRound({
   play = null,
   resume = null,
   moment = null,
-  hiddenCallMs = null,
 }) {
   mode = modeOf(mode);
   play = PLAYS.includes(play) ? play : null;
@@ -705,17 +550,10 @@ export function createRound({
       awards: [],
       caps: null,
       hidden: null,
-      /** With hiddenCallMs: whether this player's page has been hidden that long, and the timer that will say so. */
-      unwatched: false,
-      unwatchedTimer: null,
-      /** The games this player's page has opened for the round, and whether one after the first is going now (Again, or a reload). */
+      /** Again (parallel): the attempts this player has started, whether one is going now, and which was best. */
       attempts: 1,
       retrying: false,
-      /** The runs they have started, which was best: Again starts another, a page that reloads in the middle of one does not. */
-      runs: 1,
       best: 1,
-      /** How long after the round's own start the game open now was started: 0 but for one opened since. */
-      late: 0,
       retryTimer: null,
     }));
   const server = serverKey
@@ -757,20 +595,11 @@ export function createRound({
   const selfReported = () => SELF_REPORTED.includes(mode);
   const needsHost = () => !selfReported();
   const send = (seat, msg) => deliver(seat.key, { round, ...msg });
-  /**
-   * Which of the seat's games a welcome or a start is for (bridge.js, `inst`): a page that loads again opens another, with
-   * a welcome and a start of its own to come, and these would reach that one first, with a start long past.
-   */
-  const meant = (seat) => (seat.inst ? { inst: seat.inst } : {});
-  const start = (seat) => send(seat, { type: 'start', at: goAt + (seat.late ?? 0), ...meant(seat) });
   const toPresent = (msg, except = null) => {
     for (const s of presentCopies()) if (s !== except && s.hello) send(s, msg);
   };
   const issue = (seat, problem) => {
-    const key = seat?.key ?? null;
-    const theirs = issues.filter((i) => i.key === key).length;
-    if (theirs > ISSUES.perCopy || issues.length >= ISSUES.total) return;
-    issues.push({ key, id: seat?.id ?? null, problem: theirs === ISSUES.perCopy ? 'more problems, not kept' : String(problem).slice(0, ISSUES.chars) });
+    issues.push({ key: seat?.key ?? null, id: seat?.id ?? null, problem });
     status();
   };
 
@@ -781,8 +610,6 @@ export function createRound({
       mode,
       play,
       host: host.id,
-      // The page whose copy runs a shared world is out of sight, and the world stands still for everyone (watchHost).
-      unseen: needsHost() && Boolean(host.unseen),
       goAt,
       gate,
       released,
@@ -799,25 +626,16 @@ export function createRound({
         result: s.result,
         client: s.caps?.client ?? null,
         attempts: s.attempts,
-        runs: s.runs,
         best: s.best,
         retrying: s.retrying,
-        late: s.late,
         // With the result, what a round carried on from this status keeps of it (resume).
         stats: s.stats,
         awards: s.awards,
-        inst: s.inst ?? null,
       })),
       server: server && { id: server.id, key: server.key, hello: server.hello, ready: server.ready, out: server.out, client: server.caps?.client ?? null },
       issues: issues.slice(),
     });
   }
-
-  /**
-   * Why a player is out, as the games hear it (the session protocol, *Leaving*). One whose game cannot run in their
-   * browser is at the table still, which the hub tells its players; to the games they are gone.
-   */
-  const leaving = (seat) => ({ type: 'leave', id: seat.id, reason: seat.out === 'cannot-run' ? 'disconnected' : seat.out });
 
   function welcome(seat) {
     // Another attempt (Again) plays in what is left of the round, on the same seed.
@@ -836,9 +654,8 @@ export function createRound({
       ...(mode === 'moments' && moment ? { moment } : {}),
       ...(gate && !again ? { splash: true } : {}),
       ...(seat === server ? { server: true } : {}),
-      ...meant(seat),
     });
-    for (const s of seats) if (s.out) send(seat, leaving(s));
+    for (const s of seats) if (s.out) send(seat, { type: 'leave', id: s.id, reason: s.out });
   }
 
   function markOut(seat, reason) {
@@ -849,7 +666,7 @@ export function createRound({
     // Gone mid-attempt: the best run they had stands.
     seat.retrying = false;
     cancel(seat.retryTimer);
-    toPresent(leaving(seat));
+    toPresent({ type: 'leave', id: seat.id, reason });
     // A player who sat out is still at the hub: tell their game it is over for them.
     if (reason === 'not-ready' && seat.hello) send(seat, { type: 'end', reason: 'sat-out' });
   }
@@ -857,8 +674,7 @@ export function createRound({
   function settle() {
     if (phase === 'ended') return;
     const left = present();
-    // Everyone left, or was removed: that says nothing of the game (all-left). Else someone's game never got ready or failed them.
-    if (!left.length) return finishVoid(seats.every((s) => s.out === 'left' || s.out === 'kicked') ? 'all-left' : 'no-players');
+    if (!left.length) return finishVoid('no-players');
     if (needsHost() && host.out) {
       return finishVoid(host.out === 'not-ready' ? 'host-not-ready' : 'host-left', phase === 'loading' ? 'void' : 'host-left');
     }
@@ -867,12 +683,8 @@ export function createRound({
       return;
     }
     if (selfReported() && left.every((s) => s.result && !s.retrying)) return finishResults();
-    if (phase !== 'playing' || !left.some((s) => s.result)) return;
-    // Somebody is done: who are they waiting for? Nobody at a page long hidden (hiddenCallMs), whose game stands still.
-    const waited = left.filter((s) => (!s.result || s.retrying) && !s.unwatched);
-    if (!waited.length) return timeUp();
-    // For someone on another attempt alone: they get againLastMs to finish it.
-    if (lastCall === null && waited.every((s) => s.result)) {
+    // Everyone else is done and someone is on another attempt: they get againLastMs to finish it.
+    if (phase === 'playing' && lastCall === null && left.every((s) => s.result) && left.some((s) => s.retrying)) {
       lastCall = later(t.againLastMs, timeUp);
       lastCallAt = clock.now() + t.againLastMs;
       status();
@@ -891,41 +703,10 @@ export function createRound({
     return present().some((s) => s !== seat && (!s.result || s.retrying));
   }
 
-  /**
-   * A shared world stands still while its host's page is hidden: from its 3-2-1 on, one hidden for hiddenMs voids the
-   * round, whenever it was hidden (its host may have looked away while the game loaded).
-   */
-  function watchHost() {
-    if (needsHost() && host.unseen && phase !== 'loading') host.hidden ??= later(t.hiddenMs, () => finishVoid('host-hidden'));
-    else {
-      cancel(host.hidden);
-      host.hidden = null;
-    }
-  }
-
-  /** A player's page was hidden, or shown; hidden for hiddenCallMs, nobody waits for their game (settle). */
-  function look(seat, hidden) {
-    // Said again, for a coordinator that may have missed it (bridge.js, resend): nothing new.
-    if (hidden === Boolean(seat.unseen)) return;
-    seat.unseen = hidden;
-    if (seat === host) {
-      watchHost();
-      if (needsHost()) status();
-    }
-    cancel(seat.unwatchedTimer);
-    seat.unwatched = false;
-    if (!hidden || hiddenCallMs === null || !selfReported()) return;
-    seat.unwatchedTimer = later(hiddenCallMs, () => {
-      seat.unwatched = true;
-      settle();
-    });
-  }
-
   function begin() {
     phase = 'countdown';
     goAt = clock.now() + t.countdownMs;
-    watchHost();
-    for (const s of presentCopies()) start(s);
+    toPresent({ type: 'start', at: goAt });
     later(t.countdownMs, () => {
       if (phase === 'countdown') {
         phase = 'playing';
@@ -936,8 +717,6 @@ export function createRound({
     status();
   }
 
-  /** Where End round cut the play short, from its start; null in a round that runs its own length. */
-  let cut = null;
   function timeUp() {
     if (phase === 'ended' || phase === 'grace') return;
     phase = 'grace';
@@ -956,8 +735,6 @@ export function createRound({
     const results = new Map(
       seats.filter((s) => s.result || (!s.out && Number.isFinite(s.progress))).map((s) => [s.id, s.result ?? { score: s.progress, fallback: true }])
     );
-    // No result from anyone, and no progress from anyone still here: the game gave nothing, as a shared world with no finish.
-    if (!results.size) return finishVoid('no-result');
     // Whoever reported and then left keeps their place: only those who left with nothing count as beaten.
     const ranked = rankResults(results, seats.filter((s) => !s.out || s.result).map((s) => s.id));
     const gone = seats.filter((s) => s.out && !s.result).map((s) => s.id);
@@ -971,7 +748,6 @@ export function createRound({
   /** A moment: cleared, then failed, then silent (rankMoment); a player who left with nothing comes last. */
   function finishMoment() {
     const results = new Map(seats.filter((s) => s.result).map((s) => [s.id, s.result]));
-    if (!results.size) return finishVoid('no-result');
     const ranked = rankMoment(results, seats.filter((s) => !s.out || s.result).map((s) => s.id));
     const gone = seats.filter((s) => s.out && !s.result).map((s) => s.id);
     const stats = Object.fromEntries(seats.filter((s) => s.stats).map((s) => [s.id, s.stats]));
@@ -1001,38 +777,11 @@ export function createRound({
       play,
       hostId: host.id,
       ...outcome,
-      players: seats.map((s) => ({ id: s.id, key: s.key, slot: s.slot, name: s.name, color: s.color, out: s.out, ...(s.runs > 1 ? { attempts: s.runs, best: s.best } : {}) })),
+      players: seats.map((s) => ({ id: s.id, key: s.key, slot: s.slot, name: s.name, color: s.color, out: s.out, ...(s.attempts > 1 ? { attempts: s.attempts, best: s.best } : {}) })),
       issues: issues.slice(),
     };
     status();
     onEnd(record);
-  }
-
-  function takeBack(key) {
-    const seat = byKey.get(key);
-    if (!seat || seat === server || seat.out || phase === 'ended' || phase === 'grace') return false;
-    if (!seat.hello) return true;
-    if (goAt === null) {
-      seat.hello = false;
-      seat.ready = false;
-      status();
-      return true;
-    }
-    if (!selfReported()) return false;
-    // A run that is over stands: a page that reloads after it (or says it did) gets another only where Again would
-    // give one, in parallel with others still playing and time left. A seat still mid-run, its first or another
-    // attempt, is taken back. A moment is played once: one already cleared or failed is not played again.
-    if (seat.result && !seat.retrying && !mayAgain(seat)) return false;
-    // In the middle of a run it is that run once more; after it, another.
-    if (seat.result && !seat.retrying) seat.runs += 1;
-    seat.attempts += 1;
-    seat.retrying = true;
-    seat.hello = false;
-    seat.ready = false;
-    cancel(seat.retryTimer);
-    seat.retryTimer = later(t.readyMs, () => giveUpAttempt(seat));
-    status();
-    return true;
   }
 
   function receive(key, msg) {
@@ -1040,26 +789,9 @@ export function createRound({
     if (!seat || !msg || typeof msg.type !== 'string' || phase === 'ended' || seat.out) return;
     switch (msg.type) {
       case 'hello': {
-        if (seat.hello) {
-          // The same game saying hello again (its bridge following the round to a new coordinator), or one
-          // this coordinator never heard named (it took the round over), changes nothing; a new game in the
-          // seat, its page reloaded, is taken back in as rejoin takes it.
-          if (!msg.inst || !seat.inst || msg.inst === seat.inst) {
-            seat.inst ??= typeof msg.inst === 'string' ? msg.inst.slice(0, 20) : null;
-            return;
-          }
-          if (!takeBack(key)) {
-            // A shared world under way takes no game back, and the one it had in this seat is gone: its player has left
-            // the round, and with the host's copy the world has.
-            if (needsHost() && goAt !== null) leave(key, 'left');
-            return;
-          }
-        }
+        if (seat.hello) return;
         seat.hello = true;
-        seat.inst = typeof msg.inst === 'string' ? msg.inst.slice(0, 20) : null;
-        // A page that loaded again since it was hidden is looked at, or says after this that it is not (bridge.js).
-        look(seat, false);
-        seat.caps = { v: msg.v, client: msg.client == null ? null : String(msg.client).slice(0, 40), mode: msg.mode ?? null, seats: msg.seats ?? null, card: msg.card === true };
+        seat.caps = { v: msg.v, client: msg.client, mode: msg.mode ?? null, seats: msg.seats ?? null, card: msg.card === true };
         if (msg.v !== 1) issue(seat, `hello speaks protocol ${JSON.stringify(msg.v)}, not 1`);
         // A game with several online modes names them all; the round is one of them.
         const named = (Array.isArray(msg.mode) ? msg.mode : [msg.mode]).filter((m) => m != null && m !== '');
@@ -1078,8 +810,8 @@ export function createRound({
           seat.ready = true;
           cancel(seat.retryTimer);
           seat.retryTimer = null;
-          seat.late = phase === 'playing' ? clock.now() + t.countdownMs - goAt : 0;
-          if (phase === 'playing' || phase === 'countdown') start(seat);
+          if (phase === 'playing') send(seat, { type: 'start', at: clock.now() + t.countdownMs });
+          else if (phase === 'countdown') send(seat, { type: 'start', at: goAt });
           status();
           return;
         }
@@ -1091,7 +823,6 @@ export function createRound({
         // The page asked for another attempt; it reloads the game once it sees this in the status.
         if (!mayAgain(seat)) return;
         seat.attempts += 1;
-        seat.runs += 1;
         seat.retrying = true;
         seat.hello = false;
         seat.ready = false;
@@ -1107,15 +838,8 @@ export function createRound({
         if (mode === 'moments') return momentResult(seat, msg);
         const time = asNumber(msg.time);
         const score = asNumber(msg.score);
-        // A run takes some time: a time of nothing or less (a page making one up, a game sending 0 for none) would
-        // rank first, so it is no time, and a score sent beside it counts instead.
-        const timed = Number.isFinite(time) && time > 0;
-        // A ghost race is run once, by everyone together: a game opened again in the middle of it counts from its own later
-        // start, and finishes when it finishes. In parallel, another game is another run, with a time of its own.
-        const result = timed ? { time: time + (mode === 'ghost' ? seat.late : 0) } : Number.isFinite(score) ? { score } : null;
-        if (Number.isFinite(time) && !timed) issue(seat, `result time must be more than 0, not ${time}`);
-        else if (!result) issue(seat, 'result needs a finite time or score');
-        if (!result) return;
+        const result = Number.isFinite(time) ? { time } : Number.isFinite(score) ? { score } : null;
+        if (!result) return issue(seat, 'result needs a finite time or score');
         if (seat.retrying) {
           seat.retrying = false;
           cancel(seat.retryTimer);
@@ -1124,7 +848,7 @@ export function createRound({
         // Again: only a better run replaces the best one, with its stats and awards.
         if (betterResult(result, seat.result)) {
           seat.result = result;
-          seat.best = seat.runs;
+          seat.best = seat.attempts;
           seat.stats = cleanStats(msg.stats);
           seat.awards = cleanAwards(msg.awards, ids, seat.id);
         }
@@ -1134,8 +858,7 @@ export function createRound({
       case 'finish': {
         if (selfReported()) return issue(seat, `finish is for a shared world; ${mode} games report result`);
         if (seat !== host) return issue(seat, 'finish from a player who is not the host');
-        // Only a world that has begun can be over: not while it loads, nor during its 3-2-1.
-        if (phase === 'loading' || phase === 'countdown') return issue(seat, 'finish before start');
+        if (phase === 'loading') return issue(seat, 'finish before start');
         const checked = checkStandings(msg.standings, present().map((s) => s.id), ids);
         if (!checked.ok) return issue(seat, `finish ignored: ${checked.problem}`);
         const scores = msg.scores && typeof msg.scores === 'object' ? msg.scores : undefined;
@@ -1150,47 +873,38 @@ export function createRound({
         issue(seat, `game error: ${String(msg.message || '').slice(0, 200)}`);
         if (msg.fatal) {
           if (needsHost() && seat === host) return finishVoid('host-error');
-          markOut(seat, 'cannot-run');
+          markOut(seat, 'disconnected');
           status();
           settle();
         }
         return;
       case 'vis':
-        return look(seat, msg.hidden === true);
+        if (seat !== host || !needsHost()) return;
+        if (msg.hidden && seat.hidden == null && phase !== 'loading') {
+          seat.hidden = later(t.hiddenMs, () => finishVoid('host-hidden'));
+        } else if (!msg.hidden) {
+          cancel(seat.hidden);
+          seat.hidden = null;
+        }
+        return;
       default:
         return issue(seat, `unknown message type ${JSON.stringify(msg.type)}`);
     }
   }
 
   /**
-   * A challenge cleared or failed (won), at its time on the round's timeline,
-   * kept within the challenge, so everyone still going at time-up ties, with
-   * the score it gave, its target and what it counts. A game opened again in
-   * the middle reaches its goal as much later as it was started, and a miss
-   * has lasted no longer for that. A game that gives no time is timed by the
-   * hub; one played for the most gives a score and no won. A challenge is
-   * played once: a page that came back after its result (rejoin) does not
-   * play it again.
+   * A moment cleared or failed (won), at its time on the round's timeline,
+   * kept within the moment, so everyone still going at time-up ties. A game
+   * that gives no time is timed by the hub. A moment is played once: a page
+   * that came back after its result (rejoin) does not play it again.
    */
   function momentResult(seat, msg) {
     if (seat.result) return;
-    // One opened again too late to have begun has reached no goal, though it may say so, still going as time is called.
-    const won = typeof msg.won === 'boolean' ? msg.won && seat.late < (cut ?? limitMs) : null;
-    const score = asNumber(msg.score);
-    if (won === null && !Number.isFinite(score)) issue(seat, 'a challenge\'s result says won: true or false, or gives a score');
+    const won = typeof msg.won === 'boolean' ? msg.won : null;
+    if (won === null) issue(seat, 'a moment\'s result says won: true or false');
     const given = asNumber(msg.time);
-    const time = (Number.isFinite(given) ? given : goAt === null ? 0 : clock.now() - goAt - seat.late) + (won ? seat.late : 0);
-    // Still holding out as End round cut the challenge short: the game says won (the protocol, *The goal*), but nobody has
-    // reached the goal, and all of them are level. A tenth of a second is room for a guest's clock.
-    const held = cut !== null && won === true && time >= cut - 100;
-    seat.result = challengeResult({
-      won: won === true && !held,
-      time: Math.round(Math.min(Math.max(0, held ? cut : time), limitMs)),
-      score: held ? Math.min(score + seat.late / 1000, cut / 1000) : score,
-      target: asNumber(msg.target),
-      label: labelOf(msg.label),
-      most: won === null && Number.isFinite(score),
-    });
+    const time = Number.isFinite(given) ? given : goAt === null ? 0 : clock.now() - goAt;
+    seat.result = { won: won === true, time: Math.round(Math.min(Math.max(0, time), limitMs)) };
     seat.retrying = false;
     cancel(seat.retryTimer);
     seat.retryTimer = null;
@@ -1200,12 +914,11 @@ export function createRound({
     return settle();
   }
 
-  /** An attempt whose game never got going is given up, and the best run stands; with none, its player sits the rest out, as one whose first never did. */
+  /** An attempt whose game never got going is given up, and the best run stands. */
   function giveUpAttempt(seat) {
     seat.retryTimer = null;
     if (!seat.retrying || seat.ready) return;
     seat.retrying = false;
-    if (!seat.result) markOut(seat, 'not-ready');
     status();
     settle();
   }
@@ -1251,16 +964,14 @@ export function createRound({
    * the results, stats and attempts already in, who had left. The games hear
    * only who left. Each game already welcomed is welcomed and started again,
    * which its bridge ignores unless the first went missing as the round
-   * changed hands. A shared world goes on while the seat whose copy runs it
-   * (hostKey) is still here, whoever coordinates it; without that seat it is
-   * void at once (settle).
+   * changed hands. Only a round whose copies each report their own result
+   * (parallel, ghost) can go on: a shared world died with its host's copy.
    */
   function resumeRound(r) {
     for (const row of Array.isArray(r.players) ? r.players : []) {
       const seat = byKey.get(row?.key);
       if (!seat || seat === server) continue;
       seat.hello = row.hello === true;
-      seat.inst = typeof row.inst === 'string' ? row.inst.slice(0, 20) : null;
       seat.ready = row.ready === true;
       seat.out = typeof row.out === 'string' ? row.out : null;
       seat.result = reported(row.result);
@@ -1268,10 +979,7 @@ export function createRound({
       seat.stats = cleanStats(row.stats);
       seat.awards = cleanAwards(row.awards, ids, seat.id);
       seat.attempts = Number.isInteger(row.attempts) && row.attempts > 1 ? row.attempts : 1;
-      // A coordinator from before 2026-12-25 counted every game opened as a run, and said nothing of a later start.
-      seat.runs = Number.isInteger(row.runs) && row.runs >= 1 && row.runs <= seat.attempts ? row.runs : seat.attempts;
-      seat.best = Number.isInteger(row.best) && row.best >= 1 && row.best <= seat.runs ? row.best : 1;
-      seat.late = Number.isFinite(row.late) && row.late > 0 ? row.late : 0;
+      seat.best = Number.isInteger(row.best) && row.best >= 1 && row.best <= seat.attempts ? row.best : 1;
       seat.retrying = row.retrying === true && !seat.out;
     }
     const now = clock.now();
@@ -1290,7 +998,7 @@ export function createRound({
     }
     for (const seat of copies) if (seat.hello && !seat.out) welcome(seat);
     if (phase === 'countdown' || phase === 'playing') {
-      for (const seat of present()) if (seat.hello && seat.ready) start(seat);
+      for (const seat of present()) if (seat.hello && seat.ready) send(seat, { type: 'start', at: goAt });
       if (phase === 'countdown') {
         later(goAt - now, () => {
           if (phase === 'countdown') {
@@ -1325,26 +1033,40 @@ export function createRound({
     receive,
     leave,
     release,
-    /** Call time now, as the cap would: the host pressed "End round". Before play has begun, that is a skip. */
+    /** Call time now, as the cap would: the host pressed "End round". */
     timeUp() {
-      if (phase === 'countdown' && clock.now() < goAt) return finishVoid('skipped');
-      if (phase !== 'countdown' && phase !== 'playing') return;
-      cut = clock.now() - goAt;
-      timeUp();
+      if (phase === 'countdown' || phase === 'playing') timeUp();
     },
     /**
      * A player's page loaded its game afresh in the middle of the round (it
      * reloaded, or a newer tab took over): the game's next hello is welcomed
      * into what is left of the round, on the same seed. Before the start that
      * is the same welcome again; once the round has begun, in parallel and
-     * ghost, another attempt for a player still mid-run, which counts only if
-     * it beats the run it already has (as Again does). False when the round
-     * cannot take the game back: a shared world, a player already out, time
-     * being called, a round over, or a run already over that Again would not
-     * play again.
+     * ghost, another attempt, which counts only if it beats the run it already
+     * has (as Again does). False when the round cannot take the game back: a
+     * shared world, a player already out, time being called, a round over.
      */
     rejoin(key) {
-      return takeBack(key);
+      const seat = byKey.get(key);
+      if (!seat || seat === server || seat.out || phase === 'ended' || phase === 'grace') return false;
+      if (!seat.hello) return true;
+      if (goAt === null) {
+        seat.hello = false;
+        seat.ready = false;
+        status();
+        return true;
+      }
+      if (!selfReported()) return false;
+      // A moment is played once: one already cleared or failed is not played again.
+      if (mode === 'moments' && seat.result) return false;
+      seat.attempts += 1;
+      seat.retrying = true;
+      seat.hello = false;
+      seat.ready = false;
+      cancel(seat.retryTimer);
+      seat.retryTimer = later(t.readyMs, () => giveUpAttempt(seat));
+      status();
+      return true;
     },
     /** A player's progress score, as the hub's scoreboard saw it (parallel and ghost). */
     progress(id, score) {
@@ -1378,7 +1100,7 @@ export function createRound({
     get play() {
       return play;
     },
-    seats: () => seats.map((s) => ({ ...s, hidden: undefined, retryTimer: undefined, unwatchedTimer: undefined })),
+    seats: () => seats.map((s) => ({ ...s, hidden: undefined, retryTimer: undefined })),
     /** Whether the player `key` may start another attempt now (Again). */
     mayAgain: (key) => mayAgain(byKey.get(key)),
   };
@@ -1386,12 +1108,12 @@ export function createRound({
 
 /* --- a round of moments ------------------------------------------------------------ */
 
-/** A challenge's record as it travels in a status: its results, each challengeResult's, checked. */
+/** A moment's record as it travels in a status: its results, each { won, time }, checked. */
 function cleanMomentResults(results, ids) {
   const out = {};
   for (const id of ids) {
     const r = results?.[id];
-    if (r && typeof r.won === 'boolean' && Number.isFinite(r.time)) out[id] = challengeResult({ ...r, score: asNumber(r.score), target: asNumber(r.target), label: labelOf(r.label) });
+    if (r && typeof r.won === 'boolean' && Number.isFinite(r.time)) out[id] = { won: r.won, time: r.time };
   }
   return out;
 }
@@ -1417,8 +1139,8 @@ function cleanGroups(standings, ids) {
  * seed of its own (momentSeed), the moment's length as its limit and a short
  * grace after time-up (momentGraceMs). The first moment waits on the hub's
  * card (`gate`, release()); each one after it loads as soon as the last one
- * ends, and its 3-2-1, its cue on screen, begins once that one's results have
- * had momentFlashMs and every game has loaded. A player who leaves is out
+ * ends, and starts once that one's results and its own cue have had
+ * momentCueMs on screen and every game has loaded. A player who leaves is out
  * of the moments after; one who sat a moment out (their game was not ready in
  * time) plays the next. Every message to a game carries `step`, the moment's
  * place in the round, and a message from a game naming another step is
@@ -1487,8 +1209,7 @@ export function createMoments({
       step,
       steps: list.length,
       moments: list,
-      // Its awards too, for a round carried on from this status (resume).
-      played: done.map(({ id, status: st, reason, standings, results, awards }) => ({ id, status: st, reason, standings, results, awards })),
+      played: done.map(({ id, status: st, reason, standings, results }) => ({ id, status: st, reason, standings, results })),
       releaseAt: step > 0 ? releaseAt : null,
       last,
       issues: ended ? pastIssues.slice() : [...pastIssues, ...s.issues],
@@ -1499,7 +1220,7 @@ export function createMoments({
     step = index;
     currentStatus = null;
     clearRelease();
-    releaseAt = index > 0 ? (from && Number.isFinite(from.releaseAt) ? from.releaseAt : clock.now() + t.momentFlashMs) : null;
+    releaseAt = index > 0 ? (from && Number.isFinite(from.releaseAt) ? from.releaseAt : clock.now() + t.momentCueMs) : null;
     const m = list[index];
     const handle = createRound({
       round,
@@ -1605,7 +1326,7 @@ export function createMoments({
       const m = list.find((x) => x.id === d?.id);
       if (!m || done.length >= list.length) continue;
       const standings = cleanGroups(d.standings, ids);
-      done.push({ ...m, status: d.status === 'played' && standings ? 'played' : 'void', reason: String(d.reason ?? ''), standings, results: cleanMomentResults(d.results, ids), awards: cleanAwards(d.awards, ids) });
+      done.push({ ...m, status: d.status === 'played' && standings ? 'played' : 'void', reason: String(d.reason ?? ''), standings, results: cleanMomentResults(d.results, ids), awards: [] });
     }
     last = r.last === true;
     const at = Number.isInteger(r.step) && r.step >= done.length && r.step < list.length ? r.step : done.length;
@@ -1647,10 +1368,6 @@ export function createMoments({
         last = true;
         status();
         current.timeUp();
-      } else if (p === 'grace') {
-        // Its time is up already: it is the last.
-        last = true;
-        status();
       } else if (p === 'loading' && step > 0) {
         dropLoading();
         finish();

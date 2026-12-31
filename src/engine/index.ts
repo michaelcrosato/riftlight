@@ -192,18 +192,14 @@ export {
   type Translations,
 } from './lang/lang';
 export {
-  challengeProblems,
   headMeta,
   headSession,
   HUB_COLORS,
-  HUB_GHOST_LIMITS,
   HUB_LIMITS,
   HUB_MODES,
-  HUB_PACKETS,
   HUB_PLAYS,
   hubClient,
   hubEvents,
-  hubLimitsFor,
   HubSession,
   onlineModes,
   parseMultiplayer,
@@ -241,8 +237,7 @@ export {
 } from './hub/settings';
 export { DualSense, type DualSenseSent } from './hub/dualsense';
 export { Microphone } from './hub/microphone';
-export { PLAY_EVENT, playBegan, playHasBegun } from './hub/play';
-export { lerpAngle, RemoteClock, type RemoteClockOptions, RemoteTrack, type RemoteTrackOptions } from './hub/track';
+export { lerpAngle, RemoteTrack, type RemoteTrackOptions } from './hub/track';
 export { DEFAULT_TOUCH_BUTTONS, TouchControls, TouchFollow, type TouchButton, type TouchButtonState, type TouchControlsOptions, type TouchCorner, type TouchStick } from './TouchControls';
 export { PALETTE, type PaletteColor } from './palette';
 export { ADAPTIVE_ASPECT, PHONE_SHORT_SIDE, RESOLUTIONS, TOUCH_ROWS_SIDE, computeFraming, frameView, touchRows, touchScale, type AspectMode, type Framing, type Resolution, type Viewport } from './framing';

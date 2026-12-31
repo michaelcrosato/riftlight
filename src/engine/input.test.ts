@@ -993,7 +993,7 @@ describe('a shout into the microphone (input.voice)', () => {
 });
 
 // The numbers in `SHOUT` against simulated rooms, at 60 polls a second (`shoutStep`); the tables in
-// docs/engine/hub-settings.md *Shouts* are these. No room may lock shouts out: a player shouting (0.4 RMS for
+// docs/engine/hub.md *Shouts* are these. No room may lock shouts out: a player shouting (0.4 RMS for
 // 0.3 s, once a second) from any moment presses within a few seconds, at every sensitivity. A room
 // may press on its own (loud talk or music near the microphone): those presses are counted here,
 // and a lower sensitivity has fewer.

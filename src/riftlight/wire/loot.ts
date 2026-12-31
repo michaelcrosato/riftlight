@@ -289,14 +289,13 @@ export class RealLoot implements LootPort {
   }
 
   write(save: SaveData): void {
-    // an item on the cursor is saved where it came from, and stays on the cursor
-    const { state, skills } = this.ui?.putBack() ?? this.store;
-    const l = lootToSave(state);
+    this.ui?.returnHeld();
+    const l = lootToSave(this.store.state);
     save.hero.equipment = l.hero.equipment;
     save.hero.inventory = l.hero.inventory;
     save.stash = l.stash;
     save.positions = l.positions;
-    save.hero.skills = skills.map((x) => ({ ...x, supports: [...x.supports] }));
+    save.hero.skills = this.store.skills.map((x) => ({ ...x, supports: [...x.supports] }));
   }
 
   /**
@@ -446,7 +445,7 @@ export class RealLoot implements LootPort {
     if (state.equipment !== this.lastEquipment) {
       this.lastEquipment = state.equipment;
       host.changed('gear');
-    } else if (spent === 0) host.changed('items'); // moved, stashed, crafted
+    }
   }
 
   /** This visit's vendor stock: one per trip to town (`stats.runs`), both tabs. */

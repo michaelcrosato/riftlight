@@ -1,4 +1,4 @@
-// 52in1's microphone as a shout's loudness (`Microphone`, docs/engine/hub-settings.md *Shouts*),
+// 52in1's microphone as a shout's loudness (`Microphone`, docs/engine/hub.md *Shouts*),
 // without a browser: a fake AIHubSettings hands out a fake stream, and a fake AudioContext's
 // analyser says how loud it is. It opens through the hub once while the game listens and the
 // player lets it hear them, and closes (its tracks stopped) as soon as either ends; headless, the

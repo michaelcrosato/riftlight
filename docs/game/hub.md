@@ -26,9 +26,8 @@ covers/riftlight/1.jpg, 2.jpg              a fight in a rift; Emberfall's plaza
   repo. The model is written the way its maker names it, not as an API id; the checker compares
   the spelling with the wall's. The one page offers every online mode (`hub:multiplayer`,
   docs/game/session.md *The page*).
-- **The covers** are 1920×1440 baseline JPEGs at quality 90 (a 960×720 window at device scale 2;
-  52in1 makes the wall's small copies from them), from the finished file opened on its own: no
-  session, English. Their moments are data in the
+- **The covers** are 640×480 baseline JPEGs at quality 58 (a 960×720 window at device scale 2/3),
+  from the finished file opened on its own: no session, English. Their moments are data in the
   script (`COVERS`): the page's agent API (`window.__RIFTLIGHT__`) plays to each one. Look at all
   three before handing the package in; never a loading, blank or debug frame, no two alike.
 - **`--keep`** keeps the built page and takes the covers and runs the checks again; the page's own
@@ -43,15 +42,12 @@ uses them, couch co-op to one device.
 
 | Tag | Riftlight's | Why |
 | --- | --- | --- |
-| `hub:tags` | `TAGS`: 16 of the catalogue's | every one of its lists that fits, by its kinds: look, view, play, setting, the online modes (`co-op`, `versus`, and `race` for the ghosts), and the inputs it plays fully on (`touch`, `gamepad`) |
+| `hub:tags` | `action-rpg, pixel art, co-op, gamepad, touch` | what it is; co-op (the default online mode, and the couch); `gamepad` and `touch` because it plays fully on a controller and by touch alone (52in1's input filters and the Friends view go by them). 5 is the cap: `isometric` and `loot` stay in the description |
 | `hub:controls` | `WASD to move; click to attack; 1–4 or right click for skills; Space to dodge; F to interact; Tab for the map; gamepad or touch to play; gamepads for players 2–4` | keys first, in the Couch's keycap words, at most 160 characters; then a pad or touch for it all, then the couch's pads (the catalogue: on one device `hub:controls` names them) |
 | `hub:dualsense` | `light bar, adaptive triggers, haptics, motion, touchpad, speaker, microphone` | the hero's life on the light bar, R2's latch while there is something to interact with (R2 interacts) and play's rumbles (`game/padFeel.ts`), motion aim (`turnAim`), the touchpad (a swipe left or right pages the character screens as L1 / R1 do; its press opens the map), the portal and loud drops on the `speaker` bus, a shout into the microphone (War Cry: docs/game/actors.md *The hero's controls*) |
 | `hub:multiplayer` | `shared-world co-op 1-4, shared-world versus 2-4, ghost 1-4, parallel 1-4, moments 1-4, same-screen co-op 2-4` | the four online modes (sessions: docs/game/session.md) and couch co-op (docs/game/shell.md *Couch co-op*), the game's own menu's: never offered to a session, no card of its own. Each online mode with a 1 is played alone too (`session/alone.test.ts`). Left out, as the catalogue's *Playing together* asks (the modes the game should have and can support): `split-screen` (an isometric hack-and-slash shares one view, as its kind does; the engine draws one camera), `hot-seat` (real-time play takes no turns), `same-screen versus` (couch heroes share player 1's XP and loot; versus is the shared world's race for score), `shared-world other` (co-op is the free play) |
 | `hub:players` | `1-4` | the most a shared world, a ghost round or the couch seats (parallel and moments aside) |
-| `hub:session-howto` | `WASD to move; click to attack; 1–4 for skills; Space to dodge` | the session card's controls, a row each with the keys first, at most 80 characters; every online mode's card has the same |
-| `hub:moment`, `hub:short`, `hub:medium`, `hub:long` | one a trial, from `trialTags()` | the challenges: docs/game/trials.md |
-| `hub:saves` | `riftlight:slot:*, riftlight:profile` | the player's progress (`PROGRESS_KEYS`, `game/save.ts`), which 52in1 takes with a signed-in player from device to device; settings and volumes stay with the device: docs/game/saves.md |
-| `hub:play-start` | `1` | the page says when the player first has the hero in hand (`playBegan`: docs/engine/hub.md) |
+| `hub:session-howto` | `WASD move · click attack · 1-4 skills · Space dodge · or a gamepad or touch` | the session card's controls, at most 80 characters; every online mode's card has the same |
 
 ## What a player reaches in the file
 
@@ -107,14 +103,14 @@ fails (numbered as the catalogue numbers them; the script runs them 3, 2, 1):
 
 1. **The hub's checker**, `scripts/hub/catalogue-check.mjs` (vendored **unmodified** from the hub;
    take a new copy when the hub changes it, and record its commit in `scripts/hub/harness/README.md`,
-   which names the commit the vendored files are from): the page's head, the file, the covers,
+   which names the commit all five vendored files are from): the page's head, the file, the covers,
    and the game against the wall's (`--offline` skips the wall).
 2. **The session harness** (`scripts/hub/harness/`, vendored unmodified): the runs the protocol's
    *Test it* says the hub runs for every online mode the page's `hub:multiplayer` names
    (`protocolRuns` in `scripts/e2e-hub.mjs`, reading the page as the hub does: `pageModes`):
-   parallel and moments at 1 and 2 players, the others at 1 to 4, on a poor network; a player
-   leaving; a shared world hosted by another player's copy, and by a server with no player; every
-   kind of challenge, and each one the page names (`&scenario=every`). A run that fails
+   parallel and moments at 1 and 2 players, the others at 2, 3 and 4, each on a poor network; each
+   once more with a player leaving; a shared world once more hosted by a server with no player;
+   moments play every moment the page names (the hub picks three by the seed). A run that fails
    leaves what its page was doing in `<dir>-checks/harness-evidence/`; a browser that dies in one
    fails that run alone, and the next has a new one. The `hub` e2e suite runs a shorter set in
    every mode on development builds (docs/game/session.md, *Checking it*).

@@ -1,5 +1,5 @@
 /**
- * 52in1's microphone as a shout's loudness (`input.microphone`, docs/engine/hub-settings.md *Shouts*).
+ * 52in1's microphone as a shout's loudness (`input.microphone`, docs/engine/hub.md *Shouts*).
  * The engine makes one on a page in 52in1; Input asks it on every poll whether the game listens
  * (`input.voice`, never in a replay). It opens a stream through `hubSettings.openMicrophone()` (never
  * the browser's own) once while the game listens and `on` holds (the game's voice feature on,

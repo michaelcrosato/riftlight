@@ -53,7 +53,6 @@ describe('the Engine Workshop never loses the run', () => {
       const storage = new Storage();
       const h = await inTown(new SaveStore(storage));
       storage.fail = true;
-      h.rl.give({ gold: 1 }); // something the last save doesn't hold
       expect(h.game.engineWorld()).toBe(false);
       expect(h.rl.state().screen).toBe('town');
       h.engine.dispose();

@@ -255,11 +255,11 @@ export async function runRiftlightReplay(h) {
       const setItem = Storage.prototype.setItem;
       const removeItem = Storage.prototype.removeItem;
       Storage.prototype.setItem = function (k, v) {
-        writes.push(k);
+        if (k !== 'riftlight:probe') writes.push(k); // the save store's check that storage works (set, then removed)
         return setItem.call(this, k, v);
       };
       Storage.prototype.removeItem = function (k) {
-        writes.push(`-${k}`);
+        if (k !== 'riftlight:probe') writes.push(`-${k}`);
         return removeItem.call(this, k);
       };
       const t0 = performance.now(); // real time: how long the replay took

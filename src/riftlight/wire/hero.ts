@@ -170,7 +170,6 @@ export class RealHero implements HeroPort {
     this.mover = new StageMover(null, [0, 0, 0], 0.35, () => this.actor.impulse.lengthSq() > 16);
     this.hc = new HeroController({ combat: boot.combat, mover: this.mover, model, clips: HERO_CLIPS, at: [0, 0, 0], base: T.base, slots: [null, null, null, null] });
     this.actor = this.hc.actor;
-    this.hc.follows = this.actor.puppet = options.follows === true;
     this.owned = boot;
     this.world = boot;
     boot.addHero(this.actor);
@@ -193,19 +192,6 @@ export class RealHero implements HeroPort {
   get busy(): number {
     const s = this.hc.state;
     return s === 'attack' || s === 'cast' || s === 'channel' || s === 'dodge' ? 0.2 : 0;
-  }
-
-  get began(): number {
-    return this.hc.began;
-  }
-
-  get shownAt(): Vector3 {
-    return this.hc.model.position;
-  }
-
-  follow(began: number, life: number): void {
-    this.hc.follow(began);
-    if (this.actor.alive) this.actor.life = Math.max(1, this.actor.maxLife * life);
   }
 
   vitals(): Vitals {
@@ -493,10 +479,9 @@ export class RealHero implements HeroPort {
   }
 }
 
-/** How a hero is made: the player's, or another player's (`HeroController.follows`), here as a fighter or a phantom (`RealHero.phantom`). */
+/** How a hero is made: the player's, or another player's phantom (`RealHero.phantom`). */
 export interface HeroOptions {
   readonly phantom?: boolean;
-  readonly follows?: boolean;
 }
 
 /** The HeroFactory over the shared stage worlds. */

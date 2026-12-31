@@ -84,7 +84,7 @@ controller's speaker, below). Nothing else makes sound: `npm run lint` refuses a
 `AudioContext`, `new Audio()`, `createElement('audio' | 'video')` or `speechSynthesis` outside
 `AudioManager.ts`.
 
-In 52in1 (`window.AIHubSettings`, docs/engine/hub-settings.md *The player's settings*) the engine sets
+In 52in1 (`window.AIHubSettings`, docs/engine/hub.md *The player's settings*) the engine sets
 `audio.setHubVolumes({ music, effects })` at start and on every `change`: the music bus plays at
 the game's own music volume × the hub's `music`, the sfx and speaker buses at its sfx volume ×
 `effects`. The game's own volumes and mute stay and multiply; the hub's are never stored, never
@@ -108,5 +108,5 @@ throws or gives no node too: audio still unlocks), the bus plays with the other 
 volume (`audio.speakerRouted` says which). Use it for what
 belongs in the player's hands: a radio call, a reload, a ringing phone. `audio.speakerPlaying(tail)`
 says a sound plays from the controller's speaker (routed there), or ended less than `tail` seconds
-ago: the engine's microphone, beside it on a DualSense, counts no shout then (docs/engine/hub-settings.md
+ago: the engine's microphone, beside it on a DualSense, counts no shout then (docs/engine/hub.md
 *Shouts*).

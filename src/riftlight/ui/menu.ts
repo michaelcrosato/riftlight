@@ -98,12 +98,6 @@ export class Menu implements Panel {
   private dragging: string | null = null;
   private widgets: Widget[];
 
-  /** Put the focus on the row `id` (a menu opened where the player left off); unknown or unfocusable: as it was. */
-  focusOn(id: string): void {
-    const i = this.widgets.findIndex((w) => w.id === id);
-    if (i >= 0 && focusable(this.widgets[i]!)) this.focus = i;
-  }
-
   constructor(
     widgets: Widget[] | (() => Widget[]),
     private readonly o: MenuOptions,

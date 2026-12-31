@@ -23,8 +23,7 @@ export const blockJson = (data) => JSON.stringify(data).replace(/</g, '\\u003c')
  * @param {string} o.icon             a data: URI
  * @param {Record<string, string | undefined>} o.tags     `hub:*` catalogue tags in order (undefined: left out)
  * @param {Record<string, string> | null} o.session        `hub:session-*` tags, or null (hub:session 0)
- * @param {Record<string, readonly string[]>} [o.challenges]  the challenges' tags by kind, each given many times:
- *                                    `moment` (`ID VERB SECONDS GOAL`), `short`, `medium` and `long` (`ID VERB GOAL`)
+ * @param {string[]} [o.moments]      each `hub:moment` tag's content (`ID VERB SECONDS GOAL`), the one tag given many times
  * @param {object} o.lines            the game-lines block
  * @param {object | null} [o.translations]  the game-translations block (hand-over build)
  * @param {boolean} [o.client]        carry the session client (pages with hub:session 1)
@@ -39,7 +38,7 @@ export function hubHead(o) {
   out.push(`<link rel="icon" href="${o.icon}">`);
   for (const [name, content] of Object.entries(o.tags)) if (content !== undefined && content !== '') out.push(`<meta name="${name}" content="${esc(content)}">`);
   for (const [name, content] of Object.entries(o.session ?? {})) out.push(`<meta name="${name}" content="${esc(content)}">`);
-  for (const [kind, tags] of Object.entries(o.challenges ?? {})) for (const content of tags) out.push(`<meta name="hub:${kind}" content="${esc(content)}">`);
+  for (const content of o.moments ?? []) out.push(`<meta name="hub:moment" content="${esc(content)}">`);
   out.push(`<script type="application/json" id="game-lines">${blockJson(o.lines)}</script>`);
   if (o.translations && Object.keys(o.translations).length) out.push(`<script type="application/json" id="game-translations">${blockJson(o.translations)}</script>`);
   return out.join('\n');

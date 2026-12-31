@@ -527,7 +527,7 @@ export class DeathRecap implements Panel {
 
   constructor(
     private readonly recap: Recap,
-    readonly penalty: Penalty,
+    private readonly penalty: Penalty,
     private readonly where: string,
     private readonly onContinue: () => void,
   ) {}

@@ -1,7 +1,7 @@
 {
   "name": "pixel-engine",
   "private": true,
-  "version": "0.83.0",
+  "version": "0.82.0",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -34,7 +34,6 @@
     "combat": "tsx scripts/riftlight/combat.ts",
     "monster": "tsx scripts/riftlight/monster.ts",
     "playtest": "tsx scripts/riftlight/playtest.ts",
-    "trial": "tsx --import ./scripts/trace/register.ts scripts/riftlight/trial.ts",
     "replay": "tsx scripts/replay.ts",
     "balance": "tsx --import ./scripts/trace/register.ts scripts/riftlight/balance.ts",
     "inspect": "tsx --import ./scripts/trace/register.ts scripts/inspect.ts",

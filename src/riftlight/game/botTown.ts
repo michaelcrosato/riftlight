@@ -37,10 +37,9 @@ import { defaultTree, treeMods } from '../tree/tree';
 import { starterWeapon } from '../wire/progression';
 
 /** How the bot reads a skill from its tags (shared with the fighting bot). */
-export type SkillRole = 'area' | 'nova' | 'ranged' | 'gap' | 'buff' | 'minion' | 'none';
+export type SkillRole = 'area' | 'nova' | 'ranged' | 'gap' | 'buff' | 'none';
 
 export function roleOfTags(t: readonly string[]): SkillRole {
-  if (t.includes('minion')) return 'minion';
   if (t.includes('movement')) return 'gap';
   if (t.includes('nova')) return 'nova';
   if (t.includes('projectile') || t.includes('chain')) return 'ranged';

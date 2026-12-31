@@ -1,7 +1,6 @@
 # The AI Hub's session harness (vendored)
 
-`harness.html`, `bridge.js`, `round.js` and `smooth.js` (which measures how smoothly the other
-players move) are the AI Hub's own conformance harness for its Session
+`harness.html`, `bridge.js` and `round.js` are the AI Hub's own conformance harness for its Session
 Protocol v1, copied unmodified from
 https://github.com/michaelcrosato/52in1/tree/main/lib/hub, published at
 https://52in1.com/lib/hub/ (52in1 runs the same checks when a game joins its library). The e2e
@@ -19,16 +18,8 @@ plays the hub page's side, 52in1's `assets/js/ui/frames.js`, at the same commit;
 `scripts/hub/LICENSE` is `lib/hub/LICENSE` (MIT, blob `3b9c8c68416f194a1a1a6aa3327a4bd952b96145`, added in 52in1 `b59a5fcd`): the
 licence of every file here.
 
-All eight are 52in1's `lib/hub/` at commit `3bd25dafeeb894ce87633aad5f18a5be15558b96` (`main`,
-2026-12-31; session client 1.6.0), byte for byte: `git hash-object` on each gives that commit's blob.
-
-| File | Blob |
-| --- | --- |
-| `session.js` | `5ec130a844c3c510a90ad590804b159c81379bc3` |
-| `companion.js` | `b9a334620254f0ce8a6ea20ce80f36e4e8545041` |
-| `catalogue-check.mjs` | `cca452814c24c5dd0f511de209829cade7604e18` |
-| `harness/harness.html` | `e558645c597fd245f2a0d101742cb62f50ff3a83` |
-| `harness/bridge.js` | `2e87d6a793a6871782d669967086997e512ebf88` |
-| `harness/round.js` | `82e3e41487dbfb197f997405e263cf64199e609d` |
-| `harness/smooth.js` | `aaca04c91f9689109bec066b226c774b936543e1` |
-| `LICENSE` | `3b9c8c68416f194a1a1a6aa3327a4bd952b96145` |
+All six are 52in1's `lib/hub/` at commit `a411757e2f5e6be6081acdebe41743bd7398b460` (`main`,
+2026-11-20; session client 1.4.0), byte for byte: `git hash-object` on each gives that commit's blob
+(companion.js: `f9fb30ed90e4da3f245420c4b26d3cfd9c3711c4`, with the fixes from #196: it wraps a
+buffer source's own `start`, gives back a context whose suspend was still on its way when the hush
+lifted, and wakes on a touch at `clientY` 0).

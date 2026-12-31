@@ -29,17 +29,6 @@ describe('CI', () => {
     expect((JSON.parse(`[${matrix}]`) as string[]).sort()).toEqual(groups.sort());
   });
 
-  it('plays every trial through: CI’s `npm test` leaves those files to the e2e suite `trials`, which is in a group', () => {
-    const files = (env: Record<string, string>) =>
-      execFileSync('npx', ['vitest', 'list', '--filesOnly', 'src/riftlight/trials'], { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '', TRIAL_PLAYS: '', ...env } })
-        .split('\n')
-        .filter((l) => /trials\/play\./.test(l)).length;
-    const all = files({});
-    expect(all).toBeGreaterThan(5);
-    expect([files({ CI: 'true' }), files({ CI: 'true', TRIAL_PLAYS: '1' })]).toEqual([0, all]);
-    expect(readFileSync(new URL('../scripts/e2e.mjs', import.meta.url), 'utf8')).toMatch(/^ {2}trials: async \(\) => \{\n.*'src\/riftlight\/trials\/play'\], \{ env: \{ TRIAL_PLAYS: '1' \}/m);
-  }, 60_000);
-
   it('keeps what the e2e suites leave: their frames, and a failed harness run’s evidence (the hub suite)', () => {
     const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
     const job = /^ {2}e2e:\n([\s\S]*?)(?=^ {2}\S)/m.exec(ci)?.[1];
@@ -56,13 +45,14 @@ describe('CI', () => {
       writeFileSync(join(dir, 'moments_old.json'), '{}');
       const evidenceOf = await evidenceFolder(dir);
       expect(existsSync(join(dir, 'moments_old.json')), 'an earlier run’s evidence, gone: a green run leaves none').toBe(false);
-      const challenges = ['moment', 'short', 'medium', 'long'].flatMap((kind) => Array.from({ length: 5 }, (_, i) => ({ id: `the-long-named-${kind}-${i + 1}`, kind })));
+      // a page with many moments, long named: its moments runs differ only after them all (`&players=`)
+      const moments = Array.from({ length: 8 }, (_, i) => `the-long-named-moment-${i + 1}`);
       const modes = [
         { where: 'moments', play: null, seats: [1, 4] as const },
         { where: 'shared-world', play: 'co-op', seats: [1, 4] as const },
       ];
       for (const full of [true, false]) {
-        const runs = protocolRuns({ modes, challenges }, { full });
+        const runs = protocolRuns({ modes, moments }, { full });
         const names = runs.map((q, i) => evidenceOf(i, q));
         expect(new Set(names).size, `${full ? 'the hub’s' : 'the suite’s'} ${runs.length} runs, ${names.length} names`).toBe(runs.length);
         expect(names.every((n) => dirname(n) === dir)).toBe(true);

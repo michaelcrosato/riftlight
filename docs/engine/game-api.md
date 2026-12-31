@@ -13,7 +13,7 @@ example of every hook; `src/game/sandbox.ts` a second, smaller level.
 - `input.anyDown(codes)` / `input.consumeAny(codes)` take an array (no rest-argument garbage).
 - Everything else hangs off the `GameContext` passed to every hook (`ctx.audio`, `ctx.particles`,
   `ctx.hud`, `ctx.physics`, `ctx.input`, `ctx.lights`, `ctx.tweens`, `ctx.random`, `ctx.dualsense`:
-  docs/engine/hub-settings.md *The player's settings*) or the `Engine`.
+  docs/engine/hub.md *The player's settings*) or the `Engine`.
 - New GLB assets: extend `scripts/generate-assets.mjs` (deterministic) or drop GLBs into `public/assets/`.
 
 ## Level lifecycle
@@ -137,15 +137,15 @@ Esc opens it once its frame has run as recorded (keys still held), Options as it
 (`HOST_CHORD`). It stays shut while a replay plays; a replay never saves settings (`persist`) and
 puts the player's back when it ends.
 
-A game's extras add rows: `settings.voice: true` adds **Microphone** under Sound, on only while
-52in1 allows games the microphone, else off with its line (`engine.voiceOn`), and
-**Shout sensitivity** (`input.shoutSensitivity`: docs/engine/hub-settings.md *Shouts*). `settings.motion:
+A game's extras add rows: `settings.voice: true` (a voice feature) adds **Microphone** under Sound,
+on only while 52in1 allows games the microphone, else off with 52in1's line (`engine.voiceOn`), and
+**Shout sensitivity** (`input.shoutSensitivity`: docs/engine/hub.md *Shouts*). `settings.motion:
 true` (motion aim by a DualSense's motion, `input.motion`) adds **Motion aim** and its
 **sensitivity** under Controls, there to change while a DualSense's motion reaches games through
-52in1 (else off, with a line saying it needs one); on by default while
+52in1 (else off, with a line saying motion aim needs a DualSense in 52in1); on by default while
 52in1's own Motion aim is (`engine.motionOn`); `input.motion` follows both rows (on: the gyro is
 read every poll and the sensitivity scales its turns; off: nothing is read, so 52in1's own Motion
-aim, if on, has the stick back: docs/engine/hub-settings.md *Motion and the touchpad*). Riftlight has the player
+aim, if on, has the stick back: docs/engine/hub.md *Motion and the touchpad*). Riftlight has the player
 settings in its own Settings menu: look, quality and the volumes on its page, the rest on its Engine
 page. Engine World's tweak panel (T) sets the same look, pixel art and quality.
 
@@ -222,7 +222,7 @@ explosions say more than long rumbles.
 **The DualSense's touchpad and motion** (52in1): `ctx.input.touchpad = true` presses
 `PadTouchpadLeft` / `Right` / `Up` / `Down` / `Tap` (`TOUCHPAD_KEYS`), and motion aim
 (`input.motion`, `settings: { motion: true }`) adds the controller's turns to the right stick's,
-both recorded: docs/engine/hub-settings.md *Motion and the touchpad*.
+both recorded: docs/engine/hub.md *Motion and the touchpad*.
 
 **Swipes**: a quick one-finger flick on the canvas (under 0.35 s, over 8% of its short side:
 `swipeDirection`) presses `SwipeLeft` / `SwipeRight` / `SwipeUp` / `SwipeDown` (`SWIPE_KEYS`) once,

@@ -19,13 +19,12 @@ import { SHOWCASE } from './showcase';
 import { SKILLS } from './skills';
 import { TOWN } from './town';
 import { TREE } from './tree';
-import { TRIAL_LINES } from './trials';
 import { UI } from './ui';
 
 export { lineKey, type LineArea } from './area';
 
 /** Every area's lines (an area built from a registry is a function, called once). */
-const AREAS: readonly (LineArea | (() => LineArea))[] = [UI, TRIAL_LINES, SHELL, PANELS, TOWN, SHOWCASE, ITEMS, MODS, SKILLS, TREE, MONSTERS, LEVELS];
+const AREAS: readonly (LineArea | (() => LineArea))[] = [UI, SHELL, PANELS, TOWN, SHOWCASE, ITEMS, MODS, SKILLS, TREE, MONSTERS, LEVELS];
 
 let lines: LineList | null = null;
 

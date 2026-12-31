@@ -8,8 +8,7 @@
 //   <dir>/covers/riftlight/0.jpg                    the title screen
 //   <dir>/covers/riftlight/1.jpg, 2.jpg             the game being played: a fight in a rift, the town
 //
-// The covers are 1920×1440 baseline JPEGs at quality 90 (a 960×720 window at device scale 2: the hub
-// keeps these for big screens and makes the wall's small copies itself), from
+// The covers are 640×480 baseline JPEGs at quality 58 (a 960×720 window at device scale 2/3), from
 // the finished file opened on its own (file://, no session), in English. Then the catalogue's three
 // checks, each on the hand-over page itself:
 //
@@ -169,11 +168,11 @@ const COVERS = [
 
 let browser = await launchChromium();
 try {
-  const context = await browser.newContext({ viewport: { width: 960, height: 720 }, deviceScaleFactor: 2, locale: 'en-US' });
+  const context = await browser.newContext({ viewport: { width: 960, height: 720 }, deviceScaleFactor: 2 / 3, locale: 'en-US' });
   const p = await open(context, '');
   for (const [name, act, arg, frames] of COVERS) {
     await moment(p, act, arg, frames);
-    await p.screenshot({ path: join(covers, name), type: 'jpeg', quality: 90 });
+    await p.screenshot({ path: join(covers, name), type: 'jpeg', quality: 58 });
     console.log(`covers/${SLUG}/${name}`);
   }
 } finally {

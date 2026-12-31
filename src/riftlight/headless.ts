@@ -16,8 +16,7 @@ export { settle, stepUntil } from '../engine/node';
 import { Riftlight, RIFTLIGHT_OPTIONS } from './index';
 import { type RiftlightApi } from './game/api';
 import { SaveStore } from './game/save';
-import { PlaytestBot } from './game/bot';
-import { TRIAL_LIMIT, type TrialSpec } from './trials/types';
+import type { MomentSpec } from './session/moments';
 
 /** Where the site's assets live, whatever the working directory. */
 export const PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
@@ -110,40 +109,38 @@ export function hudTexts(engine: Engine, frames = 1): HudTextBox[] {
 /** Two HUD boxes share a pixel. */
 export const hudOverlap = (a: HudTextBox, b: HudTextBox): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-/** Every online mode the hand-over page offers (a trial's copy joins with them all; the hub picks moments). */
+/** Every online mode the hand-over page offers (a moment's copy joins with them all; the hub picks moments). */
 const OFFERED = ['shared-world', 'ghost', 'parallel', 'moments'] as const;
 
-/** A trial headless: its one copy, the hub in memory behind it, and a frame of both. */
-export interface HeadlessTrial extends HeadlessRiftlight {
+/** A moment headless: its one copy, the hub in memory behind it, and a frame of both. */
+export interface HeadlessMoment extends HeadlessRiftlight {
   hub: LocalHub;
   session: HubSession;
-  /** One frame of the game (`input`: what the player does in it) and of the hub's clock. */
-  frame(input?: () => void): Promise<void>;
+  /** One frame of the game (`step`: how it moves; default one engine step) and of the hub's clock. */
+  frame(step?: () => void): Promise<void>;
 }
 
 /**
- * The real game as the one copy of trial `m` against the hub in memory (engine `LocalHub`, round
- * seed `seed`), loaded and ready: start it with `hub.start()` (docs/game/trials.md).
+ * The real game as the one copy of moment `m` against the hub in memory (engine `LocalHub`, round
+ * seed `seed`), loaded and ready: start it with `hub.start()` (docs/game/session.md, *Moments*).
  * `viewport` and `options` as `headlessRiftlight`'s (a phone: its size and `touch`).
  */
-export async function headlessTrial(m: TrialSpec, o: { seed?: number; store?: SaveStore; viewport?: Viewport; options?: Partial<EngineOptions> } = {}): Promise<HeadlessTrial> {
-  // a longer kind's round ends at its kind's limit, whatever the trial's own time (as the hub's does)
-  const hub = new LocalHub({ mode: 'moments', moment: { id: m.id, seconds: m.kind === 'moment' ? m.seconds : TRIAL_LIMIT[m.kind] }, players: 1, seed: o.seed ?? 4242 });
+export async function headlessMoment(m: MomentSpec, o: { seed?: number; store?: SaveStore; viewport?: Viewport; options?: Partial<EngineOptions> } = {}): Promise<HeadlessMoment> {
+  const hub = new LocalHub({ mode: 'moments', moment: { id: m.id, seconds: m.seconds }, players: 1, seed: o.seed ?? 4242 });
   const session = (await HubSession.join({ mode: OFFERED, seats: [1, 4], client: hub.client(0), autoFlush: false, clock: () => hub.now }))!;
   const game = new Riftlight({}, { store: o.store ?? new SaveStore(null), session });
   const h = await headlessRiftlight({ game, seed: session.info.seed, viewport: o.viewport, options: o.options });
   session.attach(h.engine);
-  const frame = async (input?: () => void): Promise<void> => {
-    input?.();
-    h.engine.step(1);
+  const frame = async (step = () => h.engine.step(1)): Promise<void> => {
+    step();
     hub.advance(1000 / 60);
-    session.pump();
+    session.flush();
     await settle();
   };
   for (let f = 0; f < 600 && !hub.allReady; f++) await frame();
   if (!hub.allReady) {
     h.engine.dispose();
-    throw new Error(`headlessTrial: ${m.id} never got ready`);
+    throw new Error(`headlessMoment: ${m.id} never got ready`);
   }
   return { ...h, hub, session, frame };
 }
@@ -152,46 +149,22 @@ export async function headlessTrial(m: TrialSpec, o: { seed?: number; store?: Sa
 const REACT = 24;
 
 /**
- * Start trial `r` and play it until the hub has the player's result (or the round ended): `decent`
- * plays it as the playtest bot (to reach a spot or to gather gold: a run for it, a beat after Go),
- * `idle` stands still. `until`: stop there instead, mid-trial.
+ * Start moment `r` and play it until the hub has the player's result (or the moment ended): `decent`
+ * plays it as the playtest bot (an escape: a run for the spot, a beat after Go), `idle` stands still.
  */
-export async function playTrial(r: HeadlessTrial, how: 'decent' | 'idle', until: () => boolean = () => false): Promise<HubResult | undefined> {
+export async function playMoment(r: HeadlessMoment, how: 'decent' | 'idle'): Promise<HubResult | undefined> {
+  const m = r.game.round!.moment!;
   r.hub.start();
   for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
-  const { kind } = r.game.round!.trial!.spec;
-  const decent = trialPlayer(r);
-  for (let f = 0; f < (TRIAL_LIMIT[kind] + 4) * 60 && !r.hub.results.has(0) && !r.hub.endReason && !until(); f++) await r.frame(how === 'idle' ? undefined : decent);
-  return r.hub.results.get(0);
-}
-
-/** The decent player of the trial that is on (`playTrial`): called before each frame, it sends that frame's intent as recorded input. */
-export function trialPlayer(r: HeadlessRiftlight): () => void {
-  const run = r.game.round!.trial!;
-  const { aim } = run.spec;
-  let bot = new PlaytestBot();
-  let stage = 0;
+  r.rl.bot.start();
+  const spot = r.game.momentAim?.spot;
   let frames = 0;
-  /** A frame of walking to (x, z) along the level's grid route, as a click there walks the hero. */
-  const goTo = (at: { x: number; z: number }) => {
-    const step = r.rl.steer(at.x, at.z);
-    if (step) r.engine.input.send({ rl: 'intent', intent: step });
-  };
-  return (): void => {
-    frames++;
-    const level = r.game.level;
-    if (!level || r.game.screen !== 'level') return;
-    if (stage !== run.stage) {
-      stage = run.stage;
-      bot = new PlaytestBot(); // a new level: its routes anew
-    }
-    const p = r.game.hero.actor.position;
-    if (aim.is === 'reach') return void (frames > REACT && goTo(run.spot!));
-    if (aim.is === 'gold') {
-      const near = r.game.ports.loot.ground().filter((l) => l.drop.kind === 'gold').sort((a, b) => a.position.distanceTo(p) - b.position.distanceTo(p))[0];
-      return void (near && frames > REACT && goTo(near.position));
-    }
-    const it = bot.decide({ hero: r.game.hero, level, loot: r.game.ports.loot.ground(), frame: frames });
-    r.engine.input.send({ rl: 'intent', intent: { ...it, aim: it.aim.toArray() } });
-  };
+  const step =
+    how === 'idle'
+      ? undefined
+      : m.clear === 'escape'
+        ? () => void (frames++ < REACT ? r.engine.step(1) : r.rl.moveTo(spot!.x, spot!.z, { radius: 1, maxFrames: 1 })) // run for it, a beat after Go
+        : () => void r.rl.bot.advance(1); // fight it out
+  for (let f = 0; f < (m.seconds + 4) * 60 && !r.hub.results.has(0) && !r.hub.endReason; f++) await r.frame(step);
+  return r.hub.results.get(0);
 }
