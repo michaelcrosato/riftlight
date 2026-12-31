@@ -16,6 +16,7 @@ const RULES = [
   { re: /\b(Raw)?ShaderMaterial\b/, why: 'use node materials + TSL' },
   { re: /\bonBeforeCompile\b/, why: 'use node materials + TSL' },
   { re: /\bWebGLRenderer\b/, why: 'WebGPURenderer only (the engine renders with WebGPU only)' },
+  { re: /\btextureLoad\s*\(\s*\w*depth/i, why: 'read a depth texture through its sampler (`texture(t, uv)`, `.compare(z)`): loaded, a shadow map draws nothing on the WebGL half 52in1 gives three where there is no WebGPU' },
   { re: /\bgl_(FragColor|Position|FragCoord)\b|#version\s+\d+|precision\s+(high|medium|low)p/, why: 'no raw GLSL; write TSL' },
   { re: /from\s+['"]three['"]/, why: "import from 'three/webgpu' (and TSL from 'three/tsl')" },
   { re: /from\s+['"]three\/(examples\/jsm|addons)\/postprocessing\//, why: 'WebGL-only postprocessing; use three/addons/tsl/display/*' },

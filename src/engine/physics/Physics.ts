@@ -489,7 +489,25 @@ export class Physics {
     return hit ? hit.timeOfImpact : null;
   }
 
-  /** Shared ray + cached tag predicate (keyed by the `ignoreTags` array: pass a constant). */
+  /**
+   * How far a ball of `radius` gets from `from` along `dir` (unit) before it touches a collider not
+   * carrying any of `ignoreTags` (0 when it already does), or null within `maxDistance`: a ray with
+   * a thickness, for what must fit (a camera, a thrown bomb).
+   */
+  castBall(from: Vector3, dir: Vector3, maxDistance: number, radius: number, ignoreTags: readonly string[] = NO_TAGS): number | null {
+    const hit = this.world.castShape(from, UNTURNED, dir, new RAPIER.Ball(radius), 0, maxDistance, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, this.without(ignoreTags));
+    return hit ? hit.time_of_impact : null;
+  }
+
+  /** The filter that skips colliders with any of these tags (cached by the `ignoreTags` array: pass a constant). */
+  private without(ignoreTags: readonly string[]): ((c: RAPIER.Collider) => boolean) | undefined {
+    if (!ignoreTags.length) return undefined;
+    let predicate = this.predicates.get(ignoreTags);
+    if (!predicate) this.predicates.set(ignoreTags, (predicate = (c) => !ignoreTags.some((t) => this.hasTag(c, t))));
+    return predicate;
+  }
+
+  /** Shared ray. */
   private cast(from: Vector3, dir: Vector3, maxDistance: number, ignoreTags: readonly string[], exclude?: RAPIER.RigidBody) {
     const ray = this.ray;
     ray.origin.x = from.x;
@@ -498,15 +516,7 @@ export class Physics {
     ray.dir.x = dir.x;
     ray.dir.y = dir.y;
     ray.dir.z = dir.z;
-    let predicate: ((c: RAPIER.Collider) => boolean) | undefined;
-    if (ignoreTags.length) {
-      predicate = this.predicates.get(ignoreTags);
-      if (!predicate) {
-        predicate = (c: RAPIER.Collider) => !ignoreTags.some((t) => this.hasTag(c, t));
-        this.predicates.set(ignoreTags, predicate);
-      }
-    }
-    return this.world.castRayAndGetNormal(ray, maxDistance, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, exclude, predicate);
+    return this.world.castRayAndGetNormal(ray, maxDistance, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, exclude, this.without(ignoreTags));
   }
 
   /** Ray cast returning distance, hit collider and surface normal. */
@@ -770,6 +780,7 @@ export class Physics {
 }
 
 const NO_TAGS: readonly string[] = [];
+const UNTURNED = { x: 0, y: 0, z: 0, w: 1 };
 const DOWN = new Vector3(0, -1, 0);
 const UPWARD = new Vector3(0, 1, 0);
 

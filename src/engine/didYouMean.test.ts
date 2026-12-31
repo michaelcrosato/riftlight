@@ -57,16 +57,16 @@ describe('a mistaken name says so, once', () => {
 
   it('a sound that is not there, which does not count as played either', async () => {
     const audio = new AudioManager(null);
-    expect(said(() => audio.play('explosion'))).toEqual([expect.stringMatching(/^\[audio\] play: no sound named "explosion" \(there are: jump, .*\): register\(\) or load\(\) it first$/)]);
+    expect(said(() => audio.play('avalanche'))).toEqual([expect.stringMatching(/^\[audio\] play: no sound named "avalanche" \(there are: jump, .*\): register\(\) or load\(\) it first$/)]);
     expect(said(() => audio.play('jmup'))).toEqual([expect.stringMatching(/did you mean "jump"/)]);
     expect([audio.counts, audio.log]).toEqual([{}, []]);
-    audio.register('explosion', { wave: 'noise', freq: 900 });
+    audio.register('avalanche', { wave: 'noise', freq: 900 });
     vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) }));
     const loading = audio.load('door', 'door.ogg');
-    expect(said(() => (audio.play('explosion'), audio.play('door')))).toEqual([]); // there, or on its way
+    expect(said(() => (audio.play('avalanche'), audio.play('door')))).toEqual([]); // there, or on its way
     await loading;
     expect(said(() => audio.play('door'))).toEqual([]);
-    expect(audio.counts).toEqual({ explosion: 2, door: 4 });
+    expect(audio.counts).toEqual({ avalanche: 2, door: 4 });
     vi.unstubAllGlobals();
   });
 

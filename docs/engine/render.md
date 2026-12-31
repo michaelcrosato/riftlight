@@ -70,8 +70,11 @@ everything but the final copy.
   characters. Every color comes from `PALETTE` (Sweetie 16). The shadow box follows the
   camera and scales with the view: ortho presets cover the visible ground (zooming out keeps
   shadows), perspective presets a box reaching ~29 units ahead of the camera. It moves in
-  whole shadow texels, with a slope-scaled depth bias in texels so every map size is
-  acne-free.
+  whole shadow texels. `render/sunShadow.ts` reads the map: a slope-scaled depth bias in texels,
+  so every map size is acne-free, the four texels round its own where the light only grazes a
+  surface (a roof under a low sun), and for the ground a lookup as much further down the light as
+  the bias takes, so a wall's shadow starts at its foot (the bias alone leaves a lit line there).
+  Depth textures are read through their sampler (`.compare`), never `textureLoad`: lint says why.
 - **Dynamic lights.** `ctx.lights` is a fixed pool of `PointLight`s shared by any number of
   light requests (docs/engine/lights.md).
 - **Screen effects.** Every output graph (Pixel and Raw, every look) ends with the same small

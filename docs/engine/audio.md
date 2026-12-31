@@ -22,7 +22,7 @@ ctx.audio.toggleMute();                          // also the settings' Sound box
 ```
 
 Built-in SFX: `jump`, `doubleJump`, `land`, `coin`, `step`, `skid`, `punch`, `groundPound`,
-`whoosh`, `hurt`, `fanfare`. A song is patterns of note strings per track:
+`clang`, `explosion`, `whoosh`, `hurt`, `fanfare`. A song is patterns of note strings per track:
 
 ```ts
 const MY_SONG: Song = {

@@ -21,7 +21,7 @@ const PATTERNS: (PatternDef & { label: string; count: number; speed: number })[]
 ];
 const ORIGIN: [number, number] = [0, 0];
 /** Eight pads in a row under the arena. */
-const padX = (i: number) => -8.4 + i * 2.4;
+const padX = (i: number) => -8.05 + i * 2.3;
 const ARENA_CENTER = new Vector3(0, 0, 1.5); // the arena and the pad strip below it
 const KIND_COLORS = [PALETTE.red, PALETTE.orange, PALETTE.sand, PALETTE.lime, PALETTE.sky, PALETTE.plum, PALETTE.white];
 

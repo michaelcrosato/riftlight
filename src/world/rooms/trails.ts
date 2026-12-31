@@ -91,11 +91,7 @@ this.p.set(at.x, at.y, at.z).addScaledVector(this.n, 0.012);`,
       const at = new Vector3(5, 0, 1);
       decals.add('scorch', at, UP, { size: 2.4, color: PALETTE.night, life: life * 1.5 });
       decals.add('crack', at, UP, { size: 2, color: PALETTE.ink, life: life * 1.5 });
-      ctx.particles.burst('impact', at, { count: 30, speed: 7 });
-      ctx.particles.burst('smoke', at, { count: 20, scale: 2 });
-      e.screen.shockwave(at, { radius: 0.5 });
-      e.shake.add(0.5);
-      ctx.audio.play('groundPound', { pitch: -4 });
+      e.impact('explosion', at);
     };
     kit.pad([5, 0, 4], { label: 'BOMB', color: 'red', note: 'A blast leaves a scorch mark and cracks: two decals, one draw call per shape.', apply: bomb });
     kit.pad([8, 0, 4], {

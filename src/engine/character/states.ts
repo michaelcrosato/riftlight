@@ -209,14 +209,21 @@ function gait(c: PlatformerCharacter): AnimRequest {
 
 // ------------------------------------------------------------------ ground
 
+/**
+ * @internal Before every step: whatever it does on the ground (stands, sits, slides, punches), it
+ * falls once there has been none for `ground.coyote`. Until then a jump still counts as one off
+ * the edge.
+ */
+export function checkGround(c: PlatformerCharacter, dt: number): void {
+  const def = stateDef(c.state);
+  if (c.grounded || def.airborne || def.attached) c.coyote = 0;
+  else if ((c.coyote += dt) > G.coyote) startFall(c);
+}
+
 function stepGround(c: PlatformerCharacter, dt: number, input: MoveInput): void {
   const mag = Math.min(1, input.move.length());
   c.stick = mag;
   if (mag > G.deadzone) c.tiptoe = mag < G.tiptoeBelow ? 1 : 0;
-  if (!c.grounded) {
-    c.coyote += dt;
-    if (c.coyote > G.coyote) return fallNow(c, dt, input);
-  } else c.coyote = 0;
 
   if (c.consumeJump(input)) return groundJump(c, input);
   if (input.attack) return startAttack(c, input);
@@ -286,11 +293,6 @@ function stepGround(c: PlatformerCharacter, dt: number, input: MoveInput): void 
 
 function stepSkid(c: PlatformerCharacter, dt: number, input: MoveInput): void {
   const K = T.skid;
-  // Skidding off an edge: fall, with the same grace period as walking off one.
-  if (!c.grounded) {
-    c.coyote += dt;
-    if (c.coyote > G.coyote) return fallNow(c, dt, input);
-  } else c.coyote = 0;
   c.decel(dt, c.braking ? K.brakeDecel : K.turnDecel);
   if (c.braking && !c.groundAhead(K.edgeLookahead)) c.decel(dt, K.edgeDecel); // don't brake over an edge
   c.move(dt);
@@ -319,10 +321,6 @@ function stepSkid(c: PlatformerCharacter, dt: number, input: MoveInput): void {
  */
 function stepSkidTurn(c: PlatformerCharacter, dt: number, input: MoveInput): void {
   const K = T.skid;
-  if (!c.grounded) {
-    c.coyote += dt;
-    if (c.coyote > G.coyote) return fallNow(c, dt, input);
-  } else c.coyote = 0;
   if (c.consumeJump(input)) {
     c.facing = c.turnTo;
     return groundJump(c, input);
@@ -544,16 +542,12 @@ export function startJump(c: PlatformerCharacter, kind: JumpKind, input?: MoveIn
   c.enter('jump');
 }
 
-function startFall(c: PlatformerCharacter): void {
+/** @internal Fall from here (off an edge, a wall let go, lifted off): steered like a plain jump, whatever the last one was. */
+export function startFall(c: PlatformerCharacter): void {
   c.setStance('stand'); // keep a smaller stance if there's no headroom
   c.peakY = c.feetY();
+  c.jumpKind = 'Jump';
   c.enter('fall');
-}
-
-/** Walked (or skidded) off an edge: fall, moving on this step (a step standing still is a hitch). */
-function fallNow(c: PlatformerCharacter, dt: number, input: MoveInput): void {
-  startFall(c);
-  stepAir(c, dt, input);
 }
 
 function stepAir(c: PlatformerCharacter, dt: number, input: MoveInput): void {
@@ -590,7 +584,8 @@ function stepAir(c: PlatformerCharacter, dt: number, input: MoveInput): void {
         c.hvel.copy(c.fwd()).multiplyScalar(Math.min(Math.max(c.speed, D.baseSpeed) + D.boost, D.maxSpeed));
         c.vy = Math.max(c.vy, D.lift);
       } else {
-        c.jumpKind = 'JumpKick';
+        c.jumpKind = 'JumpKick'; // the 'jump' state plays the clip it names
+        c.enter('jump');
         c.stateTime = 0;
       }
     }
@@ -601,7 +596,8 @@ function stepAir(c: PlatformerCharacter, dt: number, input: MoveInput): void {
   const wasRising = c.vy > 0;
   c.move(dt);
   if (wasRising && c.lastBonk) c.vy = 0;
-  if (c.state === 'jump' && c.vy < A.fallBelow && c.jumpKind !== 'LongJump') c.state = 'fall';
+  const kicking = c.jumpKind === 'JumpKick' && c.stateTime < c.clipDuration('JumpKick', 0.47);
+  if (c.state === 'jump' && c.vy < A.fallBelow && c.jumpKind !== 'LongJump' && !kicking) c.state = 'fall';
 
   if (c.grounded && c.vy <= 0) return land(c, input);
   if (c.vy < A.grabBelowVy && c.state !== 'dive' && c.ledgeCooldown === 0) {
@@ -734,7 +730,7 @@ function land(c: PlatformerCharacter, input: MoveInput): void {
 function stepBellySlide(c: PlatformerCharacter, dt: number, input: MoveInput): void {
   c.decel(dt, T.dive.slideDecel);
   c.move(dt);
-  if (!c.grounded) c.enter('fall');
+  if (!c.grounded) startFall(c);
   else if (input.jump || input.attack || c.speed < T.dive.slideEnd) c.enter('getUpFront');
 }
 
@@ -764,6 +760,11 @@ function stepHang(c: PlatformerCharacter, dt: number, input: MoveInput): void {
     c.ledge = null;
     c.ledgeCooldown = L.cooldown;
     c.hvel.copy(ledge.normal).multiplyScalar(L.dropPush);
+    return startFall(c);
+  }
+  // the wall it hangs from may go (broken, taken away)
+  if (!c.ray(c.probe(ledge.y - c.feetY() - L.grip), toWall, T.body.radius + L.reach)) {
+    c.ledge = null;
     return startFall(c);
   }
   c.shimmy = 0;
@@ -828,8 +829,9 @@ function stepClimb(c: PlatformerCharacter, dt: number, input: MoveInput): void {
   const R = T.body.radius;
   const f = c.forward;
   const chest = c.feet.add(new Vector3(0, T.probes.chest, 0));
-  const hit = c.ray(chest, f, R + C.holdReach);
-  if (!hit || !c.physics.hasTag(hit.collider, 'climbable')) {
+  const climbable = (hit: ReturnType<typeof c.ray>) => (hit && c.physics.hasTag(hit.collider, 'climbable') ? hit : null);
+  const wall = climbable(c.ray(chest, f, R + C.holdReach));
+  if (!wall) {
     // Ran out of wall at chest height: climb over the top if there's a ledge.
     const top = c.ray(chest.clone().addScaledVector(f, R + C.topReach).setY(chest.y + C.topProbe), DOWN, C.topDown);
     if (top && top.normal.y > T.probes.floorY) {
@@ -837,15 +839,15 @@ function stepClimb(c: PlatformerCharacter, dt: number, input: MoveInput): void {
       const point = chest.clone().addScaledVector(f, R + T.probes.topLift);
       const y = chest.y + C.topProbe - top.distance;
       if (c.roomToStandOn(point, n, y)) return startPullUp(c, { y, normal: n, point });
-      c.vy = 0; // blocked above: hang on at the top of the wall
-      return;
     }
-    return startFall(c);
+    // No room to stand on it (a higher wall behind, a slab above): it holds on at the top, and
+    // goes back down, along or off.
+    if (!climbable(c.ray(c.probe(T.probes.knee), f, R + C.holdReach))) return startFall(c);
   }
-  const n = hit.normal.setY(0).normalize();
+  const n = wall ? wall.normal.setY(0).normalize() : f.clone().negate();
   c.facing = Math.atan2(-n.x, -n.z);
   const along = new Vector3().crossVectors(UP, n).normalize();
-  const upIn = input.move.dot(f.clone().setY(0).normalize());
+  const upIn = Math.min(input.move.dot(f.clone().setY(0).normalize()), wall ? 1 : 0);
   const side = input.move.dot(along);
   if (input.jump) {
     c.facing = Math.atan2(n.x, n.z);
@@ -858,7 +860,7 @@ function stepClimb(c: PlatformerCharacter, dt: number, input: MoveInput): void {
     return startFall(c);
   }
   // Stay glued to the wall.
-  const gap = hit.distance - (R + T.probes.hangGap);
+  const gap = wall ? wall.distance - (R + T.probes.hangGap) : 0;
   const vel = along.multiplyScalar(side * C.sideSpeed).addScaledVector(f, gap / dt * C.glue);
   c.hvel.set(vel.x, 0, vel.z);
   c.vy = upIn * C.upSpeed;

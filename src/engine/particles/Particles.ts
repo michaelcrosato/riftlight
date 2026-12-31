@@ -12,6 +12,7 @@ import {
   Vector3,
 } from 'three/webgpu';
 import { instancedBufferAttribute, uniform } from 'three/tsl';
+import { unknownName, warnOnce } from '../names';
 import { PALETTE } from '../palette';
 import { type BurstOptions, ParticlePool, type ParticlePreset } from './pool';
 import { PARTICLES } from './presets';
@@ -91,7 +92,7 @@ export class Particles {
   burst(preset: string | ParticlePreset, at: Vector3 | readonly [number, number, number], options: BurstOptions = {}): number {
     const def = typeof preset === 'string' ? this.presets.get(preset) : preset;
     if (!def) {
-      console.warn(`[particles] unknown preset "${String(preset)}"`);
+      warnOnce(`[particles] ${unknownName('preset', preset, [...this.presets.keys()])}`);
       return 0;
     }
     const key = typeof preset === 'string' ? `@${preset}` : this.inlineKey(preset);
@@ -175,7 +176,8 @@ export class Particles {
       console.warn('[particles] 32+ emitters (one draw call each): register presets and vary bursts with options instead of building new presets');
     }
     const pool = new ParticlePool(def);
-    const attr = (size: number) => new InstancedBufferAttribute(new Float32Array(pool.max * size), size).setUsage(DynamicDrawUsage);
+    const room = Math.max(2, pool.max); // `update` never draws fewer than 2
+    const attr = (size: number) => new InstancedBufferAttribute(new Float32Array(room * size), size).setUsage(DynamicDrawUsage);
     const offset = attr(3);
     const color = attr(3);
     const size = attr(1);

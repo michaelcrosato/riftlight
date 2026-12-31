@@ -18,7 +18,7 @@ export const FLOCKS: RoomDef = {
   try: ['Walk into the sheep pen', 'Wade into the pond: the school splits round you', 'Make them tighter or looser in Tweak ({key:tweak})', 'BIRDS HOME calls the flock to a point'],
   spawn: [0, 0, 6],
   facing: Math.PI,
-  background: 'sky',
+  mood: 'golden',
   guide: {
     what: 'A meadow with a flock of birds overhead, a pond with a school of fish, a pen of sheep, and settings for the three rules.',
     how: [

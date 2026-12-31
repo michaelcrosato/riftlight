@@ -74,7 +74,27 @@ it(
     expect(room().done()).toBe(true);
     expect(room().valid()).toBe(true);
     expect(room().walls()).toBeGreaterThan(5);
-    expect(reach.reachable).toBeGreaterThan(reach.floor * 0.3);
+    expect(reach.reachable).toBe(reach.floor);
+    // over many seeds every square of floor is reached; with JOIN ROOMS off, often not
+    let joins = 0;
+    let sealed = 0;
+    for (let seed = 1; seed <= 24; seed++) {
+      room().seed(seed);
+      const r = room().reach() as { reachable: number; floor: number };
+      expect(room().valid(), `seed ${seed}`).toBe(true);
+      expect(r.reachable, `seed ${seed}`).toBe(r.floor);
+      joins += room().joins() as number;
+    }
+    expect(w.pad('JOIN ROOMS')).toBe(true);
+    expect(room().connected()).toBe(false);
+    for (let seed = 1; seed <= 24; seed++) {
+      room().seed(seed);
+      const r = room().reach() as { reachable: number; floor: number };
+      if (r.reachable < r.floor) sealed++;
+    }
+    expect(joins).toBeGreaterThan(10);
+    expect(sealed).toBeGreaterThan(10);
+    expect(w.pad('JOIN ROOMS')).toBe(true);
     room().watch();
     engine.step(20);
     expect(room().undecided()).toBeGreaterThan(0);

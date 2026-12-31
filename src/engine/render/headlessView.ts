@@ -26,7 +26,7 @@ export interface HeadlessViewOptions {
   mode?: RenderMode;
   edges?: EdgeSettings;
   filters?: readonly string[];
-  look?: Look;
+  look?: Look | string;
   /** About how many CSS pixels per art pixel on a phone (`touchScale`), as a page's with touch controls. */
   touchDensity?: number;
 }

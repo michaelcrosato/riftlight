@@ -29,6 +29,7 @@ const PICK = {
   undo: ['Backspace', 'PadB', TOUCH_SLOTS[0]],
   place: ['Enter', 'NumpadEnter', 'PadX'],
 } as const;
+import { TILE_LIFT } from '../kit/RoomKit';
 import { type Asset, assetsOf, clean, count, LIBRARY_SOURCE, libraryShelves, modelLine, packShelves, requestLight, type Shelf, sourceOf, spriteHeight, standModel, type StoodModel, textureLine, tilePatch, wrap } from './shelves';
 
 type Kind = 'model' | 'surface' | 'sprite';
@@ -60,11 +61,11 @@ const MAX_PLACED = 80;
 /** A surface goes down as a square this many metres a side: 2 × 2 tiles of 16 texels at the game's density. */
 const PATCH = 4;
 /**
- * Floor patches lie 2 mm up, a millimetre higher for each patch they cover, so the newest lies on
+ * Floor patches lie just over the floor's tiles, a millimetre higher for each patch they cover, so the newest lies on
  * top; models stand 1 cm above the highest patch under them, so a flat one (a ground tile) never
  * fights the floor or a patch for depth.
  */
-const PATCH_LIFT = 0.002;
+const PATCH_LIFT = TILE_LIFT + 0.004;
 const LIFT = 0.01;
 const TURN = Math.PI / 4;
 const FULL_TURN = Math.PI * 2;

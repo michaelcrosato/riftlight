@@ -3,9 +3,10 @@
 // be skipped or taken over; the sound garden's mix is louder near, panned and muffled behind a wall,
 // and leaving it stops every loop. One engine for the file (the World shell is one per process).
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import type { Engine } from '../../engine';
+import { Vector3 } from 'three/webgpu';
+import type { Engine, HeadlessView } from '../../engine';
 import type { worldApi } from '../index';
-import { type AtriumBase, atriumBase, expectNoLeak, headlessWorld, roomApi, teleport, WORLD_T } from '../testWorld';
+import { type AtriumBase, atriumBase, expectNoLeak, headlessWorld, hudTexts, roomApi, teleport, WORLD_T } from '../testWorld';
 
 let engine: Engine;
 let w: typeof worldApi;
@@ -80,6 +81,16 @@ it(
     expect(Math.hypot(cam[0]! - shot.position[0]!, cam[1]! - shot.position[1]!, cam[2]! - shot.position[2]!)).toBeLessThan(0.01);
     expect(room().bars()).toBeGreaterThan(0.99);
     expect(room().line()).toBeTruthy();
+    // the subtitle is on screen whole, with nothing of the shell's over the film but how to skip
+    const texts = hudTexts(engine);
+    expect(texts.map((t) => t.text).join(' ')).toContain(room().line());
+    expect(texts.map((t) => t.text).filter((t) => !`GUIDE: ${room().line()}`.includes(t))).toEqual(['Spc', 'SKIP']);
+    // on an upright phone the first shot still shows both speakers where it ends, closest to them
+    (engine.renderer as HeadlessView).setViewport({ width: 390, height: 844, dpr: 2 });
+    for (let i = 0; i < 300 && room().time() < 3.8; i++) engine.step(1);
+    const film = engine.camera.camera;
+    for (const x of [-2, 2]) expect(Math.abs(new Vector3(x, 1.2, -2).project(film).x), `the speaker at x ${x}`).toBeLessThan(0.95);
+    (engine.renderer as HeadlessView).setViewport({ width: 1280, height: 720, dpr: 1 });
     let n = 0;
     while (room().playing() && room().time() < 7.5 && n++ < 200) engine.step(10);
     expect(room().cuts()).toBeGreaterThanOrEqual(2);

@@ -2,14 +2,17 @@
 // its knobs are unique and it runs without errors; back in the Atrium after all of them, nothing
 // leaked (the same physics and scene counts) and the hero stands at the door they came out of.
 // The pictures of each room stay in the e2e suite `world`. One engine for the file (the shell is one per process).
+import { OrthographicCamera, Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Engine } from '../engine';
-import { headlessWorld, roomApi, WORLD_T } from './testWorld';
+import { headlessWorld, roomApi, roomGame, WORLD_T } from './testWorld';
 import type { worldApi } from './index';
 
 let engine: Engine;
 let w: typeof worldApi;
 let base: { physics: unknown; children: number };
+/** What a pad's view passes: who walks about, and what the kit builds without drawing it. */
+const NOT_IN_THE_WAY = ['character', 'noCamera'];
 
 beforeAll(async () => {
   ({ engine, w } = await headlessWorld('atrium'));
@@ -35,6 +38,37 @@ it(
     }
     expect(bad).toEqual([]);
     expect(rooms.length).toBeGreaterThanOrEqual(40);
+  },
+  WORLD_T,
+);
+
+it(
+  'every pad is in the open: none fires as the hero arrives, and the room\'s camera sees most of each',
+  async () => {
+    const bad: string[] = [];
+    let seen = 0;
+    const back = new Vector3();
+    const from = new Vector3();
+    for (const r of w.rooms()) {
+      await w.goto(r.id, { instant: true });
+      engine.step(40);
+      const toast = w.state().toast;
+      if (toast) bad.push(`${r.id}: on arrival "${toast.slice(0, 60)}"`);
+      const cam = engine.camera.camera;
+      if (!(cam instanceof OrthographicCamera)) continue; // moves with the hero: no one view of the floor
+      cam.getWorldDirection(back).negate();
+      for (const pad of roomGame(engine).kit.pads) {
+        let open = 0;
+        for (let i = 0; i < 25; i++) {
+          from.set(pad.at.x + (((i % 5) + 0.5) / 5 - 0.5) * pad.size[0], pad.at.y + 0.1, pad.at.z + ((Math.floor(i / 5) + 0.5) / 5 - 0.5) * pad.size[1]);
+          if (engine.physics.raycast(from, back, 60, NOT_IN_THE_WAY) === null) open++;
+        }
+        if (open < 20) bad.push(`${r.id}: ${pad.def.label} is ${open * 4}% in view`);
+        else seen++;
+      }
+    }
+    expect(bad).toEqual([]);
+    expect(seen).toBeGreaterThan(200);
   },
   WORLD_T,
 );

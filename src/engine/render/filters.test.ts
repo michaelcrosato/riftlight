@@ -23,13 +23,13 @@ describe('filter registry', () => {
     }
   });
 
-  it('ships 8-bit, 16-bit and PS1 era filters; PS1 toggles vertex snapping', () => {
+  it('ships 8-bit, 16-bit and PS1 era filters; PS1 snaps vertices as strongly as it runs', () => {
     for (const id of ['8bit', '16bit', 'ps1']) expect(getFilter(id)).toBeDefined();
     const ps1 = getFilter('ps1')!;
-    ps1.setActive?.(true);
-    expect(vertexSnap.enabled.value).toBe(1);
-    ps1.setActive?.(false);
-    expect(vertexSnap.enabled.value).toBe(0);
+    for (const amount of [1, 0.4, 0]) {
+      ps1.setStrength?.(amount);
+      expect(vertexSnap.enabled.value).toBe(amount);
+    }
   });
 
   it('classifies every filter as art-resolution or display-resolution', () => {

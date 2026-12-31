@@ -175,12 +175,14 @@ export interface RoomLogic {
   update?(dt: number): void;
   /** HUD drawn over the room (after the shell's own). */
   draw?(): void;
-  /** Extra live settings for the guide and the T panel. */
+  /** Extra live settings for the guide and the T panel (a getter where they change with the room: the Filter Bench's stack). */
   readonly knobs?: readonly Knob[];
   /** One line for the debug panel / `__WORLD__.state()`. */
   status?(): string;
   /** Called before the room unloads (the engine frees scene objects and physics itself). */
   dispose?(): void;
+  /** True while a scene owns the screen: the shell draws no labels, title, card, toast or prompts over it, and a phone shows no controls. */
+  cinematic?(): boolean;
   /** The point the camera follows instead of the hero (a vehicle, a ship). */
   cameraTarget?(): import('three/webgpu').Vector3 | null;
   /** Agent / test hooks (`__WORLD__.room`). */
@@ -212,6 +214,8 @@ export interface RoomDef {
   readonly camera?: CameraConfig;
   /** Look on entry (a LOOK_PRESETS name or a Look); the player's own look comes back on leaving. */
   readonly look?: string | Look;
+  /** The room's light, sky and grade by name (`MOODS`); without one, the engine's noon over `background`. */
+  readonly mood?: string;
   /** Hero spawn (room coordinates, feet) and facing (radians, 0 = +Z, toward the camera). */
   readonly spawn?: Vec3;
   readonly facing?: number;

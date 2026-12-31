@@ -49,8 +49,9 @@ export class CameraShake {
     this.applied.fromArray(s.applied);
   }
 
+  /** Add trauma (0..1). Nothing below zero, and no NaN: it would switch the shake off for good. */
   add(amount: number): void {
-    this.trauma = Math.min(1, this.trauma + Math.max(0, amount));
+    if (amount > 0) this.trauma = Math.min(1, this.trauma + amount);
   }
 
   /** Advance and compute `offset`. */

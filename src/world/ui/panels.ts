@@ -101,10 +101,10 @@ export function fieldGuide(fill: (text: string) => string = (s) => keyText(null,
   return new Reader('glossary', 'Field guide', blocks, { width: 250, height: 236 });
 }
 
-/** The tweak panel: the room's knobs, then the engine's. `footer`: how to change and close it on the device in use. */
-export function tweakMenu(title: string, room: readonly Knob[], engine: readonly Knob[], onBack: () => void, footer: () => string = () => 'arrows change · esc closes', resetSettings?: () => void): Menu {
+/** The tweak panel: the room's knobs (asked for as it shows: a room's may change), then the engine's. `footer`: how to change and close it on the device in use. */
+export function tweakMenu(title: string, room: () => readonly Knob[], engine: readonly Knob[], onBack: () => void, footer: () => string = () => 'arrows change · esc closes', resetSettings?: () => void): Menu {
   const widgets = (): Widget[] => [
-    ...(room.length ? [{ kind: 'label' as const, id: 'l-room', label: 'This room' }, ...room.map(knobWidget)] : []),
+    ...(room().length ? [{ kind: 'label' as const, id: 'l-room', label: 'This room' }, ...room().map(knobWidget)] : []),
     { kind: 'label', id: 'l-engine', label: 'Engine' },
     ...engine.map(knobWidget),
     // the player's settings back to the game's (a settings panel's Reset)

@@ -33,6 +33,7 @@ import {
   lookPresetLabel,
   lookPresetOf,
   paramsOf,
+  pixelsEqual,
   type FilterDef,
   type FilterGroup,
   type FilterParam,
@@ -354,10 +355,7 @@ function pixelPage(h: LookHost, st: StudioState): Menu {
       const p = pixelOf(look, target);
       if (p && (pixelOn(look, target) || mixed)) {
         const presetNames = Object.keys(PIXEL_PRESETS);
-        const current = presetNames.find((n) => {
-          const q = PIXEL_PRESETS[n]!;
-          return q.size === p.size && q.outline === p.outline && q.crease === p.crease;
-        });
+        const current = presetNames.find((n) => pixelsEqual(PIXEL_PRESETS[n]!, p));
         w.push(
           presetChoice(
             'preset',

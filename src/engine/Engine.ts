@@ -1,5 +1,5 @@
 import { AmbientLight, Color, DirectionalLight, type Node, OrthographicCamera, type PerspectiveCamera, Scene, Vector3 } from 'three/webgpu';
-import { abs, dot, max, min, normalWorld, sqrt, uniform } from 'three/tsl';
+import { uniform } from 'three/tsl';
 import { type AssetReader, assetProgress, assetReader, loadModel, preloadModels, setAssetReader } from './assets';
 import { AudioManager } from './audio/AudioManager';
 import {
@@ -23,6 +23,7 @@ import { Microphone } from './hub/microphone';
 import { HubSettings, type HubSettingsSource, hubPadInput, hubSettingsSource } from './hub/settings';
 import { Input, type InputFrame, type InputStart, SHOUT, type SnapshotMemory } from './input';
 import { clearScene } from './lifecycle';
+import { type Impact, impact, type ImpactName, type ImpactOptions } from './impact';
 import { LoadingScreen } from './LoadingScreen';
 import { Particles } from './particles/Particles';
 import { type TouchButton, TouchControls, type TouchCorner } from './TouchControls';
@@ -30,12 +31,14 @@ import { Settings, urlSettings } from './settings';
 import { type ControlTable, Controls, setActiveControls } from './controls';
 import { hidesPointer, PointerCursor } from './cursor';
 import { SettingsPanel } from './SettingsPanel';
+import { unknownName } from './names';
 import { PALETTE } from './palette';
 import { Physics } from './physics/Physics';
 import { FrameLimiter, QUALITY, QUALITY_LEVELS, type QualityLevel, type QualityOption, defaultQuality, qualityForFps } from './quality';
-import { FILTER_IDS, getFilter } from './render/filters';
-import { type Look, LOOK_PRESETS, lookPresetName, lookPresetOf } from './render/look';
+import { FILTER_IDS } from './render/filters';
+import { type Look, LOOK_PRESETS, lookOf, lookPresetName, lookPresetOf } from './render/look';
 import { LightPool } from './render/lights';
+import { type Mood, MOOD_NAMES, MoodSetter } from './render/mood';
 import { type EdgeSettings, PixelRenderer, type RenderMode } from './render/PixelRenderer';
 import { HeadlessView } from './render/headlessView';
 import type { View } from './render/view';
@@ -47,6 +50,7 @@ import { CameraShake } from './shake';
 import { decodeState, encodeState, type Snapshot, snapshotProblem } from './snapshot';
 import { Tweens } from './tween';
 import type { ScreenFx } from './render/screenFx';
+import { sunShadow } from './render/sunShadow';
 
 /** A replayed frame polls no gamepads: their buttons and stick were recorded as keys and axes. */
 const NO_PADS: readonly null[] = [];
@@ -263,9 +267,10 @@ export interface EngineOptions {
   filters?: readonly string[];
   /**
    * A full look: pixel art or clean rendering and filters per layer (characters & objects,
-   * environment) plus whole-scene filters (render/look.ts). Wins over `filters` and `edges`.
+   * environment) plus whole-scene filters (render/look.ts), or the name of one of `LOOK_PRESETS`.
+   * Wins over `filters` and `edges`.
    */
-  look?: Look;
+  look?: Look | string;
   /**
    * Seed for `ctx.random`: each level gets its own stream from this and the game's name, so
    * the same seed replays the same game. Default 1. `?seed=` in the URL.
@@ -378,6 +383,14 @@ export const DEFAULT_TOUCH_DENSITY = 0;
 /** Headless without `assets`: a load says what to pass. */
 const NO_READER: AssetReader = (path) => Promise.reject(new Error(`Engine.headless: no asset reader for ${path}; pass \`assets: nodeAssets()\` (src/engine/node.ts)`));
 
+/** Is a flag's value a name there is? A wrong one is ignored, and the console says what it may have meant. */
+function knows(flag: string, what: string, value: string | null, names: readonly string[]): boolean {
+  if (!value) return false;
+  if (names.includes(value)) return true;
+  console.warn(`Ignoring ?${flag}=: ${unknownName(what, value, names)}`);
+  return false;
+}
+
 /**
  * Read engine options from the URL:
  *   ?mode=raw  ?res=320  ?debug=1|0
@@ -402,7 +415,7 @@ export function optionsFromUrl(search = location.search): Partial<EngineOptions>
   const fps = p.get('fps');
   if (fps !== null && Number(fps) >= 0) opts.maxFps = Number(fps);
   const quality = p.get('quality');
-  if (quality === 'auto' || (QUALITY_LEVELS as readonly string[]).includes(quality ?? '')) opts.quality = quality as QualityOption;
+  if (knows('quality', 'quality', quality, ['auto', ...QUALITY_LEVELS])) opts.quality = quality as QualityOption;
   let camera: CameraConfig = {};
   const cam = p.get('cam');
   if (cam) {
@@ -413,23 +426,20 @@ export function optionsFromUrl(search = location.search): Partial<EngineOptions>
     } catch {
       console.warn('Ignoring invalid ?cam= JSON');
     }
-    if (camera.preset && !(CAMERA_PRESETS as readonly string[]).includes(camera.preset)) {
-      console.warn(`Ignoring unknown camera preset "${camera.preset}"`);
-      delete camera.preset;
-    }
+    if (camera.preset && !knows('cam', 'camera preset', camera.preset, CAMERA_PRESETS)) delete camera.preset;
   }
   const preset = p.get('camera');
-  if (preset && (CAMERA_PRESETS as readonly string[]).includes(preset)) camera.preset = preset as CameraPreset;
+  if (knows('camera', 'camera preset', preset, CAMERA_PRESETS)) camera.preset = preset as CameraPreset;
   const zoom = Number(p.get('zoom'));
   if (zoom > 0) camera.zoom = zoom;
   if (Object.keys(camera).length) opts.camera = camera;
   const look = p.get('look');
   const named = look ? lookPresetName(look) : null;
   if (named) opts.look = LOOK_PRESETS[named];
-  else if (look) console.warn(`Ignoring unknown look "${look}" (${Object.keys(LOOK_PRESETS).join(', ')})`);
+  else knows('look', 'look', look, Object.keys(LOOK_PRESETS));
   const filters = p.get('filters');
   if (filters) {
-    opts.filters = filters.split(',').filter((id) => getFilter(id));
+    opts.filters = filters.split(',').filter((id) => knows('filters', 'filter', id, FILTER_IDS));
     delete opts.look; // ?filters= wins, as it always did
   }
   return opts;
@@ -574,6 +584,7 @@ export class Engine {
   private autoLevel: QualityLevel;
   private autoMeasured = false;
   private readonly sunDirection = new Vector3().copy(DEFAULT_SUN);
+  private readonly moods = new MoodSetter(this);
   // Light-space axes perpendicular to the sun, for snapping the shadow frustum to texels.
   private readonly sunRight = new Vector3().crossVectors(new Vector3(0, 1, 0), this.sunDirection).normalize();
   private readonly sunUp = new Vector3().crossVectors(this.sunDirection, this.sunRight).normalize();
@@ -585,7 +596,7 @@ export class Engine {
   private readonly eye = new Vector3();
   // Reused every frame (no per-frame allocations in advance()).
   private readonly cameraWorld = {
-    raycast: (from: Vector3, dir: Vector3, max: number) => this.physics.raycast(from, dir, max, CAMERA_IGNORE),
+    castBall: (from: Vector3, dir: Vector3, max: number, radius: number) => this.physics.castBall(from, dir, max, radius, CAMERA_IGNORE),
   };
   private readonly cameraUpdate: CameraUpdate;
 
@@ -623,6 +634,7 @@ export class Engine {
     this.syncHubAudio();
     this.hubSettings.onChange(this.syncHubAudio);
     this.settings = new Settings(this, settingsKey);
+    this.settings.onChange(() => this.moods.refresh()); // a look chosen or given back under a mood
     // rumbles follow the player's vibration (a host's, such as the AI Hub's, scales on top of it)
     this.input.vibration = this.settings.values.vibration ?? 1;
     this.settings.onChange((v) => (this.input.vibration = v.vibration ?? 1));
@@ -723,14 +735,8 @@ export class Engine {
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.setScalar(QUALITY[this._quality].shadowMapSize);
     this.sun.shadow.normalBias = 0;
-    // Slope-scaled depth bias, in shadow texels: three renders the *back* faces into the
-    // shadow map, so the surfaces that compare against themselves face away from the sun
-    // (still lit by the toon ramp's dark band). Biasing them toward the light by a texel or
-    // so, more at grazing angles, keeps them free of acne stipple at every map size while
-    // contact shadows on surfaces facing the sun stay tight.
-    const nl = max(abs(dot(normalWorld, uniform(this.sunDirection))), 0.05);
-    const slope = min(sqrt(nl.mul(nl).oneMinus()).div(nl), 4);
-    (this.sun.shadow as unknown as { biasNode: Node }).biasNode = this.shadowTexelDepth.mul(slope.add(0.75)).negate() as unknown as Node;
+    // read free of acne and of the lit line at a wall's foot, at every map size (render/sunShadow.ts)
+    Object.assign(this.sun.shadow, sunShadow({ direction: this.sunDirection, right: this.sunRight, up: this.sunUp, mapSize: this.sun.shadow.mapSize, texelDepth: this.shadowTexelDepth as unknown as Node }));
     this.ambient = new AmbientLight(new Color(PALETTE.mist), 1.1);
     this.scene.add(this.sun, this.sun.target, this.ambient, this.particles.group);
     // Engine-owned: survive level unloads (engine.loadGame).
@@ -803,6 +809,14 @@ export class Engine {
     this.clock.freeze(seconds);
   }
 
+  /**
+   * A hit, in one call: freeze, shake, flash, particles, sound and rumble together, at a world point.
+   * A name (`IMPACTS`: `light`, `heavy`, `critical`, `blocked`, `slam`, `explosion`) or your own.
+   */
+  impact(what: Impact | ImpactName, at: Vector3 | readonly [number, number, number], options?: ImpactOptions): void {
+    impact(this, what, at, options);
+  }
+
   /** Transitions, flashes and shockwaves (render/screenFx.ts): `await engine.screen.cover('iris')`. */
   get screen(): ScreenFx {
     return this.renderer.screen;
@@ -866,6 +880,7 @@ export class Engine {
   }
 
   setQuality(level: QualityLevel): void {
+    if (!QUALITY[level]) throw new Error(unknownName('quality', level, QUALITY_LEVELS));
     this._quality = level;
     this.sun.shadow.mapSize.setScalar(QUALITY[level].shadowMapSize); // the shadow map resizes itself
     this.shadowRadius = 0; // re-fit (texel snapping depends on the map size)
@@ -1160,20 +1175,50 @@ export class Engine {
     return this.renderer.look;
   }
 
-  /** Every named look (LOOK_PRESETS): `engine.setLook(engine.lookPresets.pixel_heroes)`. */
+  /** Every named look (LOOK_PRESETS): what `engine.setLook('pixel_heroes')` picks from. */
   get lookPresets(): Readonly<Record<string, Look>> {
     return LOOK_PRESETS;
   }
 
-  /** Apply a look (render/look.ts); `LOOK_PRESETS` has named ones. */
-  setLook(look: Look): void {
-    this.renderer.setLook(look);
+  /** Apply a look (render/look.ts): your own, or one of `lookPresets` by name (`'noir'`; an unknown name throws). */
+  setLook(look: Look | string): void {
+    this.renderer.setLook(lookOf(look));
+  }
+
+  /**
+   * Set the light, sky, mist and grade of the level together: a name (`MOODS`: `'dusk'`, `'storm'`,
+   * `'dungeon'`…; an unknown one throws), a mood of your own, or null for the light it had before.
+   * At once, or eased there over `seconds` of game time. In `setup` it costs nothing extra; the first
+   * one set later compiles the materials again (it brings the fog). It goes with the level.
+   */
+  setMood(mood: Mood | string | null, o: { seconds?: number } = {}): void {
+    this.moods.set(mood, o.seconds ?? 0);
+  }
+
+  /** Every named mood (`MOODS`): what `setMood` picks from. */
+  get availableMoods(): readonly string[] {
+    return MOOD_NAMES;
+  }
+
+  /** The mood set: its name, `'custom'` for one of your own, null without one. */
+  get mood(): string | null {
+    return this.moods.name;
+  }
+
+  /** The look without a mood's grade over it: what the game or the player chose. */
+  get lookUnder(): Look {
+    return this.moods.under ?? this.look;
+  }
+
+  /** @internal The player chose a look: a mood leaves the picture's colours to it. */
+  get lookChosen(): boolean {
+    return !!this.settings.values.look;
   }
 
   /** Cycle through LOOK_PRESETS ([ and ] keys). */
   cycleLook(step: 1 | -1): string {
     const names = Object.keys(LOOK_PRESETS);
-    const name = lookPresetOf(this.renderer.look);
+    const name = lookPresetOf(this.lookUnder);
     const current = name ? names.indexOf(name) : -1;
     const next = names[(current + step + names.length) % names.length]!;
     this.renderer.setLook(LOOK_PRESETS[next]!);
@@ -1220,7 +1265,8 @@ export class Engine {
           : null,
       filters: [...r.filters],
       /** The look preset in use, or `custom`; `split` when layers render as two passes. */
-      look: lookPresetOf(r.look) ?? 'custom',
+      look: lookPresetOf(this.lookUnder) ?? 'custom',
+      mood: this.mood,
       split: r.split,
       status: this.game.status?.(this.context) ?? '',
     };
@@ -1786,6 +1832,7 @@ export class Engine {
     this.audio.stopLoops();
     this.dualsense.release(); // the next level (a title) starts with the hub's light bar, triggers let go
     this.tweens.clear();
+    this.moods.clear();
     this.shake.reset();
     this.clock.reset();
     this.particles.clear();
