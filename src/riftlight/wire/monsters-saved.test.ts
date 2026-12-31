@@ -42,7 +42,7 @@ function fakeContext(): GameContext {
     lights: new LightPool({ size: 8, parent: scene }),
     particles: { presets, register: (n: string, p: unknown) => presets.set(n, p), burst: () => {} },
     audio: { register: () => {}, play: () => {} },
-    engine: { sun: new DirectionalLight(), ambient: new AmbientLight(), camera: { focus: new Vector3() }, filters: [], availableFilters: [], setFilters: () => {} },
+    engine: { sun: new DirectionalLight(), ambient: new AmbientLight(), camera: { focus: new Vector3() }, filters: [], availableFilters: [], setFilters: () => {}, renderer: { cull: () => () => {} } },
     physics: { alpha: 1 },
     // faked on purpose: a run and its replays live side by side, each with its own scene and pool;
     // one engine has one of each

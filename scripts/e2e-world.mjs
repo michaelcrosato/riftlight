@@ -4,8 +4,10 @@
 //
 //   pictures     the Atrium and every room render (a frame with content), mirrored sprites draw,
 //                the gallery's and the workshop's exhibits are drawn (hiding them changes the
-//                frame), a flat tile hides the plinth, a mosaic covers the frame and reveals it
-//   GPU          the swarm's compute shader and the views' render targets, read back
+//                frame), a flat tile hides the plinth, a mosaic covers the frame and reveals it,
+//                a flock that moved since its shaders compiled is drawn where it is at once
+//   GPU          the swarm's compute shader and the views' render targets, read back; what a room
+//                and its rebuild pads made (crates, instanced plants, a swarm's storage) is given back
 //   page         a pointer event on the canvas lands where aimed, the sandbox saves (its own key) to the
 //                browser's storage, no engine hotkeys without ?debug=1, live play at the
 //                browser's pace (requestAnimationFrame) records and replays, also in a fresh page
@@ -69,10 +71,10 @@ function defineProbe() {
 }
 
 /**
- * @param {object} h helpers from e2e.mjs: { exe, scenario, openPage, ready, check, capture, checkClean, colorCount }
+ * @param {object} h helpers from e2e.mjs: { exe, scenario, openPage, ready, check, capture, checkClean, colorCount, meanDiff }
  */
 export async function runWorld(h) {
-  const { exe, scenario: s, openPage, ready, check, capture, checkClean, colorCount } = h;
+  const { exe, scenario: s, openPage, ready, check, capture, checkClean, colorCount, meanDiff } = h;
   const tag = s.name;
   console.log(`\n▶ world (${s.backend})`);
   let ctx;
@@ -132,6 +134,53 @@ export async function runWorld(h) {
     });
     check(sprites.facing > 30 && sprites.mirrored > sprites.facing * 0.6, `mirrored sprites draw (${sprites.mirrored} px against ${sprites.facing} facing right)`);
     await capture(page, `world-${tag}-crowd.png`);
+
+    // ------------------------------------------------------------- instances: where they are, from the first picture
+    await W(async () => {
+      await window.__WORLD__.goto('flocks', { instant: true });
+      window.__PIXEL_ENGINE__.step(100);
+    });
+    const flock0 = await capture(page, `world-${tag}-flocks-first.png`);
+    await W(() => window.__PIXEL_ENGINE__.step(1));
+    const flock1 = await capture(page, `world-${tag}-flocks-next.png`);
+    check(meanDiff(flock0, flock1) < 1.5, `180 instanced animals are drawn where they are in the first picture (the next step changes it by ${meanDiff(flock0, flock1).toFixed(2)})`);
+
+    // ------------------------------------------------------------- what a room drew goes with it
+    const kept = await W(async () => {
+      const w = window.__WORLD__;
+      const e = window.__PIXEL_ENGINE__;
+      /** What the GPU holds once a few frames are drawn (not the kept shaders, which fill up to their limit). */
+      const held = async () => {
+        for (let i = 0; i < 2; i++) {
+          e.step(2);
+          await e.renderer.capture();
+        }
+        const { renderObjects, uniformBuffers, buffers, geometries, textures, renderTargets } = e.state().memory;
+        return { renderObjects, uniformBuffers, buffers, geometries, textures, renderTargets };
+      };
+      const grown = (a, b) => Object.keys(a).filter((k) => a[k] !== b[k]).map((k) => `${k} ${a[k]} → ${b[k]}`).join(', ');
+      const out = [];
+      for (const [room, pad] of [['bodies', 'REBUILD'], ['plants', 'GROW'], ['swarm', null]]) {
+        const back = [];
+        for (let visit = 0; visit < 3; visit++) {
+          await w.goto(room, { instant: true });
+          const press = async () => {
+            if (pad) w.pad(pad);
+            e.step(200); // a plant grows its last leaf in 3 s
+            return held();
+          };
+          const once = await press();
+          await press();
+          const thrice = await press();
+          if (grown(once, thrice)) out.push(`${room}: ${pad} again and again: ${grown(once, thrice)}`);
+          await w.goto('atrium', { instant: true });
+          back.push(await held());
+        }
+        if (grown(back[1], back[2])) out.push(`${room}: back in the Atrium: ${grown(back[1], back[2])}`);
+      }
+      return out;
+    });
+    check(kept.length === 0, `a room gives back what it drew, and its pads what they replace${kept.length ? ':\n    ' + kept.join('\n    ') : ' (crates, instanced plants, the GPU swarm)'}`);
 
     // ------------------------------------------------------------- sandbox: the canvas's pointer, the browser's storage
     const sandbox = await W(async () => {

@@ -70,7 +70,7 @@ function context() {
     lights,
     particles: { presets: new Map(), register() {}, burst() {} },
     audio: { register() {}, play() {}, playMusic() {} },
-    engine: { sun: new DirectionalLight(), ambient: new AmbientLight(), filters: [], availableFilters: [], setFilters() {}, camera: { focus: new Vector3() }, renderer: { resolution: { width: 320, height: 180 } } },
+    engine: { sun: new DirectionalLight(), ambient: new AmbientLight(), filters: [], availableFilters: [], setFilters() {}, camera: { focus: new Vector3() }, renderer: { resolution: { width: 320, height: 180 }, cull: () => () => {} } },
     physics: { alpha: 0 },
     camera: { camera },
     hud: { measure: (t: string) => ({ width: t.length * 4, height: 7 }), rect() {}, text() {} },

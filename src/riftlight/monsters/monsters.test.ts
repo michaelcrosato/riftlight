@@ -1,5 +1,6 @@
-import { type Mesh, Vector3 } from 'three/webgpu';
+import { AnimationMixer, type Mesh, type SkinnedMesh, Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
+import { disposeObject } from '../../engine';
 import { analyzeClip, validateClip } from '../../engine/animation';
 import { StatSheet } from '../core/mods';
 import { Rng } from '../core/rng';
@@ -15,6 +16,7 @@ import {
   contrast,
   createTelegraph,
   crossover,
+  designedBoss,
   ELITE_MODS,
   generateBoss,
   generateGenome,
@@ -24,6 +26,7 @@ import {
   MONSTER_SKILLS,
   MonsterBrain,
   MonsterRuntime,
+  MonsterSkins,
   mutate,
   Pack,
   PARTS,
@@ -34,6 +37,7 @@ import {
   type MonsterEvent,
 } from '.';
 import { attackSkill } from './bosses';
+import { auraMaterial } from './geometry';
 import { skinGlowMaterial, skinMaterial, skinOf, skinRegion } from './skin';
 
 describe('registries', () => {
@@ -182,11 +186,110 @@ describe('skin and merged meshes', () => {
     }
   });
 
-  it('pack mates share their merged meshes', () => {
+  describe('a whole body', () => {
+    const genomes = [
+      ...PLANS.all().map((plan) => generateGenome(new Rng(`whole:${plan.id}`), { plan: plan.id, rank: 'rare' })),
+      designedBoss(5).genome,
+      designedBoss(9).genome, // a centipede: 65 joints with something on them
+    ];
+    /** A clip's `at` (0..1) on a body, its scale and place aside. */
+    const pose = (m: ReturnType<typeof buildMonster>, clip: string, at: number) => {
+      const mixer = new AnimationMixer(m.object);
+      mixer.clipAction(m.clip(clip)!).play();
+      mixer.setTime((m.clip(clip)!.duration - 1e-4) * at);
+      m.object.updateMatrixWorld(true);
+    };
+    const at = new Vector3();
+
+    it('stands in every pose where its joints’ own meshes do, in the same colours', () => {
+      for (const g of genomes) {
+        const own = buildMonster(g);
+        const whole = buildMonster(g, { whole: true });
+        for (const [clip, t] of [['Walk', 0.3], ['Death', 1], [own.clipNames.find((n) => own.clipInfo(n)!.kind === 'attack')!, 0.5]] as const) {
+          pose(own, clip, t);
+          pose(whole, clip, t);
+          for (const body of meshes(whole) as SkinnedMesh[]) {
+            const { geometry, material, skeleton } = body;
+            const next = new Map<Mesh, number>();
+            const mates = new Map(meshes(own).filter((m) => m.material === material).map((m) => [m.parent!.name, m]));
+            const bone = geometry.getAttribute('skinIndex');
+            let far = 0;
+            let other = 0;
+            for (let i = 0; i < bone.count; i++) {
+              const mate = mates.get(skeleton.bones[bone.getX(i)]!.name)!;
+              const k = next.get(mate) ?? 0;
+              next.set(mate, k + 1);
+              const there = new Vector3().fromBufferAttribute(mate.geometry.getAttribute('position'), k).applyMatrix4(mate.matrixWorld);
+              far = Math.max(far, body.getVertexPosition(i, at).applyMatrix4(body.matrixWorld).distanceTo(there));
+              for (const name of Object.keys(mate.geometry.attributes)) {
+                const [a, b] = [geometry.getAttribute(name), mate.geometry.getAttribute(name)];
+                for (let c = 0; c < b.itemSize; c++) if (a.getComponent(i, c) !== b.getComponent(k, c)) other++;
+              }
+            }
+            expect(far, `${g.plan} ${clip} ${body.name}`).toBeLessThan(1e-4);
+            expect(other, `${g.plan} ${body.name}: attributes`).toBe(0);
+            expect([...mates.values()].every((m) => next.get(m) === m.geometry.getAttribute('position').count), `${g.plan} ${body.name}: every vertex`).toBe(true);
+          }
+        }
+      }
+    });
+
+    it('is a draw or two whatever its joints, in one of two shader sizes and no more vertex buffers than WebGPU reads', () => {
+      for (const g of genomes) {
+        const list = meshes(buildMonster(g, { whole: true })) as SkinnedMesh[];
+        expect(list.length, g.plan).toBeLessThanOrEqual(2);
+        for (const m of list) {
+          expect([32, 72], g.plan).toContain(m.skeleton.bones.length);
+          expect(new Set(Object.values(m.geometry.attributes).map((a) => ('data' in a ? a.data : a))).size, g.plan).toBeLessThanOrEqual(8);
+        }
+      }
+    });
+
+    it('never leaves the ball it is culled by', () => {
+      for (const g of genomes) {
+        const m = buildMonster(g, { whole: true });
+        for (const clip of m.clipNames)
+          for (const t of [0.25, 0.5, 0.75, 1]) {
+            pose(m, clip, t);
+            for (const body of meshes(m) as SkinnedMesh[]) {
+              let out = 0;
+              for (let i = 0; i < body.geometry.getAttribute('position').count; i += 3) out = Math.max(out, body.getVertexPosition(i, at).distanceTo(body.boundingSphere!.center));
+              expect(out, `${g.plan} ${clip} at ${t}`).toBeLessThan(body.boundingSphere!.radius);
+            }
+          }
+      }
+    });
+  });
+
+  it('pack mates built from one set share its merged meshes, freed with the set and not with a body', () => {
     const pack = generatePack(new Rng('skin-pack'), { depth: 3, size: 3 });
-    const a = meshes(buildMonster(pack.genomes[1]!));
-    const b = meshes(buildMonster(pack.genomes[2]!));
-    expect(a.map((m) => m.geometry)).toEqual(b.map((m) => m.geometry));
+    const skins = new MonsterSkins();
+    const mate = buildMonster(pack.genomes[1]!, { skins });
+    const a = meshes(mate).map((m) => m.geometry);
+    const b = meshes(buildMonster(pack.genomes[2]!, { skins })).map((m) => m.geometry);
+    expect(a.every((g, i) => g === b[i])).toBe(true);
+    let freed = 0;
+    for (const g of a) g.addEventListener('dispose', () => freed++);
+    disposeObject(mate.object);
+    expect(freed, 'freed with one body').toBe(0);
+    skins.dispose();
+    expect(freed, 'freed with the set').toBe(a.length);
+  });
+
+  it('a body built without a set has meshes of its own, freed with it', () => {
+    const g = generateGenome(new Rng('skin-own'));
+    const m = buildMonster(g);
+    const own = meshes(m).map((x) => x.geometry);
+    expect(meshes(buildMonster(g))[0]!.geometry).not.toBe(own[0]);
+    let freed = 0;
+    for (const x of own) x.addEventListener('dispose', () => freed++);
+    disposeObject(m.object);
+    expect(freed).toBe(own.length);
+  });
+
+  it('auras of every colour are one shader', () => {
+    expect(auraMaterial(0x41a6f6)).not.toBe(auraMaterial(0xb13e53));
+    expect(auraMaterial(0x41a6f6).customProgramCacheKey()).toBe(auraMaterial(0xb13e53).customProgramCacheKey());
   });
 
   it('picks a skin from the genes, with a default for genomes saved before them', () => {

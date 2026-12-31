@@ -76,6 +76,13 @@ tween's promise in the page (`scripts/e2e-world.mjs`); an edited recording shows
 physics world (Rapier keeps internal state a cleared world would carry), so a level plays the
 same whatever ran before.
 
+Work longer than a frame in the middle of a game, such as building a level behind the game's own
+loading screen, goes in `await ctx.engine.hold(work, draw)`. The page draws the frame that asked, then
+one about every 100 ms where `work` awaits its `breathe()` (`draw(dt)` runs in each: a loading screen's
+dots), while the game stands still and nothing is recorded: to a replay it takes no time, and a replay,
+`step()` and headless runs don't wait for the page at all. Page code can run in between: check that
+the game still wants the result.
+
 What a replay can't reproduce: anything a game takes from outside `ctx.input` and its frames (DOM
 events it listens to itself, a model that finishes loading mid-play, the wall clock, engine hotkeys
 pressed while recording, calls a test makes between frames). The pointer is recorded where it was on

@@ -7,9 +7,10 @@ import type { BufferGeometry, Material, Mesh, Object3D, Scene, SkinnedMesh, Text
  */
 
 /**
- * Free the GPU resources of `root` and its children: geometry, materials, the textures
- * they reference (as properties such as `map`, or inside TSL node graphs such as
- * `colorNode = texture(t)`), and skinned meshes' bone textures.
+ * Free the GPU resources of `root` and its children: what the renderer keeps for each object it
+ * drew (render/bookkeeping.ts), geometry, materials, the textures they reference (as properties such
+ * as `map`, or inside TSL node graphs such as `colorNode = texture(t)`), and skinned meshes' bone
+ * textures.
  */
 export function disposeObject(root: Object3D): void {
   const seen = new Set<object>();
@@ -19,6 +20,7 @@ export function disposeObject(root: Object3D): void {
     tex.dispose();
   };
   root.traverse((obj) => {
+    obj.dispose(); // the renderer's records of it: a shared material or geometry never tells that it left
     const mesh = obj as Mesh;
     const geometry = mesh.geometry as BufferGeometry | undefined;
     if (geometry && !seen.has(geometry) && !geometry.userData?.shared) {

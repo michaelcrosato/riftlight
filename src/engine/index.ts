@@ -133,6 +133,7 @@ export { FPS_OPTIONS, MOTION_SENSITIVITY, PAD_GLYPHS, PIXEL_SIZES, QUALITY_OPTIO
 export { SettingsPanel } from './SettingsPanel';
 export { SETTINGS_CONTROLS, SETTINGS_LINES, SETTINGS_PAGES, SETTINGS_RESET_WINDOW, SettingsMenu, type SettingsFeatures, type SettingsFrame, type SettingsLegendItem, type SettingsLineId, type SettingsPage, type SettingsRow } from './ui/settingsMenu';
 export { clearScene, countObjects, disposeObject } from './lifecycle';
+export { restWhileHidden } from './render/sight';
 export {
   type AudioBus,
   type AudioLevels,
@@ -368,6 +369,7 @@ export {
   type EdgeSettings,
   type RenderMode,
 } from './render/PixelRenderer';
+export type { GpuMemory } from './render/bookkeeping';
 export { ContactShadow } from './render/ContactShadow';
 export {
   ScreenFx,

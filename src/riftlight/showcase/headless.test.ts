@@ -2,10 +2,12 @@
 // and the engine's input (moved from e2e riftlight-showcase, whose pictures, photo mode and URL
 // check stay in the browser); then what needs a page (pointer lock, a picture, a file download or
 // picker) does nothing, and the game plays on. One engine for the file, tests in order.
+import type { Mesh, Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FirstPersonRig, FreeRig, type HeadlessView, type HudColor } from '../../engine';
 import { type HeadlessRiftlight, headlessRiftlight, pointAtArt, stepUntil } from '../headless';
 import { t } from '../lang';
+import { buildMonster } from '../monsters';
 import { UiCanvas } from '../ui/kit';
 import { hints } from './hints';
 import { FOV_STEPS, nextFovStep } from './photo/PhotoMode';
@@ -13,6 +15,13 @@ import { showcaseOf } from './save';
 
 const T = 30_000;
 let h: HeadlessRiftlight;
+
+/** The vertices drawn under `o`. */
+const points = (o: Object3D): number => {
+  let n = 0;
+  o.traverse((m) => (n += (m as Mesh).isMesh ? (m as Mesh).geometry.getAttribute('position').count : 0));
+  return n;
+};
 
 /** Art pixel (x, y) in the engine's pointer coordinates (normalised device coordinates). */
 const ndc = (x: number, y: number) => {
@@ -207,7 +216,9 @@ describe('riftlight showcase: the arcade and the Hall of Beasts', () => {
       expect(b.active).toBe(true);
       expect(b.camera).toBe('first');
       expect(b.exhibits.length).toBe(Math.min(10, entries.length));
-      expect(b.exhibits.map((e) => e.meshes).every((n) => n > 3), 'rebuilt from the genome').toBe(true);
+      const hall = h.game.showcase.bestiary;
+      expect(hall.exhibits.map((e) => points(e.built.object)), 'each is all of the body its genome makes').toEqual(hall.entries.slice(0, 10).map((e) => points(buildMonster(e.genome).object)));
+      expect(points(hall.exhibits[0]!.built.object)).toBeGreaterThan(500);
       expect(b.exhibits[0]!.name, 'the boss stands first').toBe(entries[0]!.name);
       engine.step(30);
       const lights = engine.lights.stats();

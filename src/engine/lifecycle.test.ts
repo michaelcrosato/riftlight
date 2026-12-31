@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Bone, BoxGeometry, DataTexture, Group, Mesh, MeshBasicMaterial, MeshBasicNodeMaterial, Scene, Skeleton, SkinnedMesh } from 'three/webgpu';
+import { Bone, BoxGeometry, DataTexture, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshBasicNodeMaterial, Scene, Skeleton, SkinnedMesh } from 'three/webgpu';
 import { texture, uv } from 'three/tsl';
 import { DEFAULT_DEBUG_KEYS, hotkeyHelp, rebindDebugKeys, resolveDebugKeys, startingDebugKeys } from './debugKeys';
 import { clearScene, countObjects, disposeObject } from './lifecycle';
@@ -23,6 +23,17 @@ describe('level lifecycle helpers', () => {
     const [g, sg, m, t, tm] = [disposals(geo), disposals(sharedGeo), disposals(own), disposals(map), disposals(toon)];
     disposeObject(root);
     expect([g.n, sg.n, m.n, t.n, tm.n]).toEqual([1, 0, 1, 1, 0]);
+  });
+
+  it('tells the renderer of every object in the tree, whatever it shares: its records of them go', () => {
+    const geo = new BoxGeometry();
+    geo.userData.shared = true;
+    const inner = new Mesh(geo, toonMaterial(0x38b764));
+    const many = new InstancedMesh(geo, toonMaterial(0x38b764), 3);
+    const root = new Group().add(new Group().add(inner), many);
+    const [r, i, m] = [disposals(root), disposals(inner), disposals(many)];
+    disposeObject(root);
+    expect([r.n, i.n, m.n]).toEqual([1, 1, 1]);
   });
 
   it('disposes textures used only inside TSL node graphs, and skeletons', () => {

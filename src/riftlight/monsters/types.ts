@@ -369,6 +369,8 @@ export interface BuiltMonster {
   /** Footprint radius and height (m, world, scale applied). */
   readonly radius: number;
   readonly height: number;
+  /** Nothing of it is ever farther from `object` than this, whatever it plays (m, world, scale applied). */
+  readonly reach: number;
   /** Power spent on parts, for inspectors. */
   readonly cost: number;
   /** Milliseconds `buildMonster` took (clips are generated lazily, see `clip`). */

@@ -781,11 +781,12 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   /** `only`: just these of its monsters (`LevelSpec.only`: a trial's stage). */
   private async loadDepth(depth: number, only?: LevelSpec['only']): Promise<void> {
     const d = Math.max(1, Math.floor(depth));
-    this.saveNow(); // no frame runs while the level builds, and the page may be gone by the end of it
+    this.saveNow(); // the game stands still while the level builds, and the page may be gone by the end of it
     this.layer.closeAll();
     this.endTalk();
     this.screen = 'loading';
-    this.syncTouch(); // no frame runs while the level builds: the controls step aside now
+    this.opening = 0;
+    this.syncTouch(); // the game stands still while the level builds: the controls step aside now
     this.syncLatch(); // and R2 lets go
     this.portalSound();
     this.leaveLevel();
@@ -795,8 +796,15 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const spec = { ...this.ports.levels.spec(d, this.save.seed), ...(only ? { only } : {}) };
     this.rng = new Rng(this.save.seed).fork(`level:${d}:${this.save.stats?.runs ?? 0}`);
     this.fx = this.rng.fork('presentation');
-    const at = { spec, rng: this.rng.state, actors: actorIds(), props: PropTarget.nextId() };
-    const level = await this.ports.levels.build(spec, this.levelDeps());
+    const { at, level } = await this.ctx.engine.hold(
+      async (breathe) => ({
+        at: { spec, rng: this.rng.state, actors: actorIds(), props: PropTarget.nextId() },
+        level: await this.ports.levels.build(spec, { ...this.levelDeps(), breathe }),
+      }),
+      (dt) => this.drawOpening((this.opening += dt)),
+    );
+    // left meanwhile, by a tool or with the whole game: a page draws, and so takes orders, while it is built
+    if (this.screen !== 'loading' || this.ctx.engine.game !== this) return level.dispose();
     this.level = level;
     // what it was planned as, from the plan it was built with (planning a level costs tens of ms)
     const entry: LevelEntry = { ...at, plan: level.signature ?? this.ports.levels.signature?.(spec) ?? null };
@@ -2721,6 +2729,19 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   // ================================================================ drawing
 
+  /** Seconds the loading screen has been up (real ones: the game stands still behind it). */
+  private opening = 0;
+
+  /** The loading screen: a line, and three dots under it filling in turn. */
+  private drawOpening(seconds: number): void {
+    const { ui } = this;
+    this.ctx.hud.clear();
+    ui.rect(0, 0, ui.w, ui.h, 'ink');
+    ui.text(ui.w / 2, ui.h / 2 - 4, t('loading.opening'), { align: 'center', color: 'cyan' });
+    const lit = 1 + (Math.floor(seconds * 4) % 3);
+    for (let i = 0; i < 3; i++) ui.rect(ui.w / 2 - 5 + i * 4, ui.h / 2 + 7, 2, 2, i < lit ? 'cyan' : 'navy');
+  }
+
   private draw(ctx: GameContext): void {
     const ui = this.ui;
     const hud = ctx.hud;
@@ -2748,14 +2769,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       this.layer.draw(ui, this.time);
       return;
     }
-    if (this.screen === 'loading') {
-      ui.rect(0, 0, ui.w, ui.h, 'ink');
-      ui.text(ui.w / 2, ui.h / 2 - 4, t('loading.opening'), { align: 'center', color: 'cyan' });
-      // three dots under it, filling in turn (the line itself never changes)
-      const lit = 1 + (Math.floor(this.time * 4) % 3);
-      for (let i = 0; i < 3; i++) ui.rect(ui.w / 2 - 5 + i * 4, ui.h / 2 + 7, 2, 2, i < lit ? 'cyan' : 'navy');
-      return;
-    }
+    if (this.screen === 'loading') return this.drawOpening(this.opening);
     // a banner keeps off the heroes as they stood when it opened (`Banner.heroes`): it doesn't jump
     // as they move, and shows once they are known (`hudModel`; a tenth of a second at most)
     const card = this.banners.current;

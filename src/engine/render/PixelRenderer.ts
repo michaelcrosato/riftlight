@@ -42,7 +42,9 @@ import {
   paramsOf,
   planLook,
 } from './look';
+import { type Bookkeeping, type GpuMemory, keepBooks } from './bookkeeping';
 import { ScreenFx } from './screenFx';
+import { Sight } from './sight';
 import { vertexSnap } from './toon';
 import { installWebGPUCompat } from './webgpuCompat';
 import type { View } from './view';
@@ -98,6 +100,12 @@ interface OutputEntry {
   node: Node;
   /** Art-resolution render targets of this graph (resized on layout). */
   artTargets: RTTNode[];
+  /**
+   * Where a walk to free it starts: the textures it renders into and the colour they end in. (From
+   * `node` alone it would find none of them: the screen effects are a function around the colour,
+   * and a sample of a texture doesn't lead back to what fills it.)
+   */
+  parts: Node[];
 }
 
 type NumberUniform = UniformNode<'float', number>;
@@ -181,12 +189,14 @@ export class PixelRenderer implements View {
   readonly screen = new ScreenFx();
 
   private _renderer!: WebGPURenderer;
+  private books!: Bookkeeping;
   private _pipeline!: RenderPipeline;
   private pixelNode!: PassNode;
   private rawNode!: PassNode;
   private readonly scene: Scene;
   private camera: Camera;
   private readonly beforeRender = new Set<() => void>();
+  private readonly sight = new Sight();
   private readonly reported = new WeakSet<() => void>();
   /** Where a throwing `onBeforeRender` listener is reported (the engine shows it on screen). */
   onError: ((e: unknown) => void) | null = null;
@@ -248,6 +258,10 @@ export class PixelRenderer implements View {
     return this._renderer;
   }
 
+  get memory(): GpuMemory {
+    return this.books.memory();
+  }
+
   get pipeline(): RenderPipeline {
     return this._pipeline;
   }
@@ -292,6 +306,7 @@ export class PixelRenderer implements View {
       renderer.dispose();
       throw new Error(NO_WEBGPU);
     }
+    this.books = keepBooks(renderer);
     // three ignores a device lost with reason 'destroyed'; we want to know about every loss
     // that we didn't cause ourselves (dispose).
     void backend.device?.lost.then((info) => this.handleDeviceLoss(renderer, info.message));
@@ -541,13 +556,32 @@ export class PixelRenderer implements View {
     return () => this.beforeRender.delete(f);
   }
 
-  /** Drop every `onBeforeRender` listener (the engine does this when a level unloads). */
-  clearBeforeRender(): void {
-    this.beforeRender.clear();
+  cull(root: Object3D, radius: number): () => void {
+    return this.sight.cull(root, radius);
   }
 
-  /** The views first, then the frame; the main camera always sees the screens' layer. */
+  /** Drop every `onBeforeRender` listener and `cull` (the engine does this when a level unloads). */
+  clearBeforeRender(): void {
+    this.beforeRender.clear();
+    this.sight.clear();
+  }
+
+  /** Where everything is, the views, then the frame. */
   private renderFrame(): void {
+    const { scene } = this;
+    this.sight.walk(scene, this.camera);
+    scene.matrixWorldAutoUpdate = false; // else three walks it again for each render in it
+    try {
+      this.renderViews();
+      if (this.beforeRender.size) this.sight.walk(scene, this.camera); // a listener may have moved something
+      this.camera.layers.enable(SCREEN_LAYER); // the main camera always sees the screens' layer
+      this._pipeline.render();
+    } finally {
+      scene.matrixWorldAutoUpdate = true;
+    }
+  }
+
+  private renderViews(): void {
     const target = this._renderer.getRenderTarget();
     for (const f of this.beforeRender) {
       // a broken view must not stop the frame (and with it input and the HUD): the frame's
@@ -563,11 +597,10 @@ export class PixelRenderer implements View {
         }
       }
     }
-    this.camera.layers.enable(SCREEN_LAYER);
-    this._pipeline.render();
   }
 
   render(): void {
+    this.books.sweep();
     this.renderFrame();
   }
 
@@ -650,7 +683,7 @@ export class PixelRenderer implements View {
       this.outputCache.set(key, entry);
       return entry.node;
     }
-    entry = mode === 'pixel' ? this.buildPixelOutput(this.plan) : { node: this.buildRawOutput(), artTargets: [] };
+    entry = mode === 'pixel' ? this.buildPixelOutput(this.plan) : { node: this.buildRawOutput(), artTargets: [], parts: [] };
     this.outputCache.set(key, entry);
     // Bound the cache; evicted graphs free their render targets.
     for (const k of this.outputCache.keys()) {
@@ -678,6 +711,7 @@ export class PixelRenderer implements View {
    */
   private buildPixelOutput(plan: LookPlan): OutputEntry {
     const artTargets: RTTNode[] = [];
+    const parts: Node[] = [];
     const artTexture = (node: Node): RTTNode => {
       const t = rtt(node, this._resolution.width, this._resolution.height, {
         minFilter: NearestFilter,
@@ -687,11 +721,21 @@ export class PixelRenderer implements View {
       });
       this.sizeArtTarget(t);
       artTargets.push(t);
+      parts.push(t);
+      return t;
+    };
+    const deviceTexture = (node: Node): RTTNode => {
+      const t = convertToTexture(node) as unknown as RTTNode;
+      parts.push(t);
       return t;
     };
     // The one upscale: the art target sampled per device pixel (through the shockwaves).
     const toDevice = (img: Img): Img => (img.art ? { ...img, node: this.screen.sampleNode(artTexture(img.node), this.scale) as Node, art: false, px: img.devicePx } : img);
-    const finish = (img: Img): OutputEntry => ({ node: this.screen.colorNode(toDevice(img).node, this.scale) as Node, artTargets });
+    const finish = (img: Img): OutputEntry => {
+      const { node } = toDevice(img);
+      parts.push(node);
+      return { node: this.screen.colorNode(node, this.scale) as Node, artTargets, parts };
+    };
     const chain = (start: Img, filters: readonly LookFilter[], target: LookTarget): Img => {
       let img = start;
       for (const f of filters) {
@@ -700,7 +744,7 @@ export class PixelRenderer implements View {
         if (img.art && def.space === 'display') img = toDevice(img);
         const fx: FilterContext = {
           pixelSize: img.px,
-          texture: img.art ? artTexture : (node: Node) => convertToTexture(node) as unknown as RTTNode,
+          texture: img.art ? artTexture : deviceTexture,
           param: (id, key) => this.paramNode(target, id, key),
           depth: img.depth,
         };
@@ -803,7 +847,7 @@ export class PixelRenderer implements View {
     // with a visited set: filter graphs share sub-nodes heavily (palette searches).
     const shared = new Set<Node>([this.rawNode, ...[...this.sources.values()].map((s) => s.pass as unknown as Node)]);
     const seen = new Set<Node>();
-    const stack: Node[] = [entry.node];
+    const stack: Node[] = [...entry.parts];
     while (stack.length) {
       const n = stack.pop()!;
       if (seen.has(n) || shared.has(n)) continue;

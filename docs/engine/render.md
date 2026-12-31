@@ -25,6 +25,13 @@ everything but the final copy.
   and skipped, the frame's render target put back. Screens
   and mirrors sit on `SCREEN_LAYER` (2), which the main camera always sees and the views never
   do. Each extra camera also renders the shadow map again.
+- **What a frame works out** (`render/sight.ts`). The scene's world matrices are worked out once a
+  frame, before its first render (again after the listeners, if there are any), not once per render.
+  A thing with `visible = false` is still worked out, all of it: call `restWhileHidden(root)` once on
+  a large part of the world that spends time hidden (Riftlight's town behind a level). For a crowd
+  spread over a level call `engine.renderer.cull(body, radius)` once a body: while a ball of `radius`
+  round it is out of the camera's sight nothing of it is drawn or worked out, where three's own
+  culling looks at every mesh of it after working out every joint. Riftlight does it for each monster.
 - **One renderer, WebGPU only.** `PixelRenderer` owns a single `WebGPURenderer` and a single
   `RenderPipeline`, on WebGPU and nothing else (docs/DOCTRINE.md, principle 6). Without it (no
   `navigator.gpu`, no adapter, or three falling back to its WebGL 2 backend) `PixelRenderer.create`
@@ -147,7 +154,7 @@ init compute places every particle from a hash of its index, a step compute adds
 swirl and a noise flow, drag, a floor bounce; one instanced `Sprite` draw reads the same buffer
 (`positions.toAttribute()`), so nothing goes back to the CPU (`read()` does, for tests).
 `dispose()` (or disposing
-its material, as a level unload does) frees both compute shaders too. `seed` varies the layout
+its material, as a level unload does) frees both compute shaders and the storage buffers too. `seed` varies the layout
 and the flow; whatever it is, each swarm's shaders carry a literal of their own, so two swarms
 never share a compiled program. `PixelRenderer.onBeforeRender(f)` runs
 before each frame (and capture), outside the pipeline: `render/renderView.ts` (`RenderView`)
@@ -161,6 +168,28 @@ pipeline's own (colour is linear there: 8 bits would band the darks). Each view 
 render at its size plus another shadow-map render; `capture()` runs the listeners too. `render/shaders.ts` holds TSL
 materials computed per pixel (noise, Worley cells, rim from the view normal), banded into
 palette steps; the see-through ones dither with `bayer4()` instead of blending.
+
+## What the GPU holds
+
+`engine.state().memory` counts it (`GpuMemory`, null headless): `renderObjects` (three's records of
+what was drawn, one per object per pass), uniform and vertex buffers, geometries, textures, render
+targets, compiled shaders, megabytes. A level left and entered again gives the same counts; one that
+grows is a leak (e2e `systems`, `world` and `riftlight-levels` compare them).
+
+`render/bookkeeping.ts` keeps three's books the way a game that swaps levels needs them:
+
+- **Out of the scene is enough.** What is removed (`removeFromParent()`: a spent projectile, a broken
+  crate) gives back its uniform buffers, its instance buffers and its geometry's within two seconds,
+  and so does a geometry a mesh no longer uses. Put back, it draws again. A `userData.shared`
+  geometry stays on the GPU.
+- **Materials and textures are yours.** One you made for something that is gone goes with
+  `disposeObject(root)`, which frees everything under `root` at once, as a level unload does. (A
+  display node in a filter that samples its input gets it from `fx.texture`, so its look can free it.)
+- **Shaders wait.** The last `KEPT_SHADERS` (96) nothing draws with stay compiled, so going back to a
+  level compiles nothing. A shader written with a number that differs per level (a fog distance) is
+  another shader: make it a uniform.
+- **Instanced meshes share shaders.** Their matrices are vertex buffers at any count (three's own
+  uniform buffer, up to 1,024, gives each mesh a shader compiled for it alone).
 
 ## The sun
 

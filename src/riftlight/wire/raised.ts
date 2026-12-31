@@ -8,7 +8,7 @@ import { PALETTE } from '../../engine/palette';
 import type { MinionBody } from '../combat/minions';
 import { Rng } from '../core/rng';
 import type { Genome } from '../core/types';
-import { buildMonster, generateGenome, type GenomeOptions, MonsterRuntime } from '../monsters';
+import { buildMonster, generateGenome, type GenomeOptions, MonsterRuntime, MonsterSkins } from '../monsters';
 
 const PALETTES = {
   // (a body no paler than this: `boneColour` darkens the skull of a pale one)
@@ -38,6 +38,9 @@ const RAISED: Readonly<Record<keyof typeof PALETTES, GenomeOptions>> = {
 const TALL = { minion: 1.35, spectre: 1.5 } as const;
 const STRIKE = { minion: 'Claw', spectre: 'Cast' } as const;
 
+/** Their merged meshes, for every level: two bodies, whoever raises them. */
+const SKINS = new MonsterSkins();
+
 const genomes = new Map<string, Genome>();
 function genomeOf(kind: keyof typeof RAISED): Genome {
   let g = genomes.get(kind);
@@ -53,7 +56,7 @@ function genomeOf(kind: keyof typeof RAISED): Genome {
 export function raisedBody(genome: string): MinionBody | null {
   if (!Object.hasOwn(RAISED, genome)) return null;
   const kind = genome as keyof typeof RAISED;
-  const built = buildMonster(genomeOf(kind));
+  const built = buildMonster(genomeOf(kind), { whole: true, skins: SKINS });
   const runtime = new MonsterRuntime(built);
   const root = new Group();
   root.add(built.object);

@@ -50,6 +50,26 @@ class Dice implements Game {
 }
 
 describe('Engine.headless', () => {
+  it('waits for no page to draw during a long work (`hold`), and runs on after it', async () => {
+    const engine = await Engine.headless(new Dice());
+    try {
+      engine.step(3);
+      const { time, frame } = engine;
+      const seen = await engine.hold(async (breathe) => {
+        for (let i = 0; i < 3; i++) await breathe();
+        return [engine.time - time, engine.frame - frame];
+      });
+      expect(seen).toEqual([0, 0]);
+      engine.step(2);
+      expect(engine.frame - frame).toBe(2);
+      await expect(engine.hold(() => Promise.reject(new Error('no level')))).rejects.toThrow('no level');
+      engine.step(1);
+      expect(engine.frame - frame, 'and after one that failed').toBe(3);
+    } finally {
+      engine.dispose();
+    }
+  }, T);
+
   it(
     'boots the Playground, moves and jumps the hero by input, and replays the recording',
     async () => {

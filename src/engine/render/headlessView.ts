@@ -35,6 +35,7 @@ export class HeadlessView implements View {
   readonly container = null;
   readonly backend: BackendName = 'headless';
   readonly gpuErrors: readonly GpuErrorRecord[] = [];
+  readonly memory = null;
   readonly recoveries = 0;
   lookVersion = 0;
   readonly screen = new ScreenFx();
@@ -181,6 +182,11 @@ export class HeadlessView implements View {
   onBeforeRender(f: () => void): () => void {
     this.beforeRender.add(f);
     return () => this.beforeRender.delete(f);
+  }
+
+  /** Nothing is drawn, so nothing is hidden: gameplay sees every body as it is. */
+  cull(): () => void {
+    return () => {};
   }
 
   clearBeforeRender(): void {

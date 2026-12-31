@@ -280,6 +280,8 @@ export interface LevelDeps {
   readonly monsters: MonsterPort;
   readonly loot: LootPort;
   readonly hero: HeroPort;
+  /** Awaited between the steps of a long build, where a page draws meanwhile (`Engine.hold`). */
+  readonly breathe?: () => Promise<void>;
 }
 
 export interface LevelPort {

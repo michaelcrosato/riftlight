@@ -1,4 +1,4 @@
-import { Group, type Mesh, Vector3 } from 'three/webgpu';
+import { Group, type Mesh, type Object3D, type SkinnedMesh, Vector3 } from 'three/webgpu';
 import { sq } from '../../engine/math';
 import type { GameContext, Song } from '../../engine';
 import { Actor, type ActorState, setActorIds } from '../actors/Actor';
@@ -14,7 +14,7 @@ import { FLOOR, VOID, WALL } from '../levels/layout/grid';
 import { MECHANIC_ORDER } from '../levels/mechanics';
 import { mechanicText } from '../lang/levels';
 import { levelSpec } from '../levels/rift';
-import { ARCHETYPES, BOSS_ATTACKS, type BossDef, type BrainWorld, buildMonster, designedBoss, generateBoss, generateGenome, genomeBudget, Pack, type PackState, PLANS, type MonsterEvent } from '../monsters';
+import { ARCHETYPES, BOSS_ATTACKS, type BossDef, bossSkills, type BrainWorld, buildMonster, designedBoss, generateBoss, generateGenome, genomeBudget, MonsterSkins, Pack, type PackState, PLANS, type MonsterEvent } from '../monsters';
 import type { Slot } from '../monsters/types';
 import type { ResolvedSkill } from '../skills/types';
 import { RealHero } from './hero';
@@ -109,6 +109,18 @@ function planSignature(p: LevelPlan, spec: LevelSpec): string {
   return [p.layout.width, p.layout.height, p.packs.length, p.packs.reduce((n, k) => n + k.members.length, 0), p.elements.length, p.features.length, p.props.length, spec.mechanics.join('+')].join(':');
 }
 
+/** What three builds one shader for: the same material graph and state on the same kind of geometry. */
+function shaderKind(m: Mesh): string {
+  const { skeleton } = m as Partial<SkinnedMesh>;
+  const materials = Array.isArray(m.material) ? m.material : [m.material];
+  return [m.type, skeleton?.bones.length ?? 0, Object.keys(m.geometry.attributes).join(), ...materials.flatMap((x) => [x.customProgramCacheKey(), x.transparent, x.side, x.blending, x.depthWrite, x.vertexColors, !!(x as { map?: unknown }).map])].join('|');
+}
+
+/** Whether `test` holds for anything under `root`. */
+function some(root: Object3D, test: (o: Object3D) => boolean): boolean {
+  return test(root) || root.children.some((c) => some(c, test));
+}
+
 export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHost {
   readonly kind = 'level' as const;
   readonly root = new Group();
@@ -126,6 +138,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   readonly depth: number;
   readonly rng: Rng;
   readonly brainWorld: BrainWorld;
+  readonly skins = new MonsterSkins();
   /** Watches what monsters start and who joins (a shared world's host: docs/game/session.md). */
   observer: MonsterObserver | null = null;
   /** No drops and no health globes (a shared world: the score is kills, and a drop is no one's). */
@@ -220,8 +233,9 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     return this.level.exitPortal.open;
   }
 
-  /** Spawn every pack now (the loading screen), compile their clips, warm their shaders. */
-  async load(): Promise<void> {
+  /** Spawn every pack now (the loading screen), their meshes and clips made first; warm their shaders. `breathe`: `LevelDeps.breathe`. */
+  async load(breathe: () => Promise<void> = async () => {}): Promise<void> {
+    await this.makeBodies(breathe);
     this.preHero = { id: -1, faction: 'hero', stats: new StatSheet({ 'light.radius': 1 }), position: this.level.start.clone(), radius: 0.35, life: 1, mana: 0, alive: true, level: 1, takeHit: () => ({ total: 0, byType: {}, crit: false, killed: false, ailments: [] }), push: () => {} };
     this.level.update(0);
     this.preHero = null;
@@ -236,14 +250,49 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
       this.addedFilters = want;
       e.setFilters([...e.filters, ...want]);
     }
-    // the first frame draws every monster once (shaders built now, not when one walks into view)
+    // the first frames draw one of each kind of thing, wherever it stands: its shader is built behind
+    // the loading screen, not when the first one walks into view
+    const kinds = new Set<string>();
     this.root.traverse((o) => {
       const m = o as Mesh;
-      if (!m.isMesh || !m.frustumCulled) return;
+      if (!m.isMesh || !m.frustumCulled || kinds.has(shaderKind(m)) || !kinds.add(shaderKind(m))) return;
       m.frustumCulled = false;
       this.warm.push(m);
     });
     this.warmFrames = 2;
+    const warm = new Set(this.warm);
+    for (const u of this.list) if (!some(u.object, (o) => warm.has(o as Mesh))) u.cull();
+  }
+
+  /** The warm-up is over: what it kept in the picture is culled like the rest. */
+  private endWarm(): void {
+    for (const m of this.warm) m.frustumCulled = true;
+    this.warm = [];
+    for (const u of this.list) u.cull();
+  }
+
+  /**
+   * The longest part of the loading, in steps a page can draw between: the meshes and clips of the
+   * level's monsters, which the spawn then finds made (both are kept by body shape). It draws on no
+   * stream and makes no actor, so the level is the same with it or without.
+   */
+  private async makeBodies(breathe: () => Promise<void>): Promise<void> {
+    for (const pack of this.level.plan.packs) {
+      let mate = false; // a pack's plain members are one shape; each elite has its own
+      for (const { rank } of pack.members) {
+        const boss = rank === 'boss' ? this.bossDef() : null;
+        const genome = boss ? boss.genome : this.packGenome({ ...pack, pack: pack.id, rank });
+        if (rank === 'normal' && mate) continue;
+        mate ||= rank === 'normal';
+        const body = buildMonster(genome, { whole: true, skins: this.skins, ...(boss ? { extraSkills: bossSkills(boss) } : {}) });
+        for (const clip of body.clipNames) {
+          body.clip(clip);
+          await breathe();
+        }
+      }
+    }
+    this.packGenomes.clear();
+    this.packMembers.clear();
   }
 
   progress(): { killed: number; total: number } {
@@ -565,10 +614,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
       this.byActor.delete(u.actor);
       this.list.splice(i, 1);
     }
-    if (this.warmFrames > 0 && --this.warmFrames === 0) {
-      for (const m of this.warm) m.frustumCulled = true;
-      this.warm = [];
-    }
+    if (this.warmFrames > 0 && --this.warmFrames === 0) this.endWarm();
   }
 
   dispose(): void {
@@ -578,6 +624,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     for (const u of this.list) u.dispose();
     this.list.length = 0;
     this.world.dispose(); // monsters' bodies leave the root before the level frees its own meshes
+    this.skins.dispose();
     this.worlds.delete(this);
     this.level.dispose();
     if (this.addedFilters.length) {
@@ -645,10 +692,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     this.rng.state = s.rng;
     this.addGenomes.clear();
     for (const [k, g] of s.addGenomes) this.addGenomes.set(k, structuredClone(g));
-    if (s.warmFrames === 0 && this.warm.length) {
-      for (const m of this.warm) m.frustumCulled = true;
-      this.warm = [];
-    }
+    if (s.warmFrames === 0 && this.warm.length) this.endWarm();
     this.warmFrames = s.warmFrames;
   }
 
@@ -839,7 +883,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
 
   private spawnFromPlan(s: MonsterSpawn): ActorLike | null {
     if (s.rank === 'boss') {
-      const def: BossDef = this.depth <= 12 ? designedBoss(this.depth) : generateBoss(this.rng.fork('boss'), this.depth, this.spec.mechanics);
+      const def = this.bossDef();
       const u = this.build(registerBoss(def), s.position, { boss: def, add: false });
       this.bossUnit = u;
       return u.actor;
@@ -849,8 +893,12 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     return u.actor;
   }
 
+  private bossDef(): BossDef {
+    return this.depth <= 12 ? designedBoss(this.depth) : generateBoss(this.rng.fork('boss'), this.depth, this.spec.mechanics);
+  }
+
   /** One body shape per pack (shared clips); elites keep it and roll their rank's mods. */
-  private packGenome(s: MonsterSpawn): Genome {
+  private packGenome(s: Pick<MonsterSpawn, 'pack' | 'archetype' | 'rank' | 'power'>): Genome {
     const floor = this.level.theme.palette.floor;
     // an escort is no pack mate: a body of its own
     if (ARCHETYPES.has(s.archetype) && ARCHETYPES.get(s.archetype).tags?.includes('escort')) return generateGenome(this.rng.fork(`escort:${s.pack}`), { depth: this.depth, tags: this.tags, archetype: s.archetype, rank: s.rank, floor, budget: genomeBudget(this.depth) });
@@ -874,7 +922,10 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     this.list.push(handle);
     this.byActor.set(handle.actor, handle);
     this.total++;
-    if (!this.loading) this.observer?.spawn?.(handle, genome, at);
+    if (!this.loading) {
+      handle.cull(); // (the level's own are culled once their shaders are warm: `load`)
+      this.observer?.spawn?.(handle, genome, at);
+    }
     return handle;
   }
 
@@ -923,7 +974,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
         }
     }
     const palette = this.list[0]?.genome;
-    for (const k of kinds) if (palette) buildMonster(this.addGenome(k, palette), { eager: true }); // clips are cached per body shape
+    for (const k of kinds) if (palette) buildMonster(this.addGenome(k, palette), { whole: true, eager: true, skins: this.skins }); // clips are cached per body shape
   }
 
   spawnAdds(from: MonsterUnit, o: { count: number; archetype?: string; scale?: number; mode: 'summon' | 'split' | 'clone'; at: Vector3 }): void {
@@ -976,7 +1027,7 @@ export class RealLevels implements LevelPort {
 
   async build(spec: LevelSpec, deps: LevelDeps): Promise<LevelHandle> {
     const stage = new LevelStage(spec, deps, this.worlds);
-    await stage.load();
+    await stage.load(deps.breathe);
     return stage;
   }
 }

@@ -12,7 +12,7 @@
  * camera at 45° yaw, converted with `iso()`, so the data reads like the picture.
  */
 import { Color, CylinderGeometry, Group, Mesh, type Object3D, OctahedronGeometry, TorusGeometry, Vector3 } from 'three/webgpu';
-import { PALETTE, type PaletteColor, toonMaterial } from '../../engine';
+import { PALETTE, type PaletteColor, restWhileHidden, toonMaterial } from '../../engine';
 import { Rng } from '../core/rng';
 import type { ActorLike } from '../core/types';
 import type { PooledLight, ShellServices, StageWorld } from '../game/ports';
@@ -107,6 +107,7 @@ export class Town implements StageWorld {
   constructor(private readonly services: ShellServices) {
     this.rng = services.rng.fork('town');
     this.root.name = 'town';
+    restWhileHidden(this.root); // it stays in the scene while the hero is in a level
   }
 
   /** Build everything (once). `tree` is the shared tree model (assets/tree.glb). */

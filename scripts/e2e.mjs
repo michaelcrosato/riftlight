@@ -1818,7 +1818,7 @@ const SUITES = {
     await runRiftlightShowcase({ ...helpers, scenario: SCENARIOS[0] });
   },
   world: async (exe) => {
-    const helpers = { exe, openPage, ready, check, capture, checkClean, colorCount };
+    const helpers = { exe, openPage, ready, check, capture, checkClean, colorCount, meanDiff };
     await runWorld({ ...helpers, scenario: SCENARIOS[0] });
   },
   hub: (exe) => runHub({ exe, root: ROOT, check, run, tail, port: PORT + 3 }),
