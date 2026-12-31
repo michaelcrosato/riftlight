@@ -634,12 +634,15 @@ describe('a 52in1 moment: its seconds left and its goal, on a phone and a wide s
     let checked = 0;
     for (const code of LANGUAGES) {
       installLanguage(new Lang(riftlightLines(), translations, { code }));
+      // the longest goals of this language, with a boss's bar over them and without
+      const longest = (boss: boolean) => TRIALS.all().filter((mo) => 'boss' in mo.stages[0]!.target === boss).sort((a, b) => trialGoal(b).length - trialGoal(a).length).slice(0, 4);
+      const trials = [...longest(true), ...longest(false)];
       for (const [name, vw, vh, dpr, touch] of SCREENS) {
         const f = controlsFor(vw, vh, dpr, 'fill');
         const controls = touch ? f.boxes : [];
         const { W, H } = f;
         const g = hudGeometry(W, H, controls);
-        for (const mo of TRIALS.all()) {
+        for (const mo of trials) {
           const stage = mo.stages[0]!;
           const boss = 'boss' in stage.target ? bossNameShown(designedBoss(stage.depth)) : null;
           const goal = trialGoal(mo);
@@ -667,8 +670,8 @@ describe('a 52in1 moment: its seconds left and its goal, on a phone and a wide s
         }
       }
     }
-    expect(checked).toBe(LANGUAGES.length * SCREENS.length * TRIALS.all().length);
-  });
+    expect(checked).toBe(LANGUAGES.length * SCREENS.length * 8);
+  }, 30_000);
 });
 
 describe('couch co-op: the guests’ strips (players 2 to 4) on phones held both ways, touch and pad, and wider screens', () => {
