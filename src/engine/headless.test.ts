@@ -2,7 +2,7 @@
 // browser globals. Nothing here stubs `window`, `document`, `location` or `ProgressEvent`: the
 // engine must not need them (a grep in this file's last test keeps it so).
 import { readFileSync } from 'node:fs';
-import { Mesh } from 'three/webgpu';
+import { Mesh, Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { Playground } from '../game/playground';
 import { setAssetReader } from './assets';
@@ -370,6 +370,133 @@ describe('Engine.headless', () => {
     engine.input.noteDevice('keyboard');
     await engine.loadGame(new SetupDevice());
     expect(engine.recording()!.device, 'left out for the keyboard').toBeUndefined();
+    engine.dispose();
+  });
+
+  it('a level begins where the one before left it, and so does its replay: pads joined in a lobby, the pointer, the zoom, a shake', async () => {
+    /** Seats a player for each pad that joined in the lobby, and aims through the pointer (a blast shakes the camera). */
+    class Arena implements Game {
+      readonly name = 'Arena';
+      setupSaw = '';
+      readonly log: string[] = [];
+      private slots: number[] = [];
+      private readonly at = [new Vector3(), new Vector3()] as const;
+      setup(ctx: GameContext): void {
+        const i = ctx.input;
+        this.slots = [...i.joined];
+        this.setupSaw = JSON.stringify([this.slots, i.gamepadConnected, i.pointer, i.device]);
+      }
+      update(ctx: GameContext): void {
+        if (ctx.input.wasPressed('KeyX')) ctx.engine.shake.add(1);
+        const { x, y } = ctx.input.pointer;
+        ctx.camera.rayAt(x, y, ...this.at);
+        this.log.push([this.at[0].x, this.at[0].z, ...this.slots.map((s) => ctx.input.player(s).moveAxis().x)].join());
+      }
+      cameraTarget = () => new Vector3();
+      fingerprint = () => this.log.join('\n');
+    }
+    const lobby: Game = { name: 'Lobby', setup: (ctx) => void Object.assign(ctx.input, { padPlayers: true, joinWith: ['PadA'] }), cameraTarget: () => new Vector3() };
+    const pad = (index: number, x = 0, down: number[] = []) => ({ connected: true, mapping: 'standard', index, axes: [x, 0, 0, 0], buttons: Array.from({ length: 18 }, (_, i) => ({ pressed: down.includes(i) })) });
+    const engine = await Engine.headless(lobby);
+    engine.input.setGamepads([null, pad(1)]);
+    engine.step(40);
+    engine.input.setGamepads([null, pad(1, 0, [0])]);
+    engine.input.setPointer(0.4, 0.2);
+    engine.input.addPointer(0, 0, 3); // zoomed out
+    engine.step(1);
+    const arena = new Arena();
+    await engine.loadGame(arena);
+    engine.input.setGamepads([null, pad(1, 1)]);
+    engine.step(5);
+    engine.input.setKey('KeyX', true);
+    engine.step(20);
+    engine.input.addPointer(0, 0, -5);
+    engine.step(5);
+    expect(arena.setupSaw).toBe('[[1],true,{"x":0.4,"y":0.2,"over":true,"touch":false},"keyboard"]');
+    const live = engine.fingerprint();
+    const rec = JSON.parse(JSON.stringify(engine.recording())) as Recording;
+    engine.dispose();
+    // on this engine or on a fresh one, as `npm run replay` plays it
+    const fresh = await Engine.headless(new Dice());
+    const again = new Arena();
+    await fresh.replay(rec, () => fresh.loadGame(again));
+    expect([again.setupSaw, fresh.fingerprint()]).toEqual([arena.setupSaw, live]);
+    expect(again.log).toEqual(arena.log);
+    fresh.dispose();
+  });
+
+  it('a guest unplugged after a save-state is unplugged in the replay of what followed it', async () => {
+    class Couch extends Dice {
+      readonly held: string[] = [];
+      override setup(ctx: GameContext): void {
+        super.setup(ctx);
+        ctx.input.padPlayers = true;
+        ctx.input.joined.add(1);
+      }
+      override update(ctx: GameContext): void {
+        this.held.push(String(ctx.input.player(1).isDown('PadB')));
+      }
+      override fingerprint = () => this.held.join();
+    }
+    const guest = { connected: true, mapping: 'standard', index: 1, axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, (_, i) => ({ pressed: i === 1 })) };
+    const engine = await Engine.headless(new Couch());
+    engine.input.setGamepads([null, guest]);
+    engine.step(3);
+    const moment = await engine.snapshot();
+    await engine.restore(moment);
+    engine.input.setGamepads([]);
+    engine.step(3);
+    expect((engine.game as Couch).held).toEqual(['true', 'true', 'true', 'false', 'false', 'false']);
+    const again = new Couch();
+    await engine.replay(engine.recording()!, () => engine.loadGame(again));
+    expect(again.held).toEqual(['false', 'false', 'false']);
+    engine.dispose();
+  });
+
+  it('a frame lasts 0 to 1 second: step() refuses any other, before anything runs', async () => {
+    const engine = await Engine.headless(new Dice());
+    for (const dt of [NaN, -1 / 60, 5, Infinity]) expect(() => engine.step(1, dt)).toThrow(/a frame lasts 0 to 1 second/);
+    expect([engine.time, engine.frame]).toEqual([0, 0]);
+    engine.step(1, 1);
+    engine.step(1, 0);
+    await engine.replay(engine.recording()!, () => engine.loadGame(new Dice())); // what it records it plays back
+    expect(engine.time).toBe(1);
+    engine.dispose();
+  });
+
+  it('a replay that cannot begin (its camera is no state of this one) leaves the input to the player', async () => {
+    const engine = await Engine.headless(new Dice());
+    engine.step(3);
+    const rec = engine.recording()!;
+    const edited = { ...rec, camera: { preset: engine.camera.preset } } as unknown as Recording;
+    await expect(engine.replay(edited, () => engine.loadGame(new Dice()))).rejects.toThrow();
+    expect(engine.input.playing).toBe(false);
+    engine.input.setKey('Space', true);
+    expect(engine.input.isDown('Space')).toBe(true);
+    await engine.replay(rec, () => engine.loadGame(new Dice()));
+    engine.dispose();
+  });
+
+  it('a start that fails takes down what it had made: the world, the listeners, the game', async () => {
+    let made: Engine | null = null;
+    let disposed = 0;
+    const broken: Game = {
+      name: 'Broken',
+      setup(ctx) {
+        made = ctx.engine;
+        ctx.physics.addDynamicBox({ position: [0, 1, 0], halfExtents: [1, 1, 1] });
+        throw new Error('no such model');
+      },
+      cameraTarget: () => new Vector3(),
+      dispose: () => void disposed++,
+    };
+    await expect(Engine.headless(broken)).rejects.toThrow('no such model');
+    expect(disposed).toBe(1);
+    expect(() => made!.physics.counts(), 'its world is freed').toThrow();
+    await expect(made!.loadGame(new Dice())).rejects.toThrow(/disposed/);
+    const engine = await Engine.headless(new Dice()); // "Try again"
+    engine.step(3);
+    expect(engine.errors).toEqual([]);
     engine.dispose();
   });
 

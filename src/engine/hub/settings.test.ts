@@ -502,7 +502,7 @@ describe('a DualSense’s touchpad and motion through 52in1, as recorded input',
     const hub = movingHub({ aim: true });
     const game = new Feel();
     const engine = await Engine.headless(game, { hubSettings: hub.source, settings: { motion: true } });
-    expect([engine.input.motion, hub.read]).toEqual([{ on: true, sensitivity: 1, lean: true }, []]); // on, as 52in1's own Motion aim is; read by the polls alone
+    expect([engine.input.motion, hub.read.splice(0)]).toEqual([{ on: true, sensitivity: 1, lean: true }, ['gyro']]); // on, as 52in1's own Motion aim is; read by the polls alone (one as the level begins)
     engine.input.noteDevice('pad');
     hub.now.gyro = { x: 0, y: -64, z: 0 }; // turning right, 64° a second
     engine.step(1);

@@ -75,8 +75,9 @@ export class CameraShake {
     this.applied.copy(this.offset);
   }
 
+  /** Still, and its clock at 0 again: a level's shakes are the same whatever ran before it (its replay's too). */
   reset(): void {
-    this.trauma = 0;
+    this.trauma = this.t = 0;
     this.offset.set(0, 0, 0);
     this.applied.set(0, 0, 0);
   }

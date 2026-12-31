@@ -85,11 +85,11 @@ describe('HubSession', () => {
     expect(got.every((e) => (e as { from: number }).from === 0)).toBe(true);
   });
 
-  it('splits a bundle over the hub’s 16 KB limit, and drops a single item that could never fit', async () => {
+  it('splits a bundle over the hub’s 16 KB limit, and says no to a single item that could never fit', async () => {
     const { hub, copies } = await round('shared-world', 2);
     const big = 'x'.repeat(6000);
-    for (let i = 0; i < 5; i++) copies[0]!.session.send({ big });
-    copies[0]!.session.send({ huge: 'y'.repeat(20_000) });
+    for (let i = 0; i < 5; i++) expect(copies[0]!.session.send({ big })).toBe(true);
+    expect(copies[0]!.session.send({ huge: 'y'.repeat(20_000) })).toBe(false);
     copies[0]!.session.flush();
     expect(hub.client(0).stats.sent).toBe(3); // 5 × 6 KB in bundles under the limit
     expect(hub.client(0).stats.refused).toBe(0);

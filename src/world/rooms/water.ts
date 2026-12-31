@@ -63,8 +63,9 @@ h += w.amplitude * Math.sin(k * (w.dir[0] * x + w.dir[1] * z - w.speed * t));`,
       {
         title: 'Ripples: the wave equation, one cell at a time',
         file: 'src/engine/physics/water.ts',
-        src: `const lap = l + rt + u + d - 4 * cur[i]!;
-nxt[i] = (2 * cur[i]! - old[i]! + k * lap) * keep;`,
+        src: `const across = l + rt - 2 * cur[i]!;
+const along = u + d - 2 * cur[i]!;
+nxt[i] = (2 * cur[i]! - old[i]! + kx * across + kz * along) * keep;`,
       },
       {
         title: 'Buoyancy at each octant: how deep its own height is in',

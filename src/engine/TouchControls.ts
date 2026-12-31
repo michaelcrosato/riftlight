@@ -343,6 +343,7 @@ export class TouchControls {
   }
 
   private bindButton(el: HTMLElement, code: string, view?: ButtonView): void {
+    this.input.know(code);
     const down = (e: PointerEvent) => {
       e.preventDefault();
       capture(el, e.pointerId);

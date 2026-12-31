@@ -15,7 +15,7 @@
  * joint: free rotation about a point), revolute (a hinge about an axis, with limits and a
  * motor), prismatic (a slider along an axis, with a spring motor), fixed, rope, spring.
  */
-import { BoxGeometry, CapsuleGeometry, Mesh, type Object3D, SphereGeometry } from 'three/webgpu';
+import { BoxGeometry, CapsuleGeometry, Mesh, type Object3D, Quaternion, SphereGeometry, Vector3 } from 'three/webgpu';
 import { cube } from '../math';
 import type { GameContext } from '../Engine';
 import { PALETTE, type PaletteColor } from '../palette';
@@ -76,7 +76,7 @@ export interface ChainOptions {
   end?: { ball?: number; box?: Vec3; density?: number; color?: PaletteColor };
   /** Hang toward this direction from the anchor (default straight down). */
   direction?: Vec3;
-  /** Attach to this body instead of the world (`at` is then in its local space). */
+  /** Attach to this body instead of the world (`at` is then in its local space, turned as it is; `direction` stays the world's). */
   body?: RAPIER.RigidBody;
 }
 
@@ -98,10 +98,8 @@ export function chain(ctx: Ctx, at: Vec3, o: ChainOptions = {}): Built & { links
   const d = [dx / dl, dy / dl, dz / dl] as const;
   let anchor = o.body ?? parts.body(RAPIER.RigidBodyDesc.fixed().setTranslation(at[0], at[1], at[2]));
   let anchorAt = o.body ? v(at[0], at[1], at[2]) : v(0, 0, 0);
-  const origin = o.body ? (() => {
-    const t = o.body!.translation();
-    return [t.x + at[0], t.y + at[1], t.z + at[2]] as const;
-  })() : at;
+  // where `at` is in the world: a body's own space turns with it
+  const origin = o.body ? new Vector3(...at).applyQuaternion(new Quaternion().copy(o.body.rotation() as Quaternion)).add(o.body.translation() as Vector3).toArray() : at;
   const mat = toonMaterial(PALETTE[o.color ?? 'slate']);
   const geo = new CapsuleGeometry(r, len - 2 * r, 2, 6);
   const endDensity = o.end?.density ?? 4;

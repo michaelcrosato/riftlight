@@ -1,7 +1,10 @@
+import { Color } from 'three/webgpu';
+import { sq } from '../math';
 import { drawText, GLYPH_H, noteText, pixelCovers } from '../animation/font';
+import { nearestName, warnOnce } from '../didYouMean';
 import { drawDeviceText, surfaceScale, textWidthPx } from './deviceText';
 import type { Framing, Resolution } from '../framing';
-import { PALETTE, type PaletteColor } from '../palette';
+import { isPaletteName, PALETTE, type PaletteColor } from '../palette';
 import { type Controls, GLYPH_SIZE, type Glyph } from '../controls';
 
 /** Where an element is attached on screen; it is also aligned that way (right-anchored text grows left). */
@@ -80,12 +83,12 @@ export class Hud {
    */
   text(x: number, y: number, text: string, options: HudOptions = {}): void {
     noteText(text); // tools see it now, not only when the canvas repaints (docs/engine/lang.md)
-    this.items.push({ kind: 'text', x, y, text, o: options });
+    this.items.push({ kind: 'text', x, y, text, o: colored(options) });
   }
 
   /** A filled rectangle (panels, bars). */
   rect(x: number, y: number, w: number, h: number, color: HudColor, anchor: HudAnchor = 'top-left'): void {
-    this.items.push({ kind: 'rect', x, y, w, h, color, anchor });
+    this.items.push({ kind: 'rect', x, y, w, h, color: drawable(color), anchor });
   }
 
   /**
@@ -95,6 +98,7 @@ export class Hud {
    *   hud.sprite(4, 4, ['.yy.', 'ywyy', 'yyyy', '.yy.'], { y: 'sand', w: 'white' });
    */
   sprite(x: number, y: number, rows: readonly string[], colors: Record<string, HudColor>, options: HudOptions = {}): void {
+    if (Object.values(colors).some((c) => !isDrawable(c))) colors = Object.fromEntries(Object.entries(colors).map(([k, c]) => [k, drawable(c)]));
     this.items.push({ kind: 'sprite', x, y, rows, colors, o: options });
   }
 
@@ -307,6 +311,30 @@ export function hudPlace(x: number, y: number, w: number, h: number, anchor: Hud
   const px = col === 0 ? x : col === 2 ? W - x - w : Math.floor((W - w) / 2) + x;
   const py = row === 0 ? y : row === 2 ? H - y - h : Math.floor((H - h) / 2) + y;
   return [Math.round(px), Math.round(py)];
+}
+
+const isDrawable = (c: unknown): c is HudColor => Number.isFinite(c) || isPaletteName(c);
+
+/** The options with colours the HUD can draw (the same object when they are, as nearly always). */
+function colored(o: HudOptions): HudOptions {
+  const fine = (c: unknown) => c === undefined || c === false || isDrawable(c);
+  if (fine(o.color) && fine(o.shadow)) return o;
+  return { ...o, ...(fine(o.color) ? {} : { color: drawable(o.color) }), ...(fine(o.shadow) ? {} : { shadow: drawable(o.shadow) }) };
+}
+
+/**
+ * `color`, or for one that is no `HudColor` (a game in JavaScript has no compiler to say so) the
+ * palette's nearest: a CSS colour's by its look ('yellow', '#ffd700'), a name's by its spelling. Said once.
+ */
+function drawable(color: unknown): HudColor {
+  if (isDrawable(color)) return color;
+  const names = Object.keys(PALETTE) as PaletteColor[];
+  const given = String(color);
+  const hex = /^#([0-9a-f]{6})$/i.exec(given) ? Number.parseInt(given.slice(1), 16) : (Color.NAMES as Record<string, number>)[given.toLowerCase()];
+  const looks = (name: PaletteColor) => [16, 8, 0].reduce((d, s) => d + sq(((PALETTE[name] >> s) & 255) - ((hex! >> s) & 255)), 0);
+  const near = hex !== undefined ? names.reduce((a, b) => (looks(b) < looks(a) ? b : a)) : ((nearestName(given, names) as PaletteColor | null) ?? 'white');
+  warnOnce(`[hud] "${given}" is no colour of PALETTE (${names.join(', ')}) nor a number (0xffcd75): drawn as "${near}"`);
+  return near;
 }
 
 function css(color: HudColor): string {

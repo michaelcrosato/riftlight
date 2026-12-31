@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three/webgpu';
-import { Physics } from './Physics';
+import { Physics, RAPIER } from './Physics';
 import { Vehicle } from './vehicle';
 
 const DT = 1 / 60;
@@ -61,6 +61,35 @@ describe('Vehicle', () => {
     expect(p.world.vehicleControllers.size).toBe(0);
     void car;
     p.update(DT + 1e-9); // steps fine afterwards
+  });
+
+  it('its body removed like any other (a kill zone) takes its controller along, and driving on says so', async () => {
+    const p = await yard();
+    const car = new Vehicle(p, { at: [0, 1, 0] });
+    p.update(DT + 1e-9, (dt) => car.drive({ throttle: 1, steer: 0 }, dt));
+    p.remove(car.body);
+    expect(p.counts().vehicles).toBe(0);
+    expect(() => car.drive({ throttle: 1, steer: 0 }, DT)).toThrow(/this rigid body is gone/);
+    car.dispose(); // harmless
+    p.update(DT + 1e-9);
+    expect(p.steps).toBe(2);
+    new Vehicle(p, { at: [0, 1, 0] }).dispose();
+    expect(p.counts()).toMatchObject({ bodies: 1, vehicles: 0 });
+  });
+
+  it("rolls through a sensor, as every ray of the engine's passes one (a checkpoint made as Rapier's own)", async () => {
+    const p = await yard();
+    const gate = p.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, 0.25, 0));
+    p.world.createCollider(RAPIER.ColliderDesc.cuboid(4, 0.25, 4).setSensor(true), gate);
+    const parked = (x: number) => {
+      const car = new Vehicle(p, { at: [x, 1, 0] });
+      for (let i = 0; i < 120; i++) p.update(DT + 1e-9, (dt) => car.drive({ throttle: 0, steer: 0 }, dt));
+      return car.body.translation().y;
+    };
+    expect(parked(0)).toBeCloseTo(parked(20), 2);
+    const out = { y: 0, nx: 0, ny: 0, nz: 0, id: 0 };
+    p.castDown(3.5, 3, 3.5, 9, out);
+    expect([p.groundBelow(new Vector3(3.5, 3, 3.5))!.y, out.y].map((y) => +y.toFixed(5) + 0)).toEqual([0, 0]);
   });
 
   it('steer +1 turns right (clockwise seen from above), and its wheels sit on the ground', async () => {

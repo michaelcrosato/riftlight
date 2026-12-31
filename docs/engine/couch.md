@@ -10,7 +10,7 @@ ctx.input.padPlayers = true;                     // read every pad on its own to
 const p2 = ctx.input.player(1);                  // the pad in navigator.getGamepads() slot 1
 p2.isDown('PadA'); p2.consumePress('PadX');      // the merged input's reading API, its buttons only
 p2.moveAxis(); p2.padAxis; p2.lookAxis; p2.triggers; p2.connected;
-ctx.input.joined.add(1);                         // pad 1 plays on its own: it no longer drives player 1
+ctx.input.joined.add(1);                         // pad 1 plays on its own (from the next frame): it no longer drives player 1
 ctx.input.joinWith = ['PadA'];                   // or let a pad join by pressing Cross (null: nobody)
 for (const slot of ctx.input.joinedNow) seat(slot); // the pads that joined this frame
 ```
@@ -31,7 +31,8 @@ for (const slot of ctx.input.joinedNow) seat(slot); // the pads that joined this
 - **Joining**: while `joinWith` is set (and `padPlayers` on), a pad that has not joined and is not
   player 1's pad in use (`device` is the pad and it is `padIndex`) pressing one of its codes joins,
   before its press reaches anything: it is added to `joined`, its slot is in `joinedNow` for that
-  frame, and the press reads as up until let go (it presses nothing in a menu nor in play). Only in
+  frame, and the press reads as up until let go (it presses nothing in a menu nor in play), and what
+  the pad pressed before it joined never reaches its player. Only in
   a frame that runs: a press while the render loop is paused (the settings panel) or a level loads
   joins nobody, then or later (`beginFrame`'s `runs`). Turn `joinWith` on only where a join is
   meant (a co-op menu; a hub while player 1 is on a pad: player 1 on the keyboard picking a pad up
@@ -50,9 +51,10 @@ for (const slot of ctx.input.joinedNow) seat(slot); // the pads that joined this
   joins as `join`, so a replay reads every player exactly and joins the same pads at the same frames
   (`joinWith` is not needed then). A pad that has not joined is recorded only as part of the merged
   input (player 1's): read one on its own for what a game shows (a line saying how to join), never
-  for play. A recording without them (an older one) has one player. A replay starts with no pad on
-  its own and nobody joined. `engine.snapshot()` keeps each pad's held buttons and queued
-  presses and `joined` (`InputState.pads`, `.joined`; an older snapshot has none).
+  for play. A recording without them (an older one) has one player. A level's recording says which
+  pads had joined when it began (a lobby seats them: `Recording.joined`), and its replay starts with
+  those. `engine.snapshot()` keeps each pad's held buttons and queued presses and `joined`
+  (`InputState.pads`, `.joined`; an older snapshot has none).
 - **A guest's DualSense** (its touchpad and motion come through 52in1, which never says which pad
   it is): while every pad whose `Gamepad.id` names a DualSense has joined (`GamepadLike.id`), its
   touchpad gestures (`input.touchpad`) press on that pad alone (`player(slot)`, recorded as its

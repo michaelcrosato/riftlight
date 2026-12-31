@@ -100,6 +100,7 @@ export {
   type DualSenseInput,
   type GamepadLike,
   type InputDevice,
+  type InputStart,
   type InputState,
   type KeyReader,
   type PadFrame,

@@ -62,6 +62,7 @@ the pixel HUD, the loading screen and the debug tools. You write a class:
 | `status(ctx)` | tooling | a one-line summary (`'coins 3/4'`), shown by the check tool |
 | `fingerprint(ctx)` | tooling | the game's own state as a string (positions, counters), part of `engine.fingerprint()` so a replay can be compared |
 | `snapshot(ctx)`, `restore(ctx, state)`, `beforeRestore(ctx)` | save-states | the game's own state as plain data, and back (`await engine.snapshot()`, `await engine.restore(snap)`); physics bodies are the engine's: keep their handles; `beforeRestore` leaves a mode with its own camera first |
+| `paused(ctx, dt)` | every rendered frame while `ctx.engine.paused`, in `update`'s place | the game's own pause menu: read `ctx.input`, draw on `ctx.hud`, `ctx.engine.paused = false` to play on (not recorded: what it changes in play goes through `ctx.input.send`) |
 | `onCameraChange(ctx)`, `eyePosition(ctx)`, `dispose(ctx)` | optional | camera swaps, first-person eye, cleanup |
 | `ready(ctx)` | optional: when the engine starts running the game, and after each `loadGame` | page handles for tools (`window.__MYGAME__`) |
 
@@ -222,7 +223,7 @@ Shipping options: the debug panel and the engine hotkeys (P, R, \`, [, ], M) are
 `?debug=1`; players get a settings panel (picture, sound, controls; saved per game) from the ⚙
 button, top right (`settings: { button: 'top-left' }` moves it, `false` hides it). A game with a
 pause menu opens the panel from there (`ctx.engine.settings.open()`) and hides the ⚙; in one with
-none, Options and Esc open it by themselves (`padButton: 'auto'`, the default: off once the game's
+none, Options and Esc open it by themselves (`padButton: 'auto'`, the default: off while the game's
 code reads them or its `controls` bind them to an action of its own; `true` always, as the kit's
 `game.js`). In a 52in1 round,
 which never pauses, Gem Rush turns both off (CONTROLS.md). A game that uses R, P or M itself
@@ -334,6 +335,9 @@ ctx.physics.groundBelow(origin, 20, hero.body); // { y, distance } | null
 ctx.physics.castRay(from, dir, maxDistance);    // { distance, collider, normal, point } | null
 ctx.physics.remove(colliderOrBody);             // e.g. open a gate
 ```
+
+What was removed throws when it is used again: ask `ctx.physics.isAlive(body)` first, or drop yours
+in `ctx.physics.onRemove((body) => ...)`, which hears every body that leaves the world.
 
 Triggers see dynamic and kinematic bodies (the hero, crates), not level geometry. Dynamic
 bodies: `RAPIER.RigidBodyDesc.dynamic()` and `RAPIER.ColliderDesc.cuboid(...)` on
@@ -774,7 +778,9 @@ await Engine.start(new CliffRun(), withUrlOptions({ container: document.getEleme
    `cameraTarget`): no garbage per frame.
 10. **Give `status()` a meaningful line** (score, lives, level, state): the check tool and
    other agents read it.
-11. **Clean up what the engine doesn't own**: DOM you add, timers and listeners go in `dispose(ctx)`.
+11. **Clean up what the engine doesn't own**, beside the line that makes it: listeners take
+   `{ signal: ctx.signal }`, and `ctx.onUnload(() => clearInterval(timer))` ends a timer or takes
+   DOM out when the level goes.
 
 ## 7. Common mistakes
 

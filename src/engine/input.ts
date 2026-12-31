@@ -1,3 +1,6 @@
+import { warnOnce } from './didYouMean';
+import { KEY_CODES, meantCode } from './keyCodes';
+
 /**
  * Standard-mapping gamepad buttons → the codes they press: `Pad*` codes, one scheme for every
  * game, so a game binds a pad button beside its keys (`KEYMAP.jump: ['Space', 'PadA']`) and a menu
@@ -94,6 +97,42 @@ export const TWIN_SECONDS = { window: 0.05, wait: 0.033 } as const;
 const TWIN_SLACK = 1e-6;
 /** How far the mouse travels (CSS pixels) before it counts as used (`device`): a bumped desk does not. */
 export const MOUSE_USE = 6;
+
+/**
+ * What scrolling is in ticks (`input.wheel`), in CSS pixels and milliseconds. A mouse's notch is one
+ * event of no fixed size: 100 to 140 pixels on most systems, a few on a Mac turned slowly, and in Chromium
+ * by the page's zoom (48 at 250%, 180 at 67%). A touchpad's scroll is a stream of small ones, a frame
+ * apart. So one that comes `apart` from the last (and is no crumb of a finger creeping: `least`), or after
+ * a `pause`, is a tick by itself. In a stream `tick` pixels are one, and an event of `notch` or more (a
+ * wheel spun fast) is as many notches as it has of the first. A touchpad's pinch comes as a scroll with
+ * Ctrl held, `pinch` pixels a tick (a doubling is about 70).
+ */
+const WHEEL = { tick: 100, notch: 50, least: 4, apart: 80, pause: 200, pinch: 12 } as const;
+
+/** Where a scroll stands between two events (`wheelTicks`). */
+export interface WheelState {
+  /** Pixels not yet a tick. */
+  rest: number;
+  /** When the last event came (ms), and the pixels of a notch in this stream. */
+  at: number;
+  notch: number;
+}
+
+/** The ticks (whole, + is down) a wheel event of `px` pixels adds, `at` milliseconds: `WHEEL`. */
+export function wheelTicks(s: WheelState, px: number, at: number, pinch = false): number {
+  if (!px) return 0; // sideways
+  const size = Math.abs(px);
+  const gap = at - s.at;
+  s.at = at;
+  const alone = gap > WHEEL.pause || (gap > WHEEL.apart && size >= WHEEL.least);
+  if (alone || size >= WHEEL.notch || px * s.rest < 0) s.rest = 0; // turned round: what was left the other way is gone
+  if (alone) s.notch = Math.max(WHEEL.tick, size);
+  if (alone || size >= WHEEL.notch) return Math.sign(px) * Math.max(1, Math.round(size / s.notch));
+  s.rest += pinch ? (px * WHEEL.tick) / WHEEL.pinch : px;
+  const ticks = Math.trunc(s.rest / WHEEL.tick);
+  s.rest -= ticks * WHEEL.tick;
+  return ticks;
+}
 
 /**
  * A DualSense's touchpad gestures (`input.touchpad`): a quick swipe presses a direction, a tap
@@ -283,6 +322,9 @@ export function applyDeadzone(x: number, y: number, deadzone = GAMEPAD_DEADZONE)
 /** How long a queued press stays consumable, in seconds of game time. */
 export const PRESS_WINDOW = 0.15;
 
+/** How long a game's read of Options or Esc claims the button (`Input.claimed`), in seconds of game time: longer than any frame, gone before a player presses it again. */
+const CLAIM_S = 0.25;
+
 /**
  * What the game could read from input in one frame (a recorded frame, see src/engine/replay.ts).
  * Optional fields are left out when empty or zero; `held` and `pointer` also when unchanged
@@ -295,6 +337,11 @@ export interface InputFrame {
   held?: string[];
   /** Keys pressed since the frame before (a tap can be pressed and not held). */
   pressed?: string[];
+  /**
+   * The game stood still before this frame (a pause, the settings): the presses still waiting for
+   * `consumePress` were dropped, and so were these of `pressed` (made and dropped since the frame before).
+   */
+  drop?: string[];
   /** The touch joystick and the gamepad's left stick (after its deadzone). */
   analog?: [number, number];
   pad?: [number, number];
@@ -339,6 +386,8 @@ export interface InputFrame {
 /** What input a later frame still reads, as data (`engine.snapshot()`): keys held, presses not yet used and how old they are, the pointer. */
 export interface InputState {
   readonly held: readonly string[];
+  /** Those of `held` that a pad alone holds: the next poll lets go of any its pad no longer does (left out: none). */
+  readonly padHeld?: readonly string[];
   /** Queued presses: [key, seconds of game time since it was pressed]. */
   readonly queued: readonly (readonly [string, number])[];
   readonly pointer: readonly [number, number, number, number];
@@ -350,6 +399,21 @@ export interface InputState {
   /** Each pad on its own (`padPlayers`): [slot, held, queued presses [code, age]] (left out: none). */
   readonly pads?: readonly (readonly [number, readonly string[], readonly (readonly [string, number])[]])[];
   /** The pads that play as players of their own (`joined`; left out: none). */
+  readonly joined?: readonly number[];
+}
+
+/**
+ * What a level's `setup` can read from input before its first frame, where it is not as on a page
+ * just opened: kept with its recording (`Recording`), so its replay sets up the same.
+ */
+export interface InputStart {
+  /** The input used last (left out: the keyboard). */
+  readonly device?: InputDevice;
+  /** A gamepad was connected. */
+  readonly gamepad?: true;
+  /** Where the pointer was: normalised device coordinates, over the canvas and a touch (1/0). */
+  readonly pointer?: readonly [number, number, number, number];
+  /** The pads that had joined in a level before (`joined`, couch co-op): their slots. */
   readonly joined?: readonly number[];
 }
 
@@ -418,7 +482,7 @@ export class PadPlayer implements KeyReader {
   constructor(
     /** Its `navigator.getGamepads()` slot. */
     readonly slot: number,
-    private readonly input: Pick<Input, 'now' | 'pressWindow'>,
+    private readonly input: Pick<Input, 'now' | 'pressWindow' | 'askedFor'>,
   ) {}
 
   isDown(...codes: string[]): boolean {
@@ -426,11 +490,13 @@ export class PadPlayer implements KeyReader {
   }
 
   anyDown(codes: readonly string[]): boolean {
+    this.input.askedFor(codes);
     for (const c of codes) if (this.held.has(c)) return true;
     return false;
   }
 
   wasPressed(...codes: string[]): boolean {
+    this.input.askedFor(codes);
     return codes.some((c) => this.pressed.has(c));
   }
 
@@ -439,6 +505,7 @@ export class PadPlayer implements KeyReader {
   }
 
   consumeAny(codes: readonly string[]): boolean {
+    this.input.askedFor(codes);
     let hit = false;
     for (const c of codes) {
       const t = this.queued.get(c);
@@ -513,6 +580,8 @@ export const MOUSE_BUTTONS: readonly (readonly [code: string, bit: number])[] = 
 ];
 /** A finger on the canvas, as a key: held while one is down (not a mouse button, so a tap is not a click). */
 export const TOUCH_KEY = 'Touch';
+/** What the pointer holds, among the keys held. */
+const POINTER_KEYS: ReadonlySet<string> = new Set([...MOUSE_BUTTONS.map(([code]) => code), TOUCH_KEY]);
 
 /** A pointer button pressed or let go (`Input.buttonEvents`): its key, and where the pointer was (normalised device coordinates). */
 export interface ButtonEvent {
@@ -563,6 +632,8 @@ export class Input {
    */
   private readonly stickLatched = [false, false];
   private readonly listeners = new AbortController();
+  /** The canvas's listeners (`attachPointer`). */
+  private canvas: AbortController | null = null;
   /** Pointer movement this frame, in CSS pixels (drag or pointer lock). */
   readonly mouseDelta = { x: 0, y: 0 };
   /**
@@ -571,8 +642,9 @@ export class Input {
    * Under pointer lock it is the screen's centre (the crosshair).
    */
   readonly pointer = { x: 0, y: 0, over: false, touch: false };
-  /** Wheel ticks this frame (+1 = scroll down / zoom out). */
+  /** Wheel ticks this frame (+1 = scroll down / zoom out): a mouse's notches, a touchpad's scroll and pinch (`WHEEL`), a two-finger pinch on the canvas. */
   wheel = 0;
+  private readonly scroll: WheelState = { rest: 0, at: -Infinity, notch: WHEEL.tick };
   /** This frame's button presses and releases, in order (`buttonEvents`). */
   private _buttonEvents: ButtonEvent[] = [];
   /** Commands sent since the last frame began, and this frame's (`send`, `commands`). */
@@ -682,9 +754,11 @@ export class Input {
   /**
    * The pads that play as players of their own (couch co-op), by slot: they never drive the merged
    * input, player 1's (its keys, sticks, triggers, presses, `device`, `rumble`), only `player(slot)`.
-   * A game adds a pad that joins (`joinWith` does it at once) and deletes one that leaves.
+   * A game adds a pad that joins (`joinWith` does it at once) and deletes one that leaves. A pad starts
+   * afresh as it joins, as its recording has it: what it did before was player 1's, and one the game
+   * adds itself reads as at rest till the next frame.
    */
-  readonly joined = new Set<number>();
+  readonly joined: Set<number> = new Seats((slot) => this.pads[slot]?.forget());
   /**
    * While set (and `padPlayers` is on), a pad pressing one of these codes joins (`joined`) before
    * its press reaches anything: a pad that has not joined and is not player 1's pad in use (the pad
@@ -738,7 +812,9 @@ export class Input {
   }
   set playing(on: boolean) {
     this._playing = on;
+    this.dropped = false;
     this.playedPad = false;
+    this.playedPads = [];
     this.playedDevice = 'keyboard'; // a recording that never says otherwise was made on the keyboard
     // the level's setup runs before the first played frame: it reads the recording's device, never
     // the live one (`playFrom` sets the device the recorded level began with)
@@ -753,7 +829,11 @@ export class Input {
     if (on) this.outbox = []; // what was sent before a replay is not part of it
   }
   private _playing = false;
+  /** Presses were dropped since the last recorded frame (`dropQueued`). */
+  private dropped = false;
   private playedPad = false;
+  /** The joined pads as the recording last had them. */
+  private playedPads: readonly PadFrame[] = [];
   private playedDevice: InputDevice = 'keyboard';
   private _device: InputDevice = 'keyboard';
   private _padIndex = -1;
@@ -779,9 +859,10 @@ export class Input {
     target.addEventListener(
       'keydown',
       (e) => {
+        if (typing(e)) return; // the text field's own: it plays nothing, and Space and the arrows do what they do there
         if (isGameKey(e.code) || this.preventKeys.has(e.code)) e.preventDefault();
         if (this._playing) return;
-        if (!typing(e)) this.use('keyboard'); // a phone's soft keyboard in a text field is not a keyboard picked up
+        this.use('keyboard');
         if (e.repeat && this.keyLatched.has(e.code)) return; // held through release(): up until let go
         this.keyLatched.delete(e.code);
         if (!e.repeat) this.press(e.code);
@@ -793,7 +874,10 @@ export class Input {
       'keyup',
       (e) => {
         this.keyLatched.delete(e.code);
-        if (!this._playing) this.held.delete(e.code);
+        if (this._playing) return;
+        this.held.delete(e.code);
+        // a Mac sends no keyup for a key let go while Cmd is down: it holds nothing after it (one still held repeats)
+        if (e.code === 'MetaLeft' || e.code === 'MetaRight') for (const code of this.held) if (!POINTER_KEYS.has(code)) this.held.delete(code);
       },
       { signal },
     );
@@ -802,8 +886,7 @@ export class Input {
       () => {
         if (this._playing) return;
         // pointer buttons let go as events too: a UI mid-drag hears the release it would have
-        for (const [code] of MOUSE_BUTTONS) this.button(code, false);
-        this.button(TOUCH_KEY, false);
+        for (const code of POINTER_KEYS) this.button(code, false);
         this.held.clear();
         this.keyLatched.clear();
       },
@@ -818,7 +901,10 @@ export class Input {
    * (`SWIPE_KEYS`).
    */
   attachPointer(el: HTMLElement): void {
-    const signal = this.listeners.signal;
+    // a canvas made anew (a lost GPU device): the old one hears nothing more, and what was held on it is let go
+    this.canvas?.abort();
+    for (const code of POINTER_KEYS) this.button(code, false);
+    const { signal } = (this.canvas = new AbortController());
     this.lockTarget = el;
     const active = new Map<number, { x: number; y: number }>();
     let pinch = 0;
@@ -876,7 +962,9 @@ export class Input {
           this.unpress(TOUCH_KEY);
         } else if (!pinching) this.button(TOUCH_KEY, true);
         pinch = spread();
-        if (this.wantsPointerLock && e.pointerType === 'mouse' && document.pointerLockElement !== el) void el.requestPointerLock?.();
+        if (this.wantsPointerLock && e.pointerType === 'mouse' && document.pointerLockElement !== el) {
+          void Promise.resolve(el.requestPointerLock?.()).catch(() => {}); // refused (left with Esc a moment ago): the next click asks again
+        }
       },
       { signal },
     );
@@ -939,7 +1027,9 @@ export class Input {
         e.preventDefault();
         if (this._playing) return;
         this.use('keyboard');
-        this.wheel += Math.sign(e.deltaY);
+        // by the pixel, the line (a notch is 3) or the page
+        const px = e.deltaY * (e.deltaMode === 1 ? WHEEL.tick / 3 : e.deltaMode === 2 ? WHEEL.tick : 1);
+        this.wheel += wheelTicks(this.scroll, px, e.timeStamp, e.ctrlKey);
       },
       { passive: false, signal },
     );
@@ -1055,6 +1145,7 @@ export class Input {
   /** Remove every listener this Input added (window and canvas). */
   dispose(): void {
     this.listeners.abort();
+    this.canvas?.abort();
     if (this.lockTarget && typeof document !== 'undefined' && document.pointerLockElement === this.lockTarget) document.exitPointerLock?.();
     this.lockTarget = null;
     this.reset();
@@ -1081,8 +1172,15 @@ export class Input {
     this.triggers.left = this.triggers.right = 0;
   }
 
-  /** Forget held keys, presses, sticks and pointer movement (e.g. when a level loads). */
+  /**
+   * A level unloads: forget held keys, presses, sticks and pointer movement, and what the level asked
+   * for (shouts, the touchpad, who may join, a lean of its own). What is the session's stays: the pads
+   * that joined (a lobby seats them), the device in use, remapped buttons, the press window and speeds.
+   */
   reset(): void {
+    this.voice = this.touchpad = false;
+    this.joinWith = null;
+    this.motion.lean = true;
     this.held.clear();
     this.queued.clear();
     this.padHeld.clear();
@@ -1156,25 +1254,48 @@ export class Input {
    * (`claimed`), never one of the engine's own (its settings panel).
    */
   claiming = false;
-  private readonly claims = new Set<string>();
+  /** When the game last read each (game time). */
+  private readonly claims = new Map<string, number>();
   /**
-   * The game's code has read `code` (Options: `PadStart`, Esc: `Escape`) in its own hooks since the
-   * level began (`EngineOptions.settings.padButton` `'auto'`: the engine's settings then leave the
-   * button to the game). Presentation only: never recorded.
+   * The game's code reads `code` (Options: `PadStart`, Esc: `Escape`) in its own hooks now: it did
+   * within the last `CLAIM_S` of game time (`EngineOptions.settings.padButton` `'auto'`: the engine's
+   * settings then leave the button to the game). A title menu's Back claims it for the title alone,
+   * not for the play that follows. Presentation only: never recorded.
    */
   claimed(code: string): boolean {
-    return this.claims.has(code);
+    const at = this.claims.get(code);
+    return at !== undefined && this.now - at <= CLAIM_S;
   }
   /** @internal A new game or level: nothing claimed yet. */
   resetClaims(): void {
     this.claims.clear();
   }
   private claim(codes: readonly string[]): void {
-    for (const c of codes) if (c === 'PadStart' || c === 'Escape') this.claims.add(c);
+    for (const c of codes) if (c === 'PadStart' || c === 'Escape') this.claims.set(c, this.now);
+  }
+
+  /** Codes of the game's own (`know`), or its own names for something: asked for on purpose. */
+  private readonly ownCodes = new Set<string>();
+
+  /** The game has these codes of its own besides the keys', the pads' and the pointer's: a touch button presses them (the engine's know theirs), or a script. */
+  know(...codes: string[]): void {
+    for (const c of codes) this.ownCodes.add(c);
+  }
+
+  /** Engine: the game asks for `codes`. One nothing presses (`'W'`, `'Cross'`) reads as up for ever: said once, with the one it was meant to be. */
+  askedFor(codes: readonly string[]): void {
+    for (const c of codes) {
+      if (KNOWN_CODES.has(c) || this.ownCodes.has(c)) continue;
+      this.ownCodes.add(c); // told
+      if (c.startsWith('Touch') || Object.values(this.gamepadButtons).includes(c)) continue;
+      const meant = meantCode(c, KNOWN_CODES);
+      warnOnce(`[input] nothing presses "${c}"${meant ? ` (did you mean "${meant}"?)` : ''}: a code is a key by its place (KeyW, Digit1, Space, ArrowUp: KeyboardEvent.code), a pad's button (PadA is Cross), MouseLeft, Touch, or one input.know() names`);
+    }
   }
 
   /** `isDown` for a list of codes, without building a rest-argument array (fixed-step code). */
   anyDown(codes: readonly string[]): boolean {
+    this.askedFor(codes);
     if (this.claiming) this.claim(codes);
     for (const c of codes) if (this.held.has(c) || this.padHeld.has(c)) return true;
     return false;
@@ -1182,6 +1303,7 @@ export class Input {
 
   /** True once per physical key press (valid for the current render frame). */
   wasPressed(...codes: string[]): boolean {
+    this.askedFor(codes);
     if (this.claiming) this.claim(codes);
     return codes.some((c) => this.pressed.has(c));
   }
@@ -1198,6 +1320,7 @@ export class Input {
 
   /** `consumePress` for a list of codes, without building a rest-argument array. */
   consumeAny(codes: readonly string[]): boolean {
+    this.askedFor(codes);
     if (this.claiming) this.claim(codes);
     let hit = false;
     for (const c of codes) {
@@ -1211,8 +1334,10 @@ export class Input {
 
   /** Held keys, queued presses and the pointer as data (`engine.snapshot()`), between frames. */
   state(): InputState {
+    const padHeld = [...this.padHeld].filter((c) => !this.held.has(c)).sort();
     return {
-      held: [...new Set([...this.held, ...this.padHeld])].sort(),
+      held: [...this.held, ...padHeld].sort(),
+      ...(padHeld.length ? { padHeld } : {}),
       queued: [...this.queued].map(([code, t]) => [code, this.now - t] as const),
       pointer: [this.pointer.x, this.pointer.y, this.pointer.over ? 1 : 0, this.pointer.touch ? 1 : 0],
       gamepad: this.gamepadConnected,
@@ -1232,8 +1357,9 @@ export class Input {
   setState(s: InputState, now: number): void {
     this.held.clear();
     this.padHeld.clear();
-    for (const c of s.held) this.held.add(c);
+    for (const c of s.held) (s.padHeld?.includes(c) ? this.padHeld : this.held).add(c);
     this.queued.clear();
+    this.dropped = false;
     for (const [code, age] of s.queued) this.queued.set(code, now - age);
     this.now = now;
     [this.pointer.x, this.pointer.y] = s.pointer;
@@ -1244,6 +1370,8 @@ export class Input {
     this._device = this.playedDevice = s.device && INPUT_DEVICES.includes(s.device) ? s.device : 'keyboard';
     this.outbox = JSON.parse(JSON.stringify(s.outbox)) as unknown[]; // what was sent since is not this moment's
     for (const p of this.pads) p.forget();
+    this.joined.clear();
+    for (const slot of s.joined ?? []) this.joined.add(slot);
     for (const [slot, held, queued] of s.pads ?? []) {
       const p = this.pads[slot];
       if (!p) continue;
@@ -1251,8 +1379,6 @@ export class Input {
       for (const c of held) p.held.add(c);
       for (const [code, age] of queued) p.queued.set(code, now - age);
     }
-    this.joined.clear();
-    for (const slot of s.joined ?? []) this.joined.add(slot);
     this.joinHold.clear();
     this.endFrame();
   }
@@ -1274,6 +1400,24 @@ export class Input {
       for (const p of this.pads) p.queued.clear();
     }
     for (const c of codes) this.queued.delete(c);
+  }
+
+  /**
+   * Engine: the render loop runs and the game stands still (`paused`): no press waits through it, and
+   * the next recorded frame says so (`InputFrame.drop`), as a replay plays its frames without the pause.
+   */
+  dropQueued(): void {
+    this.clearQueued();
+    this.dropped = true;
+  }
+
+  /** Engine: a level begins to run at game time `now`: nothing pressed while it loaded is left. */
+  start(now: number): void {
+    if (!this._playing) this.pollGamepads(0, undefined, false); // no frame polled them while its pipelines compiled: what a pad holds by now is held, not pressed
+    this.clearQueued();
+    this.dropped = false;
+    this.endFrame();
+    this.now = now;
   }
 
   /**
@@ -1318,6 +1462,10 @@ export class Input {
   /** Test hook: simulate a key being held (true) or released (false). */
   setKey(code: string, down: boolean): void {
     if (this._playing) return; // a replay sets every key (touch buttons call this too)
+    if (!KNOWN_CODES.has(code) && !this.ownCodes.has(code)) {
+      if (meantCode(code, KNOWN_CODES)) this.askedFor([code]); // `setKey('W', true)`: no game reads that
+      else this.know(code); // a code of the game's own
+    }
     if (down) {
       if (!this.held.has(code)) this.press(code);
       this.held.add(code);
@@ -1434,6 +1582,8 @@ export class Input {
     const heldKey = held.join(',');
     if (!last || heldKey !== last.held) f.held = held;
     if (this.pressed.size) f.pressed = [...this.pressed].sort();
+    if (this.dropped) f.drop = [...this.pressed].filter((c) => !this.queued.has(c)).sort();
+    this.dropped = false;
     if (this.analog.x || this.analog.y) f.analog = [this.analog.x, this.analog.y];
     if (this.padAxis.x || this.padAxis.y) f.pad = [this.padAxis.x, this.padAxis.y];
     if (this.lookAxis.x || this.lookAxis.y) f.look = [this.lookAxis.x, this.lookAxis.y];
@@ -1479,7 +1629,11 @@ export class Input {
       for (const c of f.held) this.held.add(c);
     }
     this.padHeld.clear(); // gamepad buttons were recorded as held keys
+    if (f.drop) this.clearQueued();
     for (const c of f.pressed ?? []) this.press(c);
+    for (const c of f.drop ?? []) this.queued.delete(c);
+    this._joinedNow = [...(f.join ?? [])];
+    for (const slot of this._joinedNow) this.joined.add(slot);
     for (const [slot, ...codes] of f.padPressed ?? []) for (const c of codes) this.pads[slot]?.press(c);
   }
 
@@ -1501,29 +1655,43 @@ export class Input {
       this.pointer.over = f.pointer[2] === 1;
     }
     if (f.touch !== undefined) this.pointer.touch = f.touch;
-    if (f.pads) {
-      for (const p of this.pads) p.clear();
-      for (const [slot, held, lx, ly, rx, ry, lt, rt] of f.pads) {
-        const p = this.pads[slot];
-        if (!p) continue;
-        p.connected = true;
-        for (const c of held) p.held.add(c);
-        [p.padAxis.x, p.padAxis.y, p.lookAxis.x, p.lookAxis.y, p.triggers.left, p.triggers.right] = [lx, ly, rx, ry, lt, rt];
-      }
+    this.playedPads = f.pads ?? this.playedPads;
+    for (const p of this.pads) p.clear(); // each frame anew, as a poll does: one that left and joined again meanwhile started afresh
+    for (const [slot, held, lx, ly, rx, ry, lt, rt] of this.playedPads) {
+      const p = this.pads[slot];
+      if (!p) continue;
+      p.connected = true;
+      for (const c of held) p.held.add(c);
+      [p.padAxis.x, p.padAxis.y, p.lookAxis.x, p.lookAxis.y, p.triggers.left, p.triggers.right] = [lx, ly, rx, ry, lt, rt];
     }
-    this._joinedNow = [...(f.join ?? [])];
-    for (const slot of this._joinedNow) this.joined.add(slot);
     this._buttonEvents = (f.clicks ?? []).map(([code, down, x, y]) => ({ code, down: down === 1, x, y }));
     this._commands = f.commands ? (JSON.parse(JSON.stringify(f.commands)) as unknown[]) : []; // never the recording's own objects
   }
 
+  /** What a level's setup can read now, for its recording (`InputStart`). */
+  begun(): InputStart {
+    const { x, y, over, touch } = this.pointer;
+    return {
+      ...(this._device !== 'keyboard' ? { device: this._device } : {}),
+      ...(this.gamepadConnected ? { gamepad: true } : {}),
+      ...(x || y || over || touch ? { pointer: [x, y, over ? 1 : 0, touch ? 1 : 0] } : {}),
+      ...(this.joined.size ? { joined: [...this.joined].sort((a, b) => a - b) } : {}),
+    };
+  }
+
   /**
-   * Replay, before the recorded level loads (`engine.replay`): the input used last when it began
-   * (`Recording.device`), what its setup reads as `device` until the first played frame.
+   * Replay, before the recorded level loads (`engine.replay`): the input as it was when that level
+   * began (`InputStart`), which its setup reads until the first played frame.
    */
-  playFrom(device: InputDevice | undefined): void {
+  playFrom(start: InputStart): void {
     if (!this._playing) return;
-    this._device = this.playedDevice = device && INPUT_DEVICES.includes(device) ? device : 'keyboard';
+    this._device = this.playedDevice = start.device ?? 'keyboard';
+    this.gamepadConnected = this.playedPad = start.gamepad ?? false;
+    const [x, y, over, touch] = start.pointer ?? [0, 0, 0, 0];
+    Object.assign(this.pointer, { x, y, over: over === 1, touch: touch === 1 });
+    this.joined.clear();
+    for (const slot of start.joined ?? []) this.joined.add(slot);
+    if (this.joined.size) this.padPlayers = true; // so the pads are read on their own once the replay is over
   }
 
   /**
@@ -1549,6 +1717,8 @@ export class Input {
       }
     }
     const down = new Set<string>();
+    /** Those of `down` that went down since the poll before: a press is a button going down, not one held on through a level load or a restore. */
+    const fresh = new Set<string>();
     let stick = { x: 0, y: 0 };
     let look = { x: 0, y: 0 };
     /** Each pad's right stick (after its deadzone): it turns once the device in use is known. */
@@ -1636,6 +1806,8 @@ export class Input {
         const code = this.gamepadButtons[i];
         if (code && on(i) && mine(i)) padDown.add(code);
       });
+      const codes = [...padDown];
+      const padFresh = new Set(codes.filter((c) => !was?.codes.includes(c)));
       const l = applyDeadzone(pad.axes[0] ?? 0, -(pad.axes[1] ?? 0), this.gamepadDeadzone);
       const r = applyDeadzone(pad.axes[2] ?? 0, pad.axes[3] ?? 0, this.gamepadDeadzone);
       // couch co-op: the pad on its own; one that joins does so before its press reaches anything
@@ -1659,7 +1831,7 @@ export class Input {
             }
           }
         }
-        owns.push({ own, pad, down: padDown, chord: padChord, taps: padTaps, l, r, lt: value(6), rt: value(7) });
+        owns.push({ own, pad, down: padDown, fresh: padFresh, chord: padChord, taps: padTaps, l, r, lt: value(6), rt: value(7) });
       }
       // Used, not merely connected: a button that went down, a trigger pulled past TRIGGER_USE, a
       // stick that moved past STICK_USE. A pad seen for the first time counts only for a button
@@ -1672,11 +1844,13 @@ export class Input {
         rest,
         chord,
         tap,
+        codes,
       };
       seenNow.set(index, now);
       // a player of its own, or one whose join waits: it never drives the merged input (player 1's)
       if (this.joined.has(index) || this.joinHold.has(index)) continue;
       for (const c of padDown) down.add(c);
+      for (const c of padFresh) fresh.add(c);
       for (const c of padChord) chordHeld.add(c);
       taps.push(...padTaps);
       if (Math.hypot(l.x, l.y) > Math.hypot(stick.x, stick.y)) stick = l;
@@ -1693,7 +1867,7 @@ export class Input {
     // a button held through release() reads as up until it is let go
     for (const code of this.padLatched) if (!down.has(code)) this.padLatched.delete(code);
     for (const code of this.padLatched) down.delete(code);
-    for (const code of down) if (!this.padHeld.has(code) && !this.held.has(code) && !chordHeld.has(code)) this.press(code);
+    for (const code of down) if (fresh.has(code) && !this.padHeld.has(code) && !this.held.has(code) && !chordHeld.has(code)) this.press(code);
     for (const code of taps) this.press(code);
     // the DualSense's touchpad (52in1, when the game reads it): a swipe or a tap is a press, and a use;
     // a couch guest's DualSense (`dualSenseGuests`) presses on that guest's own pad, never player 1's
@@ -1830,12 +2004,12 @@ export class Input {
   private pollOwn(owns: readonly OwnPoll[]): void {
     if (this._playing) return;
     const live = new Set<number>();
-    for (const { own, pad, down, chord, taps, l, r, lt, rt } of owns) {
+    for (const { own, pad, down, fresh, chord, taps, l, r, lt, rt } of owns) {
       live.add(own.slot);
       own.gamepad = pad;
       for (const c of own.latched) if (!down.has(c)) own.latched.delete(c);
       for (const c of own.latched) down.delete(c);
-      for (const c of down) if (!own.held.has(c) && !chord.has(c)) own.press(c);
+      for (const c of down) if (fresh.has(c) && !own.held.has(c) && !chord.has(c)) own.press(c);
       for (const c of taps) own.press(c);
       own.held.clear();
       for (const c of down) own.held.add(c);
@@ -1910,11 +2084,34 @@ export class Input {
   }
 }
 
+/** Every code the engine's input presses by itself. */
+const KNOWN_CODES: ReadonlySet<string> = new Set([
+  ...KEY_CODES,
+  ...Object.values(GAMEPAD_BUTTONS),
+  ...POINTER_KEYS,
+  ...Object.values(SWIPE_KEYS),
+  ...Object.values(TOUCHPAD_KEYS),
+  ...Object.values(VOICE_KEYS),
+]);
+
+/** The pads that joined (`Input.joined`): `seat` hears each as it does, whoever adds it. */
+class Seats extends Set<number> {
+  constructor(private readonly seat: (slot: number) => void) {
+    super();
+  }
+  override add(slot: number): this {
+    if (!this.has(slot)) this.seat(slot);
+    return super.add(slot);
+  }
+}
+
 /** A pad on its own as a poll saw it (`pollOwn`). */
 interface OwnPoll {
   readonly own: PadPlayer;
   readonly pad: GamepadLike;
   readonly down: Set<string>;
+  /** Those that went down since the poll before. */
+  readonly fresh: ReadonlySet<string>;
   readonly chord: ReadonlySet<string>;
   readonly taps: readonly string[];
   readonly l: { readonly x: number; readonly y: number };
@@ -1940,6 +2137,8 @@ interface PadSeen {
   chord: boolean;
   /** Create, Options (`HOST_CHORD`): held alone since it went down, so letting it go presses it. */
   tap: [boolean, boolean];
+  /** The codes its buttons held. */
+  readonly codes: readonly string[];
 }
 
 /**
@@ -2002,15 +2201,18 @@ function touchFirst(): boolean {
  */
 export const HOST_CHORD: readonly [number, number] = [8, 9];
 
+/** `<input>` types nothing is typed into: a game key pressed over one is still the game's. */
+const NOT_TEXT = /^(button|checkbox|color|file|image|radio|range|reset|submit)$/;
+
 /**
  * A key typed into a text field (an input, a textarea, contenteditable) or by a phone's soft
- * keyboard while it composes (`Unidentified`, keyCode 229): typing, not a keyboard picked up, so the
- * device in use (and the touch controls) stay as they were.
+ * keyboard while it composes (`Unidentified`, keyCode 229): the field's, never the game's, nor a
+ * keyboard picked up (the device in use and the touch controls stay as they were).
  */
 function typing(e: KeyboardEvent): boolean {
-  if (e.key === 'Unidentified' || e.isComposing || (e as { keyCode?: number }).keyCode === 229) return true;
-  const t = e.target as { tagName?: unknown; isContentEditable?: unknown } | null;
-  return !!t && (t.isContentEditable === true || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
+  if (e.isComposing || (e as { keyCode?: number }).keyCode === 229 || (e.key === 'Unidentified' && !e.code)) return true;
+  const t = e.target as { tagName?: unknown; type?: unknown; isContentEditable?: unknown } | null;
+  return !!t && (t.isContentEditable === true || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !NOT_TEXT.test(String(t.type))));
 }
 
 function isGameKey(code: string): boolean {

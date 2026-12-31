@@ -712,11 +712,18 @@ export class HubSession {
    * so a game can call it as often as it likes; it leaves with the next packet. A message lost on
    * the way holds up the ones after it for a few hundred milliseconds, so keep it for what happens
    * once and rarely (a spawn, a death); `step` and `stream` hold nothing up. Ignored in parallel and
-   * moments (copies send nothing), after the end, and for data that isn't JSON (false).
+   * moments (copies send nothing), after the end, and for data that isn't JSON or that one message
+   * can't hold (false).
    */
   send(data: unknown, to?: number): boolean {
     const copy = this.outgoing(data);
     if (copy === undefined) return false;
+    const bytes = JSON.stringify(copy).length + 1;
+    if (bytes > this.bundleBytes - 8) {
+      this.sent.dropped++;
+      this.warn(`send: ${bytes} bytes don't fit one message (${this.bundleBytes}): send it in parts`);
+      return false;
+    }
     if (to === undefined) this.outbox.push(copy);
     else {
       const list = this.direct.get(to) ?? [];
@@ -922,17 +929,18 @@ export class HubSession {
     } else this.deliver({ type: 'message', data, from });
   }
 
+  /** The most a bundle of `send`'s items holds. */
+  private get bundleBytes(): number {
+    return Math.floor(this.limits.maxBytes * SHARE);
+  }
+
   /** Items onto a destination's queue: into its last waiting bundle while it has room, else a new one. */
   private bundle(items: unknown[], to: number): void {
-    const max = Math.floor(this.limits.maxBytes * SHARE);
+    const max = this.bundleBytes;
     let queue = this.pending.get(to);
     if (!queue) this.pending.set(to, (queue = []));
     for (const item of items) {
       const size = JSON.stringify(item).length + 1;
-      if (size > max - 8) {
-        this.sent.dropped++;
-        continue;
-      }
       let last = queue.at(-1);
       if (!last || last.bytes + size > max) queue.push((last = { items: [], bytes: 8 }));
       last.items.push(item);

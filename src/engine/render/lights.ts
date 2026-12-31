@@ -201,7 +201,7 @@ export interface LightRequestOptions {
   /** Distance falloff exponent (PointLight.decay; a uniform, free to change). Default 1.2. */
   decay?: number;
   flicker?: FlickerPreset;
-  /** Importance multiplier: the hero's light 4, a loot beam 2, a torch 1 (default). */
+  /** Importance multiplier: the hero's light 8, a loot beam 2, a torch 1 (default). */
   priority?: number;
   /** Fade times in seconds (defaults 0.25 in, 0.2 out). */
   fadeIn?: number;

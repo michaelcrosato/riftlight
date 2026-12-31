@@ -372,14 +372,7 @@ function stepHurt(c: PlatformerCharacter, dt: number, input: MoveInput): void {
 /** @internal Start a knockback: see PlatformerCharacter.hurt. */
 export function startHurt(c: PlatformerCharacter, from: Vector3, strength: number): void {
   const H = T.hurt;
-  // let go of whatever it holds or hangs on
-  if (c.block) {
-    const v = c.block.linvel();
-    c.block.setLinvel({ x: 0, y: v.y, z: 0 }, true);
-  }
-  c.block = null;
-  c.blockCollider = null;
-  c.grabbing = false;
+  letGoOfBlock(c);
   c.ledge = null;
   c.setStance('stand');
   const away = c.tmpVec.set(-from.x, 0, -from.z);
@@ -901,16 +894,18 @@ function checkGrab(c: PlatformerCharacter): boolean {
   return true;
 }
 
+/** Stop pushing or holding a block: it stops where it is (one removed meanwhile, pushed into lava, is just gone). */
+function letGoOfBlock(c: PlatformerCharacter): void {
+  if (c.block && c.physics.isAlive(c.block)) c.block.setLinvel({ x: 0, y: c.block.linvel().y, z: 0 }, true);
+  c.block = null;
+  c.blockCollider = null;
+  c.grabbing = false;
+}
+
 function stepBlock(c: PlatformerCharacter, dt: number, input: MoveInput): void {
   const B = T.block;
   const release = (next: MoveState = 'idle') => {
-    if (c.block) {
-      const v = c.block.linvel();
-      c.block.setLinvel({ x: 0, y: v.y, z: 0 }, true);
-    }
-    c.block = null;
-    c.blockCollider = null;
-    c.grabbing = false;
+    letGoOfBlock(c);
     c.enter(next);
   };
   if (!c.grounded) {

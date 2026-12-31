@@ -63,8 +63,19 @@ export class FakeContext {
   decodeAudioData() {
     return new Promise((done) => (FakeContext.finishDecode = () => done({ length: 100 })));
   }
+  onstatechange: (() => void) | null = null;
+  suspend() {
+    return this.become('suspended');
+  }
   resume() {
-    return Promise.resolve();
+    return this.become('running');
+  }
+  /** As a browser does: a moment later, then `statechange`. */
+  private async become(state: string) {
+    await Promise.resolve();
+    if (this.state === state) return;
+    this.state = state;
+    this.onstatechange?.();
   }
   close() {
     return Promise.resolve();

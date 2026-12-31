@@ -53,10 +53,14 @@ const MARKS: readonly (readonly [string, number])[] = [
  * and `atan2(-0, x)` is not `atan2(0, x)`), and a string of the game's own that starts with `@`
  * gets one more (`'@x'` → `'@@x'`). `decodeState` turns them back. `engine.snapshot()` and
  * `restore()` do both; a game's `snapshot()` returns its values as they are (never through JSON).
+ * A `Map`, a `Set` or a typed array throws: JSON would keep none of what is in it, or not what it is.
  */
 export function encodeState(v: unknown): unknown {
   return JSON.parse(
-    JSON.stringify(v ?? null, (_k, x: unknown) => {
+    JSON.stringify(v ?? null, (k, x: unknown) => {
+      if (x instanceof Map || x instanceof Set || ArrayBuffer.isView(x) || x instanceof ArrayBuffer) {
+        throw new TypeError(`encodeState: ${k ? `"${k}"` : 'the state'} is a ${x.constructor.name}, which JSON can't keep: save it as a list (${x instanceof ArrayBuffer ? '[...new Uint8Array(it)]' : '[...it]'}) and make it again in restore()`);
+      }
       if (typeof x === 'string') return x.startsWith('@') ? `@${x}` : x;
       if (typeof x !== 'number' || (Number.isFinite(x) && !Object.is(x, -0))) return x;
       return MARKS.find(([, n]) => Object.is(n, x))![0];
