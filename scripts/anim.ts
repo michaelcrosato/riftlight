@@ -50,16 +50,10 @@ import { COMBAT_CLIPS, stringEngage } from '../src/game/hero/clips/combat';
 import { HeroWeapons, WEAPON_KINDS, type WeaponClass } from '../src/riftlight/actors/weapons';
 import { NPC_CLIPS } from '../src/riftlight/town/npcClips';
 import { TOWNSFOLK } from '../src/riftlight/town/npcModel';
-import { encodePng } from './png';
-import { helpExit, manual } from './manual.mjs';
+import { encodePng } from './png.mjs';
+import { helpExit, noCommand } from './manual.mjs';
 
 helpExit(import.meta.url);
-
-// `npm run anim -- list | head` closes the pipe early; that's not an error.
-process.stdout.on('error', (e: NodeJS.ErrnoException) => {
-  if (e.code === 'EPIPE') process.exit(0);
-  throw e;
-});
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -88,7 +82,7 @@ for (let i = 0; i < argv.length; i++) {
     if (valued) i++;
   } else args.push(a);
 }
-const command = args.shift() ?? 'help';
+const command = args.shift();
 const json = flags.has('json');
 const outDir = resolve(ROOT, String(flags.get('out') ?? '.scratch/anim'));
 const character = CHARACTERS[String(flags.get('character') ?? 'hero')];
@@ -331,7 +325,7 @@ async function main(): Promise<void> {
       return;
     }
     default:
-      console.log(manual(import.meta.url));
+      noCommand('anim', command, ['list', 'check', 'sheet', 'curves', 'diff', 'overview', 'pose']);
   }
 }
 

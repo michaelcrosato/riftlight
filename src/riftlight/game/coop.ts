@@ -1,5 +1,5 @@
 /**
- * Couch co-op (docs/game/shell.md *Couch co-op*): two to four players on one screen, one view they
+ * Couch co-op (docs/game/coop.md): two to four players on one screen, one view they
  * share. Player 1 plays as always (keyboard and mouse, or a pad: the engine's merged input); every
  * other player has a pad of their own (`input.player(slot)`), and joins by pressing Cross on it
  * (`input.joinWith`: in the Couch co-op menu, and in town while player 1 is on a pad). A guest's

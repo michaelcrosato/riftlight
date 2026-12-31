@@ -264,7 +264,7 @@ export class Animator {
     if (procedural) {
       this.feet?.capture(); // where the clips put the feet, before the layers move the body
       this.pose?.apply(dt, procedural);
-      procedural.feet.swing = typeof process !== "undefined" && process.env.NOSWING ? null : this.swingOf();
+      procedural.feet.swing = this.swingOf();
       this.feet?.apply(dt, procedural.feet);
     }
   }

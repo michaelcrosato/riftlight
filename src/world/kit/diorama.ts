@@ -3,7 +3,7 @@
  * townsfolk (hero mannequins). The look rooms build one so every filter has something to
  * chew on: flat walls, foliage, water, characters, light and shadow.
  */
-import { ConeGeometry, Mesh, Vector3 } from 'three/webgpu';
+import { ConeGeometry, Mesh } from 'three/webgpu';
 import { PALETTE, type PaletteColor, setLookLayer, toonMaterial } from '../../engine';
 import type { Vec3 } from '../types';
 import { type Mannequin, mannequin } from './mannequin';
@@ -71,5 +71,3 @@ export async function diorama(kit: RoomKit, at: Vec3 = [0, 0, 0]): Promise<{ fol
 export function animate(folk: readonly Mannequin[], dt: number): void {
   for (const m of folk) m.mixer.update(dt);
 }
-
-export const DIORAMA_CENTER = new Vector3(0, 0, 0);

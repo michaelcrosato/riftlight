@@ -8,7 +8,7 @@ in primitives instead (docs/assets/tracing.md). Pixel-art PNG sheets come in as 
 
 **The loop:**
 
-1. **Import:** `npm run model -- import chair.glb --as chair --licence LicenseRef-own --source models/chair.glb`
+1. **Import:** `npm run model -- import chair.glb --as chair --licence LicenseRef-own --source public/assets/chair.glb`
    for our own file; someone else's adds `--pack <id>`, an approved `PACK_SOURCES` entry, and its
    own licence and url (`--author`, `--scale 0.01` for centimetres, `--front -z` when the front
    faces away). It
@@ -42,8 +42,8 @@ in primitives instead (docs/assets/tracing.md). Pixel-art PNG sheets come in as 
 - **Scores**: the def and its source drawn by the sheets' rasterizer at 4 yaws, at game
   scale and close up. `source.fidelity` keeps the worst game-scale and close silhouette IoU, the
   mean OKLab distance where both cover a pixel, and the bounds delta. An import under 0.98 IoU is
-  an importer bug. The sheet shows source, def and their difference per view, and the source and
-  palette colours side by side.
+  an importer bug, or a thin piece a few pixels wide (below). The sheet shows source, def and their
+  difference per view, and the source and palette colours side by side.
 
 **Packs:** a kit becomes one JSON file, `public/packs/<pack>.json`, ids `<pack>/<file>`, holding
 its models and, from its pixel-art sheets, its textures. `public/packs/index.json` lists every
@@ -114,7 +114,7 @@ named). Each sits in the engine's palette through its entry's `palette`
 (Nature's mint leaves as `green` and `teal`, Tiny Town's tan paths as `sand`...) and at its
 scale through `scale`: Kenney's kits are in tile units of about half a metre, so Furniture and
 Mini Dungeon come in at 2 (a doorway 2 m, a character 1.5 m) and Castle and Nature at 3 (a gate
-2.7 m, an oak 3.7 m, as the library's). 10 thin pieces (studs, pillows, flowers, grass) score
+2.7 m, an oak 3.7 m, as the library's). 10 thin pieces (bar stools, a fan, a sword, grass) score
 under 0.98 silhouette IoU at game scale, where they are a few pixels; all are 0.977 or more close
 up. See them in the Asset Gallery; credit them from `npm run model -- credits` (CC0: credit
 optional). **Where they're used:** Riftlight loads the four model packs at setup
@@ -132,7 +132,7 @@ layers, one def per cell, or one def of frames for an animation strip. Every pix
 **The loop:**
 
 1. **Import:** `npm run tex -- import art/dungeon.png --grid 16x16 --as dungeon --licence
-   LicenseRef-own --source art/dungeon.png` (someone else's sheet: its licence and
+   LicenseRef-own --source public/assets/dungeon.png` (someone else's sheet: its licence and
    `--pack <approved pack>`; `--tile` for surfaces, `--frames` for a strip, `--cells 0-3,8` and
    `--names floor,wall,,door` to pick and name cells by index, `--alpha 128`). It writes a draft,
    `.scratch/tex/import/dungeon.ts` (ids `dungeon-<index>` or `dungeon-<name>`), and a sheet,

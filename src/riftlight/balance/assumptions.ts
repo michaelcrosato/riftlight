@@ -5,6 +5,7 @@
  * tuning agent knows exactly what is modelled and what is assumed.
  */
 import { ACTOR_BASE } from '../combat/tuning';
+import type { Delivery } from '../core/types';
 import { HERO_BASE_STATS, monsterBase } from '../wire/progression';
 import { WIRE_TUNING } from '../wire/tuning';
 
@@ -26,7 +27,7 @@ export interface Assumptions {
   /** Share of a pack attacking the hero at once. */
   readonly packEngaged: number;
   /** Enemies a delivery reaches at once in a pack fight (projectiles: count + chain + pierce + fork, by the DPS model). */
-  readonly reach: Readonly<Record<string, number>>;
+  readonly reach: Readonly<Record<Delivery['kind'] | 'strike+area', number>>;
   /** Walked distance = critical path × this (side rooms, backtracking). */
   readonly walkDetour: number;
   /** Minions alive in a sustained fight: count × SUMMON_BATCHES (combat/deliveries/summon.ts); they are assumed to survive. */
@@ -37,7 +38,7 @@ export interface Assumptions {
   readonly samples: number;
   /** Skill used when mana runs out (free). */
   readonly fallbackSkill: string;
-  /** Map stat names some systems write to the names combat reads (see STAT_ALIASES). Off with --raw. */
+  /** List stat names some systems write under the names combat reads (every StatSheet renames them anyway). Off with --raw. */
   readonly aliases: boolean;
   /** Times each depth is cleared on the way down (XP curve). */
   readonly clears: number;
@@ -58,7 +59,7 @@ export const DEFAULT_ASSUMPTIONS: Assumptions = {
   monsterBase: { ...ACTOR_BASE, ...monsterBase(1) },
   monsterUptime: 0.5,
   packEngaged: 0.5,
-  reach: { strike: 1, 'strike+area': 3, nova: 4, slam: 4, beam: 2, trap: 3, dash: 2, projectile: 4, summon: 1, aura: 0 },
+  reach: { strike: 1, 'strike+area': 3, nova: 4, slam: 4, beam: 2, trap: 3, dash: 2, projectile: 4, summon: 1, aura: 0, curse: 1 },
   walkDetour: 1.6,
   minionBatches: 2,
   gearCandidates: 12,
@@ -86,6 +87,6 @@ export function describeAssumptions(a: Assumptions): string[] {
     `out of mana: ${a.fallbackSkill} until the pool refills`,
     `${a.samples} genomes per depth and rank; elite behaviours, conditional mods and boss hazards are not modelled`,
     `build systems as expected values: curses on ${Math.round(a.curseUptime * 100)}% of the fight (none on curse-immune targets); totems up ${Math.round(a.placedUptime * 100)}% of the fighting; charges from their gain rate (${a.killRate} kills/s in packs, none at the boss; ${Math.round(a.stunShare * 100)}% of melee hits stun) against their duration; auras always on, their reservation off the mana pool`,
-    a.aliases ? 'stat aliases ON: renamed stats (crit.multi → crit.multiplier, ...) are mapped to what combat reads; --raw turns this off' : 'stat aliases OFF (--raw): stats only count if combat reads them by that exact name',
+    a.aliases ? 'renamed stats (crit.multi → crit.multiplier, ...) are listed under the names combat reads' : 'stats are listed under the names data writes (--raw); the numbers are the same',
   ];
 }

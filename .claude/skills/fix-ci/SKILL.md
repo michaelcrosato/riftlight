@@ -29,10 +29,10 @@ reverted on the default branch, and the PR number if any.
      says `.github/workflows/` changes "were left" (CI's token can't push them
      without the `REVERT_TOKEN` secret, or `main` has changed those lines since),
      they are still on the default branch, so check them too.
-   - On the default branch, **not reverted** (it was already red, the revert
-     conflicted outside `.github/workflows/`, or a `claude` issue asks for it to be
-     reverted by hand): create
-     `claude/fix-ci-<short-topic>` from the current default branch, fix forward, and push.
+   - On the default branch, **not reverted** (an open `claude` issue, *`main` is red and
+     was not reverted* or *Revert … by hand*, says why): create
+     `claude/fix-ci-<short-topic>` from the current default branch, fix forward, push, and
+     close the issue once CI passes on the default branch.
 7. **Can't fix it?** (missing secret, external outage, needs a human decision)
    Comment on the PR (`gh pr comment`), or open an issue when there is no PR,
    with the failing step, the root cause, and exactly what is needed. Don't

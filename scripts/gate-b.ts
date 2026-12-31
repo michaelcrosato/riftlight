@@ -52,7 +52,7 @@ import { column, row, textBox, titleBar } from '../src/engine/inspect/render';
 import { upscale } from '../src/engine/model/sheet';
 import { bakeTexture, type TextureDef } from '../src/engine/texture';
 import { floorDef, gateBTextures, type GateBFrame, type GateBRun, type GateBSceneOptions, type GateBSet } from '../src/lab/gateB';
-import { encodePng } from './png';
+import { encodePng } from './png.mjs';
 import { helpExit } from './manual.mjs';
 
 helpExit(import.meta.url);

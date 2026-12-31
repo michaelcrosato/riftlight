@@ -141,6 +141,39 @@ describe('Engine.headless', () => {
     other.dispose();
   });
 
+  it('a replay is followed frame by frame, stops when told to, and names what a fingerprint holds', async () => {
+    /** A counter whose fingerprint is plain data. */
+    class Counter implements Game {
+      readonly name = 'Counter';
+      count = 0;
+      constructor(readonly by = 1) {}
+      setup(): void {}
+      update(): void {
+        this.count += this.by;
+      }
+      cameraTarget(ctx: GameContext) {
+        return ctx.camera.focus.clone();
+      }
+      fingerprint(): Record<string, unknown> {
+        return { counter: { count: this.count } };
+      }
+    }
+    const engine = await Engine.headless(new Counter());
+    engine.step(8);
+    const rec = engine.recording()!;
+    expect(engine.fingerprintParts()).toMatchObject({ time: engine.time, random: engine.random.state, game: { counter: { count: 8 } } });
+    const end = engine.fingerprint();
+    const seen: unknown[] = [];
+    await engine.replay(rec, () => engine.loadGame(new Counter()), { each: (n) => seen.push([n, engine.fingerprintParts().game]) });
+    expect(seen).toEqual(Array.from({ length: 8 }, (_, i) => [i + 1, { counter: { count: i + 1 } }]));
+    expect(engine.fingerprint()).toBe(end);
+    await engine.replay(rec, () => engine.loadGame(new Counter(2)));
+    expect(engine.fingerprint(), 'as many frames, another count').not.toBe(end);
+    await engine.replay(rec, () => engine.loadGame(new Counter()), { each: (n) => n < 3 });
+    expect(engine.recording()!.frames, 'stopped after the third frame').toHaveLength(3);
+    engine.dispose();
+  });
+
   it('the HUD lays out on the view from the first frame, live, stepped and replayed (a menu click lands)', async () => {
     /** A menu with one button near the right edge: clicks count when the pointer is on it. */
     class Menu implements Game {

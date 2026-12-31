@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three/webgpu';
 import { Engine, type GameContext, optionsOpensSettings, type Recording } from './engine';
 import { nodeAssets } from './engine/node';
-import { GAMES, gameForRecording } from './games';
+import { GAMES, gameById, gameForRecording } from './games';
+import { ARENA_TOUCH_BUTTONS } from './riftlight/combat/arena';
 import { PUBLIC_DIR } from './riftlight/headless';
 import { LevelLab } from './riftlight/levels/levelLab';
 import { ROOMS } from './world';
@@ -97,6 +98,10 @@ describe('Options (Esc) opens the engine’s settings by default only where the 
   it('every game in the table keeps what it had: its own pause menu where it has one, the engine’s settings where it asked', () => {
     const opens = Object.fromEntries(GAMES.map((g) => [g.id, optionsOpensSettings(g.options.settings?.padButton, g.make().controls ?? {})]));
     expect(opens).toEqual({ riftlight: false, playground: true, sandbox: true, lootlab: false, levellab: false, arena: false, arcade: false, world: false });
+  });
+
+  it('the Arena has its touch buttons on a phone (what each presses: touchLayout.headless.test.ts)', () => {
+    expect(gameById('arena')!.options.touchButtons).toBe(ARENA_TOUCH_BUTTONS);
   });
 
   it('a game’s own reads of Options or Esc claim them (in update and fixedUpdate), the engine’s do not; a new game starts with none claimed', async () => {

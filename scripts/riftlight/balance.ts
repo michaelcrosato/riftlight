@@ -17,7 +17,7 @@
 //   --samples 6              genomes per depth and rank
 //   --candidates 12          rares rolled per gear slot
 //   --uptime 0.5             share of time a monster attacks
-//   --raw                    no stat aliases: count only stats combat reads by their exact name
+//   --raw                    list stat names as data writes them, without the aliases (the numbers are the same)
 //   --top 5                  outliers to print
 //   --json                   machine-readable output (the same as balance.json)
 //   --out .scratch/balance
@@ -55,15 +55,10 @@ import {
 } from '../../src/riftlight/balance';
 import { renderBalanceCharts } from '../../src/riftlight/balance/charts';
 import { endlessCheck, endlessDepths } from '../../src/riftlight/balance/endless';
-import { encodePng } from '../png';
-import { helpExit } from '../manual.mjs';
+import { encodePng } from '../png.mjs';
+import { helpExit, noCommand } from '../manual.mjs';
 
 helpExit(import.meta.url);
-
-process.stdout.on('error', (e: NodeJS.ErrnoException) => {
-  if (e.code === 'EPIPE') process.exit(0);
-  throw e;
-});
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const argv = process.argv.slice(2);
@@ -83,6 +78,7 @@ const opt = (k: string, d: string) => String(flags.get(k) ?? d);
 const json = flags.has('json');
 const OUT = resolve(ROOT, opt('out', '.scratch/balance'));
 if (argv[0] === 'endless') endless();
+else if (argv[0] && !argv[0].startsWith('--')) noCommand('balance', argv[0], ['endless', 'or options alone for the sweep']);
 const seed = Number(opt('seed', '1'));
 const max = Math.max(1, Number(opt('max', '60')));
 
@@ -280,7 +276,7 @@ if (json) {
   console.log(`\n  XP curve (level after each depth): ${lv.join('  ')}`);
   console.log(`\n  worst ${Math.min(top, outliers.length)} of ${outliers.length} outliers:`);
   for (const o of outliers.slice(0, top)) console.log(`  ! ${o.text}`);
-  if (result.aliasesUsed.length) console.log(`\n  stat aliases applied (contract gaps; --raw to turn off): ${result.aliasesUsed.join('; ')}`);
+  if (result.aliasesUsed.length) console.log(`\n  stat names data writes another way (every StatSheet renames them): ${result.aliasesUsed.join('; ')}`);
   const none = deadStats.filter((d) => d.reader === 'none');
   const runtime = deadStats.filter((d) => d.reader === 'runtime');
   if (none.length) console.log(`  stats the builds carry that nothing reads by that name (they do nothing): ${none.slice(0, 14).map((s) => `${s.stat} (${s.mods})`).join(', ')}${none.length > 14 ? ', …' : ''}`);

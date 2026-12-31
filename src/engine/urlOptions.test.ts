@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { optionsFromUrl, withUrlOptions } from './Engine';
 import { LOOK_PRESETS } from './render/look';
 
@@ -22,6 +22,16 @@ describe('URL options', () => {
     expect(filtered.filters).toEqual(['crt', 'scanlines']);
     expect(filtered.look).toBeUndefined();
     expect(filtered.background).toBe(0x123456);
+  });
+
+  it('an unknown ?look= is ignored out loud, with the names there are', () => {
+    const said = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(withUrlOptions(game, '?look=snes').look).toBe(LOOK_PRESETS.noir);
+      expect(said.mock.calls).toEqual([[expect.stringMatching(/unknown look "snes".*\(none, /)]]);
+    } finally {
+      said.mockRestore();
+    }
   });
 
   it('reads the review flags', () => {

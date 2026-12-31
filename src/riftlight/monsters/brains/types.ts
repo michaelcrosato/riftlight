@@ -1,6 +1,7 @@
 import type { Vector3 } from 'three/webgpu';
 import type { Rng } from '../../core/rng';
 import type { ActorLike, HitResult } from '../../core/types';
+import type { BossPattern } from '../bosses/attacks';
 import type { TelegraphSpec } from './skills';
 
 /**
@@ -50,7 +51,7 @@ export type MonsterEvent =
   | { type: 'shield'; on: boolean; amount: number }
   | { type: 'clone'; at: Vector3; count: number }
   | { type: 'phase'; phase: number }
-  | { type: 'hazard'; id: string; at: Vector3; data?: Readonly<Record<string, number | string>> }
+  | { type: 'hazard'; id: BossPattern; at: Vector3; data?: Readonly<Record<string, number | string>> }
   | { type: 'roar'; at: Vector3 }
   | { type: 'heal'; amount: number }
   /** Cast a curse gem (skills/actives.ts) at a point (elite Hexer). */

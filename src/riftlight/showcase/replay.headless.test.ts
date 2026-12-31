@@ -11,7 +11,7 @@ const T = 90_000;
 afterEach(() => void vi.unstubAllGlobals());
 
 /** What the end of the run shows: the run's fingerprint, the showcase on screen, its pause's rows. */
-const where = (game: Riftlight) => ({ fingerprint: game.fingerprint(), showcase: game.showcase.active, mode: game.showcase.mode?.id ?? null, pause: game.showcase.pause?.items ?? null });
+const where = (game: Riftlight) => ({ fingerprint: JSON.stringify(game.fingerprint()), showcase: game.showcase.active, mode: game.showcase.mode?.id ?? null, pause: game.showcase.pause?.items ?? null });
 
 describe('the Hall of Beasts replays', () => {
   it(

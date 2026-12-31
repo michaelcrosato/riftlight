@@ -78,15 +78,16 @@ slots sent at setup give way to anything the game changed before its first frame
 clicked, the walk to Vex on the stick, a fight aimed with the mouse, a volume and the zoom
 changed in Settings, a tree node allocated in the tree's view), replays it over other saves and
 settings to the same fingerprint with storage untouched, and shows an edited recording does
-not. The agent API's calls (`newRun`, `moveTo`, `fight`...) are not input: a session they drive
-does not replay.
+not. What the agent API's `step`, `moveTo`, `fight` and `bot.run` do is recorded input and
+replays; its calls that change the game between frames (`newRun`, `enterDepth`, `bot.town`...) are
+not input (docs/game/shell.md *Agent API*).
 
 ## How the hero moves on screen (`actors/HeroController.ts`, `heroAnimator.ts`)
 
 Gameplay is instant (the facing snaps to the aim, speed is full at once, an action starts on
 the press), so the presentation does the smoothing, with no say over gameplay:
 
-- **Feet.** `HeroAnimator` runs the engine's `FootPlacement` (docs/ANIMATION.md *At runtime*)
+- **Feet.** `HeroAnimator` runs the engine's `FootPlacement` (docs/engine/animation-runtime.md)
   with a ground probe (the Rapier world, a stage's `groundY`, else flat): a planted foot stays
   where it touched down through blends, wind-ups and twisting hips, and re-plants with a quick
   step when the body moves on. `PoseLayers` springs the hat (`Cap`).

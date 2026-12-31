@@ -12,10 +12,11 @@ mode. Each piece is small and complete, written to be copied as the start of a n
 
 **How it plugs into the shell** (`showcase/Showcase.ts`). Riftlight asks the showcase first in
 `fixedUpdate`, `update`, `cameraTarget`, `eyePosition` and `onCameraChange`; while a mode is
-active it owns the frame and the town stands still behind it. A mode (`ShowcaseMode`) is
+active it owns the frame and the town, hidden, stands still. A mode (`ShowcaseMode`) is an `id`,
 `enter()` (build the stage), `leave()` (remove it), `camera()`, `filters`, `fixedUpdate`,
-`update`, `draw` and `cameraTarget`. The host runs the transition: the camera swoops toward the
-thing you used and an iris closes (HUD rects), the mode builds behind it, then
+`update`, `draw`, `cameraTarget` and `wantsLeave` (true: back to town). The host runs the
+transition: the camera swoops toward the thing you used and an iris closes (HUD rects), the mode
+builds behind it, then
 `engine.setCamera(mode.camera(), { syncUrl: false })` and `setLook(lookFromFilters(mode.filters))`
 swap the look and the iris opens. Leaving puts back the player's look, the render mode and the
 game's own iso preset. No `engine.loadGame`: the town, the hero, the save and the music player survive, and each
@@ -76,8 +77,9 @@ Both stages walk with it.
   attacks, Shift / pad R2 held walks. The character is created with
   `lockDepth: true`, so any camera works, but the game uses `side` (`ARCADE_OPTIONS`:
   `{ preset: 'side', viewHeight: 12 }` and the `16bit` + `crt` look).
-- **The template** is `ArcadeGame.ts` (`?game=arcade`): about 60 lines around the stage. Its
-  `controls` are Riftlight's `CONTROLS`, so the engine names its hints for the device in use
+- **The template** is `ArcadeGame.ts` (`?game=arcade`): about 100 lines around the stage. Its
+  `controls` are `SHOWCASE_CONTROLS` (Riftlight's `CONTROLS` and a few more), so the engine names
+  its hints for the device in use
   ("WASD run · Space jump", "Left stick run · Cross jump", "Stick run · B jump" on its phone
   buttons, `ARCADE_TOUCH_BUTTONS`: B jumps, A attacks, ≡ pauses); it promises no "leave"
   (`canLeave: false`), Options, Esc or ≡ pause it (Resume, Restart), and Enter, Cross or a tap

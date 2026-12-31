@@ -62,7 +62,7 @@ const NO_LAYERS = { lean: { roll: 0, pitch: 0 }, look: 0, impact: 0 };
  * the arms cast (casting while moving is slowed, not locked).
  *
  * With the rig and a ground probe, the engine's foot placement runs after the mixer
- * (docs/ANIMATION.md, "At runtime"): a foot the clips put on the floor stays where it landed
+ * (docs/engine/animation-runtime.md): a foot the clips put on the floor stays where it landed
  * in the world through blends, attack wind-ups, playback-rate mismatches and the body
  * stepping in, and re-plants with a quick step when the body drifts away from it. The cap
  * is a spring that lags behind the head (PoseLayers).

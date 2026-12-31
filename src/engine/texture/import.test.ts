@@ -7,7 +7,7 @@ import { join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { encodePng } from '../../../scripts/png';
+import { encodePng } from '../../../scripts/png.mjs';
 import { textureDefsSource } from '../../../scripts/ts-value';
 import { ImportError } from '../model/import/common';
 import { creditEntries, creditLines } from '../model/packs/credits';

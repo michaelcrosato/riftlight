@@ -276,6 +276,19 @@ export class MonsterBrain implements BrainLike, EliteHost {
     }
   }
 
+  /**
+   * Attack `target` now with the skill named, whatever `decide` would choose (the agent API's
+   * `attack`). False when it can't start: mid-attack, stopped, the skill cooling down.
+   */
+  command(id: string, _world: BrainWorld, target: ActorLike): boolean {
+    this.alert(target);
+    if (this.body.busy()) return false;
+    this.action = 'attack';
+    this.skill = id;
+    this.attack(id);
+    return this.body.busy();
+  }
+
   private act(world: BrainWorld): void {
     const p = this.params;
     const body = this.body;

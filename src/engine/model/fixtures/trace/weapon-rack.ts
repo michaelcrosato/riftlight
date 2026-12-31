@@ -1,7 +1,7 @@
 import { model } from '../..';
 
 /**
- * Gate A's Kit weapon rack (src/engine/model/fixtures/gate-a/weapon-rack-a.ts) traced in primitives, in the
+ * A Kit weapon rack (src/engine/model/fixtures/gate-a/weapon-rack-a.ts) traced in primitives, in the
  * trace's frame (footprint centred). Every weapon leans back 7° about one pivot, so they share
  * one turned group; the axe's blades mirror about its haft.
  *

@@ -1,14 +1,13 @@
 import { type BufferGeometry, Color, type Material, MeshBasicNodeMaterial } from 'three/webgpu';
 import { abs, atan, float, floor, fract, fwidth, length, mod, positionGeometry, screenCoordinate, select, sin, time, uniform } from 'three/tsl';
 import { mirrorGeometry } from '../../engine/model/geometry';
-import { toonMaterial } from '../../engine/render/toon';
 
 /**
  * Shared low-poly geometry and materials for monsters. Geometry is built once per key (unit
  * sized; meshes scale it) and marked `userData.shared`, so a hundred goblins share a few
  * dozen buffers and level unloads keep them. The unit shapes themselves (boxes, spheres,
- * limbs, horns, lathes) are the engine's (src/engine/model/geometry.ts). Materials: the
- * engine's cached toon materials (`bodyMaterial`) and the elite aura.
+ * limbs, horns, lathes) are the engine's (src/engine/model/geometry.ts). Materials: the elite aura
+ * (bodies wear the shared skin, skin.ts).
  */
 const geometries = new Map<string, BufferGeometry>();
 
@@ -29,24 +28,6 @@ export function cachedGeometry(key: string, make: () => BufferGeometry, mirror =
 /** How many distinct geometries are cached (inspectors, leak checks). */
 export function geometryCount(): number {
   return geometries.size;
-}
-
-/**
- * Toon material for a colour (shared, cached by the engine). Monsters pass their palette's
- * glow colour as `rim`: a hard rim light that keeps their silhouette readable on dark floors,
- * and every body material can pixel-dissolve (`BodyFx.dissolve`) when the corpse goes.
- */
-export function bodyMaterial(hex: number, rim?: number): Material {
-  return rim === undefined ? toonMaterial(hex) : toonMaterial(hex, { rim: rimTint(rim), dissolve: true });
-}
-
-/** The rim colour: the glow hue lifted toward white, so it reads as light rather than paint. */
-function rimTint(hex: number): number {
-  const r = (hex >> 16) & 255;
-  const g = (hex >> 8) & 255;
-  const b = hex & 255;
-  const lift = (c: number) => Math.round((c + (255 - c) * 0.35) * 0.8);
-  return (lift(r) << 16) | (lift(g) << 8) | lift(b);
 }
 
 const auraMaterials = new Map<number, MeshBasicNodeMaterial>();

@@ -1,4 +1,4 @@
-import { BoxGeometry, type BufferGeometry, type Material, Mesh, type Object3D, OctahedronGeometry, PlaneGeometry, Vector3 } from 'three/webgpu';
+import { BoxGeometry, type BufferGeometry, type Material, Mesh, OctahedronGeometry, PlaneGeometry, Vector3 } from 'three/webgpu';
 import { StatSheet, type StatSheetState } from '../../core/mods';
 import type { Rng } from '../../core/rng';
 import { SCALING } from '../../core/scaling';
@@ -363,19 +363,6 @@ export function mesh(geometry: BufferGeometry, material: Material, x: number, y:
   m.scale.setScalar(s);
   m.castShadow = true;
   return m;
-}
-
-/** Add objects to the level root, with a name (inspectors). */
-export function addTo(root: Object3D, name: string, ...objects: Object3D[]): void {
-  for (const o of objects) {
-    o.name ||= name;
-    root.add(o);
-  }
-}
-
-/** Distance on the ground plane. */
-export function flatDistance(a: Vector3, x: number, z: number): number {
-  return Math.hypot(a.x - x, a.z - z);
 }
 
 // ------------------------------------------------------------------ placement helpers

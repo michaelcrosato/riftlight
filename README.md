@@ -43,8 +43,7 @@ TypeScript types, a starter `game.js`, the guides' recipes as pages and `check.m
 page in a browser and fails on any error (`--sheets` draws a game's own models). The receiving
 agent reads `README.md`, then `GUIDE.md`, then `CONTROLS.md` (about 19k tokens together; `API.md`
 and `LIBRARY.md` are searched, not read), edits `game.js` and runs `node check.mjs` before handing
-back. Engine changes that a game can see
-bump `package.json`'s version and get a `CHANGELOG.md` section.
+back.
 
 What to give an agent:
 
@@ -64,12 +63,9 @@ sessions come with both (a global Playwright, which `check.mjs` finds, and `CHRO
 elsewhere `npx playwright install chromium` downloads the browser from Playwright's servers, not
 from GitHub or npm.
 
-From 0.39.0 on, the engine kit is a
-[GitHub Release](https://github.com/michaelcrosato/riftlight/releases) per version
-(`engine-v<version>`): once check and e2e pass, CI's `release` job publishes the version of
-`main`'s newest commit if it has none yet (a version superseded on `main` before its CI passed is
-skipped), with `pixel-engine.zip` (`npm run bundle`) and the version's `CHANGELOG.md` section as
-notes (`scripts/release/notes.mjs`). The kit's `README.md` and
+From 0.39.0 on, each version of the kit is a
+[GitHub Release](https://github.com/michaelcrosato/riftlight/releases) (`engine-v<version>`), which
+CI publishes (docs/engine/kit.md *Releasing a version*). The kit's `README.md` and
 `manifest.json` (`latest`, `releases`, `source`) say where newer versions are, so a game finds
 its upgrades.
 `src/engine/` alone doesn't stand on its own: it builds only inside this repository (Vite, the
@@ -85,28 +81,26 @@ Agents write, verify, merge and fix CI here (the loop is in `AGENTS.md`). The pi
 | --- | --- |
 | Agent contract (all tools) | `AGENTS.md` |
 | Claude Code entry point | `CLAUDE.md`; area rules in `.claude/rules/` |
-| Single quality gate (stack auto-detect) | `scripts/check.sh` |
+| Single quality gate (`--fast`: what a change can break, `scripts/affected.mjs`) | `scripts/check.sh` |
 | CI: check + e2e groups in parallel; a red `main` reverted (`revert-red-main`), then re-landed with a fix; a green one published as `riftlight.html` (`riftlight-html`) and, for a new version, the engine kit (`release`) | `.github/workflows/ci.yml`, `scripts/ci/revert-red-main.sh` |
 | `@claude` / `claude` label → implementation | `.github/workflows/claude.yml` |
-| Review (merged PR → issue; held PR → comments) | `.github/workflows/claude-review.yml` |
-| Red `main` or PR branch → Claude fix (needs `AUTOMATION_TOKEN` and a Claude secret) | `.github/workflows/claude-ci-autofix.yml` |
+| Review (merged PR → issue; a draft or held one → comments) | `.github/workflows/claude-review.yml` |
+| Red `main` (with `AUTOMATION_TOKEN`) or PR branch → Claude fix (needs a Claude secret) | `.github/workflows/claude-ci-autofix.yml` |
 | Open PR + merge, then CI on `main` + review | `.github/workflows/autopilot.yml` |
 | Weekly unattended improvement | `.github/workflows/claude-maintenance.yml` |
-| Skills / subagents | `.claude/skills/{ship,fix-ci}`, `.claude/agents/verifier.md` |
-| Hooks (`.claude/settings.json`) | SessionStart `scripts/session-start.sh` (cloud-session install, again when the lockfile changes), PostToolUse `.claude/hooks/format-file.sh` (`eslint --fix` on the edited file), Stop `.claude/hooks/verify-on-stop.sh` (`scripts/check.sh --fast` before ending a turn with unshipped work) |
+| Skills / subagents | `.claude/skills/{land,fix-ci}`, `.claude/agents/verifier.md` |
+| Hooks (`.claude/settings.json`) | SessionStart `scripts/session-start.sh` (installs in cloud sessions, else says when `npm ci` is due), Stop `.claude/hooks/verify-on-stop.sh` (`scripts/check.sh --fast` before ending a turn with unshipped work) |
 
 A merge made with the default `GITHUB_TOKEN` fires no push event, so Autopilot dispatches `ci.yml`
 on `main` itself (with `AUTOMATION_TOKEN` the merge's own push starts it) and cancels the PR
-branch's run. The one brake: the **`hold`** label on a PR (or draft) stops the merge.
-`revert-red-main` pushes with `GITHUB_TOKEN`, which can't change `.github/workflows/`: a revert
-leaves those files as `main` has them (its PR and issue name them; a conflict only in them takes
-`main`'s side), and a commit that changes nothing else is left to a person, in a `claude` issue.
-With the optional `REVERT_TOKEN` secret (*One-time setup*) it pushes the revert and merges it with
-that token instead, so workflow changes revert like any other (a conflict only in them still takes
-`main`'s side, and is named); that merge's push starts CI on `main` itself. Its PR, comment and
-issue still come from `GITHUB_TOKEN` and start nothing, as before. The token's push of the
-revert branch does wake CI there (the script cancels that run) and Autopilot, whose run fails
-harmlessly: the PR is merged and the branch gone by then.
+branch's run. It merges any PR that is ready: a draft, or one with the **`hold`** label, waits, but a
+`claude/*` branch is merged as it is pushed, so work to hold goes under another branch name.
+Merges are tested side by side, each by a run of its own (two within seconds share the newer one's).
+When one is red, `revert-red-main` waits for the run of the commit before it, so it blames the right
+one, and reverts it; whatever it doesn't revert, `main` stays red with a `claude` issue that says why.
+It pushes with `GITHUB_TOKEN`, which can't change `.github/workflows/`: those files stay as `main` has
+them, and its PR and issue name them. With the optional `REVERT_TOKEN` secret (*One-time setup*) they
+revert too. `scripts/ci/revert-red-main.sh` has the details.
 
 ## One-time setup
 

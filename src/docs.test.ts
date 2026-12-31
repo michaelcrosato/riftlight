@@ -2,8 +2,10 @@
 // heading cited after it (`docs/x.md *Heading*`, `docs/x.md, "Heading"`, `*A* and *B*`: a
 // heading or bold `**label` that starts with the whole words); every docs/{engine,game,assets}/ file
 // is listed in its index (ENGINE.md, GAME.md, ASSETS.md); relative markdown links and their
-// anchors resolve; every topic doc fits one Read (24 KB) and AGENTS.md, loaded every session,
-// stays under 11 KB. History (CHANGELOG.md) and plans (docs/plans/) are not checked.
+// anchors resolve; every `npm run` command named exists; every topic doc fits one Read (24 KB), and
+// AGENTS.md and CLAUDE.md, loaded every session, 6 KB together; what `.claude/` holds loads (a header
+// that doesn't read, or a rule whose paths match no file, is left out without a word). History
+// (CHANGELOG.md) and plans (docs/plans/) are not checked.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
@@ -135,7 +137,38 @@ describe('docs', () => {
     expect(big).toEqual([]);
   });
 
-  it('AGENTS.md, loaded every session, stays ≤ 11 KB', () => {
-    expect(statSync(join(root, 'AGENTS.md')).size).toBeLessThanOrEqual(11_264);
+  it('AGENTS.md and CLAUDE.md, loaded every session, stay ≤ 6 KB together', () => {
+    expect(statSync(join(root, 'AGENTS.md')).size + statSync(join(root, 'CLAUDE.md')).size).toBeLessThanOrEqual(6_144);
+  });
+
+  it('every `npm run` command named exists', () => {
+    const { scripts } = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
+    const unknown = files
+      .filter((f) => /\.(ts|mjs|sh|md|yml|html)$/.test(f) && !history(f))
+      .flatMap((f) => [...read(f).matchAll(/npm run (?:-s |--silent )?(\w[\w-]*(?::\w+)*)/g)].filter((m) => !(m[1]! in scripts)).map((m) => `${f}: npm run ${m[1]}`));
+    expect(unknown).toEqual([]);
+  });
+
+  it('every rule, agent and skill in .claude/ loads: its header reads, and a rule’s paths match files', () => {
+    const wrong: string[] = [];
+    for (const file of files.filter((f) => /^\.claude\/.*\.md$/.test(f))) {
+      const header = /^---\n([\s\S]*?)\n---\n/.exec(read(file))?.[1];
+      if (!header) {
+        wrong.push(`${file}: no header`);
+        continue;
+      }
+      // YAML: a plain value ends at `: ` or ` #`
+      for (const [, key, value] of header.matchAll(/^([\w-]+): (.*)$/gm)) if (!/^["']/.test(value!) && /: | #/.test(value!)) wrong.push(`${file}: quote "${key}", it holds ": " or " #"`);
+      const keys = [...header.matchAll(/^([\w-]+):/gm)].map((m) => m[1]);
+      const rule = file.startsWith('.claude/rules/');
+      for (const key of rule ? ['paths'] : ['name', 'description']) if (!keys.includes(key)) wrong.push(`${file}: no "${key}"`);
+      if (rule) {
+        for (const [, glob] of header.matchAll(/^ {2}- "(.*)"$/gm)) {
+          const re = new RegExp(`^${glob!.split('**').map((s) => s.split('*').map(escapeRe).join('[^/]*')).join('.*')}$`);
+          if (!files.some((f) => re.test(f))) wrong.push(`${file}: ${glob} matches no file`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
   });
 });

@@ -90,7 +90,7 @@ around the leader's line to the target; deaths re-elect the leader and notify th
 (`ELITE_BEHAVIOURS`: `start`, `update`, `onHitTaken`, `onHitDealt`, `onDeath`,
 `onAllyDeath`) that act through the body: hasted, vampiric, fire-enchanted, frost-aura,
 teleporter, shielded, splitter, frenzied, berserker, juggernaut, vengeful, arcane-beams,
-molten-trail, storm-caller, venomous, thorned, regenerating, volatile, necromancer,
+molten-trail, storm-caller, venomous, thorned, regenerating, deathbomb (*Volatile*), necromancer,
 mirror-image, ghostly, gravity-well, armoured, empowering, hexproof (`curse.immune`), hexer (curses
 you with Enfeeble every 8 s). Conditional mods
 (`when: 'shielded' | 'lowLife' | 'frenzy' | 'phased' | 'enraged'`) switch on with
@@ -146,6 +146,25 @@ the modules tagged with those mechanics plus generic ones, three escalating phas
 - **A boss module**: add a `BossAttackDef` to `BOSS_ATTACKS` (the skill whose clip it plays,
   a pattern, params, a telegraph, mechanic tags); designed bosses list it in a phase, rift
   bosses find it by tag. **A boss**: add a `boss(...)` entry to `bosses/designed.ts`.
+
+## Test and look at an attack
+
+`MONSTER_SKILLS` holds what monsters do, `BOSS_ATTACKS` a boss's own attacks. To check one:
+
+1. `npm run typecheck`: a new delivery, monster event or boss pattern is named wherever it must be
+   known.
+2. **Test it.** Copy `monsters/attack.headless.test.ts`: `rl.spawn({ archetype, plan, elite, rank, x, z })`
+   puts the monster you mean 3 m from the hero (or at x, z), `rl.attack(id, 'slam')` has it attack
+   now, `rl.dev.ai = false` keeps everything else still. Step past the arrival first (its card is on
+   screen for some seconds), then on, and ask the game what happened.
+3. **Look at it**, staged the same way in the real renderer (10 s). `.scratch/look/all.png` shows the
+   frames side by side: does the warning read on this floor, does the hit land inside it?
+
+   ```bash
+   npm run look -- "?game=riftlight" --frames 20,50,70 --do "rl.newRun({ seed: 1 }); await rl.enterDepth(4);
+     rl.dev.ai = false; engine.step(300); const m = rl.spawn({ archetype: 'tank' }); return rl.attack(m.id, 'slam')"
+   ```
+4. If its damage changed: `npm run balance -- --depths 1-12`, and `npm run trial -- check`.
 
 ## Inspectors
 

@@ -27,6 +27,7 @@ import type { HeroIntent } from './ports';
 import type { BotAct, Riftlight, SavedIntent } from './Riftlight';
 import { viewSaved } from './save';
 import { HeroWalk } from './walk';
+import type { MonsterKind } from './ports';
 
 export interface RiftlightState {
   screen: string;
@@ -356,11 +357,25 @@ export function createApi(game: Riftlight) {
       engine().step(1);
       return state();
     },
-    spawn(o: { seed?: number; x?: number; z?: number; rank?: Rank } = {}) {
+    /**
+     * A monster 3 m from the hero, or at x, z: one the level could have, or the archetype, body plan
+     * and elite mods asked for (ids: docs/game/monsters.md). To stage and see an attack:
+     * docs/game/monsters.md *Test and look at an attack*.
+     */
+    spawn(o: { seed?: number; x?: number; z?: number; rank?: Rank } & MonsterKind = {}) {
       if (!game.level) return null;
       const p = game.hero.actor.position;
-      const m = game.level.spawn(o.seed ?? game.services.rng.int(1, 1e9), new Vector3(o.x ?? p.x + 3, 0, o.z ?? p.z), o.rank ?? 'normal');
-      return { id: m.actor.id, name: m.name, rank: m.rank, life: m.actor.life };
+      const { seed, x, z, rank = o.elite?.length ? 'magic' : 'normal', ...kind } = o;
+      const m = game.level.spawn(seed ?? game.services.rng.int(1, 1e9), new Vector3(x ?? p.x + 3, 0, z ?? p.z), rank, kind);
+      return { id: m.actor.id, name: m.name, rank: m.rank, life: m.actor.life, archetype: m.genome.archetype, plan: m.genome.plan, elite: [...m.genome.elite] };
+    },
+    /**
+     * Have a monster (its id: `spawn`, `actors`) attack the hero now with a skill, or a boss's attack
+     * (docs/game/monsters.md), whatever it would choose itself. Works with `dev.ai` off too, when nothing
+     * else moves. False when it can't yet (mid-attack, the skill cooling down).
+     */
+    attack(id: number, skill: string): boolean {
+      return game.level?.monsters().find((m) => m.actor.id === id)?.attack?.(skill, game.hero.actor) ?? false;
     },
     give(o: { xp?: number; gold?: number; items?: number; levels?: number }) {
       if (o.xp) game.gainXp(o.xp);

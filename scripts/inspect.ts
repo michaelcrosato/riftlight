@@ -40,15 +40,10 @@ import { WorldLoot } from '../src/riftlight/loot/world';
 import { BOSSES, buildBoss, buildMonster, generateBoss, generateGenome, type BuiltMonster, type GenomeOptions } from '../src/riftlight/monsters';
 import { NPC_CLIPS } from '../src/riftlight/town/npcClips';
 import { TOWNSFOLK } from '../src/riftlight/town/npcModel';
-import { encodePng } from './png';
+import { encodePng } from './png.mjs';
 import { helpExit, manual } from './manual.mjs';
 
 helpExit(import.meta.url);
-
-process.stdout.on('error', (e: NodeJS.ErrnoException) => {
-  if (e.code === 'EPIPE') process.exit(0);
-  throw e;
-});
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);

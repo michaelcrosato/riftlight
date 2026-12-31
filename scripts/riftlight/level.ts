@@ -19,8 +19,8 @@ import { levelSpec, riftSpec } from '../../src/riftlight/levels/rift';
 import { luminance, riftShift, shiftTheme } from '../../src/riftlight/levels/themes/palette';
 import { THEMES, type LevelTheme } from '../../src/riftlight/levels/themes/themes';
 import { validateSpec } from '../../src/riftlight/levels/validate';
-import { encodePng } from '../png';
-import { helpExit } from '../manual.mjs';
+import { encodePng } from '../png.mjs';
+import { helpExit, noCommand } from '../manual.mjs';
 
 helpExit(import.meta.url);
 
@@ -38,7 +38,7 @@ function args() {
     if (a[i]!.startsWith('--')) flags[a[i]!.slice(2)] = a[++i] ?? '';
     else pos.push(a[i]!);
   }
-  return { cmd: pos[0] ?? 'help', pos: pos.slice(1), flags };
+  return { cmd: pos[0], pos: pos.slice(1), flags };
 }
 
 function specFor(arg: string, runSeed: number): LevelSpec {
@@ -277,6 +277,10 @@ switch (cmd) {
     const [a, b] = range.split(/\.\.|-/).map(Number);
     const from = a ?? 1;
     const to = b ?? from;
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from) {
+      console.error(`level: validate takes a depth or a range of them (12, 1..60), not ${range}`);
+      process.exit(2);
+    }
     let bad = 0;
     const t0 = Date.now();
     for (let d = from; d <= to; d++) {
@@ -300,6 +304,5 @@ switch (cmd) {
     break;
   }
   default:
-    console.log('usage: npm run level -- map <depth|seed> | validate [from..to] | rift <seed> <depth> | themes   [--seed S]');
-    process.exit(cmd === 'help' ? 0 : 1);
+    noCommand('level', cmd, ['map <depth|seed>', 'validate [from..to]', 'rift <seed> <depth>', 'themes']);
 }

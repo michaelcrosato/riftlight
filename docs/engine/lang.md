@@ -41,7 +41,7 @@ lang.t('hud.lives', { count: 3 });  // "3 lives left"
 The page carries two blocks, written into the HTML (not by a script), in `<head>`:
 `<script type="application/json" id="game-lines">` (the `LineList`) and, from the translation step,
 `id="game-translations"` (`{ "<code>": { by, names?, lines } }`). Write both with `blockJson(data)`
-(every `<` as `<`). `pageBlock(id)` reads one; a broken block reads as null.
+(every `<` as `\u003c`). `pageBlock(id)` reads one; a broken block reads as null.
 
 ## Choosing the language
 
@@ -78,7 +78,7 @@ Any other language (Vietnamese stacks its marks; Cyrillic, Chinese, Arabic, Hind
 Amharic... have their own letters) is drawn in the **device's own font** whenever a line holds a
 letter (`pixelCovers` is false), never half and half on one screen. Device text
 (`drawDeviceText`) sits in the same box as a pixel line, at the screen's own resolution: a surface
-that holds it is painted `surfaceScale(framing.scale)` device pixels per art pixel, so an 8-pixel
+that holds it is painted `surfaceScale(framing.scale, true)` device pixels per art pixel: an 8-pixel
 row of Chinese is 32 device pixels on a 1080p screen, readable, with no layout change. The browser
 joins Arabic letters, builds Devanagari ones and runs right-to-left text (`runsRtl`) right to left.
 `ctx.hud` does all of this by itself; another 2D surface uses `textWidthPx`, `drawDeviceText` and

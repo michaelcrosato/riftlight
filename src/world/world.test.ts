@@ -14,17 +14,17 @@ describe('Engine World rooms', () => {
     for (const r of ROOMS) expect(r.id, r.id).toMatch(/^[a-z][a-z0-9-]*$/);
   });
 
-  it('?room= opens that room; a wing id or a typo opens the Atrium with a console warning', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('?room= opens that room; a wing id or a typo opens the Atrium with a console error', () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       expect(worldGame({ room: 'bodies' }).name).toBe(`Engine World: ${ROOMS.find((r) => r.id === 'bodies')!.title}`);
-      expect(warn).not.toHaveBeenCalled();
+      expect(said).not.toHaveBeenCalled();
       expect(WINGS.some((w) => w.id === 'physics') && !ROOMS.some((r) => r.id === 'physics')).toBe(true);
       expect(worldGame({ room: 'physics' }).name).toBe(`Engine World: ${ROOMS[0]!.title}`);
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0]![0])).toMatch(/\?room=physics names no room/);
+      expect(said).toHaveBeenCalledTimes(1);
+      expect(String(said.mock.calls[0]![0])).toMatch(/\?room=physics names no room/);
     } finally {
-      warn.mockRestore();
+      said.mockRestore();
     }
   });
 

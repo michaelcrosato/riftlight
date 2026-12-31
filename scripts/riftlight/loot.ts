@@ -11,6 +11,8 @@
 //        Render that item's tooltip to .scratch/loot/tooltip-<seed>.png (3x).
 //   uniques  List every unique (base, level, mods, flavour) and render them all to
 //            .scratch/loot/uniques.png.
+//   stats    Every stat name loot and the passive tree put on a StatSheet (affix tiers,
+//            corruptions, bases, uniques, nodes, masteries), with where each comes from.
 //
 // Options: --json (machine-readable output), --out <dir>.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -20,8 +22,8 @@ import { Canvas, type RGB } from '../../src/engine/animation/raster';
 import type { Rank } from '../../src/riftlight/core/scaling';
 import type { Item, Rarity } from '../../src/riftlight/core/types';
 import type { Painter } from '../../src/riftlight/ui/items/paint';
-import { encodePng } from '../png';
-import { helpExit } from '../manual.mjs';
+import { encodePng } from '../png.mjs';
+import { helpExit, noCommand } from '../manual.mjs';
 import { registerEngineHooks } from '../trace/hooks';
 
 helpExit(import.meta.url);
@@ -29,21 +31,17 @@ helpExit(import.meta.url);
 registerEngineHooks();
 const { Rng } = await import('../../src/riftlight/core/rng');
 const { SCALING } = await import('../../src/riftlight/core/scaling');
-const { AFFIXES, BASES, UNIQUES } = await import('../../src/riftlight/loot/content');
+const { AFFIXES, BASES, CORRUPTIONS, equipmentBases, UNIQUES } = await import('../../src/riftlight/loot/content');
 const { RARITY_COLOURS } = await import('../../src/riftlight/loot/filter');
 const { makeUnique, rarityBoost, rarityWeights, RARITIES, rollDrops, rollItem } = await import('../../src/riftlight/loot/generate');
 const { itemMods } = await import('../../src/riftlight/loot/itemMods');
 const { describeItemMods } = await import('../../src/riftlight/loot/stats');
+const { defaultTree } = await import('../../src/riftlight/tree/tree');
 const { drawTooltip, measureTooltip, tooltipLines } = await import('../../src/riftlight/ui/items/tooltip');
-
-process.stdout.on('error', (e: NodeJS.ErrnoException) => {
-  if (e.code === 'EPIPE') process.exit(0);
-  throw e;
-});
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
-const cmd = args[0] ?? 'help';
+const cmd = args[0] ?? '';
 const flag = (name: string) => args.includes(`--${name}`);
 const opt = (name: string, def: string): string => {
   const i = args.indexOf(`--${name}`);
@@ -315,10 +313,29 @@ function uniques(): void {
   if (!json) console.log(`\n${all.length} uniques → ${file}`);
 }
 
-const COMMANDS: Record<string, () => void> = { sim, roll, tooltip, uniques };
-const run = COMMANDS[cmd];
-if (!run) {
-  console.log('usage: npm run loot -- sim|roll|tooltip|uniques [options]   (see scripts/riftlight/loot.ts)');
-  process.exit(cmd === 'help' ? 0 : 1);
+function stats(): void {
+  /** stat → who emits it → where (a few examples each); `local.*` folds into the item first. */
+  const seen = new Map<string, { loot: Set<string>; tree: Set<string> }>();
+  const add = (mods: readonly { stat: string; kind: string }[] | undefined, by: 'loot' | 'tree', where: string) => {
+    for (const m of mods ?? []) {
+      if (m.stat.startsWith('local.')) continue;
+      const row = seen.get(m.stat) ?? seen.set(m.stat, { loot: new Set(), tree: new Set() }).get(m.stat)!;
+      if (row[by].size < 4) row[by].add(`${where}${m.kind === 'flag' ? ' (flag)' : ''}`);
+    }
+  };
+  for (const a of AFFIXES.all()) for (const t of a.tiers) add(t.mods, 'loot', `affix ${a.id}`);
+  for (const a of CORRUPTIONS.all()) for (const t of a.tiers) add(t.mods, 'loot', `corruption ${a.id}`);
+  for (const u of UNIQUES.all()) add(u.mods, 'loot', `unique ${u.id}`);
+  for (const b of equipmentBases()) add(itemMods(rollItem(new Rng(b.id), { base: b.id, itemLevel: Math.max(1, b.level), rarity: 'normal' })), 'loot', `base ${b.id}`);
+  for (const n of defaultTree().nodes) {
+    add(n.mods, 'tree', `${n.kind} ${n.id}`);
+    for (const o of n.options ?? []) add(o.mods, 'tree', `mastery ${n.id}=${o.id}`);
+  }
+  const rows = [...seen].sort(([a], [b]) => a.localeCompare(b)).map(([stat, r]) => ({ stat, loot: [...r.loot], tree: [...r.tree] }));
+  if (json) return console.log(JSON.stringify(rows, null, 2));
+  for (const r of rows) console.log(`${r.stat.padEnd(34)} ${r.loot.length ? 'loot' : '    '} ${r.tree.length ? 'tree' : '    '}  ${[...r.loot, ...r.tree].slice(0, 2).join(', ')}`);
+  console.log(`\n${rows.length} stat names (${rows.filter((r) => r.loot.length).length} from loot, ${rows.filter((r) => r.tree.length).length} from the tree)`);
 }
-run();
+
+const COMMANDS: Record<string, () => void> = { sim, roll, tooltip, uniques, stats };
+(COMMANDS[cmd] ?? (() => noCommand('loot', cmd, Object.keys(COMMANDS))))();

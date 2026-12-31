@@ -2,7 +2,8 @@
 
 ## Agent tools
 
-Each CLI's manual is its header (`scripts/riftlight/<tool>.ts`); output goes to `.scratch/<tool>/`.
+Each CLI's manual is its header (`scripts/riftlight/<tool>.ts`, `scripts/inspect.ts`); output goes
+to `.scratch/<tool>/` (`.scratch/monsters/` and `.scratch/levels/` for `monster` and `level`).
 
 | command | docs |
 | --- | --- |
@@ -13,6 +14,7 @@ Each CLI's manual is its header (`scripts/riftlight/<tool>.ts`); output goes to 
 | `npm run combat` | docs/game/combat.md *Inspect it* |
 | `npm run balance` | below |
 | `npm run playtest` | docs/game/shell.md *The playtest bot* |
+| `npm run trial` | docs/game/trials.md |
 | `npm run inspect` | docs/engine/tooling.md |
 
 ## Balance (`npm run balance`)
@@ -51,13 +53,14 @@ and every 4th to 60, ~25 s.
   stats and skills (`MONSTER_SKILLS`), boss phases and enrage, `SCALING`/`RANK`, `addXp` /
   `killXp`, `pointBudget`.
 - **Assumed** (`balance/assumptions.ts`, printed every run): hero growth per level, monster
-  base record (the `Actor` default), monster attack uptime 50% and half a pack engaged, pack
-  reach per delivery, walk detour, minions never die, mana as a level-wide budget (the free
-  `slash` when it runs out), curse and totem uptimes, kills per second for on-kill charges.
+  base record (the game's, `wire/progression.ts`), monster attack uptime 50% and half a pack
+  engaged, pack reach per delivery, walk detour, minions never die, mana as a level-wide budget (the
+  free `slash` when it runs out), curse and totem uptimes, kills per second for on-kill charges.
   Elite behaviours, conditional mods and boss hazards are not modelled.
 - **Contract gaps**: stats some systems write under another name than combat reads
   (`crit.multi`, `block`, `energy.shield`, `crit.chance.base`, `life.leech`, `res.elemental`,
-  owner `minion.*` …) are aliased by default and listed; `--raw` turns the aliases off. Stats
+  owner `minion.*` …) are renamed by the game itself (`core/stats.ts`, `combat/minions.ts`) and
+  listed; `--raw` changes these lists, never the numbers. Stats
   on the sheets the sim never read are listed as *read nowhere by that name* (they do nothing)
   or *read only outside the sim*.
 

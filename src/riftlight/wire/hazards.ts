@@ -10,6 +10,7 @@ import { type ActorIndex, type ActorRef, refOf, type Vec } from '../core/saved';
 import { type ActorLike, type AilmentType, asDamageType as asType, DAMAGE_BURSTS, DAMAGE_TYPES, DAMAGE_WORLD_COLORS, type DamageType } from '../core/types';
 import type { Level } from '../levels/Level';
 import { MONSTER_SKILLS, type MonsterEvent } from '../monsters';
+import type { BossPattern } from '../monsters/bosses/attacks';
 import { buildSkill } from '../skills/build';
 import { SKILLS } from '../skills/actives';
 import { loadSkill, type SavedSkill, saveSkill } from '../skills/saved';
@@ -880,6 +881,8 @@ export class Hazards {
         return;
       case 'hazard':
         return this.pattern(unit, e.id, e.at, e.data ?? {});
+      default:
+        e satisfies never;
     }
   }
 
@@ -889,7 +892,8 @@ export class Hazards {
     const delay = num(d.delay, 0.8);
     const type = asType(d.damage);
     const hero = this.host.heroActor();
-    switch (id) {
+    const pattern = id as BossPattern;
+    switch (pattern) {
       case 'slamWave':
         if (num(d.slow, 0) > 0) return this.later(delay, { op: 'rings', src, count: num(d.rings, 2), speed: num(d.speed, 5), gap: num(d.gap, 1.2), type, slow: num(d.slow, 0) });
         return this.later(delay, { op: 'rings', src, count: num(d.rings, 3), speed: num(d.speed, 6), gap: num(d.gap, 1.2), type, slow: 0 });
@@ -935,6 +939,8 @@ export class Hazards {
       case 'charge':
       case 'leap':
         return; // the skill itself moves the boss
+      default:
+        pattern satisfies never;
     }
   }
 

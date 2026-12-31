@@ -20,19 +20,14 @@ import { fileURLToPath } from 'node:url';
 import { Canvas, type RGB } from '../../src/engine/animation/raster';
 import { PALETTE, type PaletteColor } from '../../src/engine/palette';
 import type { TreeNode } from '../../src/riftlight/tree';
-import { encodePng } from '../png';
-import { helpExit } from '../manual.mjs';
+import { encodePng } from '../png.mjs';
+import { helpExit, noCommand } from '../manual.mjs';
 import { registerEngineHooks } from '../trace/hooks';
 
 helpExit(import.meta.url);
 // the tree's words are the game's lines (src/riftlight/lang), which load the engine: Node needs the hooks first
 registerEngineHooks();
 const { DEFAULT_TREE_SEED, generateTree, nodeLines, PassiveTree, REGIONS, searchTree, validateTree } = await import('../../src/riftlight/tree');
-
-process.stdout.on('error', (e: NodeJS.ErrnoException) => {
-  if (e.code === 'EPIPE') process.exit(0);
-  throw e;
-});
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
@@ -43,7 +38,7 @@ const opt = (name: string, fallback: string) => {
 };
 const VALUE_OPTS = new Set(['--seed', '--out', '--size', '--alloc', '--min-keystone']);
 const positional = args.filter((a, i) => !a.startsWith('--') && !VALUE_OPTS.has(args[i - 1] ?? ''));
-const [command = 'help', ...rest] = positional;
+const [command = '', ...rest] = positional;
 const json = flag('json');
 const seedArg = opt('seed', DEFAULT_TREE_SEED);
 const seed = /^\d+$/.test(seedArg) ? Number(seedArg) : seedArg;
@@ -305,9 +300,4 @@ function search(): void {
 }
 
 const COMMANDS: Record<string, () => void> = { render, validate, stats, path, search };
-const run = COMMANDS[command];
-if (!run) {
-  console.log('usage: npm run tree -- render|validate|stats|path <from> <to>|search <words> [--json] [--seed s] [--out dir]');
-  process.exit(command === 'help' ? 0 : 2);
-}
-run();
+(COMMANDS[command] ?? (() => noCommand('tree', command, ['render', 'validate', 'stats', 'path <from> <to>', 'search <words>'])))();

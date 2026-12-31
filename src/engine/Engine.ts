@@ -157,12 +157,13 @@ export interface Game {
   /** One-line status for the debug UI (score, lives...). */
   status?(ctx: GameContext): string;
   /**
-   * The game's own state as a short string or hash, for `engine.fingerprint()`: what lives
-   * outside physics and `ctx.random` (positions, life, counters, the game's own random
-   * streams), so two runs that should match (a replay) can be compared. Only what a replay must
+   * The game's own state, for `engine.fingerprint()`: what lives outside physics and `ctx.random`
+   * (positions, life, counters, the game's own random streams), so two runs that should match (a
+   * replay) can be compared. As plain data with names (`{ hero: { x, life }, score }`), where two
+   * runs part ways is named too (`fingerprintParts`); a string works. Only what a replay must
    * reproduce: no timings or measurements.
    */
-  fingerprint?(ctx: GameContext): string;
+  fingerprint?(ctx: GameContext): string | Readonly<Record<string, unknown>>;
   /**
    * The game's own state as plain data, between frames (`engine.snapshot()`): everything a
    * later frame reads that the engine does not keep (its entities, timers, random streams; the
@@ -404,6 +405,7 @@ export function optionsFromUrl(search = location.search): Partial<EngineOptions>
   const look = p.get('look');
   const named = look ? lookPresetName(look) : null;
   if (named) opts.look = LOOK_PRESETS[named];
+  else if (look) console.warn(`Ignoring unknown look "${look}" (${Object.keys(LOOK_PRESETS).join(', ')})`);
   const filters = p.get('filters');
   if (filters) {
     opts.filters = filters.split(',').filter((id) => getFilter(id));
@@ -1436,14 +1438,15 @@ export class Engine {
    * made in (e.g. `() => engine.loadGame(new MyGame())`; it must not wait on frames, so load
    * without a transition), then every frame runs with the recorded input, in manual time
    * (`step()`), waiting for promise callbacks wherever the recorded run did. `frames` stops
-   * early. Afterwards the level is where the recorded one was (`fingerprint()` matches if the
-   * game is deterministic) and stays in manual time: `step()` plays on from there, live, and
+   * early; `each(n)` runs after the n-th frame (false: stop there). Afterwards the level is where
+   * the recorded one was (`fingerprint()` matches if the game is deterministic) and stays in
+   * manual time: `step()` plays on from there, live, and
    * the level's recording carries on from it. Live input is ignored during a replay, from the
    * moment `start` runs (`input.playing`: a game's setup can tell); afterwards nothing the
    * recording held stays held. A game hook's exception is reported and the replay
    * goes on, as in live play.
    */
-  async replay(rec: Recording, start: () => unknown, o: { frames?: number } = {}): Promise<void> {
+  async replay(rec: Recording, start: () => unknown, o: { frames?: number; each?: (frame: number) => unknown } = {}): Promise<void> {
     const problem = recordingProblem(rec);
     if (problem) throw new Error(`Engine.replay: ${problem}`);
     // pointer aim and the art size follow the viewport: headless takes the recording's, a page says when its own differs
@@ -1514,6 +1517,10 @@ export class Engine {
         // a promise callback loaded another level (or is loading it): its frames are not these
         if (!this.ready || this.disposed || this.rec !== level) break;
         this.frameStep(f.dt, f);
+        if (o.each?.(played + 1) === false) {
+          played++;
+          break;
+        }
       }
     } finally {
       channel.port1.close();
@@ -1637,8 +1644,13 @@ export class Engine {
    * debug line may carry measurements (a step's milliseconds) that differ run to run.
    */
   fingerprint(): string {
-    const parts = [this.time, this.physics.fingerprint(), this._random.state, this.ready ? (this.game.fingerprint?.(this.context) ?? '') : ''];
-    return hashString(parts.join('|')).toString(16).padStart(8, '0');
+    const { time, physics, random, game } = this.fingerprintParts();
+    return hashString([time, physics, random, typeof game === 'string' ? game : JSON.stringify(game)].join('|')).toString(16).padStart(8, '0');
+  }
+
+  /** What `fingerprint()` hashes, by name (the game's own objects, not a copy): compared frame by frame, it says where two runs part ways. */
+  fingerprintParts(): { time: number; physics: string; random: number; game: string | Readonly<Record<string, unknown>> } {
+    return { time: this.time, physics: this.physics.fingerprint(), random: this._random.state, game: this.ready ? (this.game.fingerprint?.(this.context) ?? '') : '' };
   }
 
   private unloadGame(): void {

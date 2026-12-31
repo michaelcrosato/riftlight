@@ -28,6 +28,7 @@ async function hubSession(): Promise<HubSession | null> {
 const session = await hubSession();
 const asked = session ? 'riftlight' : (new URLSearchParams(location.search).get('game') ?? DEFAULT_GAME);
 const pick = gameById(asked) ? asked : DEFAULT_GAME;
+if (pick !== asked) console.error(`[page] ?game=${asked} is no game (${GAMES.map((g) => g.id).join(', ')}): playing ${pick}`);
 const fromUrl = optionsFromUrl();
 const own = gameById(pick)!.options;
 // each game keeps its own player settings (Engine World's rooms share the world's)

@@ -79,7 +79,7 @@ for (const e of hubEvents(ctx.input.commands)) {
 them, or a replay plays differently. Count the countdown in game time from `start`'s `in`.
 
 `card` (only with `card: true`, a game that shows its own card) carries the countdown, who is
-ready and who asked for more time; answer with `session.answer('ready' | 'more')` (the hub takes
+ready and how many ask for more time; answer with `session.answer('ready' | 'more')` (the hub takes
 answers from the first `card` until `start`).
 
 ## Challenges (`moments`)
@@ -123,12 +123,12 @@ progress shown (`send` and `progress` refuse in moments).
 - On `time-up` report within `graceMs`. A shared world with no `finish()` by then is void.
 - `session.fail(message)`: the game cannot run in this browser.
 
-Calls the protocol doesn't allow are ignored and return false: a second report, `finish` outside
-a shared world or from a copy that isn't the host, `result` in a shared world, `progress` in a
-shared world or moments, and an outcome the hub couldn't take (`validResult(outcome, mode)`: a
-result without a finite `time` or `score`; a challenge's without a finite `time`, or with neither
-`won` nor a `score`; `validFinish`: a finish without `standings`): that one does not count as
-reported, so the game can send a good one.
+Calls the protocol doesn't allow are ignored and return false (`progress` returns nothing): a second
+report, `finish` outside a shared world or from a copy that isn't the host, `result` in a shared
+world, `progress` in a shared world or moments, and an outcome the hub couldn't take
+(`validResult(outcome, mode)`: a result without a finite `time` or `score`; a challenge's without a
+finite `time`, or with neither `won` nor a `score`; `validFinish`: a finish without `standings`):
+that one does not count as reported, so the game can send a good one.
 
 ## Sending
 

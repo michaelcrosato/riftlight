@@ -78,9 +78,10 @@ round (a trial is a stretch of one).
 
 The score is kills, half a hundred for the boss's lost life and a hundred for the clear
 (`SessionRound.score`); in versus each player's kills, their share of the boss's life (up to 50)
-and a hundred for whoever fells it. Stats carry kills, deaths and the depth, named through lines
-(`round.stat.*`: the hub shows them as written, in the reporting copy's language). Each seat starts
-at its own spot by the level's start (`seatSpot`), the same on every copy.
+and a hundred for whoever fells it. Stats carry the kills, and in parallel and ghost the deaths
+and the depth, named through lines (`round.stat.*`: the hub shows them as written, in the
+reporting copy's language). Each seat starts at its own spot by the level's start (`seatSpot`),
+the same on every copy.
 
 ### A hero between copies (`session/remote.ts`)
 

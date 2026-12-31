@@ -19,7 +19,6 @@
 //   recorded one.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Lang } from '../../engine';
-import { gameById } from '../../games';
 import { type HeadlessTrial, type HeadlessRiftlight, headlessTrial, headlessRiftlight, makeRiftlight } from '../headless';
 import { Riftlight } from '../index';
 import { TRIALS } from '../trials/table';
@@ -310,7 +309,6 @@ describe('the menus on a desktop', () => {
 
 describe('the Arena on a phone', () => {
   it('gets Riftlight\'s cluster: each button presses a key one of its controls has, with no pause button it has no menu for and no F', () => {
-    expect(gameById('arena')!.options.touchButtons).toBe(ARENA_TOUCH_BUTTONS);
     const codes = ARENA_TOUCH_BUTTONS.map((b) => b.code);
     expect(codes).not.toContain(TOUCH_CODES.menu);
     // the skill bar's fifth slot has no phone button

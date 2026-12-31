@@ -55,17 +55,12 @@ import { bakeTexture, importPackSheet, importSheet, TEXTURE_LIBRARY, TextureCata
 import { renderImportSheet, textureSheet, texelImage, tiled } from '../src/engine/texture/sheet';
 import { column, row, textBox, titleBar } from '../src/engine/inspect/render';
 import { upscale } from '../src/engine/model/sheet';
-import { encodePng } from './png';
+import { encodePng } from './png.mjs';
 import { approvedPack, PACK_INDEX, packDownload, packSource, packTextureDefs, writePack } from './packs';
 import { textureDefsSource } from './ts-value';
-import { helpExit, manual } from './manual.mjs';
+import { helpExit, noCommand } from './manual.mjs';
 
 helpExit(import.meta.url);
-
-process.stdout.on('error', (e: NodeJS.ErrnoException) => {
-  if (e.code === 'EPIPE') process.exit(0);
-  throw e;
-});
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCES = 'src/engine/texture/library';
@@ -379,10 +374,6 @@ async function cmdImportPack(): Promise<void> {
   if (problems) process.exitCode = 1;
 }
 
-function help(): void {
-  console.log(manual(import.meta.url));
-}
-
 const cmd = args.shift();
 if (cmd === 'check') await check();
 else if (cmd === 'sheet') await sheet();
@@ -390,5 +381,4 @@ else if (cmd === 'find') find();
 else if (cmd === 'zoo') zoo();
 else if (cmd === 'import') await cmdImport();
 else if (cmd === 'import-pack') await cmdImportPack();
-else if (!cmd || cmd === 'help') help();
-else fail(`unknown command "${cmd}" (check, sheet, find, zoo, import, import-pack, help)`);
+else noCommand('tex', cmd, ['check', 'sheet', 'find', 'zoo', 'import', 'import-pack']);

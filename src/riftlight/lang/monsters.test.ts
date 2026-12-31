@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Lang } from '../../engine';
 import { Rng } from '../core/rng';
 import type { Genome } from '../core/types';
-import { ARCHETYPES, BOSS_ATTACKS, bossName, ELITE_MODS, EPITHETS, generateBoss, generateGenome, genomeTags, MONSTER_SKILLS, PARTS, PLAN_WORD, PLANS, THEME_WORD } from '../monsters';
+import { ARCHETYPES, bossName, ELITE_MODS, EPITHETS, generateBoss, generateGenome, genomeTags, PARTS, PLAN_WORD, PLANS, THEME_WORD } from '../monsters';
 import { DESIGNED_BOSSES } from '../monsters/bosses/designed';
 import { monsterName } from '../wire/monsters';
 import { installLanguage, lineKey, riftlightLines } from './index';
@@ -24,10 +24,10 @@ describe('monster lines', () => {
   it('one line per registry entry, none lost to an id that slugs like another', () => {
     expect(count('monster.part.')).toBe(PARTS.all().length);
     expect(count('monster.plan.')).toBe(PLANS.all().length);
-    expect(count('monster.archetype.')).toBe(ARCHETYPES.all().length * 2);
-    expect(count('monster.elite.')).toBe(ELITE_MODS.all().length * 2);
-    expect(count('monster.skill.')).toBe(MONSTER_SKILLS.all().filter((s) => s.description !== s.name).length + MONSTER_SKILLS.all().length);
-    expect(count('monster.attack.')).toBe(BOSS_ATTACKS.all().length * 2);
+    expect(count('monster.archetype.')).toBe(ARCHETYPES.all().length);
+    expect(count('monster.elite.')).toBe(ELITE_MODS.all().length);
+    // nothing in the game shows an attack's name, or what an attack, an archetype or an elite mod does
+    expect(count('monster.skill.') + count('monster.attack.')).toBe(0);
     expect(count('monster.boss.epithet.')).toBe(new Set(Object.values(EPITHETS).flat()).size);
     for (const b of DESIGNED_BOSSES) expect(lines[lineKey('monster.boss', b.id, 'name')]).toBe(b.name);
     expect(count('monster.word.theme.')).toBe(Object.keys(THEME_WORD).length);

@@ -66,7 +66,7 @@
 //                              palette floor of a source off the palette: the colour score its
 //                              nearest PALETTE entries reach, the best a trace can do, which the
 //                              colour limit sits on
-//        sources: a .glb/.gltf file, pack:<pack>/<model>, gate-a:<file> (Gate A's judged models,
+//        sources: a .glb/.gltf file, pack:<pack>/<model>, gate-a:<file> (models built on the town Kit,
 //        src/engine/model/fixtures/gate-a/), town:<building> (smithy, market, tent, stash,
 //        obelisk, plaza, house, lantern), monster:<seed|boss id>, asset:<name> (public/assets/:
 //        tree, coin, hero). The source is normalized as imports are: base on y = 0, footprint
@@ -102,20 +102,15 @@ import { FRONTS, hexString, importGltf, importPack, IMPORT_ID, normalizeSource, 
 import { flatTriangles, GAME_VIEW, gamePxPerMetre, modelSheet, renderGameScale, type FlatTri } from '../src/engine/model/sheet';
 import { creditEntries, creditLines } from '../src/engine/model/packs/credits';
 import { TEXTURE_LIBRARY } from '../src/engine/texture';
-import { encodePng } from './png';
+import { encodePng } from './png.mjs';
 import { tsValue } from './ts-value';
 import { kindOf, paletteFloor, pieceColours, primBox, renderTraceReference, renderTraceSheet, traceOffset, traceReference, traceVerdict, TRACE_THRESHOLDS, TRACE_TOOL, verdictLines, type ConvexHull, type TraceBox, type TraceComponent, type TraceReference } from '../src/engine/model/trace';
 import { approvedPack, PACK_INDEX, packDownload, packIndexProblems, packModels, packs, packSource, packTextureDefs, readPack, sha256, writePack, writePackIndex } from './packs';
 import { registerEngineHooks } from './trace/hooks';
 import type { SourceProvenance, TraceSource } from './trace/sources';
-import { helpExit, manual } from './manual.mjs';
+import { helpExit, noCommand } from './manual.mjs';
 
 helpExit(import.meta.url);
-
-process.stdout.on('error', (e: NodeJS.ErrnoException) => {
-  if (e.code === 'EPIPE') process.exit(0);
-  throw e;
-});
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** Where model sources live (for `find` paths, `tokens` and zoo families). */
@@ -430,7 +425,7 @@ function cmdZoo(name: string, only?: readonly string[]): void {
   const img = column([titleBar(`zoo: ${name}`, body.width, `${defs.length} models at one scale; under each, the game scale (${fmt(gamePxPerMetre(GAME_VIEW.zooms.level))} px/m) x3`), body]);
   const file = write(`zoo-${name}.png`, img);
   if (json) console.log(JSON.stringify({ file: rel(file), models: defs.map((d) => d.id) }));
-  else console.log(`${defs.length} model(s): ${defs.map((d) => d.id).join(', ')}\n  wrote ${rel(file)}`);
+  else console.log(`${defs.length} model(s): ${defs.slice(0, 40).map((d) => d.id).join(', ')}${defs.length > 40 ? ` and ${defs.length - 40} more (--json lists them all)` : ''}\n  wrote ${rel(file)}`);
 }
 
 function cmdTokens(target: string): void {
@@ -571,7 +566,7 @@ function cmdCredits(): void {
   mkdirSync(OUT, { recursive: true });
   writeFileSync(file, `${lines.join('\n')}\n`);
   if (json) console.log(JSON.stringify({ file: rel(file), credits: entries }, null, 2));
-  else console.log(`${lines.join('\n')}\n\nwrote ${rel(file)}`);
+  else console.log(`${entries.length} credit(s), ${lines.length} lines → ${rel(file)}`);
 }
 
 // ---------------------------------------------------------------- traces
@@ -782,12 +777,8 @@ async function cmdExportGlb(spec: string): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const cmd = args[0] ?? 'help';
+  const cmd = args[0] ?? '';
   let rest = args.slice(1);
-  if (cmd === 'help') {
-    console.log(manual(import.meta.url));
-    return;
-  }
   if (cmd === 'import') return cmdImport(rest[0] ?? fail('import needs a file: npm run model -- import <file.glb> --as <id> --licence <spdx> --source <url>'));
   if (cmd === 'import-pack') return cmdImportPack(rest[0] ?? fail('import-pack needs a pack id from src/engine/model/packs/sources.ts'));
   if (cmd === 'credits') return cmdCredits();
@@ -816,13 +807,12 @@ async function main(): Promise<void> {
   if (cmd === 'check') return cmdCheck(rest);
   if (cmd === 'find') return cmdFind(rest);
   if (cmd === 'trace') return cmdTrace(rest[0] ?? fail('trace needs an id: npm run model -- trace <id> --against <source> --reference, then trace <draft.ts> --against <source>'));
-  if (!['sheet', 'diff', 'zoo', 'tokens'].includes(cmd)) fail(`unknown command "${cmd}" (npm run model -- help)`);
+  if (!['sheet', 'diff', 'zoo', 'tokens'].includes(cmd)) noCommand('model', cmd, ['check', 'sheet', 'diff', 'find', 'zoo', 'tokens', 'import', 'import-pack', 'credits', 'pack-index', 'trace', 'export-glb']);
   const id = rest[0] ?? fail(cmd === 'zoo' ? 'zoo needs a family, a tag, all or a file' : `${cmd} needs an id (npm run model -- find)`);
   if (cmd === 'sheet') return cmdSheet(id);
   if (cmd === 'diff') return cmdDiff(id);
   if (cmd === 'zoo') return cmdZoo(id);
-  if (cmd === 'tokens') return cmdTokens(id);
-  fail(`unknown command "${cmd}" (npm run model -- help)`);
+  return cmdTokens(id);
 }
 
 main().catch((e) => {

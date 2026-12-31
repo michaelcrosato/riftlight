@@ -221,8 +221,7 @@ export interface Offense {
 export function reachOf(h: HeroLoadout, skill: ResolvedSkill = h.skill): number {
   const d = skill.delivery;
   const r = h.assumptions.reach;
-  if (d.kind === 'strike') return skill.tags.includes('area') ? (r['strike+area'] ?? 3) : (r.strike ?? 1);
-  return r[d.kind] ?? 1;
+  return r[d.kind === 'strike' && skill.tags.includes('area') ? 'strike+area' : d.kind];
 }
 
 /** The hero's damage against `t` in a fight lasting about `fightTime` seconds. */

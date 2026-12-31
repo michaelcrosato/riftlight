@@ -3152,27 +3152,29 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
    * The run as `engine.fingerprint()` sees it: where the hero and every monster are and how
    * hurt, the run's random stream, the save (level, gold, tree, gear and bags), the ground loot,
    * the town (its townsfolk and cat, time of day, random stream).
-   * A replay of a recorded session ends with the same one.
+   * A replay of a recorded session ends with the same one. The run's own objects, by name: play goes on
+   * changing them, so keep `JSON.stringify` of it, or `engine.fingerprint()`.
    */
-  fingerprint(): string {
-    const at = (p: Vector3) => `${p.x},${p.y},${p.z}`;
-    const hero = this.hero.actor;
-    return [
-      this.screen,
-      this.slot,
-      this.rng.state,
-      this.levelTime,
-      this.dead,
-      this.cleared,
-      `${at(hero.position)} ${this.hero.actor instanceof Actor ? this.hero.actor.facing : ''} ${hero.life} ${hero.mana}`,
-      ...(this.coop.guests.length ? [`coop ${JSON.stringify(this.coop.view())}`] : []),
-      ...(this.round ? [`round ${this.round.phase} ${this.round.depth} ${this.round.respawnIn ?? ''} ${this.round.clearedAt !== null}${this.round.trial ? ` ${this.round.trial.spec.id} ${this.round.trial.stage} ${this.round.trial.score} ${this.round.outcome}` : ''}`] : []),
-      ...(this.level?.monsters() ?? []).map((m) => `${m.actor.id} ${at(m.actor.position)} ${m.actor instanceof Actor ? m.actor.facing : ''} ${m.actor.life}`),
-      ...this.ports.loot.ground().map((l) => `${l.id} ${at(l.position)}`),
-      this.town.fingerprint(),
-      JSON.stringify(this.save),
-      JSON.stringify(this.ports.loot.peek?.() ?? null),
-    ].join('|');
+  fingerprint(): Readonly<Record<string, unknown>> {
+    const at = (p: Vector3) => ({ x: p.x, y: p.y, z: p.z });
+    const actor = (a: ActorLike) => ({ ...at(a.position), facing: a instanceof Actor ? a.facing : null, life: a.life });
+    const { round } = this;
+    return {
+      screen: this.screen,
+      slot: this.slot,
+      random: this.rng.state,
+      levelTime: this.levelTime,
+      dead: this.dead,
+      cleared: this.cleared,
+      hero: { ...actor(this.hero.actor), mana: this.hero.actor.mana },
+      ...(this.coop.guests.length ? { coop: this.coop.view() } : {}),
+      ...(round ? { round: { phase: round.phase, depth: round.depth, respawnIn: round.respawnIn ?? null, cleared: round.clearedAt !== null, trial: round.trial ? [round.trial.spec.id, round.trial.stage, round.trial.score, round.outcome] : null } } : {}),
+      monsters: Object.fromEntries((this.level?.monsters() ?? []).map((m) => [`${m.actor.id} ${m.genome.archetype}`, actor(m.actor)])),
+      loot: Object.fromEntries(this.ports.loot.ground().map((l) => [l.id, at(l.position)])),
+      town: this.town.fingerprint(),
+      save: this.save,
+      bags: this.ports.loot.peek?.() ?? null,
+    };
   }
 
   /**

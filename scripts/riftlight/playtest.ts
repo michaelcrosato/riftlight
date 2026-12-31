@@ -4,7 +4,7 @@
 // Both ways it is the same game, bit for bit (docs/engine/headless.md *Node and the browser*): the e2e
 // tools suite compares the reports of depths 1 and 3.
 //
-//   npm run playtest -- <depth> [--runs 3] [--jobs 4] [--seed 1] [--level N] [--film] [--every 6] [--gif]
+//   npm run playtest -- <depth> [--runs 3] [--jobs 4] [--seed 1] [--level N] [--record] [--film] [--every 6] [--gif]
 //                               [--max 10800] [--difficulty hard] [--browser] [--preview] [--json] [--out dir]
 //   npm run playtest -- campaign [--to 24] [--tries 3] [--seed 1] [--difficulty hard] [--film] [--max 18000]
 //                                [--resume .scratch/playtest/campaign-save-11.json]
@@ -16,6 +16,9 @@
 //   --jobs n     how many runs at once (default: the cores, os.availableParallelism())
 //   --seed s     first run seed (the same seed plays the same level); default 1
 //   --level N    hero level at the start (default 2 × depth − 1, so deep runs are fair)
+//   --record     also write the run's recording and its trail: <depth>-<seed>.rec.json, .trail. Then
+//                `npm run replay -- <the .rec.json> --against <the .trail>` says whether the run replays
+//                the same, and else the first frame and values that differ
 //   --max n      frame budget per run (default 3 minutes of game time; campaign: 5 minutes)
 //   --difficulty the Tuning sliders: a preset (story, normal, hard, nightmare) or
 //                `enemyLife=1.5,playerDamage=0.8` (keys of DifficultyTuning), applied like the panel
@@ -43,14 +46,15 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Page } from 'playwright-core';
 import { launchChromium } from '../browser.mjs';
 import { openPage, startServer } from '../page.mjs';
 import { lineChart, type Series, textPanel, tile } from '../../src/riftlight/balance/charts';
 import { DIFFICULTY_KEYS, DIFFICULTY_PRESETS, sanitizeTuning } from '../../src/riftlight/game/difficulty';
 import type { DifficultyTuning } from '../../src/riftlight/core/types';
 import { encodeGif } from '../gif';
-import { encodePng } from '../png';
+import { encodePng } from '../png.mjs';
+import { sheet, type Shot, shoot } from '../shots';
+import { TrailWriter } from '../trail';
 import { helpExit } from '../manual.mjs';
 import { registerEngineHooks } from '../trace/hooks';
 
@@ -82,6 +86,7 @@ const heroLevel = num('level', Math.max(1, depth * 2 - 1));
 const maxFrames = num('max', 60 * 60 * (campaignMode ? 5 : 3));
 const every = Math.max(1, num('every', 6));
 const film = flags.has('film');
+const record = flags.has('record');
 /** Chromium: pictures need it (principle 6), or --browser asks. */
 const inBrowser = film || flags.has('gif') || flags.has('browser');
 const jobs = Math.max(1, num('jobs', availableParallelism()));
@@ -107,12 +112,6 @@ interface BotReport {
   found?: Record<string, number>;
 }
 
-interface Frame {
-  width: number;
-  height: number;
-  data: Uint8Array;
-}
-
 /**
  * Where the game runs: a Chromium page, or the game headless in this process. `run` calls `fn`
  * with the page's `window` (or Node's `globalThis`, where headless sets the same handles:
@@ -122,7 +121,7 @@ interface Frame {
 interface Driver {
   run<A, R>(fn: (w: unknown, arg: A) => R | Promise<R>, arg?: A): Promise<R>;
   /** A frame with the HUD (Chromium only: --film). */
-  shot(): Promise<Frame>;
+  shot(): Promise<Shot>;
   /** Errors the page or the game's hooks reported. */
   errors(): string[];
   close(): Promise<void>;
@@ -138,7 +137,7 @@ async function browserDriver(): Promise<Driver> {
     const { page, logs } = await openPage(browser, `${server.url}?game=riftlight&debug=0&touch=0&save=memory`, { viewport: { width: 480, height: 270 }, timeout: 120000 });
     return {
       run: async (fn, arg) => (await page.evaluate(`(${fn.toString()})(window, ${JSON.stringify(arg ?? null)})`)) as never,
-      shot: () => shot(page),
+      shot: () => shoot(page),
       errors: () => logs.filter((l) => l.startsWith('pageerror')),
       close: async () => {
         await browser.close();
@@ -195,22 +194,35 @@ async function playRun(drv: Driver, seed: number, r: number): Promise<Report> {
     },
     [seed, depth, heroLevel, difficulty] as const,
   );
-  const frames: Frame[] = [];
+  const frames: Shot[] = [];
+  const base = join(out, `${depth}-${seed}`);
+  const trail = record ? new TrailWriter({ recording: `${base}.rec.json`, game: 'Riftlight' }) : null;
+  // a recording that replays on its own starts from a save-state: what set the run up was no input
+  if (trail) await drv.run(async (w) => {
+    const e = (w as { __PIXEL_ENGINE__: { snapshot(): Promise<never>; restore(s: never): Promise<void> } }).__PIXEL_ENGINE__;
+    await e.restore(await e.snapshot());
+  });
   let report: BotReport | null = null;
-  for (let f = 0; f < maxFrames; f += every) {
-    const res = (await drv.run((w, n) => (w as { __RIFTLIGHT__: Api }).__RIFTLIGHT__.bot.advance(n), film ? every : maxFrames)) as { done: boolean; report: BotReport };
+  const stride = trail ? 1 : film ? every : maxFrames;
+  for (let f = 0; f < maxFrames; f += stride) {
+    const before = report?.frames ?? 0;
+    const res = (await drv.run((w, n) => (w as { __RIFTLIGHT__: Api }).__RIFTLIGHT__.bot.advance(n), stride)) as { done: boolean; report: BotReport };
     report = res.report;
-    if (film) frames.push(await drv.shot());
-    if (res.done || !film) break;
+    if (trail && report.frames > before) trail.add(await drv.run((w) => (w as { __PIXEL_ENGINE__: { fingerprintParts(): unknown } }).__PIXEL_ENGINE__.fingerprintParts()));
+    if (film && f % every === 0) frames.push(await drv.shot());
+    if (res.done) break;
   }
   const rep = { ...report!, seed, level: heroLevel };
-  const base = join(out, `${depth}-${seed}`);
   writeFileSync(`${base}.json`, JSON.stringify(rep, null, 1));
+  if (trail) {
+    writeFileSync(`${base}.rec.json`, JSON.stringify(await drv.run((w) => (w as { __PIXEL_ENGINE__: { recording(): unknown } }).__PIXEL_ENGINE__.recording())));
+    writeFileSync(`${base}.trail`, `${trail.lines.join('\n')}\n`);
+  }
   if (film && frames.length) {
-    writeFileSync(`${base}.png`, encodePng(strip(frames, 8, 2) as never));
+    writeFileSync(`${base}.png`, encodePng(sheet(frames, 8, 2)));
     if (flags.has('gif')) writeFileSync(`${base}.gif`, encodeGif(frames, (every / 60) * 100));
   }
-  if (!flags.has('json') && !child) console.log(`run ${r + 1}/${runs} seed ${seed}: ${rep.outcome} in ${rep.time}s${film ? `  → ${base}.png` : ''}`);
+  if (!flags.has('json') && !child) console.log(`run ${r + 1}/${runs} seed ${seed}: ${rep.outcome} in ${rep.time}s${film ? `  → ${base}.png` : ''}${trail ? `\n  npm run replay -- ${base}.rec.json --against ${base}.trail` : ''}`);
   return rep;
 }
 
@@ -232,6 +244,7 @@ async function forkRuns(): Promise<Report[]> {
       const r = next++;
       const words = [String(depth), '--seed', String(seeds[r]), '--runs', '1', '--level', String(heroLevel), '--max', String(maxFrames), '--out', out];
       if (typeof flags.get('difficulty') === 'string') words.push('--difficulty', String(flags.get('difficulty')));
+      if (record) words.push('--record');
       try {
         reports[r] = await new Promise<Report>((done, fail) => {
           const proc = fork(file, words, { execArgv: process.execArgv, env: { ...process.env, PLAYTEST_CHILD: '1' }, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
@@ -302,60 +315,6 @@ function parseDifficulty(raw: string | true | undefined): DifficultyTuning {
     t[k] = Number(v);
   }
   return sanitizeTuning(t);
-}
-
-/** The presented frame with the HUD composited on top (the HUD is a separate 2D canvas). */
-async function shot(page: Page): Promise<Frame> {
-  const r = (await page.evaluate(async () => {
-    const e = (window as unknown as { __PIXEL_ENGINE__: { renderer: { capture(): Promise<{ width: number; height: number; pixels: Uint8Array }> } } }).__PIXEL_ENGINE__;
-    const f = await e.renderer.capture();
-    const px = f.pixels;
-    const hud = document.querySelector('canvas[data-hud]') as HTMLCanvasElement | null;
-    if (hud && hud.width) {
-      const img = hud.getContext('2d')!.getImageData(0, 0, hud.width, hud.height).data;
-      const s = f.width / hud.width;
-      for (let y = 0; y < f.height; y++)
-        for (let x = 0; x < f.width; x++) {
-          const hi = (Math.floor(y / s) * hud.width + Math.floor(x / s)) * 4;
-          if (img[hi + 3]! > 0) {
-            const o = (y * f.width + x) * 4;
-            px[o] = img[hi]!;
-            px[o + 1] = img[hi + 1]!;
-            px[o + 2] = img[hi + 2]!;
-            px[o + 3] = 255;
-          }
-        }
-    }
-    let bin = '';
-    for (let i = 0; i < px.length; i += 0x8000) bin += String.fromCharCode(...px.subarray(i, i + 0x8000));
-    return { width: f.width, height: f.height, b64: btoa(bin) };
-  })) as { width: number; height: number; b64: string };
-  return { width: r.width, height: r.height, data: Uint8Array.from(Buffer.from(r.b64, 'base64')) };
-}
-
-/** A grid of frames, each downscaled by `down`, `cols` per row. */
-function strip(frames: Frame[], cols: number, down: number): { width: number; height: number; data: Uint8Array } {
-  const keep = frames.length > cols * 6 ? frames.filter((_, i) => i % Math.ceil(frames.length / (cols * 6)) === 0) : frames;
-  const fw = Math.floor(keep[0]!.width / down);
-  const fh = Math.floor(keep[0]!.height / down);
-  const rows = Math.ceil(keep.length / cols);
-  const width = fw * Math.min(cols, keep.length) + 2 * (Math.min(cols, keep.length) - 1);
-  const height = fh * rows + 2 * (rows - 1);
-  const data = new Uint8Array(width * height * 4).fill(16);
-  keep.forEach((f, i) => {
-    const ox = (i % cols) * (fw + 2);
-    const oy = Math.floor(i / cols) * (fh + 2);
-    for (let y = 0; y < fh; y++)
-      for (let x = 0; x < fw; x++) {
-        const s = ((y * down) * f.width + x * down) * 4;
-        const d = ((oy + y) * width + ox + x) * 4;
-        data[d] = f.data[s]!;
-        data[d + 1] = f.data[s + 1]!;
-        data[d + 2] = f.data[s + 2]!;
-        data[d + 3] = 255;
-      }
-  });
-  return { width, height, data };
 }
 
 function table(rows: (BotReport & { seed: number })[]): void {
@@ -476,7 +435,7 @@ async function campaign(drv: Driver): Promise<void> {
       goldBefore: before.gold, goldAfter: before.gold, goldEarned: 0, kills: 0, damageTaken: 0, gems: [], gearScore: 0, dps: 0, ehp: 0, found: {},
       town: { equipped: 0, socketed: 0, bought: 0, spent: 0, gambled: 0, sold: 0, soldGold: 0, allocated: 0 }, points: 0, wallSeconds: 0, killers: [], farmed: 0, farmTime: 0, farmDeaths: 0,
     };
-    const frames: Frame[] = [];
+    const frames: Shot[] = [];
     for (let attempt = 0; attempt < tries && !row.cleared; attempt++) {
       row.attempts++;
       // the town visit, then into the level
@@ -569,7 +528,7 @@ async function campaign(drv: Driver): Promise<void> {
     row.gearScore = after.gear;
     row.wallSeconds = Math.round((Date.now() - start) / 1000);
     rows.push(row);
-    if (film && frames.length) writeFileSync(join(out, `campaign-${String(d).padStart(2, '0')}.png`), encodePng(strip(frames, 8, 2) as never));
+    if (film && frames.length) writeFileSync(join(out, `campaign-${String(d).padStart(2, '0')}.png`), encodePng(sheet(frames, 8, 2)));
     const saved = (await drv.run((w) => (w as { __RIFTLIGHT__: { save(): unknown; exportSave(): string } }).__RIFTLIGHT__.exportSave())) as string;
     writeFileSync(join(out, `campaign-save-${String(d).padStart(2, '0')}.json`), saved);
     console.log(campaignLine(row));

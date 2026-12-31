@@ -25,7 +25,7 @@ async function fight(code: string): Promise<{ names: string[]; fingerprint: stri
   h.engine.step(5);
   h.rl.killAll();
   h.engine.step(5);
-  const out = { names: showcaseOf(h.game.save).bestiary.map((e) => e.name), fingerprint: h.game.fingerprint() };
+  const out = { names: showcaseOf(h.game.save).bestiary.map((e) => e.name), fingerprint: JSON.stringify(h.game.fingerprint()) };
   h.engine.dispose();
   h = null;
   return out;

@@ -207,7 +207,7 @@ describe('hudGeometry with touch controls', () => {
                   };
                   const z = hudBoxes(W, H, m);
                   // the orbs have a spot of their own: over no control, never the corner map or the gold
-                  for (const orb of z.filter((b) => b.id === 'life' || b.id === 'mana')) for (const c of boxes) expect(overlaps(orb, c, 0), `${where}: the ${orb.id} orb ${JSON.stringify(orb)} over a control ${JSON.stringify(c)}`).toBe(false);
+                  for (const orb of z) if (orb.id === 'life' || orb.id === 'mana') expect(boxes.find((c) => overlaps(orb, c, 0)), `${where}: the control under the ${orb.id} orb ${JSON.stringify(orb)}`).toBeUndefined();
                   // the corner map is always drawn (it never goes)
                   const map = one(z, 'minimap')!;
                   const gold = one(z, 'gold')!;
@@ -236,9 +236,9 @@ describe('hudGeometry with touch controls', () => {
                   // own page it is in that place too)
                   const gap = vw === 640 && guests === 3 && moment && (card === 'card' || card === 'clear');
                   for (const own of [map, gold]) {
-                    if (!own) continue;
                     expect(own.x >= 0 && own.x + own.w <= W && own.y + own.h <= H, `${where}: the ${own.id} ${JSON.stringify(own)} on screen`).toBe(true);
-                    for (const o of z) if (o !== map && o !== gold && !(gap && own === gold && o.id === 'banner')) expect(overlaps(own, o, 0), `${where}: the ${own.id} ${JSON.stringify(own)} over the ${o.id} ${JSON.stringify(o)}`).toBe(false);
+                    const under = z.find((o) => o !== map && o !== gold && !(gap && own === gold && o.id === 'banner') && overlaps(own, o, 0));
+                    expect(under, `${where}: what is under the ${own.id} ${JSON.stringify(own)}`).toBeUndefined();
                   }
                   // a boss's bar at the top and the top-left block (above the gold's row: the tuning's rows
                   // reaching it keep clear of it) stay where they are with the corner map at the top, and the

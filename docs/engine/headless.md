@@ -13,7 +13,7 @@ const engine = await Engine.headless(new Playground(), { seed: 7, assets: nodeAs
 engine.input.setKey('KeyD', true);            // input as a script gives it (setPointer, send, analog)
 engine.step(120);                             // manual time from the start: nothing runs on its own
 engine.state();                               // backend 'headless'; target, camera, errors...
-const rec = engine.recording();               // with the viewport it ran on (`view`)
+const rec = engine.recording()!;              // with the viewport it ran on (`view`)
 await engine.replay(rec, () => engine.loadGame(new Playground()));
 engine.fingerprint();                         // the same as the page's for the same input
 ```
@@ -78,6 +78,23 @@ on the recording's viewport with its options (Riftlight through `headlessRiftlig
 frame and prints the fingerprint, `engine.state()`, the game's own state (`rl.state()`) and the
 hook errors. It exits 1 on a hook error or when `--expect` doesn't match. A recording from a page
 (`JSON.stringify(__PIXEL_ENGINE__.recording())`) thus becomes a vitest test or a bug report.
+
+### Where two runs part ways
+
+A **trail** is what the simulation was after every frame, by name (`engine.fingerprintParts()`: time,
+physics, `ctx.random`, the game's own `fingerprint`), kept as changes. `--trail f` writes a replay's;
+`--against f` compares with one, stops at the first frame that differs and names the values:
+
+```bash
+npm run playtest -- 1 --record                                 # the bot's run: 1-1.rec.json and its 1-1.trail
+npm run replay -- .scratch/playtest/1-1.rec.json --against .scratch/playtest/1-1.trail
+# parts ways at frame 17 of 2572 (0.28 s): 2 value(s) differ, .scratch/playtest/1-1.trail → this run
+#   game.monsters.7 charger.x  53.5668 → 53.5691
+```
+
+The same against the live run's trail: the run is deterministic. After a change to the code, the first
+difference is what the change did, and none means play is untouched. A game whose `fingerprint` is a
+string gets its text around the difference; plain data (`{ hero: { x, life } }`) gets names.
 
 Parity: e2e `riftlight-replay` records a browser session (New Run by mouse, a fight aimed with
 the mouse, menus, the tree's own view), writes it to `.scratch/e2e/riftlight-replay.json` and

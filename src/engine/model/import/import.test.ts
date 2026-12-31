@@ -8,7 +8,7 @@ import { deflateRawSync, inflateRawSync, inflateSync } from 'node:zlib';
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial } from 'three/webgpu';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { encodePng } from '../../../../scripts/png';
+import { encodePng } from '../../../../scripts/png.mjs';
 import { loadPack } from '../../assets';
 import { PALETTE } from '../../palette';
 import { layoutModel, modelDef, prepareModel } from '../build';

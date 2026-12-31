@@ -16,8 +16,7 @@ import type { LevelMechanicDef } from './types';
 
 /**
  * The 12 level mechanics, in designed-level order (level N introduces MECHANIC_ORDER[N-1]).
- * Add a mechanic by writing a `LevelMechanicDef` (see
- * docs/game/mechanics.md *Mechanics*) and adding it here; rifts pick it up automatically.
+ * docs/game/mechanics.md *Add a mechanic* names the other places a new one goes.
  */
 export const MECHANIC_ORDER = ['embers', 'gloom', 'gale', 'frostglass', 'thornweave', 'stormspire', 'mire', 'echoes', 'riftgates', 'bloodmoon', 'gravewell', 'collapse'] as const;
 

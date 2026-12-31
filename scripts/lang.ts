@@ -24,7 +24,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { helpExit } from './manual.mjs';
+import { helpExit, noCommand } from './manual.mjs';
 import { registerEngineHooks } from './trace/hooks';
 
 helpExit(import.meta.url);
@@ -50,7 +50,7 @@ function areaOf(id: string): string {
   return id.split('.')[0]!;
 }
 
-const cmd = argv[0] ?? 'help';
+const cmd = argv[0];
 
 if (cmd === 'lines') {
   if (argv.includes('--json')) {
@@ -140,7 +140,5 @@ if (cmd === 'lines') {
   const code = opt('lang') ?? 'en-XA';
   const report = await audit({ root: ROOT, lang: code, names: source.names });
   if (report.offenders) process.exitCode = 1;
-} else {
-  console.log('npm run lang -- lines | status | todo <code> | apply <code> <file> --by <who> | check | audit (--help: the manual)');
-}
+} else noCommand('lang', cmd, ['lines', 'status', 'todo <code>', 'apply <code> <file> --by <who>', 'check', 'audit']);
 process.exit(process.exitCode ?? 0);

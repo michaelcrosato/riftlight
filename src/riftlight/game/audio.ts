@@ -188,8 +188,6 @@ export const SOUNDS = {
   chest: { wave: 'triangle', freq: 200, freqEnd: 120, attack: 0.01, sustain: 0.06, decay: 0.12, volume: 0.25, layers: [{ wave: 'noise', freq: 900, freqEnd: 400, decay: 0.12, volume: 0.06 }] },
 } satisfies Record<string, SoundDef>;
 
-export type SoundName = keyof typeof SOUNDS;
-
 export function registerAudio(audio: AudioManager): void {
   for (const [name, def] of Object.entries(SOUNDS)) audio.register(`rl.${name}`, def);
 }

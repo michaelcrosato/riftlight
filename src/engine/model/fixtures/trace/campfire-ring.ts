@@ -1,7 +1,7 @@
 import { around, model } from '../..';
 
 /**
- * Gate A's campfire (src/engine/model/fixtures/gate-a/campfire-a.ts) traced in primitives, in the trace's frame
+ * A Kit campfire (src/engine/model/fixtures/gate-a/campfire-a.ts) traced in primitives, in the trace's frame
  * (footprint centred, so the hearth's middle is at x 0.1, z 0.43).
  *
  *   npm run model -- trace campfire-ring --against gate-a:campfire-a --reference

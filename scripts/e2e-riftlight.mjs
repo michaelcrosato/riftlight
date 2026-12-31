@@ -263,7 +263,7 @@ export async function runRiftlight(h) {
 }
 
 /**
- * Couch co-op on a TV (docs/game/shell.md *Couch co-op*), in a 1920×1080 page: player 1 on a pad in
+ * Couch co-op on a TV (docs/game/coop.md), in a 1920×1080 page: player 1 on a pad in
  * town, a second pad's Cross joins (`input.setGamepads`, as e2e-systems feeds pads), the guest comes
  * into depth 1 beside player 1 and walks off on its own stick; the frame shows both heroes (each
  * projects inside the view) and the guest's strip and tag in seat 2's colour on the pixel HUD.

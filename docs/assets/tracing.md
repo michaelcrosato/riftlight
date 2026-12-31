@@ -7,7 +7,7 @@ library, so it takes params, seeds and themes like any def. The agent decompiles
 **The loop:**
 
 1. **Pick a source** (`--against`): a `.glb`/`.gltf` file, `pack:<pack>/<model>` (an import), or
-   our own code-built content: `gate-a:<file>` (Gate A's judged models, docs/ASSETS.md *Gate A*), `town:<building>` (smithy,
+   our own code-built content: `gate-a:<file>` (four models built on the town `Kit`), `town:<building>` (smithy,
    market, tent, stash, obelisk, plaza, house, lantern, each in its own frame),
    `monster:<seed|boss id>` (the body at its game scale), `asset:<name>` (public/assets/).
    Code-built sources become meshes when they are traced. `npm run model -- export-glb <source>`
@@ -105,6 +105,6 @@ it ours, and it waits on #49 as the import does. `trace` prints the line and say
 own is missing or stale.
 
 Worked traces are in `src/engine/model/fixtures/trace/`: the ten above and the two that proved the tool (the
-generated tree, parametric in `tiers`, and Gate A's Kit hand cart). A unit test scores every one
+generated tree, parametric in `tiers`, and the Kit hand cart). A unit test scores every one
 again against what it records and checks it clean (src/engine/model/trace.test.ts), so a change to
 the library, the scorer or a source that moves one shows.

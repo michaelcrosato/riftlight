@@ -153,11 +153,6 @@ export function buildLevel(spec: LevelSpec, ctx: LevelContext, hooks: LevelHooks
   return new LevelRuntime(planLevel(spec), ctx, hooks);
 }
 
-/** Build from an existing plan (tools that already planned it). */
-export function buildLevelFromPlan(plan: LevelPlan, ctx: LevelContext, hooks: LevelHooks): Level {
-  return new LevelRuntime(plan, ctx, hooks);
-}
-
 const tmpColor = new Color();
 
 /** Set cells of a 0/1 grid as runs: start, length, start, length… (save-states: the explored map). */

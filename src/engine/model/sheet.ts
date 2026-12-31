@@ -253,17 +253,6 @@ export function renderGameScale(object: Object3D, zoom: number, o: { k?: number;
   return column([big, textBox([{ text: o.label, color: DIM }], big.width, 0)]);
 }
 
-/**
- * What Gate A's judge sees (docs/ASSETS.md *Gate A*): the turntable and the game-scale
- * previews, with no swatches, labels or check results, so models made either way look alike.
- */
-export function renderJudge(object: Object3D): SheetImage {
-  const turn = row(renderTurntable(object, { angles: 8, size: 150 }));
-  const tris = worldTriangles(object);
-  const game = row([renderGameScale(object, GAME_VIEW.zooms.level, { tris }), renderGameScale(object, GAME_VIEW.zooms.town, { tris })]);
-  return column([turn, game]);
-}
-
 /** Palette swatches: slot, colour name (or hex) and a chip; then each texture's id and a corner of it at 1×. */
 export function swatches(palette: ExpandedModel['palette'], width: number, used?: ReadonlySet<string>, textures: readonly { id: string; rgba: Uint8Array; width: number; height: number }[] = []): SheetImage {
   const entries = Object.entries(palette);
