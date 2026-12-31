@@ -4,7 +4,7 @@ import { Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { Engine, type Game, type GameContext } from '../Engine';
 import { LocalHub } from './local';
-import { headSession, type HubClient, HubSession, hubEvents, type HubEvent, type HubHost, type HubInfo, type HubMode, type HubResult, onlineModes, parseMultiplayer } from './session';
+import { challengeProblems, headSession, HUB_PACKETS, type HubClient, HubSession, hubEvents, type HubEvent, type HubHost, type HubInfo, type HubMode, type HubResult, onlineModes, parseMultiplayer } from './session';
 
 /** A stand-in engine: commands land in a list, as `input.send` would queue them for the next frame. */
 function fakeEngine(): HubHost & { commands: unknown[]; muted: boolean; timeScale: number; letGo: boolean } {
@@ -100,7 +100,7 @@ describe('HubSession', () => {
     const { hub, copies } = await round('shared-world', 4);
     const host = copies[0]!.session;
     let next = 0;
-    // a broadcast and a message to each of three players every flush at 60 a second: far over 20/s
+    // a broadcast and a message to each of three players every flush at 60 a second: far over 60/s
     for (let f = 0; f < 120; f++) {
       host.send({ n: next++ });
       for (const to of [1, 2, 3]) host.send({ to }, to);
@@ -468,6 +468,176 @@ describe('the page’s modes (hub:multiplayer)', () => {
   });
 });
 
+describe('packets: what may be lost', () => {
+  const messages = (commands: unknown[]) => events(commands).flatMap((e) => (e.type === 'message' ? [e.data as Record<string, number>] : []));
+  /** Play `seconds` of a round at `fps`, `each(frame)` as the game's own frame. */
+  function play(hub: LocalHub, copies: { session: HubSession }[], seconds: number, each: (frame: number) => void, fps = 60) {
+    for (let f = 0; f < seconds * fps; f++) {
+      each(f);
+      for (const c of copies) c.session.pump();
+      hub.advance(1000 / fps);
+    }
+  }
+
+  it.each([
+    ['ghost', 30],
+    ['ghost', 60],
+    ['ghost', 144],
+    ['shared-world', 30],
+    ['shared-world', 60],
+    ['shared-world', 144],
+  ] as const)('%s at %i frames a second: thirty packets a second, unreliable, none refused', async (mode, fps) => {
+    const { hub, copies } = await round(mode, 2);
+    hub.start();
+    hub.advance(3000);
+    const before = { ...hub.client(0).stats };
+    copies[0]!.session.stream(() => ({ x: 1 }));
+    // the timer runs between frames too: often enough for a slow screen
+    for (let f = 0; f < 10 * fps; f++) {
+      for (let i = 0; i < Math.max(1, Math.round(120 / fps)); i++) {
+        copies[0]!.session.pump();
+        hub.advance(1000 / fps / Math.max(1, Math.round(120 / fps)));
+      }
+    }
+    const sent = hub.client(0).stats.sent - before.sent;
+    expect(sent).toBeGreaterThanOrEqual(297);
+    expect(sent).toBeLessThanOrEqual(303);
+    expect(hub.client(0).stats).toMatchObject({ refused: 0, big: 0 });
+    expect(hub.client(0).stats.loose).toBe(sent);
+  });
+
+  it('a stream arrives as the newest state only: late packets are old news', async () => {
+    const net = new LocalHub({ mode: 'shared-world', players: 2, latencyMs: 100, jitterMs: 90, loss: 0.1 });
+    const [a, b] = await Promise.all([0, 1].map(async (id) => (await HubSession.join({ mode: 'shared-world', seats: [1, 4], client: net.client(id), autoFlush: false, clock: () => net.now }))!));
+    const engine = fakeEngine();
+    b!.attach(engine);
+    net.start();
+    let n = 0;
+    a!.stream(() => ({ n: ++n }));
+    for (let f = 0; f < 600; f++) {
+      a!.pump();
+      net.advance(1000 / 60);
+    }
+    const got = messages(engine.commands).map((d) => d.n!);
+    expect(got.length).toBeGreaterThan(100); // of 300, some lost, many overtaken: each is three packets late or early
+    expect(got.length).toBeLessThan(n - 30);
+    expect(got).toEqual([...got].sort((x, y) => x - y)); // never back in time
+  });
+
+  it('steps arrive once each and in order, through packets lost and overtaken', async () => {
+    const hub = new LocalHub({ mode: 'ghost', players: 2, latencyMs: 150, jitterMs: 50, loss: 0.05 });
+    const [a, b] = await Promise.all([0, 1].map(async (id) => (await HubSession.join({ mode: 'ghost', seats: [1, 4], client: hub.client(id), autoFlush: false, clock: () => hub.now }))!));
+    const engine = fakeEngine();
+    b!.attach(engine);
+    hub.start();
+    hub.advance(3000);
+    let n = 0;
+    play(hub, [{ session: a! }], 60, (f) => void (f % 2 === 0 && a!.step({ n: ++n })));
+    hub.advance(500);
+    expect(messages(engine.commands).map((d) => d.n)).toEqual([...Array(n).keys()].map((i) => i + 1));
+    expect(n).toBe(1800);
+    // a lost packet costs nothing, and so does what makes it so: far under what a copy may send
+    expect(hub.client(0).stats.bytes / 60).toBeLessThan(HUB_PACKETS.bytesPerS / 10);
+  });
+
+  it('steps too many for a packet wait for the next, whole and in order', async () => {
+    const { hub, copies } = await round('shared-world', 2);
+    hub.start();
+    hub.advance(3000);
+    const pad = 'x'.repeat(200);
+    for (let n = 1; n <= 12; n++) copies[0]!.session.step({ n, pad });
+    play(hub, [copies[0]!], 1, () => {});
+    expect(messages(copies[1]!.engine.commands).map((d) => d.n)).toEqual([...Array(12).keys()].map((i) => i + 1));
+    expect(hub.client(0).stats.big).toBe(0);
+    expect(copies[0]!.session.step({ pad: 'x'.repeat(2000) })).toBe(false); // it could never fit one
+  });
+
+  it('a stream is told the room it has, steps first; an extra one goes only where the limits leave room', async () => {
+    const { hub, copies } = await round('shared-world', 2);
+    const host = copies[0]!.session;
+    hub.start();
+    hub.advance(3000);
+    const rooms: number[] = [];
+    host.stream((room) => (rooms.push(room), { a: 'y'.repeat(room - 20) }));
+    host.stream((room) => ({ b: 'z'.repeat(room - 20) }), { extra: true });
+    play(hub, [copies[0]!], 20, (f) => void (f % 2 === 0 && host.step({ n: f, held: [1, 2, 3] })));
+    expect(Math.min(...rooms)).toBeLessThan(HUB_PACKETS.bytes - 100); // the steps took theirs
+    expect(hub.client(0).stats).toMatchObject({ refused: 0, big: 0 });
+    // both streams full: still within the bytes a poor line carries, the extra one giving way
+    expect(hub.client(0).stats.bytes / 23).toBeLessThanOrEqual(HUB_PACKETS.bytesPerS);
+    expect(host.sent.packets).toBeGreaterThan(30 * 20 * 1.5);
+    const got = messages(copies[1]!.engine.commands);
+    expect(got.filter((d) => 'n' in d).length).toBe(600);
+  });
+
+  it('what must arrive goes first and is never held up by the packets', async () => {
+    const { hub, copies } = await round('ghost', 2);
+    const [a, b] = copies;
+    hub.start();
+    hub.advance(3000);
+    a!.session.stream(() => ({ s: 1 }));
+    play(hub, [a!], 30, (f) => void (f % 30 === 0 && a!.session.send({ e: f }))); // two a second beside thirty packets, at thirty a second in all
+    expect(hub.client(0).stats.refused).toBe(0);
+    expect(a!.session.backlog).toBe(0);
+    expect(messages(b!.engine.commands).filter((d) => 'e' in d).map((d) => d.e)).toEqual([...Array(60).keys()].map((i) => i * 30));
+    expect(hub.client(0).stats.sent / 30).toBeLessThanOrEqual(33);
+    expect(hub.client(0).stats.loose / 30).toBeGreaterThan(27);
+  });
+
+  it('says where it draws players only while the round is on, and only to a client that listens', async () => {
+    const { hub, copies } = await round('ghost', 2);
+    copies[0]!.session.drawn(1, 2, 0, 3);
+    copies[0]!.session.drawn(1, 4, 0, 3); // the same frame: the last word
+    expect(hub.client(0).drawnAt.get(1)).toEqual([[0, 4, 0, 3]]);
+    hub.end();
+    copies[0]!.session.drawn(1, 9, 0, 9);
+    expect(hub.client(0).drawnAt.get(1)!.length).toBe(1);
+  });
+
+  it('nothing is sent in parallel or moments, whatever the game asks for', async () => {
+    for (const mode of ['parallel', 'moments'] as const) {
+      const hub = new LocalHub({ mode, players: 1, ...(mode === 'moments' ? { moment: { id: 'm', seconds: 5 } } : {}) });
+      const s = (await HubSession.join({ mode, seats: [1, 4], client: hub.client(0), autoFlush: false, clock: () => hub.now }))!;
+      s.stream(() => ({ x: 1 }));
+      expect(s.step({ x: 1 })).toBe(false);
+      hub.start();
+      play(hub, [{ session: s }], 5, () => {});
+      expect(hub.client(0).stats.sent).toBe(0);
+      expect(hub.problems).toEqual([]);
+    }
+  });
+});
+
+describe('challengeProblems: a result as the hub’s harness judges it', () => {
+  const good: HubResult = { won: true, time: 4000, score: 3, target: 3, label: 'Kills' };
+  it.each([
+    [good, []],
+    [{ ...good, won: false, score: 2 }, []],
+    [{ time: 9000, score: 14, target: 10, label: 'Gold' }, []], // the most in the time: no won
+    [{ ...good, score: undefined }, ['no score']],
+    [{ ...good, target: 0 }, ['a target of 0: it is more than 0']],
+    [{ ...good, target: undefined }, ['no target']],
+    [{ ...good, score: 2 }, ['won with 2 of 3: a goal is reached at its target']],
+    [{ ...good, won: false }, ['not won with 3 of 3']],
+    [{ ...good, label: '' }, ['no label']],
+    [{ ...good, label: 'x'.repeat(25) }, ['a label of 25 characters: at most 24']],
+  ] as [HubResult, string[]][])('%j', (result, problems) => {
+    expect(challengeProblems(result)).toEqual(problems);
+  });
+
+  it('one still holding out as time is called early has won with the seconds it lasted', () => {
+    const held: HubResult = { won: true, time: 4000, score: 4, target: 12, label: 'Seconds' };
+    expect(challengeProblems(held, { early: true })).toEqual([]);
+    expect(challengeProblems(held)).toHaveLength(1);
+  });
+
+  it('is the harness’s own rule, word for word (round.js resultProblems)', async () => {
+    const { resultProblems } = (await import('../../../scripts/hub/harness/round.js' as string)) as { resultProblems: (r: HubResult, o?: { early?: boolean }) => string[] };
+    for (const r of [good, { ...good, won: false }, { ...good, score: -1 }, { time: 1 }, { ...good, target: -2 }, { ...good, label: ' a  b ' }, { won: false, time: 3000, score: 3, target: 12, label: 's' }] as HubResult[])
+      for (const early of [false, true]) expect(challengeProblems(r, { early }), JSON.stringify(r)).toEqual(resultProblems(r, { early }));
+  });
+});
+
 describe('moments', () => {
   const MOMENT = { id: 'forge-brute', seconds: 20 };
   async function moment(players = 2) {
@@ -494,7 +664,7 @@ describe('moments', () => {
     const [a, b] = copies;
     hub.start();
     hub.advance(3000 + 4200);
-    expect(a!.session.result({ time: 4200 })).toBe(false); // a moment says won
+    expect(a!.session.result({ time: 4200 })).toBe(false); // a challenge says won, or gives a score
     expect(a!.session.result({ won: true, score: 3 })).toBe(false); // and a time
     expect(a!.session.result({ won: true, time: Number.NaN })).toBe(false);
     expect(a!.session.hasReported).toBe(false);
@@ -503,12 +673,13 @@ describe('moments', () => {
     expect(a!.session.send({ x: 1 })).toBe(false);
     a!.session.flush();
     expect(hub.client(0).stats.sent).toBe(0);
-    expect(a!.session.result({ won: true, time: 4200, stats: { kills: 3 } })).toBe(true);
+    const goal = { target: 3, label: 'Kills' };
+    expect(a!.session.result({ won: true, time: 4200, score: 3, ...goal, stats: { kills: 3 } })).toBe(true);
     expect(a!.session.result({ won: false, time: 5000 })).toBe(false); // once
-    expect(hub.results.get(0)).toEqual({ won: true, time: 4200, stats: { kills: 3 } });
+    expect(hub.results.get(0)).toEqual({ won: true, time: 4200, score: 3, ...goal, stats: { kills: 3 } });
     expect(hub.endReason).toBeNull(); // the other player is still in it
     hub.advance(2000);
-    b!.session.result({ won: false, time: b!.session.time() });
+    b!.session.result({ won: false, time: b!.session.time(), score: 1, ...goal });
     expect(hub.endReason).toBe('finished'); // everyone reported: the moment is over
     expect(hub.standings()).toEqual([[0], [1]]);
     expect(hub.problems).toEqual([]);
@@ -543,7 +714,7 @@ describe('moments', () => {
     raw.progress({ score: 1 });
     raw.send({ x: 1 });
     hub.client(1).result({ time: 400 } as HubResult);
-    expect(hub.problems).toEqual(['0: result before start', '0: progress is for parallel and ghost, not moments', '0: send in moments, where the copies send nothing', "1: a moment's result says won: true or false"]);
+    expect(hub.problems).toEqual(['0: result before start', '0: progress is for parallel and ghost, not moments', '0: send in moments, where the copies send nothing', "1: a challenge's result says won: true or false, or gives a score", '1: no score']);
     expect(hub.results.get(1)).toEqual({ won: false, time: 400 });
   });
 

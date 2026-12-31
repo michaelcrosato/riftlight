@@ -206,11 +206,13 @@ export class Actor implements ActorLike {
   /** Invulnerable while > 0 (dodge rolls). Seconds. */
   iframes = 0;
   /**
-   * A copy of an actor whose life another copy decides (a shared world's client: docs/game/session.md):
-   * hits still flash it, but take no life, add no ailments and never kill it. What the host sends
-   * sets its life and its death.
+   * An actor another copy of a 52in1 round owns (docs/game/session.md): a guest's monsters are the
+   * host's, and every other player's hero is its own copy's. Hits show here but take no life, add no
+   * ailments and never kill it: its owner's word sets its life and its death.
    */
   puppet = false;
+  /** Who hit it last (a minion's or a totem's owner), and when: a fall into a void is their kill. */
+  lastHit: { by: Actor; at: number } | null = null;
   /** Hit-stop: frames of frozen movement and animation left. */
   hitStop = 0;
   /** Game time, advanced by fixedUpdate. */
@@ -464,10 +466,18 @@ export class Actor implements ActorLike {
 
   takeHit(hit: Hit): HitResult {
     if (!this.alive) return { total: 0, byType: {}, crit: hit.crit, killed: false, ailments: [] };
+    const by = hit.source instanceof Actor ? hit.source.root : null;
+    if (by) this.lastHit = { by, at: this.time };
     if (this.puppet) {
-      // another copy decides: the hit shows, nothing more (that copy's numbers come over the wire)
+      // another copy owns it: the hit shows here and takes nothing
       if (this.iframes <= 0) this.fx.flash(hit.crit ? 0.12 : 0.08);
-      return { total: 0, byType: {}, crit: hit.crit, killed: false, ailments: [] };
+      const nothing: HitResult = { total: 0, byType: {}, crit: hit.crit, killed: false, ailments: [] };
+      if (!by || by.puppet || this.iframes > 0) return nothing;
+      // one of ours made it: what it should do shows at once (its number, a flinch, our leech), a
+      // round trip before its owner's word on what it did
+      const shown: HitResult = { ...mitigate(hit, this, this.rng).result, killed: false, ailments: [] };
+      this.events?.emit('hit', { target: this, result: shown, hit });
+      return shown;
     }
     if (this.iframes > 0) {
       this.counters.evaded++;
@@ -509,7 +519,12 @@ export class Actor implements ActorLike {
     return result;
   }
 
-  /** Life reaches 0: emits `death`, and `kill` with the killer. A puppet dies only when told (`force`: the host said so). */
+  /** Who answers for what it does: a minion's or a totem's summoner (theirs, and so on), else itself. */
+  get root(): Actor {
+    return this.owner ? this.owner.root : this;
+  }
+
+  /** Life reaches 0: emits `death`, and `kill` with the killer. A puppet dies only when told (`force`: its owner said so). */
   die(killer: ActorLike | null = null, force = false): void {
     if (this.deadFor >= 0) return;
     if (this.puppet && !force) return;

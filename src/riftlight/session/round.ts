@@ -18,6 +18,7 @@
 import type { Camera, Vector3 } from 'three/webgpu';
 import { type GameContext, type HubEvent, type HubInfo, type HubMode, hubEvents, type HubSession } from '../../engine';
 import type { HeroIntent } from '../game/ports';
+import type { GuestStrip } from '../ui/hud';
 import type { UiCanvas } from '../ui/kit';
 import { BANNER_OPENS } from '../ui/layout';
 import { t } from '../lang';
@@ -88,6 +89,8 @@ export interface RoundMode {
   timeUp?(): void;
   /** Where the camera looks when this copy has no hero of its own (a server), or null. */
   watch?(): Vector3 | null;
+  /** The other players' life, for the HUD's strips (one world: they are teammates or rivals in it). */
+  strips?(): GuestStrip[];
   dispose?(): void;
 }
 
@@ -253,6 +256,11 @@ export class SessionRound {
     this.phase = 'over';
     if (this.mode !== 'shared-world') this.report(true);
     else for (const m of this.modes) m.cleared?.();
+  }
+
+  /** The other players' life for the HUD, by seat (a shared world). */
+  strips(): GuestStrip[] {
+    return this.modes.flatMap((m) => m.strips?.() ?? []);
   }
 
   /** Where the camera looks when this copy has no hero of its own (a shared world's server). */

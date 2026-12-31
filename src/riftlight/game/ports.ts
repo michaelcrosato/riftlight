@@ -186,8 +186,14 @@ export interface HeroPort {
   readonly juice?: boolean;
   /** Visual root (the shell adds it to the active stage). */
   readonly object: Object3D;
+  /** Where the hero is drawn this frame (between two fixed steps), when that isn't its actor's place. */
+  readonly shownAt?: Vector3;
   /** Seconds the current attack/dodge still locks movement (the bot waits on it). */
   readonly busy: number;
+  /** What the hero began in its last fixed step, for the other copies of a round: 0 nothing, 1 an attack, 2 a dodge, 3 + i the skill in slot i. */
+  readonly began?: number;
+  /** Another player's hero (`create`'s `follows`): what its own copy began, for the next fixed step, and its life there (0 to 1). */
+  follow?(began: number, life: number): void;
   vitals(): Vitals;
   skills(): readonly SkillSlotView[];
   buffs(): readonly BuffView[];
@@ -222,8 +228,11 @@ export interface HeroPort {
 }
 
 export interface HeroFactory {
-  /** `phantom`: another player's hero in a 52in1 round, touching nothing in this copy (docs/game/session.md). */
-  create(services: ShellServices, save: SaveData['hero'], options?: { readonly phantom?: boolean }): Promise<HeroPort>;
+  /**
+   * `follows`: another player's hero in a 52in1 round, played from what its own copy did and owned
+   * by it (docs/game/session.md); `phantom`: it touches nothing in this copy.
+   */
+  create(services: ShellServices, save: SaveData['hero'], options?: { readonly phantom?: boolean; readonly follows?: boolean }): Promise<HeroPort>;
 }
 
 // ------------------------------------------------------------------ levels

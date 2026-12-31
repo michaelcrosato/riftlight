@@ -10,26 +10,38 @@
  *   const a = await HubSession.join({ mode: 'shared-world', seats: [1, 4], client: hub.client(0), autoFlush: false });
  *   hub.advance(50);
  *
- * A round of moments plays one moment (each moment is a fresh load, with a hub of its own):
- * `new LocalHub({ mode: 'moments', moment: { id: 'forge-brute', seconds: 20 }, players: 2 })`.
+ * A poor network, as the hub's harness plays on: `{ latencyMs: 150, jitterMs: 50, loss: 0.05 }`
+ * (seeded, so a test loses the same packets every time). What each copy said it drew
+ * (`session.drawn`) is in `client(id).drawn`, for the harness's own measure of how smoothly the
+ * others move (scripts/hub/harness/smooth.js).
+ *
+ * A round of moments plays one challenge, a moment or a longer one (each a fresh load, with a hub of
+ * its own): `new LocalHub({ mode: 'moments', moment: { id: 'forge-brute', seconds: 12 }, players: 2 })`.
  */
-import { HUB_COLORS, HUB_LIMITS, type HubCard, type HubClient, type HubFinish, type HubInfo, type HubMode, type HubPlay, type HubPlayer, type HubResult, hubModeOf, validFinish, validResult } from './session';
+import { Rng } from '../random';
+import { challengeProblems, HUB_COLORS, HUB_PACKETS, type HubCard, type HubClient, type HubFinish, type HubInfo, type HubMode, type HubPlay, type HubPlayer, type HubResult, hubLimitsFor, hubModeOf, validFinish, validResult } from './session';
 
 export interface LocalHubOptions {
   /** The mode the hub picked for this round (a copy's hello must offer it). */
   readonly mode: HubMode;
   /** A shared world's play this round, as the welcome says it (`hub:multiplayer`'s HOW); else null. */
   readonly play?: HubPlay | null;
-  /** Moments: the moment this load plays (its id, and its length: the round's limit). */
+  /** Moments: the challenge this load plays (its id, and its length: the round's limit; 150, 300 or 600 s for a short, medium or long one). */
   readonly moment?: { readonly id: string; readonly seconds: number } | null;
   readonly players: number;
   /** A copy with no player of its own runs the shared world (the hub's server scenario). */
   readonly server?: boolean;
+  /** The player whose copy runs a shared world (default 0; the hub picks any). */
+  readonly host?: number;
   readonly seed?: number;
   /** The round's hard limit after play begins, ms (default 300 000; in moments the moment's seconds). */
   readonly limitMs?: number;
   /** One-way delay of every message, ms. */
   readonly latencyMs?: number;
+  /** Each message's delay is this much more or less, ms: unreliable ones may overtake each other. */
+  readonly jitterMs?: number;
+  /** The share of unreliable messages lost on the way, 0 to 1 (reliable ones always arrive, in order). */
+  readonly loss?: number;
   /** Countdown between `start` and play, ms (the hub's is 3000). */
   readonly countdownMs?: number;
 }
@@ -59,9 +71,14 @@ export class LocalClient implements HubClient {
   private handlers = new Map<string, Handler[]>();
   private pending = new Map<string, unknown[][]>();
   ended = false;
-  /** Messages this copy sent and received (the harness counts these), and what its limits refused. */
-  readonly stats = { sent: 0, received: 0, refused: 0 };
-  private tokens = HUB_LIMITS.burst;
+  /**
+   * Messages this copy sent and received (the harness counts these), what its limits refused, how
+   * many were unreliable, how many of those were over one packet, and the bytes of them all.
+   */
+  readonly stats = { sent: 0, received: 0, refused: 0, loose: 0, big: 0, bytes: 0 };
+  /** Where this copy said it drew each player: `[ms on the hub's clock, x, y, z]`, oldest first. */
+  readonly drawnAt = new Map<number, [number, number, number, number][]>();
+  private tokens: number;
   private refilled = 0;
 
   constructor(
@@ -69,6 +86,7 @@ export class LocalClient implements HubClient {
     readonly id: number,
   ) {
     this.seeded = hub.mode !== 'shared-world';
+    this.tokens = hubLimitsFor(hub.mode).burst;
   }
 
   connect(opts: { mode: HubMode | readonly HubMode[]; seats: readonly [number, number]; card?: boolean }): Promise<Partial<HubInfo>> {
@@ -126,7 +144,7 @@ export class LocalClient implements HubClient {
     this.hub.finishFrom(outcome);
   }
 
-  /** As session.js: at most 16 KB, 20 messages a second with bursts of 40 (on the hub's clock); the rest are dropped. */
+  /** As session.js: at most 16 KB, and the mode's messages a second and bursts (on the hub's clock); the rest are dropped. */
   send(data: unknown, opts?: { to?: number; reliable?: boolean }): boolean {
     if (this.ended) return false;
     if (this.hub.mode === 'parallel' || this.hub.mode === 'moments') {
@@ -134,21 +152,35 @@ export class LocalClient implements HubClient {
       return false;
     }
     const text = JSON.stringify(data);
-    if (text === undefined || text.length > HUB_LIMITS.maxBytes) {
+    const limits = hubLimitsFor(this.hub.mode);
+    if (text === undefined || text.length > limits.maxBytes) {
       this.stats.refused++;
       return false;
     }
     const now = this.hub.now;
-    this.tokens = Math.min(HUB_LIMITS.burst, this.tokens + ((now - this.refilled) / 1000) * HUB_LIMITS.ratePerS);
+    this.tokens = Math.min(limits.burst, this.tokens + ((now - this.refilled) / 1000) * limits.ratePerS);
     this.refilled = now;
     if (this.tokens < 1) {
       this.stats.refused++;
       return false;
     }
     this.tokens -= 1;
+    const loose = opts?.reliable === false;
     this.stats.sent++;
-    this.hub.route(this.id, JSON.parse(text), opts?.to);
+    this.stats.bytes += text.length;
+    if (loose) this.stats.loose++;
+    if (loose && text.length > HUB_PACKETS.bytes) this.stats.big++;
+    this.hub.route(this.id, JSON.parse(text), opts?.to, !loose);
     return true;
+  }
+
+  /** Where this copy shows player `id` now. */
+  drawn(id: number, x: number, y: number, z = 0): void {
+    if (![x, y, z].every(Number.isFinite)) return void this.hub.problems.push(`${this.id}: drawn(${id}, ${x}, ${y}, ${z}) is not a place`);
+    const spots = this.drawnAt.get(id) ?? [];
+    if (spots.at(-1)?.[0] === this.hub.now) spots.pop();
+    spots.push([this.hub.now, x, y, z]);
+    this.drawnAt.set(id, spots);
   }
 
   fail(message: string): void {
@@ -180,9 +212,11 @@ export class LocalHub {
   readonly seed: number;
   readonly limitMs: number;
   readonly latencyMs: number;
+  readonly jitterMs: number;
+  readonly loss: number;
   readonly countdownMs: number;
   readonly players: readonly HubPlayer[];
-  /** The copy that runs a shared world: the server when there is one, else player 0. */
+  /** The copy that runs a shared world: the server when there is one, else the player given (0). */
   readonly host: number;
   readonly serverId: number | null;
   now = 0;
@@ -202,6 +236,10 @@ export class LocalHub {
   private readonly copies: Copy[];
   /** Messages on the wire; `held`: sent with no delay while a step delivers, so it waits for the next step. */
   private queue: { at: number; to: number; type: string; args: unknown[]; held: boolean }[] = [];
+  /** The network's own numbers (which packets are lost, how late each is): the same every run. */
+  private readonly net: Rng;
+  /** When the last reliable message of each pair arrives: a later one never overtakes it. */
+  private readonly inOrder = new Map<string, number>();
   private advancing = false;
 
   constructor(options: LocalHubOptions) {
@@ -212,10 +250,13 @@ export class LocalHub {
     this.seed = (options.seed ?? 12345) >>> 0;
     this.limitMs = this.mode === 'moments' ? options.moment!.seconds * 1000 : (options.limitMs ?? 300_000);
     this.latencyMs = options.latencyMs ?? 0;
+    this.jitterMs = options.jitterMs ?? 0;
+    this.loss = options.loss ?? 0;
+    this.net = new Rng((this.seed ^ 0x9e3779b9) >>> 0);
     this.countdownMs = options.countdownMs ?? 3000;
     this.players = Array.from({ length: options.players }, (_, id) => ({ id, name: NAMES[id % 4]!, color: HUB_COLORS[id % 4]! }));
     this.serverId = options.server ? options.players : null;
-    this.host = this.serverId ?? 0;
+    this.host = this.serverId ?? options.host ?? 0;
     const ids = [...this.players.map((p) => p.id), ...(this.serverId === null ? [] : [this.serverId])];
     this.copies = ids.map((id) => ({ id, client: new LocalClient(this, id), hello: false, ready: false, out: null, card: false, cardShown: false }));
   }
@@ -331,10 +372,19 @@ export class LocalHub {
     this.now = until;
   }
 
-  route(from: number, data: unknown, to: number | undefined): void {
+  /** A message on its way to every other copy, or to one: an unreliable one may be lost or overtaken, a reliable one waits its turn. */
+  route(from: number, data: unknown, to: number | undefined, reliable = true): void {
     for (const c of this.live()) {
       if (c.id === from || (to !== undefined && c.id !== to)) continue;
-      this.queue.push({ at: this.now + this.latencyMs, to: c.id, type: 'message', args: [data, from], held: this.advancing && this.latencyMs <= 0 });
+      if (!reliable && this.loss > 0 && this.net.next() < this.loss) continue;
+      let at = this.now + Math.max(0, this.latencyMs + (this.jitterMs ? (this.net.next() * 2 - 1) * this.jitterMs : 0));
+      if (reliable) {
+        const pair = `${from}>${c.id}`;
+        at = Math.max(at, this.inOrder.get(pair) ?? 0);
+        this.inOrder.set(pair, at);
+      }
+      const sent = this.goAt === null ? undefined : this.now - this.goAt;
+      this.queue.push({ at, to: c.id, type: 'message', args: [data, from, { sent }], held: this.advancing && at <= this.now });
     }
   }
 
@@ -343,7 +393,9 @@ export class LocalHub {
     if (this.mode === 'shared-world') return void this.problems.push(`${id}: result is for parallel, ghost and moments; this round is a shared world`);
     if (this.goAt === null) return void this.problems.push(`${id}: result before start`);
     if (this.mode === 'moments') {
-      if (typeof outcome.won !== 'boolean') this.problems.push(`${id}: a moment's result says won: true or false`);
+      const early = this.timeUpAt !== null && this.timeUpAt < this.goAt + this.limitMs;
+      if (typeof outcome.won !== 'boolean' && !Number.isFinite(outcome.score)) this.problems.push(`${id}: a challenge's result says won: true or false, or gives a score`);
+      for (const problem of challengeProblems(outcome, { early })) this.problems.push(`${id}: ${problem}`);
       const time = Number.isFinite(outcome.time) ? outcome.time! : this.now - this.goAt;
       this.results.set(id, { ...outcome, won: outcome.won === true, time: Math.round(Math.min(Math.max(0, time), this.limitMs)) });
     } else this.results.set(id, outcome);
@@ -383,7 +435,7 @@ export class LocalHub {
 
   /**
    * The round's order: a shared world's from its host; in moments the cleared first (quickest
-   * first), then the failed (the last to fail first); else by time, then score (the last progress
+   * first), then the rest by score, then the failed with none (the last to fail first); else by time, then score (the last progress
    * for a player still here with no result). Players still here with nothing come next, tied; then
    * the players who left with no result, tied last (round.js finishResults, finishMoment). A player
    * who reported and then left keeps their place. Equal values tie.
@@ -395,17 +447,28 @@ export class LocalHub {
     const gone = this.players.map((p) => p.id).filter((id) => !this.results.has(id) && out(id));
     const groups: [number, number][][] = [[], [], []];
     const silent: number[] = [];
+    // a challenge missed: by its score, an equal one going to whoever lasted longer
+    const missed: { id: number; score: number; time: number }[] = [];
     for (const id of ids) {
       const r = this.results.get(id);
       const score = r?.score ?? this.progress.get(id)?.score;
       if (this.mode === 'moments') {
-        if (r) groups[r.won ? 0 : 1]!.push([id, r.time!]);
-        else silent.push(id);
+        if (!r) silent.push(id);
+        else if (r.won === true) groups[0]!.push([id, r.time!]);
+        else if (Number.isFinite(r.score)) missed.push({ id, score: r.score!, time: r.time! });
+        else groups[1]!.push([id, r.time!]);
       } else if (Number.isFinite(r?.time)) groups[0]!.push([id, r!.time!]);
       else if (Number.isFinite(score)) groups[2]!.push([id, score!]);
       else silent.push(id);
     }
-    return [...grouped(groups[0]!, 1), ...grouped(groups[1]!, -1), ...grouped(groups[2]!, -1), ...(silent.length ? [silent] : []), ...(gone.length ? [gone] : [])];
+    missed.sort((a, b) => b.score - a.score || b.time - a.time || a.id - b.id);
+    const byScore: { score: number; time: number; ids: number[] }[] = [];
+    for (const m of missed) {
+      const last = byScore.at(-1);
+      if (last && last.score === m.score && last.time === m.time) last.ids.push(m.id);
+      else byScore.push({ score: m.score, time: m.time, ids: [m.id] });
+    }
+    return [...grouped(groups[0]!, 1), ...byScore.map((g) => g.ids), ...grouped(groups[1]!, -1), ...grouped(groups[2]!, -1), ...(silent.length ? [silent] : []), ...(gone.length ? [gone] : [])];
   }
 
   /** Time is called at `at` (the limit, or now): the grace runs from then. */

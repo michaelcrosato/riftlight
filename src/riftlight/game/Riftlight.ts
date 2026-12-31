@@ -59,7 +59,7 @@ import { COOP, type CoopView, HEAD, LocalCoop, TAG_AT } from './coop';
 import { PropTarget } from '../levels/mechanics/common';
 import { HubSession } from '../../engine';
 import { type RoundCommand, type RoundHost, type RoundMode, SessionRound } from '../session/round';
-import { GhostMode, type GhostHost } from '../session/ghosts';
+import { GhostMode } from '../session/ghosts';
 import { type MomentSpec, momentSpot } from '../session/moments';
 import { ClientWorld, HostWorld, type SharedShell } from '../session/shared';
 import { LevelStage } from '../wire/levels';
@@ -88,7 +88,7 @@ interface MutableIntent {
   held: number;
 }
 
-export class Riftlight implements Game, MenuHost, LookHost, RoundHost, GhostHost, SharedShell {
+export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShell {
   readonly name = 'Riftlight';
   /** Its actions' keys, pad buttons and touch buttons: the engine names them in every `{key:action}` and prompt, for the device in use. */
   readonly controls = CONTROLS;
@@ -938,17 +938,12 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, GhostHost
     if (stage) stage.world.removeHero(this.hero.actor as never);
   }
 
-  /** Another player's hero in this level, touching nothing here (a ghost). */
-  phantom(): Promise<HeroPort | null> {
-    return this.teammate(false);
-  }
-
   /**
    * Another player's hero in this level, levelled and skilled as ours, at its start: a fighter in
    * the level's world (a shared world's host), or a phantom in a world of its own (everyone else).
    */
   async teammate(fighter: boolean): Promise<HeroPort | null> {
-    const hero = await this.ports.hero.create(this.services, this.save.hero, { phantom: !fighter });
+    const hero = await this.ports.hero.create(this.services, this.save.hero, { phantom: !fighter, follows: true });
     if (!this.level) {
       hero.dispose();
       return null;
@@ -1008,14 +1003,6 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, GhostHost
   number(at: Vector3, total: number, crit: boolean): void {
     if (!this.settings.damageNumbers || total <= 0) return;
     this.floaters.add(at.clone(), `${Math.round(total)}${crit ? '!' : ''}`, crit ? 'sand' : 'white', crit, this.fx.range(-1, 1));
-  }
-
-  /** Our hero was hit for `total` (a shared world's client: the host says so). */
-  hurtBy(total: number): void {
-    this.hurt = Math.min(1, this.hurt + 0.3 + total / Math.max(1, this.hero.vitals().maxLife));
-    this.services.shake(0.15 + Math.min(0.4, total / 40), 0.15);
-    this.ctx.audio.play('hurt', { volume: 0.5 });
-    if (total > 0) this.feel.rumble(RUMBLE.hurt(total / Math.max(1, this.hero.vitals().maxLife)));
   }
 
   /** A centre banner now (it takes over from whatever showed), `age` seconds into its showing (0: it opens). */
@@ -2833,7 +2820,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, GhostHost
       wake: this.touchPad.wakeArt(),
       progress: level && !this.round?.moment ? level.progress() : null,
       timeLeft: left === null ? null : { text: t('round.moment_left', { count: left }), urgent: left <= 3 },
-      guests: this.coop.strips(),
+      guests: this.round ? this.round.strips() : this.coop.strips(),
       // as the strips were placed, on this screen (a new stage's are taken once its heroes are known)
       heroes: this.stripHeroes && this.stripHeroes.w === this.ui.w && this.stripHeroes.h === this.ui.h ? this.stripHeroes.boxes : undefined,
     };
