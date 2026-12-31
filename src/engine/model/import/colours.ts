@@ -17,6 +17,7 @@
  * Slots take the material's name when it means something (`wood`, `metalDark`), else `c1`,
  * `c2`… by area. Deterministic: the same colours give the same slots, in any order.
  */
+import { sq } from '../../math';
 import { PALETTE, type PaletteColor } from '../../palette';
 import { lch, oklab, oklabHex, type OkLab } from '../oklab';
 import type { Slot } from '../types';
@@ -132,7 +133,7 @@ function entryCost(c: OkLab, e: OkLab, neutral: boolean): number {
   const P = lch(c);
   const Q = lch(e);
   const swap = SWAP_PENALTY * Math.abs(colourfulness(c) - (neutral ? 0 : 1));
-  return (P.L - Q.L) ** 2 + (COST_C * (P.C - Q.C)) ** 2 + (COST_H * hueChord(P, Q)) ** 2 + swap;
+  return sq(P.L - Q.L) + sq(COST_C * (P.C - Q.C)) + sq(COST_H * hueChord(P, Q)) + swap;
 }
 
 function join(p: Cluster, q: Cluster): Cluster {
@@ -253,7 +254,7 @@ export function mapColours(samples: readonly ColourSample[], o: MapOptions = {})
   // lightness order within a family: swap entries until no lighter cluster sits on a darker entry
   const fam = order.map((c) => ({ grey: colourfulness(c) < 0.5, h: lch(c).h }));
   const sameFamily = (i: number, j: number) => fam[i]!.grey === fam[j]!.grey && (fam[i]!.grey || Math.abs(Math.sin((fam[i]!.h - fam[j]!.h) / 2)) < Math.sin(FAMILY_HUE / 2));
-  for (let pass = 0, swapped = true; swapped && pass < order.length ** 2; pass++) {
+  for (let pass = 0, swapped = true; swapped && pass < sq(order.length); pass++) {
     swapped = false;
     for (let i = 0; i < order.length; i++) {
       for (let j = i + 1; j < order.length; j++) {

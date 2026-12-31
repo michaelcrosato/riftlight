@@ -136,9 +136,8 @@ The doctrine was adopted mid-project (engine 0.14). Known gaps, and what is deci
   entry) and all of Engine World's rooms run headless; `npm run replay` replays a page's recording in Node and `npm run playtest` plays
   without a browser. Gameplay is checked headless first, in `npm test`; the e2e suites hold the
   pictures, the DOM and the GPU. Parity checks in CI hold a browser session and a playtest to the
-  same result in both. Node's `Math.sin`, `cos` and `pow` differ from Chromium's in the last bit,
-  so runs elsewhere may part ways (deterministic math is an open decision,
-  [#111](https://github.com/michaelcrosato/riftlight/issues/111)).
+  same result in both, bit for bit: the engine's own `Math` functions replace the ones each runtime
+  approximates its own way (`src/engine/math.ts`).
 - **Principles 3 and 4 (machine interfaces, readability): largely met** through
   `window.__PIXEL_ENGINE__`, `window.__WORLD__`, `Engine.step()`, `renderer.capture()`, the e2e
   suites and tested docs.

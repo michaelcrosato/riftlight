@@ -315,7 +315,7 @@ export interface EngineOptions {
   touchBar?: boolean;
   background?: number;
   /**
-   * The player's 52in1 settings (`engine.hubSettings`, docs/engine/hub.md *The player's settings*):
+   * The player's 52in1 settings (`engine.hubSettings`, docs/engine/hub-settings.md *The player's settings*):
    * default the page's `window.AIHubSettings` (none outside 52in1, none headless). Tests pass a fake.
    */
   hubSettings?: HubSettingsSource | null;
@@ -1670,7 +1670,14 @@ export class Engine {
     }
   }
 
+  /**
+   * Called at the start of every display frame, paused, loading or capped (`maxFps`) alike: for what
+   * must keep real time beside the game (a 52in1 session's packets), never for gameplay.
+   */
+  readonly everyFrame = new Set<() => void>();
+
   private tick(timeMs: number): void {
+    for (const fn of this.everyFrame) fn();
     // Frame cap: skip whole display frames (the next run sees the full elapsed dt, and the
     // fixed-step physics accumulator catches up exactly).
     if (!this.limiter.shouldRun(timeMs)) return;

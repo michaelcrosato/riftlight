@@ -28,9 +28,9 @@ export const TAGS: readonly string[];
 export const CARD: Readonly<Record<string, { readonly goal: string; readonly howto: string }>>;
 export const ROUND_MINUTES: number;
 export function multiplayerTag(): string;
-/** The page's catalogue tags, session tags and moments (`hub:moment` contents). */
-export function riftlightTags(options?: { model?: string; effort?: string; moments?: readonly string[] }): {
+/** The page's catalogue tags (`saves`: the storage keys of the player's progress), session tags and challenges (`hub:moment`, `hub:short`, `hub:medium` and `hub:long` contents, by kind). */
+export function riftlightTags(options?: { model?: string; effort?: string; saves?: readonly string[]; challenges?: Readonly<Record<string, readonly string[]>> }): {
   tags: Record<string, string | undefined>;
   session: Record<string, string>;
-  moments: readonly string[];
+  challenges: Readonly<Record<string, readonly string[]>>;
 };

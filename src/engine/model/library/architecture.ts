@@ -1,3 +1,4 @@
+import { sq } from '../../math';
 import { model } from '../helpers';
 import type { Part } from '../types';
 
@@ -413,7 +414,7 @@ export const ruinedWall = model({
     const lean = rng.range(-0.3, 0.3); // one end lower than the other
     const kept = Array.from({ length: cols }, (_, c) => {
       const t = (c + 0.5) / cols;
-      const fall = dip * Math.exp(-(((t - deep) / 0.35) ** 2)) + Math.max(0, lean * (2 * t - 1));
+      const fall = dip * Math.exp(-(sq((t - deep) / 0.35))) + Math.max(0, lean * (2 * t - 1));
       return Math.max(Math.min(2, n), Math.min(n, Math.round(n * (1 - fall) + rng.range(-0.9, 0.9)))); // two courses stand everywhere
     });
     // runs of columns of one height: each a hole above it and a core under it

@@ -18,8 +18,9 @@
 //
 // Frames land in .scratch/e2e/riftlight-replay-*.png.
 
-import { writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { MATH_SUMS, mathSums } from './mathsum.mjs';
 
 /**
  * @param {object} h helpers from e2e.mjs: { exe, scenario, openPage, check, capture, checkClean, runNpm, OUT }
@@ -218,7 +219,15 @@ export async function runRiftlightReplay(h) {
     const rec = JSON.parse(end.rec);
     const commands = rec.frames.flatMap((f) => f.commands ?? []).map((c) => c.rl);
     check(['settings', 'saves', 'run', 'tree'].every((k) => commands.includes(k)), `the recording holds what came from the page: ${[...new Set(commands)].join(', ')} (commands)`);
-    // parity: the browser's session, replayed in Node with no browser, ends on the browser's fingerprint
+    // parity: the page's Math is Node's (src/engine/math.ts), so the browser's session, replayed in
+    // Node with no browser, ends on the browser's fingerprint
+    const sums = await page.evaluate(`(${mathSums})(Math)`);
+    const off = Object.keys(MATH_SUMS).filter((f) => sums[f] !== MATH_SUMS[f]);
+    // three's powers too: the minifier, left to itself, writes `Math.pow` as each browser's own `**`
+    const assets = readdirSync(new URL('../dist/assets/', import.meta.url)).filter((f) => /^three-.*\.js$/.test(f));
+    const three = readFileSync(new URL(`../dist/assets/${assets[0]}`, import.meta.url), 'utf8');
+    check((three.match(/\bMath\.pow\(/g) ?? []).length > 5, 'the build keeps Math.pow in three');
+    check(off.length === 0, `Math gives the page what it gives Node: ${Object.keys(MATH_SUMS).length} functions${off.length ? `, but not ${off.join(', ')}` : ''}`);
     const file = fileURLToPath(new URL('riftlight-replay.json', OUT));
     writeFileSync(file, end.rec);
     const inNode = await runNpm('replay', [file, '--expect', end.print, '--json'], 180000);
@@ -255,11 +264,11 @@ export async function runRiftlightReplay(h) {
       const setItem = Storage.prototype.setItem;
       const removeItem = Storage.prototype.removeItem;
       Storage.prototype.setItem = function (k, v) {
-        if (k !== 'riftlight:probe') writes.push(k); // the save store's check that storage works (set, then removed)
+        writes.push(k);
         return setItem.call(this, k, v);
       };
       Storage.prototype.removeItem = function (k) {
-        if (k !== 'riftlight:probe') writes.push(`-${k}`);
+        writes.push(`-${k}`);
         return removeItem.call(this, k);
       };
       const t0 = performance.now(); // real time: how long the replay took

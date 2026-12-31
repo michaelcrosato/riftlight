@@ -1,3 +1,4 @@
+import { pow, sq } from '../../math';
 import { around, model } from '../helpers';
 import type { Rng } from '../../random';
 import type { Part, Vec3 } from '../types';
@@ -240,7 +241,7 @@ export const flowers = model({
   collider: 'none',
   parts: (p, rng) => {
     const r = p.r!;
-    const n = Math.max(3, Math.round(rng.int(6, 8) * (r / 0.4) ** 1.2));
+    const n = Math.max(3, Math.round(rng.int(6, 8) * pow(r / 0.4, 1.2)));
     const tufts = r < 0.3 ? 1 : r < 0.6 ? 2 : 3;
     const phase = rng.range(0, 360);
     return [
@@ -359,7 +360,7 @@ export const willow = model({
     // A strand lies over the dome from near its top to its widest ring in two pieces, then hangs
     // to `bottom`. Strands are 0.18 m wide at any size, so the curtain stays strands (wider, one
     // colour's strands would join into a block at 480×270).
-    const ring = (y: number) => R * Math.sqrt(1 - (y / H) ** 2) + 0.06; // just proud of the dome, `y` above its middle
+    const ring = (y: number) => R * Math.sqrt(1 - sq(y / H)) + 0.06; // just proud of the dome, `y` above its middle
     const over = (ya: number, yb: number, c: string): Part => {
       const [ra, rb] = [ring(ya), ring(yb)];
       const bulge = ring((ya + yb) / 2) - (ra + rb) / 2; // the dome bulges out past the chord

@@ -16,6 +16,7 @@
  * motor), prismatic (a slider along an axis, with a spring motor), fixed, rope, spring.
  */
 import { BoxGeometry, CapsuleGeometry, Mesh, type Object3D, SphereGeometry } from 'three/webgpu';
+import { cube } from '../math';
 import type { GameContext } from '../Engine';
 import { PALETTE, type PaletteColor } from '../palette';
 import { setLookLayer } from '../render/lookLayer';
@@ -104,8 +105,8 @@ export function chain(ctx: Ctx, at: Vec3, o: ChainOptions = {}): Built & { links
   const mat = toonMaterial(PALETTE[o.color ?? 'slate']);
   const geo = new CapsuleGeometry(r, len - 2 * r, 2, 6);
   const endDensity = o.end?.density ?? 4;
-  const endMass = o.end ? (o.end.ball ? (4 / 3) * Math.PI * o.end.ball ** 3 : (o.end.box ?? [0.5, 0.5, 0.5]).reduce((a, b) => a * b, 1)) * endDensity : 0;
-  const linkVolume = Math.PI * r * r * (len - 2 * r) + (4 / 3) * Math.PI * r ** 3;
+  const endMass = o.end ? (o.end.ball ? (4 / 3) * Math.PI * cube(o.end.ball) : (o.end.box ?? [0.5, 0.5, 0.5]).reduce((a, b) => a * b, 1)) * endDensity : 0;
+  const linkVolume = Math.PI * r * r * (len - 2 * r) + (4 / 3) * Math.PI * cube(r);
   const linkDensity = Math.max(2, endMass / 15 / linkVolume);
   const links: RAPIER.RigidBody[] = [];
   // links stand along Y in their own space; turn them to the hanging direction

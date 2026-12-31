@@ -174,6 +174,17 @@ export function createApi(game: Riftlight) {
     return { arrived: Math.hypot(x - p.x, z - p.z) <= r + 0.05, frames, state: state() };
   };
 
+  /** One frame's intent toward a ground point in the level, along its grid route as `moveTo` walks it (null outside a level): for a test that steps the game itself. */
+  let steering: { walk: HeroWalk; to: Vector3 } | null = null;
+  const steer = (x: number, z: number): SavedIntent | null => {
+    if (!game.level) return null;
+    const p = game.hero.actor.position;
+    if (!steering || Math.hypot(steering.to.x - x, steering.to.z - z) > 0.01) steering = { walk: new HeroWalk(p), to: new Vector3(x, 0, z) };
+    const it = toIntent({});
+    steering.walk.level(game.level, p, steering.to, it.move);
+    return { move: it.move, aim: [p.x + it.move.x, p.y, p.z + it.move.z] };
+  };
+
   /**
    * A bot session: `start()` resets the counters for the level in progress, `advance(n)`
    * plays up to n frames and reports whether the run ended (cleared through the portal,
@@ -320,6 +331,7 @@ export function createApi(game: Riftlight) {
     },
     step,
     moveTo,
+    steer,
     fight,
     collectGold,
     /** Walk to a townsperson (or the stash) and talk to them / open it. */

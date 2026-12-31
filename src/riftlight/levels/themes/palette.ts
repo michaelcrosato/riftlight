@@ -1,4 +1,5 @@
 import { Color, SRGBColorSpace } from 'three/webgpu';
+import { pow } from '../../../engine/math';
 import type { Rng } from '../../core/rng';
 import type { LevelTheme } from './themes';
 
@@ -92,7 +93,7 @@ export function riftShift(rng: Rng, depth: number): PaletteShift {
 export function luminance(hex: number): number {
   const c = [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255].map((v) => {
     const x = v / 255;
-    return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+    return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4);
   });
   return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
 }

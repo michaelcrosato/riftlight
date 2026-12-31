@@ -13,6 +13,7 @@
  * Masses here are the physics world's (density × m³), so water has density 1 by default.
  */
 import type RAPIER_TYPE from '@dimforge/rapier3d';
+import { cube } from '../math';
 import { isAlive } from './alive';
 
 export interface FloaterOptions {
@@ -148,9 +149,9 @@ export function measure(col: RAPIER_TYPE.Collider): [number, number, number, num
     return [he.x, he.y, he.z, 8 * he.x * he.y * he.z];
   }
   const r = col.radius();
-  if (type === BALL) return [r, r, r, (4 / 3) * Math.PI * r ** 3];
+  if (type === BALL) return [r, r, r, (4 / 3) * Math.PI * cube(r)];
   const hh = col.halfHeight();
-  if (type === CAPSULE) return [r, hh + r, r, Math.PI * r * r * 2 * hh + (4 / 3) * Math.PI * r ** 3];
+  if (type === CAPSULE) return [r, hh + r, r, Math.PI * r * r * 2 * hh + (4 / 3) * Math.PI * cube(r)];
   if (type === CYLINDER) return [r, hh, r, Math.PI * r * r * 2 * hh];
   if (type === CONE) return [r, hh, r, (Math.PI * r * r * 2 * hh) / 3];
   return [0.5, 0.5, 0.5, 1];

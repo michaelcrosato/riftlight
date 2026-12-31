@@ -1,4 +1,5 @@
 import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three/webgpu';
+import { sq } from '../../../engine/math';
 import { REST_JOINT, twoBoneX, type ResolvedJoint } from '../../../engine/animation';
 import type { LegDef, Skeleton } from '../types';
 
@@ -202,7 +203,7 @@ export function solveLeg(kin: LegSolverHost, leg: LegDef, target: Vector3, pose:
   }
   // Too close for the knee's fold limit: keep the target's height and slide it outwards in
   // the leg plane (extending along the line would push the foot through the floor).
-  const minD = Math.sqrt(leg.upperLen ** 2 + leg.lowerLen ** 2 - 2 * leg.upperLen * leg.lowerLen * COS_FOLD) + 1e-4;
+  const minD = Math.sqrt(sq(leg.upperLen) + sq(leg.lowerLen) - 2 * leg.upperLen * leg.lowerLen * COS_FOLD) + 1e-4;
   // Planted feet keep their height and slide outwards; a lifted (tucked) target is pushed out
   // radially instead, which is continuous (sliding by the sign of z flips the knee in a frame
   // as a collapsing body's foot passes under the hip).

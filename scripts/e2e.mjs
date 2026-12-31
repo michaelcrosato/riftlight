@@ -180,8 +180,8 @@ const SCENARIOS = [
     url: BASE,
     args: WEBGL_ARGS,
     backend: null,
-    // Chromium's own notice that it has no WebGPU to give
-    expectedWarnings: [/Failed to create WebGPU Context Provider/],
+    // Chromium's own notice that it has no WebGPU to give (the second is an older one's, by CHROMIUM_PATH)
+    expectedWarnings: [/^No available adapters\.$/, /Failed to create WebGPU Context Provider/],
   },
 ];
 
@@ -1392,17 +1392,21 @@ async function runTools(browserExe) {
 
   console.log('\n▶ tools: npm run playtest (headless and in Chromium)');
   try {
-    // the bot plays depth 1 (seed 1) in Node and in the browser: the same game, the same report
-    const headless = await run('npx', ['tsx', 'scripts/riftlight/playtest.ts', '1', '--json', '--out', '.scratch/e2e/playtest/headless']);
-    const inBrowser = await run('npx', ['tsx', 'scripts/riftlight/playtest.ts', '1', '--json', '--browser', '--out', '.scratch/e2e/playtest/browser'], { env: { PLAYTEST_PORT: String(PORT + 2) } });
+    // the bot plays depth 1 (seed 1) in Node and in the browser, then the first 180 s of depth 3, which it
+    // does not clear so soon (exit 1): the same game, the same report. A last bit's difference in Math
+    // once changed the longer one after 160 frames (src/engine/math.ts)
+    await rm(new URL('playtest/', OUT), { recursive: true, force: true }); // a run that failed leaves no report, not the last one's
     const quiet = (out) => !/(game|page) errors:/.test(out);
-    check(headless.code === 0 && inBrowser.code === 0 && quiet(headless.out) && quiet(inBrowser.out), `playtest -- 1 exits 0 with no errors, headless and with --browser${headless.code || inBrowser.code || !quiet(headless.out + inBrowser.out) ? ':\n    ' + tail(headless.out + inBrowser.out) : ''}`);
-    const report = async (dir) => JSON.parse(await readFile(new URL(`playtest/${dir}/1-1.json`, OUT), 'utf8'));
-    const a = await report('headless');
-    const b = await report('browser');
-    // Node's Math.sin / cos / pow differ from Chromium's in the last bit (docs/engine/headless.md
-    // *Node and the browser*): a long or different run may part ways; this one is checked to match
-    check(JSON.stringify(a) === JSON.stringify(b), `the same report headless and in Chromium (${a?.outcome} in ${a?.time} s, ${a?.kills} kills, ${a?.xp} XP; browser: ${b?.outcome} in ${b?.time} s, ${b?.kills} kills, ${b?.xp} XP)`);
+    const report = async (dir, file) => JSON.parse(await readFile(new URL(`playtest/${dir}/${file}.json`, OUT), 'utf8'));
+    for (const [depth, code] of [['1', 0], ['3', 1]]) {
+      const headless = await run('npx', ['tsx', 'scripts/riftlight/playtest.ts', depth, '--json', '--out', '.scratch/e2e/playtest/headless']);
+      const inBrowser = await run('npx', ['tsx', 'scripts/riftlight/playtest.ts', depth, '--json', '--browser', '--out', '.scratch/e2e/playtest/browser'], { env: { PLAYTEST_PORT: String(PORT + 2) } });
+      const well = headless.code === code && inBrowser.code === code && quiet(headless.out + inBrowser.out);
+      check(well, `playtest -- ${depth} exits ${code} with no errors, headless and with --browser${well ? '' : ` (${headless.code}, ${inBrowser.code}):\n    ` + tail(headless.out + inBrowser.out)}`);
+      const a = await report('headless', `${depth}-1`);
+      const b = await report('browser', `${depth}-1`);
+      check(JSON.stringify(a) === JSON.stringify(b), `depth ${depth}: the same report headless and in Chromium (${a?.outcome} in ${a?.time} s, ${a?.kills} kills, ${a?.xp} XP; browser: ${b?.outcome} in ${b?.time} s, ${b?.kills} kills, ${b?.xp} XP)`);
+    }
   } catch (e) {
     check(false, `playtest crashed: ${e.message}`);
   }
@@ -1838,6 +1842,11 @@ const SUITES = {
     await runWorld({ ...helpers, scenario: SCENARIOS[0] });
   },
   hub: (exe) => runHub({ exe, root: ROOT, check, run, tail, port: PORT + 3 }),
+  // every trial played through, in Node (src/riftlight/trials/play.*.test.ts): CI's `npm test` leaves them to this
+  trials: async () => {
+    const r = await run('npx', ['vitest', 'run', 'src/riftlight/trials/play'], { env: { TRIAL_PLAYS: '1' }, timeout: 600_000 });
+    check(r.code === 0, `trials: each one played through (${/Tests .*/.exec(r.out)?.[0].trim() ?? 'no tests ran'})${r.code === 0 ? '' : `\n${tail(r.out, 60)}`}`);
+  },
 };
 
 // CI runs one job per group, in parallel (.github/workflows/ci.yml: `test:e2e -- @core`).
@@ -1848,10 +1857,11 @@ const GROUPS = {
   '@core': ['webgpu', 'no-webgpu', 'touch', 'phone', 'fullscreen', 'moves', 'settings', 'riftlight', 'riftlight-combat'],
   '@cameras': ['cameras', 'camera-swap', 'lab', 'riftlight-tree', 'riftlight-levels', 'riftlight-builds', 'riftlight-showcase', 'tools', 'systems', 'riftlight-loot', 'riftlight-monsters'],
   '@filters': ['filters-webgpu', 'bundle'],
-  '@world': ['world', 'riftlight-replay', 'riftlight-snapshot', 'hub'],
+  // the hub's harness takes seven minutes of real time, whatever the runner: little else with it
+  '@world': ['riftlight-replay', 'riftlight-snapshot', 'hub'],
   // every library model drawn, in slices: the library grows (MODEL_SHARDS)
   '@assets': ['asset-lab', 'asset-lab-models-1'],
-  '@assets-2': ['asset-lab-models-2'],
+  '@assets-2': ['asset-lab-models-2', 'world', 'trials'],
   '@assets-3': ['asset-lab-models-3'],
 };
 const grouped = Object.values(GROUPS).flat();

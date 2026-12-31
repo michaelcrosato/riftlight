@@ -3,6 +3,7 @@
  * (docs/GAME.md rule 3). Rarity, affix count, tiers and drops follow the numbers below and
  * `core/scaling.ts`; docs/game/loot.md *Rarity math* explains it.
  */
+import { pow } from '../../engine/math';
 import type { Mod } from '../core/mods';
 import type { Rng } from '../core/rng';
 import { RANK, type Rank, SCALING } from '../core/scaling';
@@ -52,7 +53,7 @@ export function rarityBoost(depth: number, itemRarity = 0): number {
 /** Rarity weights for a boost B: magic × B, rare × B^1.5, unique × B^2 (normal fixed). */
 export function rarityWeights(boost: number): Record<Rarity, number> {
   const b = Math.max(0.1, boost);
-  return { normal: RARITY_WEIGHTS.normal, magic: RARITY_WEIGHTS.magic * b, rare: RARITY_WEIGHTS.rare * Math.pow(b, 1.5), unique: RARITY_WEIGHTS.unique * b * b };
+  return { normal: RARITY_WEIGHTS.normal, magic: RARITY_WEIGHTS.magic * b, rare: RARITY_WEIGHTS.rare * pow(b, 1.5), unique: RARITY_WEIGHTS.unique * b * b };
 }
 
 export function rollRarity(rng: Rng, boost = 1): Rarity {
@@ -73,7 +74,7 @@ export function rollUid(rng: Rng): string {
  * `ramp = clamp((itemLevel − tier.level + 4) / 16, 0.25, 1)`.
  */
 export function tierWeights(affix: Affix, itemLevel: number): number[] {
-  return affix.tiers.map((t, i) => (t.level > itemLevel ? 0 : Math.pow(0.85, i) * Math.min(1, Math.max(0.25, (itemLevel - t.level + 4) / 16))));
+  return affix.tiers.map((t, i) => (t.level > itemLevel ? 0 : pow(0.85, i) * Math.min(1, Math.max(0.25, (itemLevel - t.level + 4) / 16))));
 }
 
 /** Roll a value in [min, max] with the precision the range is written in (integers stay integers). */
@@ -81,7 +82,7 @@ export function rollValue(rng: Rng, min: number, max: number): number {
   if (min === max) return min;
   const decimals = Math.max(decimalsOf(min), decimalsOf(max));
   if (decimals === 0) return rng.int(Math.min(min, max), Math.max(min, max));
-  const f = Math.pow(10, decimals);
+  const f = pow(10, decimals);
   return rng.int(Math.round(min * f), Math.round(max * f)) / f;
 }
 

@@ -14,62 +14,61 @@ import { chromium } from 'playwright-core';
 import { WEBGPU_ARGS } from './browser.mjs';
 import { runCompanion } from './e2e-hub-companion.mjs';
 import { readHead } from './hub/head.mjs';
-import { isOnline, modesOf, parseMoments } from './hub/harness/round.js';
+import { CHALLENGE_KINDS, everyChallenge, isOnline, modesOf } from './hub/harness/round.js';
 
-const NET = 'latency=150&jitter=50&loss=5';
+const NET = 'latency=150&jitter=50&loss=5&upload=3';
 
 /**
  * The online modes a built page offers, read as the hub reads them (`modesOf`, the harness's own):
- * `[{ where, play, seats }]`, and the ids of its moments.
+ * `[{ where, play, seats }]`, and its challenges, each `{ id, kind }`, its moments first.
  */
 export function pageModes(html) {
   const head = readHead(html);
-  const moments = head.all('hub:moment');
-  const modes = modesOf({
+  const game = {
     session: head.one('hub:session'),
     sessionMode: head.one('hub:session-mode'),
     sessionPlayers: head.one('hub:session-players'),
     multiplayer: head.one('hub:multiplayer'),
     tags: (head.one('hub:tags') ?? '').split(',').map((t) => t.trim()),
-    moments,
-  }).filter(isOnline);
-  return { modes, moments: parseMoments(moments).moments.map((m) => m.id) };
+    moments: head.all('hub:moment'),
+    ...Object.fromEntries(CHALLENGE_KINDS.map((kind) => [kind, head.all(`hub:${kind}`)])),
+  };
+  return { modes: modesOf(game).filter(isOnline), challenges: everyChallenge(game).map(({ id, kind }) => ({ id, kind })) };
 }
 
 /**
- * The harness runs for each online mode a page offers. `full`: what the protocol's *Test it* says
- * the hub runs when a game joins (52in1's hub-check): parallel and moments at 1 and 2 players, the
- * others at 2, 3 and 4, each on a poor network; each once more with a player leaving (at 2 players,
- * or 3); a shared world once more at 2 players hosted by a server with no player of its own (once a
- * page, in the first shared world it offers). Otherwise a shorter set that still runs every check
- * in every mode (the e2e suite). Moments play every one of the page's moments (`&moment=`), where
- * the hub picks three of them by the seed.
+ * The harness runs for each online mode a page offers. `full`: what the protocol's *Test it* says the
+ * hub runs (52in1's hub-check): parallel and moments at 1 and 2 players, the others at 1 to 4, each
+ * on a poor network; each once more with a player leaving; a shared world once more hosted by a
+ * server with no player of its own, and by another seat (once a page, in the first shared world it
+ * offers); a round of each kind of challenge, and every challenge one after another. Otherwise a
+ * shorter set that still runs every check in every mode (the e2e suite).
  */
-export function protocolRuns({ modes, moments }, { full = true } = {}) {
+export function protocolRuns({ modes, challenges }, { full = true } = {}) {
   const runs = [];
-  let served = false;
+  let hosted = false;
   for (const m of modes) {
-    const pick = `mode=${m.where}${m.play ? `&how=${m.play}` : ''}${m.where === 'moments' ? `&moment=${moments.join(',')}` : ''}`;
+    const pick = `mode=${m.where}${m.play ? `&how=${m.play}` : ''}`;
     const seats = (list) => list.filter((n) => n >= m.seats[0] && n <= m.seats[1]);
     const own = m.where === 'parallel' || m.where === 'moments';
+    const kinds = m.where === 'moments' ? [...new Set(challenges.map((c) => c.kind))] : [];
+    const net = `${NET}${full ? '&play=8000' : ''}`;
+    // who hosts a shared world: another seat, or a server with no player
+    const hosts = m.where === 'shared-world' && !hosted && m.seats[0] <= 2 && m.seats[1] >= 3 ? [`${pick}&players=2&${net}&scenario=server`, `${pick}&players=3&${net}&host=1`] : [];
+    if (hosts.length) hosted = true;
     if (full) {
-      const net = `${NET}&play=8000`;
-      const counts = seats(own ? [1, 2] : [2, 3, 4]);
-      for (const n of counts) runs.push(`${pick}&players=${n}&${net}`);
-      const leaving = Math.max(2, Math.min(3, Math.max(...counts, 0)));
+      for (const n of seats(own ? [1, 2] : [1, 2, 3, 4])) runs.push(`${pick}&players=${n}&${net}${m.where === 'moments' ? '&kind=moment' : ''}`);
+      const leaving = own ? 2 : 3;
       if (leaving <= m.seats[1]) runs.push(`${pick}&players=${leaving}&${net}&scenario=host-leave`);
-      if (!served && m.where === 'shared-world' && m.seats[0] <= 2 && m.seats[1] >= 2) {
-        runs.push(`${pick}&players=2&${net}&scenario=server`);
-        served = true;
-      }
+      runs.push(...hosts, ...kinds.filter((k) => k !== 'moment').map((k) => `${pick}&players=2&${net}&kind=${k}`));
+      if (m.where === 'moments') runs.push(`${pick}&players=1&${net}&scenario=every`);
       continue;
     }
-    for (const n of seats(own ? [2] : [Math.min(4, m.seats[1])])) runs.push(`${pick}&players=${n}&${NET}`);
+    runs.push(`${pick}&players=${own ? 2 : Math.min(4, m.seats[1])}&${net}${m.where === 'moments' ? '&kind=moment' : ''}`);
     // the shorter set has the host leave where the round must carry on (ghost, moments) or end void
-    // (the shared world played co-op), and a server host once, in that shared world
-    const once = m.where === 'shared-world' && m.play === 'co-op';
-    if (once || m.where === 'ghost' || m.where === 'moments') runs.push(`${pick}&players=${Math.min(own ? 2 : 4, m.seats[1])}&${NET}&scenario=host-leave`);
-    if (once) runs.push(`${pick}&players=2&scenario=server`);
+    // (the shared world played co-op)
+    if (m.play === 'co-op' || m.where === 'ghost' || m.where === 'moments') runs.push(`${pick}&players=${own ? 2 : 3}&${net}&scenario=host-leave`);
+    runs.push(...hosts, ...kinds.filter((k) => k !== 'moment').map((k) => `${pick}&players=1&${net}&kind=${k}`));
   }
   return runs;
 }
@@ -186,8 +185,8 @@ function earlyoomKills(since) {
 /**
  * The page's debugger, enabled before its run: a thread stuck later can still be paused (one
  * enabled once the thread is stuck never answers: enabling waits on the thread, pausing doesn't).
- * It never stops the run itself (`setSkipAllPauses`: a `debugger` statement goes by). Null if the
- * browser gives none.
+ * It never stops the run itself: a `debugger` statement goes on at once (not `setSkipAllPauses`,
+ * which a stuck thread can no longer be told to leave: Chromium 161). Null if the browser gives none.
  */
 async function debuggerOf(page) {
   try {
@@ -195,8 +194,9 @@ async function debuggerOf(page) {
     const scripts = new Map(); // script id → its page (a paused frame names only the id)
     cdp.on('Debugger.scriptParsed', (e) => scripts.set(e.scriptId, e.url));
     await cdp.send('Debugger.enable', { maxScriptsCacheSize: 0 }); // no sources of collected scripts kept: a harness page is a big process already
-    await cdp.send('Debugger.setSkipAllPauses', { skip: true });
-    return { cdp, scripts };
+    const debug = { cdp, scripts, stopping: false };
+    cdp.on('Debugger.paused', () => debug.stopping || cdp.send('Debugger.resume').catch(() => {}));
+    return debug;
   } catch {
     return null;
   }
@@ -212,7 +212,7 @@ async function pauseStuck(debug) {
   if (!debug) return { stack: 'no debugger: the page had none from its start, so its stuck thread could not be paused', state: null };
   const { cdp, scripts } = debug;
   const paused = new Promise((r) => cdp.once('Debugger.paused', r));
-  cdp.send('Debugger.setSkipAllPauses', { skip: false }).catch(() => {}); // the thread reads it with the pause, in order
+  debug.stopping = true;
   const sent = await within(cdp.send('Debugger.pause'), BOUNDS.pause, `no answer in ${BOUNDS.pause / 1000} s`);
   const at = await within(paused, BOUNDS.paused, null);
   if (!at?.callFrames) return { stack: `the thread did not pause in ${(BOUNDS.pause + BOUNDS.paused) / 1000} s (Debugger.pause: ${typeof sent === 'string' ? sent : 'sent'})`, state: null };
@@ -405,7 +405,7 @@ export async function touchRound(browser, url) {
 }
 
 /** The vendored harness's files, copied next to the page it plays. */
-export const HARNESS_FILES = ['harness.html', 'bridge.js', 'round.js'];
+export const HARNESS_FILES = ['harness.html', 'bridge.js', 'round.js', 'smooth.js'];
 
 /**
  * Harness runs' browser, launched again when it is gone (`isConnected()` false: a run's
@@ -564,7 +564,7 @@ export async function runHub({ exe, root, check, run, tail, port = 4790 }) {
   check(built.code === 0, `build:single${built.code ? ':\n    ' + tail(built.out) : ''}`);
   if (built.code) return;
   const offer = pageModes(await readFile(new URL('riftlight.html', dir), 'utf8'));
-  check(offer.modes.length >= 4 && offer.moments.length >= 3, `the page offers ${offer.modes.map((m) => [m.where, m.play].filter(Boolean).join(' ')).join(', ')}; ${offer.moments.length} moments`);
+  check(offer.modes.length >= 4 && offer.challenges.length >= 5, `the page offers ${offer.modes.map((m) => [m.where, m.play].filter(Boolean).join(' ')).join(', ')}; ${offer.challenges.length} challenges`);
   const server = await serve(dir, port);
   const browsers = harnessBrowser(() => chromium.launch({ executablePath: exe, headless: true, args: WEBGPU_ARGS }));
   const evidenceOf = await evidenceFolder(fileURLToPath(new URL(EVIDENCE, root)));
@@ -575,7 +575,7 @@ export async function runHub({ exe, root, check, run, tail, port = 4790 }) {
       check(r.pass, `${q}: ${r.error ? `the harness ran (${r.error})` : `the hub's checks pass (${r.checks})${r.bad.length ? '\n    ' + r.bad.join('\n    ') : ''}`}${r.evidence ? `\n    what the page was doing: ${r.evidence}.json` : ''}`);
     }
     // a round on a phone, its touch controls on: no ≡ (a round has no pause menu: the hub's bar is the menu there)
-    const round = await touchRound(await browsers.get(), `http://localhost:${port}/harness.html?game=${encodeURIComponent('riftlight.html?touch=1')}&mode=moments&moment=${offer.moments[0]}&players=1&play=8000&auto=1`);
+    const round = await touchRound(await browsers.get(), `http://localhost:${port}/harness.html?game=${encodeURIComponent('riftlight.html?touch=1')}&mode=moments&moment=${offer.challenges[0].id}&players=1&play=8000&auto=1`);
     check(round.ok, `a round of moments on a phone with touch controls: ≡ hidden (${round.detail})`);
     await harnessChecks(browsers, dir, port, check);
     await browsers.close();

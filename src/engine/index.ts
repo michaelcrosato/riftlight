@@ -1,4 +1,6 @@
 // Public engine API. Games import from here, not from internal modules.
+// First: from here on, `Math` is the same in every browser and in Node (math.ts).
+export { cube, installPortableMath, PORTABLE_MATH, pow, sq } from './math';
 export { DEFAULT_TOUCH_DENSITY, Engine, optionsFromUrl, optionsOpensSettings, withUrlOptions, type EngineOptions, type Game, type GameContext, type HeadlessOptions, type SettingsPadButton } from './Engine';
 export { ENGINE_VERSION } from './version';
 export {
@@ -192,14 +194,18 @@ export {
   type Translations,
 } from './lang/lang';
 export {
+  challengeProblems,
   headMeta,
   headSession,
   HUB_COLORS,
+  HUB_GHOST_LIMITS,
   HUB_LIMITS,
   HUB_MODES,
+  HUB_PACKETS,
   HUB_PLAYS,
   hubClient,
   hubEvents,
+  hubLimitsFor,
   HubSession,
   onlineModes,
   parseMultiplayer,
@@ -237,7 +243,8 @@ export {
 } from './hub/settings';
 export { DualSense, type DualSenseSent } from './hub/dualsense';
 export { Microphone } from './hub/microphone';
-export { lerpAngle, RemoteTrack, type RemoteTrackOptions } from './hub/track';
+export { PLAY_EVENT, playBegan, playHasBegun } from './hub/play';
+export { lerpAngle, RemoteClock, type RemoteClockOptions, RemoteTrack, type RemoteTrackOptions } from './hub/track';
 export { DEFAULT_TOUCH_BUTTONS, TouchControls, TouchFollow, type TouchButton, type TouchButtonState, type TouchControlsOptions, type TouchCorner, type TouchStick } from './TouchControls';
 export { PALETTE, type PaletteColor } from './palette';
 export { ADAPTIVE_ASPECT, PHONE_SHORT_SIDE, RESOLUTIONS, TOUCH_ROWS_SIDE, computeFraming, frameView, touchRows, touchScale, type AspectMode, type Framing, type Resolution, type Viewport } from './framing';

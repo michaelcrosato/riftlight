@@ -22,6 +22,7 @@
  * pack models the game uses by them (scripts/build-single.mjs).
  */
 import { Vector3, type Object3D } from 'three/webgpu';
+import { sq } from '../../engine/math';
 import type { ModelBuild } from '../../engine/model/build';
 import type { Binding } from '../../engine/model/expand';
 import { MODEL_LIBRARY } from '../../engine/model/library';
@@ -320,7 +321,7 @@ class Outskirts {
       const [x1, z1] = iso(...p1);
       const len = Math.hypot(x1 - x0, z1 - z0);
       k.frame((x0 + x1) / 2, (z0 + z1) / 2, Math.atan2(x1 - x0, z1 - z0) / DEG, () => {
-        k.box([0.36 + 0.24 * Math.sin(i * 1.7) ** 2, 0.02, len + 0.1], 'night', [0, 0.014, 0], { cast: false });
+        k.box([0.36 + 0.24 * sq(Math.sin(i * 1.7)), 0.02, len + 0.1], 'night', [0, 0.014, 0], { cast: false });
         k.box([0.1, 0.02, len + 0.1], i % 2 ? 'cyan' : 'sky', [0, 0.02, 0], { cast: false });
       });
     }

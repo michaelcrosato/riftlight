@@ -1,4 +1,5 @@
 import { Vector3 } from 'three/webgpu';
+import { pow } from '../../../engine/math';
 import { type ActorIndex, type ActorRef, refOf, type Vec } from '../../core/saved';
 import type { ActorLike, HitResult } from '../../core/types';
 import type { BrainParams } from '../types';
@@ -229,7 +230,7 @@ export class MonsterBrain implements BrainLike, EliteHost {
       return this.pick(out);
     }
     const d = me.distanceTo(t.position) - t.radius - this.body.actor.radius;
-    const [near, far] = [p.range[0] * this.scale ** 0.5, p.range[1] * this.scale ** 0.5];
+    const [near, far] = [p.range[0] * pow(this.scale, 0.5), p.range[1] * pow(this.scale, 0.5)];
     const life = this.lifeFraction();
     for (const s of this.skills) {
       if (this.body.cooldown(s.id) > 0) continue;

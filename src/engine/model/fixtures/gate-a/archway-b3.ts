@@ -1,3 +1,4 @@
+import { sq } from '../../../math';
 import { model } from '../..';
 import type { Part } from '../../types';
 
@@ -114,7 +115,7 @@ export default model({
       for (const [p, q] of spans) {
         if (q - p < 0.06) continue;
         const xs = new Set<number>([p, q]);
-        const xk = y0 - ys < Rj ? Math.sqrt(Rj * Rj - (y0 - ys) ** 2) : 0;
+        const xk = y0 - ys < Rj ? Math.sqrt(Rj * Rj - sq(y0 - ys)) : 0;
         for (const k of [xk, -xk]) if (k > p && k < q) xs.add(k);
         for (const k of [kx, -kx]) {
           if (k - 1e-4 > p && k - 1e-4 < q) xs.add(k - 1e-4);

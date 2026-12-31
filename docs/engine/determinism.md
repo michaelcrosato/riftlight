@@ -14,7 +14,9 @@ inputs give the same game. Particle bursts draw from a fork of it too. Game time
 Draw from `ctx.random` in `setup`, `fixedUpdate` and event handlers (triggers, input); randomness
 drawn per rendered frame in `update` (cosmetic) comes from a fork made in `setup`, so the frame
 rate never changes what gameplay draws.
-`npm run lint` refuses `Math.random` and refuses `Date.now()` / `performance.now()` unless the
+`Math` itself is the engine's, the same in every browser and in Node (`src/engine/math.ts`,
+docs/engine/headless.md *Node and the browser*); a power is `pow(x, y)`, `sq(x)` or `cube(x)`, not `**`.
+`npm run lint` refuses `Math.random` and `**`, and refuses `Date.now()` / `performance.now()` unless the
 line says why it needs real time (`// real time: <why>`: measurements, UI clocks, timestamps);
 interactive tools in `src/labs/` are exempt (docs/DOCTRINE.md, principle 1).
 

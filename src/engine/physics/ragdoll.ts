@@ -18,6 +18,7 @@
  * a cone's centre is the part's own direction, a hinge's angle is the joint's local X angle.
  */
 import { type Object3D, Quaternion, Vector3 } from 'three/webgpu';
+import { sq } from '../math';
 import { type Physics, RAPIER } from './Physics';
 
 type Vec3 = readonly [number, number, number];
@@ -197,7 +198,7 @@ export class Ragdoll {
     let bestD = Infinity;
     for (const b of this.built) {
       const t = b.body.translation();
-      const d = (t.x - p.x) ** 2 + (t.y - p.y) ** 2 + (t.z - p.z) ** 2;
+      const d = sq(t.x - p.x) + sq(t.y - p.y) + sq(t.z - p.z);
       if (d < bestD) {
         bestD = d;
         best = b;

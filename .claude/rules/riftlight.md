@@ -19,12 +19,13 @@ Must not break (docs/GAME.md *The design language*):
 - Input goes through `ctx.input` (data from the page through `ctx.input.send`) so sessions replay.
 - Check gameplay headless in vitest: `headlessRiftlight({ seed, store })`, `headlessGame(lab)`,
   `stepUntil`, `pointAtArt` (`src/riftlight/headless.ts`); e2e suites keep the pictures and the DOM.
-- Check with the system's CLI (`npm run monster|loot|tree|level|combat|balance|playtest`), and a
-  playtest or film for anything that plays.
+- Check with the system's CLI (`npm run monster|loot|tree|level|combat|balance|trial|playtest`), and a
+  playtest or film for anything that plays. A balance change moves the trials too: `npm run trial -- check`.
 
 Docs for a folder (docs/GAME.md is the index): `core/` → docs/game/core.md · `combat/`, `skills/` →
 combat.md · `actors/` → actors.md · `monsters/` → monsters.md, monster-parts.md · `levels/` →
 levels.md; `levels/themes/`, `levels/mechanics/` → mechanics.md · `tree/` → tree.md · `loot/`,
-`ui/items/` → loot.md · `balance/` → balance.md · `game/` → shell.md (snapshots: save-states.md) ·
+`ui/items/` → loot.md · `balance/` → balance.md · `game/` → shell.md (`save.ts`, `settings.ts`: saves.md; snapshots: save-states.md) ·
 `ui/` → ui.md · `wire/` → wire.md · `town/` → town.md · `showcase/` → showcase.md · `session/` →
-session.md · `lang/` → lang.md · the 52in1 package (`scripts/hub/package.mjs`) → hub.md.
+session.md · `trials/` → trials.md · `lang/` → lang.md · the 52in1 package
+(`scripts/hub/package.mjs`) → hub.md.

@@ -11,6 +11,8 @@
  *   const h = waterHeight(WAVES_CALM, x, z, t) + ripples.heightAt(x, z);
  */
 
+import { pow } from '../math';
+
 /** One travelling wave: direction (unit x, z), wavelength (m), amplitude (m), speed (m/s). */
 export interface Wave {
   readonly dir: readonly [number, number];
@@ -157,7 +159,7 @@ export class RippleField {
     const h = dt / sub;
     const c2 = (this.speed * h) / cell;
     const k = c2 * c2;
-    const keep = Math.pow(this.damping, h);
+    const keep = pow(this.damping, h);
     const W = this.cols;
     const H = this.rows;
     for (let s = 0; s < sub; s++) {

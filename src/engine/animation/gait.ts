@@ -1,3 +1,4 @@
+import { pow, sq } from '../math';
 import { ankleFor, legIK, placeFeet, type FootGoal, type Side } from './ik';
 import { resolveJoint } from './pose';
 import type { ClipDef, Euler, JointPose, Key, LegRig, Pose, RigSpec } from './types';
@@ -203,7 +204,7 @@ function clear(goal: FootGoal, legs: LegRig, side: Side, root: JointPose, height
  */
 function highestAnkle(goal: FootGoal, legs: LegRig, root: JointPose): number {
   const bend = (180 - 140) * (Math.PI / 180); // keep the knee under ~140° (IK allows 150°)
-  const minD = Math.sqrt(legs.upper ** 2 + legs.lower ** 2 - 2 * legs.upper * legs.lower * Math.cos(bend));
+  const minD = Math.sqrt(sq(legs.upper) + sq(legs.lower) - 2 * legs.upper * legs.lower * Math.cos(bend));
   const hipY = legs.rootHeight + (root.p?.[1] ?? 0);
   const dz = goal.z - (root.p?.[2] ?? 0);
   return hipY - Math.sqrt(Math.max(0, minD * minD - dz * dz));
@@ -233,7 +234,7 @@ export function footAt(g: GaitSpec, legs: LegRig, phase: number, S: number): Foo
   const a0 = ankleFor({ z: reach - S / 2, pitch: startPitch, pivot: 'ball' }, legs);
   const a1 = ankleFor({ z: reach + S / 2, pitch: endPitch, pivot: tip ? 'ball' : 'heel' }, legs);
   const d = g.swingDelay ?? 0;
-  const e = smooth(d > 0 ? Math.max(0, (s - d) / (1 - d)) ** (1 - d * 0.5) : s);
+  const e = smooth(d > 0 ? pow(Math.max(0, (s - d) / (1 - d)), 1 - d * 0.5) : s);
   const throwFwd = (g.swingReach ?? 0) * Math.sin(Math.PI * Math.min(1, Math.max(0, (s - 0.35) / 0.65)));
   // Touchdown: end the swing with the stance's speed (dz/ds = -S (1 - stance) / stance), a
   // Hermite end tangent added to the eased path (h11 is 0 at both ends and 0-sloped at s = 0).

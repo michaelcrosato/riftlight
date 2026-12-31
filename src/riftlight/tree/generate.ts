@@ -22,6 +22,7 @@
  * cluster's small ids. Every random draw is forked by id or slot, so one change doesn't
  * reshuffle the rest of the tree.
  */
+import { sq } from '../../engine/math';
 import type { Mod } from '../core/mods';
 import type { Registry } from '../core/registry';
 import { Rng } from '../core/rng';
@@ -278,7 +279,7 @@ export function generateTree(options: TreeGenOptions = {}): TreeNode[] {
     const rng = root.fork(`fill:${slot.key}`);
     const score = (c: ClusterTemplate) => c.tags.reduce((s, t) => s + (r.themes[t] ?? 0), 0);
     const eligible = slot.band === 0 || rng.chance(L.statChance) ? [] : clusters.all().filter((c) => score(c) > 0 && remaining.get(c.id)!.length > 0);
-    const template = eligible.length ? rng.weighted(eligible, (c) => score(c) ** 2 / (1 + 1.5 * (usedInRegion.get(`${r.id}:${c.id}`) ?? 0))) : null;
+    const template = eligible.length ? rng.weighted(eligible, (c) => sq(score(c)) / (1 + 1.5 * (usedInRegion.get(`${r.id}:${c.id}`) ?? 0))) : null;
     let shape: ShapeDef;
     let picked: NotableDef[] = [];
     if (template) {

@@ -1,4 +1,5 @@
 import { type Camera, MathUtils, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three/webgpu';
+import { pow } from './math';
 import { type Resolution, snapToGrid, worldUnitsPerPixel } from './framing';
 import type { Input } from './input';
 
@@ -189,7 +190,7 @@ export abstract class CameraRig {
 
   update(u: CameraUpdate): void {
     this.setAspect(u.resolution.width / u.resolution.height);
-    if (this.zoomable && u.input.wheel !== 0) this.zoomBy(Math.pow(1.12, -u.input.wheel));
+    if (this.zoomable && u.input.wheel !== 0) this.zoomBy(pow(1.12, -u.input.wheel));
     if (this.zoomable && u.input.isDown('Equal', 'NumpadAdd')) this.zoomBy(1 + u.dt);
     if (this.zoomable && u.input.isDown('Minus', 'NumpadSubtract')) this.zoomBy(1 / (1 + u.dt));
     // last frame's shake comes off first: rigs that keep their position between frames

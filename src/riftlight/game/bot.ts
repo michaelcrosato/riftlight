@@ -80,6 +80,12 @@ export interface BotOptions {
   dodge?: boolean;
 }
 
+/** A bot that shoots stands this near what it shoots, and steps back when it is nearer than the second (metres). */
+const SHOOT_FROM = 8;
+const KEEP_OFF = 4;
+/** Frames between two lots of minions: they last 20 s. */
+const RAISE_EVERY = 9 * 60;
+
 /** How the bot reads a skill: from its tags (a skill without tags has no role). */
 type Role = SkillRole;
 
@@ -101,6 +107,8 @@ export class PlaytestBot {
   /** Frames left of steering cell by cell after a corner stopped us. */
   private careful = 0;
   private recovering = false;
+  /** The frame it last raised minions. */
+  private raisedAt = -Infinity;
   /** Monsters it could not reach, until this frame. */
   private readonly blocked = new Map<number, number>();
   private chase: { id: number; best: number; since: number; life: number; hurt: number } | null = null;
@@ -237,6 +245,26 @@ export class PlaytestBot {
         if (td <= reach) return i;
       }
       const ranged = pick('ranged');
+      // a summoner raises a new lot before the last one goes; a caster or an archer (its first skill
+      // reaches) keeps its distance and shoots, and steps back from what gets close
+      const minions = pick('minion');
+      const lead = bar[0] && roleOf(bar[0]);
+      if (minions && v.frame - this.raisedAt > RAISE_EVERY) {
+        this.raisedAt = v.frame;
+        use(minions);
+        return i;
+      }
+      if ((lead === 'ranged' || lead === 'minion') && sight && td < SHOOT_FROM) {
+        const at = pick('ranged') ?? (td < 6 ? pick('area') : undefined);
+        if (at) use(at);
+        else i.attack = true;
+        const back = new Vector3(p.x - tp.x, 0, p.z - tp.z).normalize();
+        if (td < KEEP_OFF && this.open(v.level, new Vector3(p.x + back.x * 1.2, 0, p.z + back.z * 1.2))) {
+          i.move.x = back.x;
+          i.move.z = back.z;
+        }
+        return i;
+      }
       const gap = pick('gap');
       if (gap && td > 3.5 && td < 7.5 && sight && life > 0.45) use(gap);
       else if (ranged && td > 2.5 && td < 11 && sight) use(ranged);

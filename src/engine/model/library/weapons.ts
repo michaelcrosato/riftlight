@@ -1,3 +1,4 @@
+import { sq } from '../../math';
 import { model } from '../helpers';
 import type { Part, Slot, Vec3 } from '../types';
 
@@ -153,8 +154,8 @@ export const bow = model({
       for (let i = 0; i < seg; i++) {
         const z0 = (i / seg) * half;
         const z1 = ((i + 1) / seg) * half;
-        const y0 = curl * (z0 / half) ** 2 - 0.03;
-        const y1 = curl * (z1 / half) ** 2 - 0.03;
+        const y0 = curl * sq(z0 / half) - 0.03;
+        const y1 = curl * sq(z1 / half) - 0.03;
         const len = Math.hypot(z1 - z0, y1 - y0) + 0.02;
         // the limb along the bow (here +Y) with its curl toward the archer (−Z): turned about X
         const tilt = (-s * Math.atan2(y1 - y0, z1 - z0) * 180) / Math.PI;

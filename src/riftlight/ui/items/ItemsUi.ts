@@ -1529,28 +1529,41 @@ export class ItemsUi {
     }
   }
 
-  /** Put the item on the cursor back where it came from (or anywhere in the inventory). */
+  /** Put the item on the cursor back where it came from (or anywhere in the inventory); with nowhere to put it, it stays on the cursor. */
   returnHeld(): void {
-    const held = this.held;
-    if (!held) return;
+    if (!this.held) return;
+    const { state, skills } = this.putBack();
+    if (state === this.store.state && skills === this.store.skills) return;
     this.held = null;
+    if (skills !== this.store.skills) this.store.setSkills(skills);
+    else this.store.set(state);
+  }
+
+  /**
+   * The bags, gear and sockets with the item on the cursor put back, changing nothing: what a save
+   * keeps while the player is moving an item. As they are when nothing is held, or there is nowhere for it.
+   */
+  putBack(): { state: LootState; skills: ItemsStore['skills'] } {
+    const held = this.held;
     const s = this.store.state;
+    const skills = this.store.skills;
+    if (!held) return { state: s, skills };
     const o = held.origin;
     if (o.kind === 'grid') {
       const r = dropAt(gridOf(s, o.where), held.item, o.x, o.y);
-      if (r.ok && !r.value.swapped) return this.store.set(setGrid(s, o.where, r.value.grid));
+      if (r.ok && !r.value.swapped) return { state: setGrid(s, o.where, r.value.grid), skills };
     } else if (o.kind === 'socket') {
-      if (!gemAt(this.store.skills, o) && !socketBlocker(held.item, o)) return this.store.setSkills(setSocket(this.store.skills, o, held.item).sockets);
+      if (!gemAt(skills, o) && !socketBlocker(held.item, o)) return { state: s, skills: setSocket(skills, o, held.item).sockets };
     } else if (!s.equipment[o.slot]) {
-      return this.store.set({ ...s, equipment: { ...s.equipment, [o.slot]: held.item } });
+      return { state: { ...s, equipment: { ...s.equipment, [o.slot]: held.item } }, skills };
     }
     const a = addItem(s.inventory, held.item);
-    if (!a.rest) return this.store.set({ ...s, inventory: a.grid });
+    if (!a.rest) return { state: { ...s, inventory: a.grid }, skills };
     for (let tab = 0; tab < STASH_TABS; tab++) {
       const b = addItem(s.stash[tab]!, held.item);
-      if (!b.rest) return this.store.set(setGrid(s, tab, b.grid));
+      if (!b.rest) return { state: setGrid(s, tab, b.grid), skills };
     }
-    this.held = held; // nowhere to put it: keep it on the cursor
+    return { state: s, skills };
   }
 
   private applyAt(t: Target, keep: boolean): void {

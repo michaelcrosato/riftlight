@@ -5,7 +5,7 @@
 //
 // The page is ready for 52in1 (docs/game/session.md): its head carries the hub's session client,
 // the catalogue and session tags with every online mode the game plays (scripts/hub/riftlight.mjs),
-// one hub:moment per moment (src/riftlight/session/moments.ts) and the game's `game-lines` block
+// one tag per challenge (src/riftlight/trials/table.ts) and the game's `game-lines` block
 // (every line a player reads, docs/game/lang.md). The translations stay out: the hand-over build
 // adds them (`--translations`).
 //
@@ -90,8 +90,9 @@ const { registerEngineHooks } = await import('./trace/hooks.ts');
 registerEngineHooks();
 const { riftlightLines } = await import('../src/riftlight/lang/index.ts');
 const { riftlightTranslations } = await import('../src/riftlight/lang/translations.ts');
-const { momentTags } = await import('../src/riftlight/session/moments.ts');
-const { tags, session, moments } = riftlightTags({ model: opt('model'), effort: opt('effort'), moments: momentTags() });
+const { trialTags } = await import('../src/riftlight/trials/words.ts');
+const { PROGRESS_KEYS } = await import('../src/riftlight/game/save.ts');
+const { tags, session, challenges } = riftlightTags({ model: opt('model'), effort: opt('effort'), saves: PROGRESS_KEYS, challenges: trialTags() });
 const head = hubHead({
   client: true,
   title: `${CATALOGUE.name} — ${CATALOGUE.tagline}`,
@@ -100,7 +101,7 @@ const head = hubHead({
   icon: `data:image/svg+xml;base64,${await b64(`${root}public/favicon.svg`)}`,
   tags,
   session,
-  moments,
+  challenges,
   lines: riftlightLines(),
   translations: withTranslations ? riftlightTranslations() : null,
 });
@@ -126,6 +127,6 @@ if (out) {
   await writeFile(`${outDir}/riftlight.html`, html);
 }
 await rm(tmp, { recursive: true, force: true });
-console.log(`${out ?? 'dist-single/riftlight.html'}  ${(html.length / 1024 / 1024).toFixed(2)} MB (${tags['hub:multiplayer']}; ${moments.length} moments${withTranslations ? '; with translations' : ''})`);
+console.log(`${out ?? 'dist-single/riftlight.html'}  ${(html.length / 1024 / 1024).toFixed(2)} MB (${tags['hub:multiplayer']}; ${Object.entries(challenges).map(([kind, list]) => `${list.length} ${kind}`).join(', ')}${withTranslations ? '; with translations' : ''})`);
 // a module that imported the engine (the line list) keeps Node running: we are done
 process.exit(0);

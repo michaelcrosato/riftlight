@@ -14,6 +14,7 @@
  * the guide are on screen, with up to three of the room's own (`RoomLogic.touch`).
  */
 import { type Camera, Color, Vector3 } from 'three/webgpu';
+import { sq } from '../engine/math';
 import {
   type ControlTable,
   type Engine,
@@ -800,7 +801,7 @@ export class WorldShell {
     let nearest: Label | null = null;
     let best = 9;
     for (const p of room.kit.pads) {
-      const d = (p.at.x - near.x) ** 2 + (p.at.z - near.z) ** 2;
+      const d = sq(p.at.x - near.x) + sq(p.at.z - near.z);
       if (d < best) {
         best = d;
         nearest = p.label;

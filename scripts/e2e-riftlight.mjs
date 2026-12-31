@@ -343,7 +343,7 @@ export async function runRiftlightCouch(h) {
 }
 
 /**
- * A shout uses War Cry (docs/game/actors.md *The hero's controls*, docs/engine/hub.md *Shouts*), in
+ * A shout uses War Cry (docs/game/actors.md *The hero's controls*, docs/engine/hub-settings.md *Shouts*), in
  * a page with a fake `window.AIHubSettings` from its first script on, as 52in1's companion sets it.
  * The microphone not allowed yet: Settings → Controller's Voice row is off with 52in1's line, so is
  * the engine panel's Microphone row, and `openMicrophone` is never called though the game listens

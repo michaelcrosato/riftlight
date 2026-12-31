@@ -1,3 +1,4 @@
+import { pow } from '../../engine/math';
 import { inc, more, type Mod, type StatSheet } from '../core/mods';
 import type { AilmentType, DamageType, Delivery, Effect } from '../core/types';
 import type { DamageSpec, Range } from '../combat/damage';
@@ -21,7 +22,7 @@ export const SPELL_BASE_GROWTH = 0.15;
 /** Multiplier on a skill's base damage at gem `level` (1 for attacks). */
 export function baseDamageScale(tags: readonly string[], level: number): number {
   if (tags.includes('attack') || !tags.includes('spell')) return 1;
-  return Math.pow(1 + SPELL_BASE_GROWTH, Math.max(0, Math.min(MAX_GEM_LEVEL, level) - 1));
+  return pow(1 + SPELL_BASE_GROWTH, Math.max(0, Math.min(MAX_GEM_LEVEL, level) - 1));
 }
 
 /** Mana cost grows with gem level. */

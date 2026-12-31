@@ -295,7 +295,8 @@ export async function runRiftlightPhone(h, orientation) {
       const now = Date.now() / 1000; // real time: CDP's timestamp is seconds since the epoch
       at = fingers === 0 ? now : Math.min(now, at + 1 / 60);
       fingers = points.length; // touchEnd lists the fingers still down
-      return cdp.send('Input.dispatchTouchEvent', { type, timestamp: at, touchPoints: points.map(([x, y, id]) => ({ x, y, id, radiusX: 3, radiusY: 3, force: 1 })) });
+      // (Chromium takes ids 0 to 31)
+      return cdp.send('Input.dispatchTouchEvent', { type, timestamp: at, touchPoints: points.map(([x, y, id]) => ({ x, y, id: id % 32, radiusX: 3, radiusY: 3, force: 1 })) });
     };
     // the last finger lifts; true once the page has had its pointerup (a check then steps the frames
     // that act on it: manual time, never a guess at how much real time they take)
@@ -1063,7 +1064,7 @@ export async function runRiftlightPhone(h, orientation) {
         const now = Date.now() / 1000; // real time: CDP's timestamp is seconds since the epoch
         atL = downL === 0 ? now : Math.min(now, atL + 1 / 60);
         downL = points.length;
-        return cdpL.send('Input.dispatchTouchEvent', { type, timestamp: atL, touchPoints: points.map(([x, y, id]) => ({ x, y, id, radiusX: 3, radiusY: 3, force: 1 })) });
+        return cdpL.send('Input.dispatchTouchEvent', { type, timestamp: atL, touchPoints: points.map(([x, y, id]) => ({ x, y, id: id % 32, radiusX: 3, radiusY: 3, force: 1 })) });
       };
       const spot = await RR(() => {
         const rl = window.__RIFTLIGHT__;

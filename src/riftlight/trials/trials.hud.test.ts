@@ -1,15 +1,16 @@
-// A moment's words on screen in the real game, headless (session/moments.ts): its seconds left, the
-// goal under 3-2-1-GO and an escape's way-out mark, on a phone held both ways, a laptop and the
+// A trial's words on screen in the real game, headless: its seconds left, the goal under 3-2-1-GO
+// and the mark of the spot to reach, on a phone held both ways, a laptop and the
 // hub's frame of one player, each placed clear of the HUD (the label, the minimap and gold, a boss's
-// bar, the touch controls) and of every other text. The pictures: docs/game/session.md, *Checking it*.
+// bar, the touch controls) and of every other text. docs/game/trials.md.
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Viewport } from '../../engine';
-import { type HeadlessMoment, headlessMoment, type HudTextBox, hudOverlap, hudTexts } from '../headless';
+import { type HeadlessTrial, headlessTrial, type HudTextBox, hudOverlap, hudTexts } from '../headless';
 import { t } from '../lang';
 import { hudGeometry, type HudModel, hudZones } from '../ui/hud';
 import { miniCovers, miniWidth } from '../ui/kit';
 import { type Box, overlaps } from '../ui/layout';
-import { momentById, momentGoal } from './moments';
+import { TRIALS } from './table';
+import { trialGoal } from './words';
 
 const SCREENS: readonly [string, Viewport, boolean][] = [
   ['390×844 phone', { width: 390, height: 844, dpr: 3 }, true],
@@ -18,14 +19,14 @@ const SCREENS: readonly [string, Viewport, boolean][] = [
   ['the hub’s frame of one player, 1000×850', { width: 1000, height: 850, dpr: 1 }, false],
 ];
 
-let open: HeadlessMoment | null = null;
+let open: HeadlessTrial | null = null;
 afterEach(() => {
   open?.engine.dispose();
   open = null;
 });
 
 /** One frame's texts, in the normal font (`hudTexts`) and the mini font, and the way-out mark's pixels (cyan, but the ring's dots). */
-function frameOf(r: HeadlessMoment): { texts: (HudTextBox & { mini: boolean })[]; mark: Box[] } {
+function frameOf(r: HeadlessTrial): { texts: (HudTextBox & { mini: boolean })[]; mark: Box[] } {
   const ui = r.game.ui;
   const mini = ui.mini;
   const minis: (HudTextBox & { mini: boolean })[] = [];
@@ -53,7 +54,7 @@ function frameOf(r: HeadlessMoment): { texts: (HudTextBox & { mini: boolean })[]
 }
 
 /** The zones the HUD reserves this frame (the label, minimap and gold, a boss's bar, the controls, the seconds left, the banner). */
-function zonesOf(r: HeadlessMoment): Box[] {
+function zonesOf(r: HeadlessTrial): Box[] {
   const model = (r.game as unknown as { hudModel(): HudModel }).hudModel();
   model.controls = r.game.hudRects().controls;
   return hudZones(r.game.ui.w, r.game.ui.h, model);
@@ -62,7 +63,7 @@ function zonesOf(r: HeadlessMoment): Box[] {
 /** The seconds-left text drawn this frame, if any. */
 const SECONDS = new Set(Array.from({ length: 31 }, (_, n) => t('round.moment_left', { count: n })));
 
-function check(r: HeadlessMoment, where: string, frame: ReturnType<typeof frameOf>, goal: string | null): void {
+function check(r: HeadlessTrial, where: string, frame: ReturnType<typeof frameOf>, goal: string | null): void {
   const W = r.game.ui.w;
   const H = r.game.ui.h;
   const hud = r.game.hudRects();
@@ -91,26 +92,26 @@ function check(r: HeadlessMoment, where: string, frame: ReturnType<typeof frameO
   }
 }
 
-describe('a moment’s words on screen', () => {
+describe('a trial’s words on screen', () => {
   for (const id of ['gale-escape', 'vorgath']) {
     it(
       `${id}: the seconds left, the goal under 3-2-1-GO and the way-out mark are clear of the HUD and each other on phones, a laptop and the hub's frame`,
       async () => {
-        const m = momentById(id)!;
+        const m = TRIALS.get(id);
         for (const [name, viewport, touch] of SCREENS) {
-          const r = (open = await headlessMoment(m, { seed: 1, viewport, options: { touch } }));
+          const r = (open = await headlessTrial(m, { seed: 1, viewport, options: { touch } }));
           const where = `${id}, ${name} (${r.game.ui.w}×${r.game.ui.h})`;
           r.hub.start();
           // the countdown, its number's plate open
           for (let f = 0; f < 400 && r.game.round!.phase !== 'countdown'; f++) await r.frame();
           for (let f = 0; f < 30; f++) await r.frame();
-          check(r, `${where}, the countdown`, frameOf(r), momentGoal(m));
+          check(r, `${where}, the countdown`, frameOf(r), trialGoal(m));
           // play, a second in (an escape's mark shows; idle, nobody has fallen yet)
           for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
           for (let f = 0; f < 60; f++) await r.frame();
           expect(r.game.round!.phase, where).toBe('playing');
           const play = frameOf(r);
-          if (m.clear === 'escape') expect(play.mark.length, `${where}: the way-out mark shows (a chevron or an arrow)`).toBeGreaterThanOrEqual(5);
+          if (m.aim.is === 'reach') expect(play.mark.length, `${where}: the way-out mark shows (a chevron or an arrow)`).toBeGreaterThanOrEqual(5);
           check(r, `${where}, play`, play, null);
           expect(r.engine.errors, where).toEqual([]);
           r.engine.dispose();

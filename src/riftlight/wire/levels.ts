@@ -1,4 +1,5 @@
 import { Group, type Mesh, Vector3 } from 'three/webgpu';
+import { sq } from '../../engine/math';
 import type { GameContext, Song } from '../../engine';
 import { Actor, type ActorState, setActorIds } from '../actors/Actor';
 import { more, StatSheet } from '../core/mods';
@@ -27,6 +28,8 @@ import { CombatWorld, type CombatWorldState, isProp, PropActor, type Worlds } fr
 
 /** Adds alive at once per level (summoners, splitters and bosses can't flood it). */
 const MAX_ADDS = 30;
+/** Seconds after a hit in which a fall into a void is that hitter's kill. */
+const FALL_CREDIT = 4;
 
 /** What a `LevelStage` keeps besides its monsters (`saveRuntime`, save-states). */
 export interface RuntimeState {
@@ -293,7 +296,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
           const x = Math.floor(p.x) + dx;
           const z = Math.floor(p.z) + dz;
           if (L.cell(x, z) !== FLOOR) continue;
-          const d = (x + 0.5 - p.x) ** 2 + (z + 0.5 - p.z) ** 2;
+          const d = sq(x + 0.5 - p.x) + sq(z + 0.5 - p.z);
           if (d < bd) {
             bd = d;
             best = [x, z];
@@ -755,7 +758,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   }
 
   private fall(a: ActorLike): void {
-    if (!(a instanceof Actor)) return;
+    if (!(a instanceof Actor) || a.puppet) return; // another copy's: it falls there
     if (a.faction === 'hero') {
       // `collapse.fallImmune` (Collapse Runner, Featherfall Sash): climb back out unhurt
       if (!a.stats.has('collapse.fallImmune')) this.applyHit(a, { source: null, skill: 'fall', tags: ['fall', 'physical'], damage: { physical: a.maxLife * 0.15 }, crit: false });
@@ -764,7 +767,8 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
       a.impulse.set(0, 0, 0);
       this.ctx.particles.burst('dust', a.position.clone().setY(0.2), { count: 10 });
     } else {
-      a.die(this.heroActor());
+      const last = a.lastHit; // whoever knocked it in, a minion's summoner for the minion
+      a.die(last && a.time - last.at < FALL_CREDIT ? last.by : this.heroActor());
       a.gone = true; // into the void: no corpse
     }
   }

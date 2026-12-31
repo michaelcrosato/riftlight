@@ -4,6 +4,7 @@
  * mana starvation, very long clears). Each outlier has a severity (1 ≈ worth a look) and a
  * sentence. Pure.
  */
+import { pow } from '../../engine/math';
 import type { Row } from './sim';
 
 export interface Outlier {
@@ -70,7 +71,7 @@ export function findOutliers(rows: readonly Row[], o: OutlierOptions = {}): Outl
           const r1 = row(b, v, d1);
           return r0 && r1 && m.get(r0) > 0 && Number.isFinite(m.get(r0)) && Number.isFinite(m.get(r1)) ? m.get(r1) / m.get(r0) : NaN;
         });
-        const step = (r: number) => Math.pow(r, 1 / (d1 - d0));
+        const step = (r: number) => pow(r, 1 / (d1 - d0));
         const med = median(ratios);
         const gap = d1 - d0 > 1 ? ` (${fmt(step(med))}× per depth)` : '';
         if (Number.isFinite(med) && (step(med) > jumpAt || step(med) < 1 / jumpAt)) {

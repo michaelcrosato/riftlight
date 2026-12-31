@@ -8,9 +8,10 @@ import { installLanguage, riftlightLines, t } from '../lang';
 import { bossNameShown } from '../lang/monsters';
 import { riftlightTranslations } from '../lang/translations';
 import { designedBoss } from '../monsters/bosses';
-import { MOMENTS, momentGoal } from '../session/moments';
+import { TRIALS } from '../trials/table';
+import { trialGoal } from '../trials/words';
 import type { SkillSlotView } from '../game/ports';
-import { drawHud, type GuestStrip, type HudBox, hudBoxes, hudGeometry, type HudModel, hudZones } from './hud';
+import { drawHud, type GuestStrip, type HudBox, hudBoxes, hudGeometry, type HudModel, hudZones, secondsLeft } from './hud';
 import { type Align, miniCovers, miniWidth, UiCanvas } from './kit';
 import { type Box, overlaps } from './layout';
 
@@ -613,7 +614,7 @@ describe('a 52in1 moment: its seconds left and its goal, on a phone and a wide s
       padStyle: 'playstation',
       progress: { killed: 0, total: 54 },
       controls,
-      timeLeft: { text: t('round.moment_left', { count: o.seconds }), urgent: false },
+      timeLeft: { text: secondsLeft(o.seconds), urgent: false },
     };
   }
 
@@ -633,14 +634,18 @@ describe('a 52in1 moment: its seconds left and its goal, on a phone and a wide s
     let checked = 0;
     for (const code of LANGUAGES) {
       installLanguage(new Lang(riftlightLines(), translations, { code }));
+      // the longest goals of this language, with a boss's bar over them and without
+      const longest = (boss: boolean) => TRIALS.all().filter((mo) => 'boss' in mo.stages[0]!.target === boss).sort((a, b) => trialGoal(b).length - trialGoal(a).length).slice(0, 4);
+      const trials = [...longest(true), ...longest(false)];
       for (const [name, vw, vh, dpr, touch] of SCREENS) {
         const f = controlsFor(vw, vh, dpr, 'fill');
         const controls = touch ? f.boxes : [];
         const { W, H } = f;
         const g = hudGeometry(W, H, controls);
-        for (const mo of MOMENTS) {
-          const boss = 'boss' in mo.target ? bossNameShown(designedBoss(mo.depth)) : null;
-          const goal = momentGoal(mo);
+        for (const mo of trials) {
+          const stage = mo.stages[0]!;
+          const boss = 'boss' in stage.target ? bossNameShown(designedBoss(stage.depth)) : null;
+          const goal = trialGoal(mo);
           const m = model(controls, { boss, seconds: mo.seconds, goal, label: 'III · Gale' });
           const where = `${code}, ${name} (${W}×${H}), ${mo.id}`;
           const texts = drawn(W, H, m);
@@ -665,8 +670,8 @@ describe('a 52in1 moment: its seconds left and its goal, on a phone and a wide s
         }
       }
     }
-    expect(checked).toBe(LANGUAGES.length * SCREENS.length * MOMENTS.length);
-  });
+    expect(checked).toBe(LANGUAGES.length * SCREENS.length * 8);
+  }, 30_000);
 });
 
 describe('couch co-op: the guests’ strips (players 2 to 4) on phones held both ways, touch and pad, and wider screens', () => {

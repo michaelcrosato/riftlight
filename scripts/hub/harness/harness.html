@@ -21,9 +21,10 @@
   main { display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
   #grid { display: grid; gap: 6px; padding: 6px; min-height: 0; }
   .cell { position: relative; display: grid; grid-template-rows: auto 1fr; min-height: 0; border: 2px solid var(--line); border-radius: 8px; overflow: hidden; background: #000; }
-  .cell__bar { display: flex; gap: 8px; align-items: center; padding: 3px 8px; background: var(--panel); font-size: 12px; }
+  .cell__bar { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; padding: 3px 8px; background: var(--panel); font-size: 12px; }
   .cell__dot { width: 10px; height: 10px; border-radius: 50%; }
   .cell__state { margin-left: auto; color: var(--dim); }
+  .cell__meters { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .cell iframe { width: 100%; height: 100%; border: 0; background: #000; }
   .cell.is-out { opacity: .35; }
   aside { display: grid; grid-template-rows: auto auto 1fr; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
@@ -33,7 +34,7 @@
   #checks ul { margin: 0; padding: 0; }
   .ok::before { content: '✓ '; color: var(--ok); }
   .bad::before { content: '✗ '; color: var(--bad); }
-  .wait::before { content: '… '; color: var(--warn); }
+  .note::before { content: '· '; color: var(--warn); }
   #log { overflow: auto; font: 12px/1.35 ui-monospace, monospace; padding: 8px 12px; margin: 0; white-space: pre-wrap; }
   #round { white-space: pre-wrap; font-size: 13px; }
   .hint { color: var(--dim); }
@@ -47,6 +48,9 @@
   <label>Latency <input type="number" id="latency" min="0" value="60"> ms</label>
   <label>Jitter <input type="number" id="jitter" min="0" value="20"> ms</label>
   <label>Loss <input type="number" id="loss" min="0" max="50" value="0"> %</label>
+  <label title="What each copy may send in all, to every other copy together; 0 is no limit">Upload <input type="number" id="upload" min="0" step="0.5" value="3"> Mbit/s</label>
+  <label title="Whose copy runs a shared world">Host <select id="host"><option value="0">p0</option><option value="1">p1</option><option value="2">p2</option><option value="3">p3</option></select></label>
+  <label>Round <select id="what"><option value="">as the address says</option></select></label>
   <button id="restart" type="button">New round</button>
   <button id="release" type="button" title="End the splash now: the round starts once every game has loaded">Start now</button>
   <button id="timeup" type="button">Time up</button>
@@ -63,8 +67,11 @@
   </aside>
 </main>
 <script type="module">
-import { createBridge, attachFrame, postTo, createLocalNetwork } from './bridge.js';
-import { createRound, createMoments, limitFor, modeOf, modesOf, isOnline, modeWord, seedsRandom, parseMoments, pickMoments, momentSeed, MOMENTS, SELF_REPORTED, TIMINGS } from './round.js';
+import { createBridge, attachFrame, postTo, createLocalNetwork, LIMITS } from './bridge.js';
+import { createRound, createMoments, limitFor, modeOf, modesOf, isOnline, modeWord, seedsRandom, parseMoments, parseChallenges, kindsOf, pickChallenges, everyChallenge, resultProblems, momentSeed, MOMENTS, CHALLENGE_KINDS, SELF_REPORTED, TIMINGS } from './round.js';
+// How well each copy shows the others move. Not beside this page (a folder fetched before 2026-12-24 has the other two
+// alone), it is not measured, and everything else still runs.
+const { createSmooth, smoothChecks, SMOOTH } = await import('./smooth.js').catch(() => ({}));
 
 const NAMES = ['Red Fox', 'Blue Otter', 'Green Heron', 'Gold Lynx'];
 const params = new URLSearchParams(location.search);
@@ -74,20 +81,47 @@ const scenario = params.get('scenario') || 'standard';
 /** ?scenario=server: the shared world runs on one more copy with no player of its own, as a dedicated server would run it. */
 const serverMode = scenario === 'server';
 const playMs = Number(params.get('play')) || 6000;
-/** ?mode= and ?how=: which of a game's online modes to play (hub:multiplayer), as the hub picks one each round. */
-const askedMode = params.get('mode');
-const askedHow = params.get('how');
-/** ?moment=a,b,c: in a round of moments, the moments to play and their order; else three picked by the seed, as the hub picks them. */
-const askedMoments = (params.get('moment') || '').split(',').map((id) => id.trim()).filter(Boolean);
+/**
+ * What a round plays. ?mode= and ?how= pick one of a game's online modes (hub:multiplayer), as the hub picks one each
+ * round. Challenges, in the moments mode: ?moment=a,b,c plays those by their IDs, of whatever kind, in that order;
+ * ?kind=short a round of that kind as the hub deals it (moment: three moments; short, medium or long: one challenge).
+ * With neither, a round of the first kind the game has. By hand, the header's Round list picks the same things.
+ */
+let wants = {
+  mode: params.get('mode'),
+  how: params.get('how'),
+  kind: params.get('kind'),
+  ids: (params.get('moment') || '').split(',').map((id) => id.trim()).filter(Boolean),
+  every: scenario === 'every',
+};
+const fromAddress = wants;
+/**
+ * The newer checks (catalogue-check.mjs, STRICT): of a challenge's result, of a run through them all, of what the
+ * copies' messages weigh, of each copy's result in parallel and ghost, and of a shared world with one player. hub-check
+ * waives them for a build from before them (&strict=0): they still run, and what they find is a note, not a failure. A
+ * bare page is held to them.
+ */
+const strict = params.get('strict') !== '0';
+/** How long ?scenario=every plays each challenge before it calls time. */
+const EVERY_MS = 4_000;
 const SPLASH_MS = 10_000;
 
-for (const [id, key] of [['game', 'game'], ['players', 'players'], ['latency', 'latency'], ['jitter', 'jitter'], ['loss', 'loss']]) {
+for (const [id, key] of [['game', 'game'], ['players', 'players'], ['latency', 'latency'], ['jitter', 'jitter'], ['loss', 'loss'], ['upload', 'upload'], ['host', 'host']]) {
   if (params.has(key)) $(id).value = params.get(key);
 }
 
-const net = createLocalNetwork({});
+const smooth = createSmooth?.() ?? null;
+// Every copy draws inside this page's own frames, so these place what each one drew.
+if (smooth) requestAnimationFrame(function frame(at) {
+  smooth.frame(at);
+  requestAnimationFrame(frame);
+});
+
+const net = createLocalNetwork({ onDeliver: noteDelivery });
 let current = null;
 let roundNo = 0;
+/** How many rounds have been asked for: one asked for while the last still read its game's head takes its place. */
+let asked = 0;
 const logLines = [];
 function log(text) {
   const t = (performance.now() / 1000).toFixed(2).padStart(7);
@@ -96,6 +130,7 @@ function log(text) {
   $('log').textContent = logLines.join('\n');
   $('log').scrollTop = $('log').scrollHeight;
 }
+if (!smooth) log('smooth.js is not beside this page: how smoothly the other players move is not measured (https://52in1.com/lib/hub/smooth.js)');
 
 /** The game's head metas, when the page can be fetched from here. */
 async function metasOf(url) {
@@ -103,6 +138,8 @@ async function metasOf(url) {
     const html = await (await fetch(url)).text();
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const meta = (name) => doc.querySelector(`meta[name="${name}"]`)?.getAttribute('content')?.trim() ?? null;
+    /** Every one of the tags a page gives once a challenge. */
+    const each = (name) => [...doc.querySelectorAll(`meta[name="${name}"]`)].map((el) => el.getAttribute('content') ?? '');
     return {
       session: meta('hub:session'),
       players: meta('hub:session-players'),
@@ -110,8 +147,10 @@ async function metasOf(url) {
       minutes: meta('hub:session-minutes'),
       multiplayer: meta('hub:multiplayer'),
       tags: (meta('hub:tags') ?? '').split(',').map((t) => t.trim()).filter(Boolean),
-      /** Every hub:moment, the one tag a page gives many times. */
-      moments: [...doc.querySelectorAll('meta[name="hub:moment"]')].map((el) => el.getAttribute('content') ?? ''),
+      moments: each('hub:moment'),
+      short: each('hub:short'),
+      medium: each('hub:medium'),
+      long: each('hub:long'),
       /** One mode's own length, when the game gives it: hub:session-minutes-versus. */
       minutesOf: (word) => meta(`hub:session-minutes-${word}`),
     };
@@ -121,13 +160,62 @@ async function metasOf(url) {
 }
 
 /**
- * The online mode this round plays: the one ?mode= and ?how= ask for, else the main one (hub:session-mode).
+ * The game as the hub's own functions read it (round.js modesOf, kindsOf, challengesOf), from its head's tags. A bare
+ * page can play a round with three moments; hub-check also knows the minimum of a submitted or published build
+ * (&momentMinimum=), and one held to five (round.js hasMoments) has no round of moments with fewer.
+ */
+const gameOf = (metas) => ({
+  session: metas?.session, sessionMode: metas?.mode, sessionPlayers: metas?.players, multiplayer: metas?.multiplayer, tags: metas?.tags,
+  moments: metas?.moments, short: metas?.short, medium: metas?.medium, long: metas?.long,
+  added: Number(params.get('momentMinimum')) === MOMENTS.least ? new Date().toISOString() : null,
+});
+
+/** Whether a challenge, a kind of them or every one is asked for: that is the moments mode, whatever ?mode= says. */
+const wantsChallenges = () => Boolean(wants.ids.length || wants.kind || wants.every);
+
+/**
+ * The online mode this round plays: the one asked for (wants), else the main one (hub:session-mode).
  * A game that names its modes in hub:multiplayer may have several; one from before has its session tag's.
  */
 function roundModeOf(metas) {
-  const modes = modesOf({ session: metas?.session, sessionMode: metas?.mode, sessionPlayers: metas?.players, multiplayer: metas?.multiplayer, tags: metas?.tags, moments: metas?.moments }).filter(isOnline);
-  const asked = modes.find((m) => (!askedMode || m.where === modeOf(askedMode)) && (!askedHow || m.play === askedHow));
+  const modes = modesOf(gameOf(metas)).filter(isOnline);
+  const where = wantsChallenges() ? 'moments' : wants.mode;
+  const asked = modes.find((m) => (!where || m.where === modeOf(where)) && (!wants.how || m.play === wants.how));
   return asked ?? modes.find((m) => m.where === modeOf(metas?.mode)) ?? modes[0] ?? null;
+}
+
+/** The challenges a round in the moments mode plays, and what was asked for by an ID or a kind the game has not. */
+function challengesFor(game, seed) {
+  const all = everyChallenge(game);
+  if (wants.every && !wants.ids.length) return { picked: all, missing: [] };
+  if (wants.ids.length) {
+    const found = (id) => all.find((c) => c.id === id);
+    return { picked: wants.ids.map(found).filter(Boolean), missing: wants.ids.filter((id) => !found(id)) };
+  }
+  const kinds = kindsOf(game);
+  if (wants.kind && !kinds.includes(wants.kind)) return { picked: [], missing: [`round of kind ${wants.kind}`] };
+  const dealt = kinds.length ? pickChallenges(game, seed, [wants.kind ?? kinds[0]]) : [];
+  return { picked: dealt.map(({ id }) => all.find((c) => c.id === id)), missing: [] };
+}
+
+/** The header's Round list: each online mode the game names, a round of each kind of challenge it has, every one of them, or one by its ID. */
+let listed = null;
+function listRounds(metas) {
+  const game = gameOf(metas);
+  const every = everyChallenge(game);
+  const options = [
+    ['', 'as the address says'],
+    ...modesOf(game).filter((m) => isOnline(m) && m.where !== 'moments').map((m) => [`mode ${m.key}`, m.key]),
+    ...kindsOf(game).map((kind) => [`kind ${kind}`, kind === 'moment' ? 'three moments' : `one ${kind} challenge`]),
+    ...(every.length > 1 ? [['every', `every challenge (${every.length})`]] : []),
+    ...every.map((c) => [`id ${c.id}`, `${c.id} (${c.kind}, ${c.seconds} s)`]),
+  ];
+  const key = JSON.stringify(options);
+  if (key === listed) return;
+  listed = key;
+  const now = $('what').value;
+  $('what').replaceChildren(...options.map(([value, text]) => new Option(text, value)));
+  $('what').value = options.some(([value]) => value === now) ? now : '';
 }
 
 /**
@@ -153,13 +241,48 @@ function applyNet() {
     latency: Math.max(0, Number($('latency').value) || 0),
     jitter: Math.max(0, Number($('jitter').value) || 0),
     loss: Math.min(0.5, Math.max(0, (Number($('loss').value) || 0) / 100)),
+    // Megabits a second in the header, bytes in the network.
+    upload: Math.max(0, Number($('upload').value) || 0) * 125_000,
   });
 }
 
-/** Wrap what a game must not call in hub mode, where the page can reach it. */
+/** What a copy's game has sent, for the checks and its bar: messages, the bytes of their data to each other copy, and the unreliable ones, with those too big for one packet and the largest (LIMITS.packetBytes). */
+const noTraffic = () => ({ messages: 0, to: new Map(), loose: 0, big: 0, largest: 0 });
+
+/** A copy's way onto the network, counted as it sends. */
+function metered(cell) {
+  return {
+    send(to, env, opts) {
+      if (env.k === 'g') {
+        const size = JSON.stringify(env.d).length;
+        const t = cell.traffic;
+        t.messages += 1;
+        t.to.set(to, (t.to.get(to) ?? 0) + size);
+        if (opts?.reliable === false) {
+          t.loose += 1;
+          t.largest = Math.max(t.largest, size);
+          if (size > LIMITS.packetBytes) t.big += 1;
+        }
+      }
+      cell.endpoint.send(to, env, opts);
+    },
+  };
+}
+
+/** Wrap what a game must not call in hub mode, where the page can reach it: once a frame, as its client says hello or its page has loaded, whichever is first. */
 function instrument(cell) {
   try {
     const win = cell.frame.contentWindow;
+    if (cell.watched === win) return;
+    cell.watched = win;
+    for (const name of ['WebSocket', 'RTCPeerConnection', 'EventSource']) {
+      const Original = win[name];
+      if (!Original) continue;
+      win[name] = function (...args) {
+        cell.violations.push(`${name} opened in a session (${String(args[0]).slice(0, 80)})`);
+        return new Original(...args);
+      };
+    }
     for (const name of ['alert', 'confirm', 'prompt', 'open']) {
       const original = win[name];
       win[name] = (...args) => {
@@ -171,30 +294,44 @@ function instrument(cell) {
     }
     win.addEventListener('error', (e) => cell.violations.push(`error: ${e.message}`));
     win.addEventListener('unhandledrejection', (e) => cell.violations.push(`unhandled rejection: ${e.reason?.message || e.reason}`));
+    // Its frames, for the readout: every copy draws in this one page, so four of a heavy game share one machine.
+    const count = () => {
+      if (cell.frame?.contentWindow !== win) return;
+      cell.meter.frames++;
+      win.requestAnimationFrame(count);
+    };
+    win.requestAnimationFrame(count);
   } catch {
     cell.instrumented = false;
   }
 }
 
-async function newRound() {
+/** A round of what is asked for (wants); ?scenario=every gives each its one challenge, with the head it has read already. */
+async function newRound({ metas = null, only = null, seed: fixed = null } = {}) {
   endCurrent();
   applyNet();
+  smooth?.clear();
   const game = $('game').value.trim();
   if (!game) return null;
   if (!gameUrl(game)) {
     log(`Not loading ${game}: the harness only plays pages from this site.`);
     return null;
   }
-  const n = Math.max(1, Math.min(4, Number($('players').value) || 2));
-  const metas = await metasOf(game);
+  const mine = ++asked;
+  metas ??= await metasOf(game);
+  if (mine !== asked) return null;
+  listRounds(metas);
   const chosen = roundModeOf(metas);
+  // Every challenge in turn is one copy's: the fewest players the mode takes.
+  const n = only ? chosen?.seats[0] ?? 1 : Math.max(1, Math.min(4, Number($('players').value) || 2));
+  const host = `p${Math.max(0, Math.min(n - 1, Number($('host').value) || 0))}`;
   const mode = chosen?.where ?? modeOf(metas?.mode);
   const play = chosen?.play ?? null;
   // A game tagged race keeps its unseeded start; one that names its modes is seeded in parallel and ghost.
   const seeded = chosen ? Boolean(chosen.seeded) : seedsRandom(metas?.mode);
   const minutes = (chosen && metas?.minutesOf(modeWord(chosen))) || metas?.minutes;
   const limitMs = params.has('limit') ? Number(params.get('limit')) * 1000 : limitFor(minutes);
-  const seed = params.has('seed') ? Number(params.get('seed')) >>> 0 : crypto.getRandomValues(new Uint32Array(1))[0];
+  const seed = fixed ?? (params.has('seed') ? Number(params.get('seed')) >>> 0 : crypto.getRandomValues(new Uint32Array(1))[0]);
   const round = ++roundNo;
   const players = Array.from({ length: n }, (_, slot) => ({ key: `p${slot}`, slot, name: NAMES[slot] }));
   const hubEnd = net.endpoint('hub');
@@ -204,17 +341,16 @@ async function newRound() {
   grid.style.gridTemplateColumns = copies > 1 ? '1fr 1fr' : '1fr';
   grid.style.gridTemplateRows = `repeat(${Math.ceil(copies / (copies > 1 ? 2 : 1))}, 1fr)`;
 
-  // A round of moments: the moments asked for, else three of the game's picked by the seed, as the hub picks them.
-  const declared = parseMoments(metas?.moments ?? []).moments;
-  const picked = mode !== 'moments' ? [] : askedMoments.length ? askedMoments.map((id) => declared.find((m) => m.id === id)).filter(Boolean) : pickMoments(declared, seed);
-  const state = { round, n, metas, mode, play, seeded, limitMs, seed, players, picked, step: mode === 'moments' ? 0 : null, cells: [], hubEnd, status: null, record: null, hidden: false, splashUntil: performance.now() + SPLASH_MS, answers: { ready: new Set(), more: new Set() } };
+  const { picked, missing } = mode !== 'moments' ? { picked: [], missing: [] } : only ? { picked: [only], missing: [] } : challengesFor(gameOf(metas), seed);
+  if (missing.length) log(`the game has no ${missing.join(', ')}: its challenges are ${everyChallenge(gameOf(metas)).map((c) => `${c.id} (${c.kind})`).join(', ') || 'none'}`);
+  const state = { round, n, host, metas, mode, play, seeded, limitMs, seed, players, picked, missing, step: mode === 'moments' ? 0 : null, cells: [], hubEnd, status: null, record: null, hidden: false, splashUntil: performance.now() + SPLASH_MS, answers: { ready: new Set(), more: new Set() } };
   current = state;
-  log(`round ${round}: ${n} player${n > 1 ? 's' : ''}, seed ${seed}, ${picked.length ? `moments ${picked.map((m) => `${m.id} (${m.seconds} s)`).join(', ')}` : `limit ${Math.round(limitMs / 1000)} s`}, mode ${mode || '(from hello)'}${play ? ` ${play}` : ''}`);
+  log(`round ${round}: ${n} player${n > 1 ? 's' : ''}, seed ${seed}, ${picked.length ? `challenges ${picked.map((m) => `${m.id} (${m.seconds} s)`).join(', ')}` : `limit ${Math.round(limitMs / 1000)} s`}, mode ${mode || '(from hello)'}${play ? ` ${play}` : ''}`);
 
   const common = {
     round,
     players,
-    hostKey: 'p0',
+    hostKey: host,
     seed,
     gate: true,
     deliver: (key, m) => hubEnd.send(key, { k: 'h', r: round, m }),
@@ -223,7 +359,7 @@ async function newRound() {
       // Each moment loads afresh: a frame and a bridge of its own on every copy still here.
       if (state.picked.length && state.cells.length && s.step !== state.step && s.phase !== 'ended') {
         state.step = s.step;
-        log(`moment ${s.step + 1} of ${s.steps}: ${s.moments[s.step].id}`);
+        log(`challenge ${s.step + 1} of ${s.steps}: ${s.moments[s.step].id}`);
         for (const cell of state.cells) if (!cell.gone) mount(state, cell, s.step);
       }
       render(state);
@@ -239,7 +375,10 @@ async function newRound() {
     : createRound({ ...common, serverKey: serverMode ? 'server' : null, mode, play, limitMs });
   hubEnd.onMessage((from, env) => {
     if (env.k !== 'c' || env.r !== round) return;
-    if (env.m?.type !== 'vis') log(`${from} → hub: ${env.m?.type}${env.m?.type === 'result' ? ' ' + JSON.stringify({ time: env.m.time, score: env.m.score, won: env.m.won }) : ''}${env.m?.type === 'finish' ? ' ' + JSON.stringify(env.m.standings) : ''}`);
+    // What the game itself said, before the round trims it: the checks read it (resultProblems). The first one counts.
+    const cell = env.m?.type === 'result' ? state.cells.find((c) => c.key === from) : null;
+    if (cell && !cell.results.has(env.m.step ?? 0)) cell.results.set(env.m.step ?? 0, env.m);
+    if (env.m?.type !== 'vis') log(`${from} → hub: ${env.m?.type}${env.m?.type === 'result' ? ' ' + JSON.stringify({ time: env.m.time, score: env.m.score, target: env.m.target, label: env.m.label, won: env.m.won }) : ''}${env.m?.type === 'finish' ? ' ' + JSON.stringify(env.m.standings) : ''}`);
     state.coordinator.receive(from, env.m);
   });
 
@@ -247,7 +386,7 @@ async function newRound() {
     const color = p.server ? '#8a8a8a' : ['#e8443a', '#3b82f6', '#22c55e', '#f5b700'][p.slot];
     const label = document.createElement('div');
     label.className = 'cell__bar';
-    label.innerHTML = `<span class="cell__dot" style="background:${color}"></span><b></b><span class="cell__state"></span>`;
+    label.innerHTML = `<span class="cell__dot" style="background:${color}"></span><b></b><span class="cell__state"></span><span class="cell__meters" title="Each second: the frames this copy drew, the messages its game sent and got, the kilobytes it sent each other copy, how long the other copies' messages took to arrive, and how the others' players move on it, when the game says where it draws them"></span>`;
     label.querySelector('b').textContent = `${p.name} (${p.key})`;
     const el = document.createElement('div');
     el.className = 'cell';
@@ -256,7 +395,8 @@ async function newRound() {
     grid.append(el);
 
     const endpoint = net.endpoint(p.key);
-    const cell = { ...p, el, label, frame: null, endpoint, violations: [], instrumented: true, gone: false, progress: [], cardSent: '', sent: 0, received: 0, pastIssues: [], welcome: null };
+    const cell = { ...p, el, label, frame: null, endpoint, violations: [], warnings: new Set(), instrumented: true, gone: false, progress: [], cardSent: '', sent: 0, received: 0, pastIssues: [], welcome: null, results: new Map(), traffic: noTraffic(), meter: { frames: 0, delays: [], last: null } };
+    cell.wire = metered(cell);
     endpoint.onMessage((from, env) => cell.bridge?.fromNet(from, env));
     state.cells.push(cell);
     mount(state, cell, state.step);
@@ -266,7 +406,8 @@ async function newRound() {
   // By hand, the card lifts by itself after ten seconds (more when a player asks), as in a session;
   // the conformance run releases it itself.
   const ticker = setInterval(() => {
-    if (state !== current || state.coordinator.released) return clearInterval(ticker);
+    // Nor for a round that ended before its card did: every copy gave up as it loaded.
+    if (state !== current || state.coordinator.released || state.record) return clearInterval(ticker);
     if (!auto && performance.now() >= state.splashUntil) return releaseRound(state);
     tickCard(state);
   }, 250);
@@ -283,6 +424,8 @@ function mount(state, cell, step) {
     cell.sent += cell.bridge.stats.sent;
     cell.received += cell.bridge.stats.received;
     cell.pastIssues.push(...cell.bridge.issues);
+    // What hub-check noted in the frame goes with it.
+    if (strict) cell.violations = violationsOf(cell);
   }
   cell.detach?.();
   const frame = document.createElement('iframe');
@@ -303,7 +446,7 @@ function mount(state, cell, step) {
       if (msg.type !== 'message') log(`hub → ${cell.key}: ${msg.type}${msg.type === 'start' ? ` in ${msg.in} ms` : ''}${msg.type === 'welcome' && msg.moment ? ` (moment ${msg.moment})` : ''}${msg.type === 'leave' ? ` ${msg.id} (${msg.reason})` : ''}${msg.type === 'end' ? ` ${msg.reason}` : ''}`);
       post(msg);
     },
-    net: cell.endpoint,
+    net: cell.wire,
     onIssue: (i) => log(`${cell.key} ✗ ${i.problem}`),
     onFullscreen: (on) => log(`${cell.key} asked for fullscreen ${on ? 'on' : 'off'}: the hub's page takes it`),
     onAnswer: (what) => answerCard(state, cell, what),
@@ -315,13 +458,119 @@ function mount(state, cell, step) {
       render(state);
     },
   });
-  cell.detach = attachFrame(frame, (msg) => cell.bridge.fromGame(msg));
+  cell.detach = attachFrame(frame, (msg) => {
+    if (msg.type === 'hello') {
+      instrument(cell);
+      watchDrawn(cell);
+      hearClient(cell);
+    }
+    cell.bridge.fromGame(msg);
+  });
   frame.addEventListener('load', () => instrument(cell), { once: true });
   frame.src = gameUrl($('game').value.trim(), { seeded: state.seeded, seed: step === null ? state.seed : momentSeed(state.seed, step) });
 }
 
+/** What a copy's game did that no game may, a session or not: noted by this page (instrument), and by hub-check from before the game's own scripts ran. */
+function violationsOf(cell) {
+  let noted = [];
+  try {
+    noted = cell.frame?.contentWindow?.__hubViolations ?? [];
+  } catch {}
+  return [...cell.violations, ...noted];
+}
+
+/**
+ * Hear where this copy's game shows each player (AIHub.drawn, client 1.5.0): called straight from its frame, so each
+ * lands in the frame of this page it was drawn in. Its client is there once it has said hello.
+ */
+function watchDrawn(cell) {
+  try {
+    if (smooth) cell.frame.contentWindow.AIHub?.drawnTo?.((id, x, y, z) => smooth.drawn(cell.key, id, x, y, z));
+  } catch {
+    /* a frame this page cannot reach says nothing */
+  }
+}
+
+/** Hear the session client's warnings from its hello on: a message it dropped, or a call it could not use. */
+function hearClient(cell) {
+  try {
+    const { console } = cell.frame.contentWindow;
+    const { warn } = console;
+    console.warn = (...said) => {
+      if (String(said[0]).startsWith('[AIHub]')) cell.warnings.add(said.join(' '));
+      return warn.apply(console, said);
+    };
+  } catch {
+    /* a frame this page cannot reach says nothing */
+  }
+}
+
+/** What each copy's client warned of, once each. */
+const clientWarnings = (cells) => cells.flatMap((c) => [...c.warnings].map((said) => `${c.key}: ${said}`));
+
+/** The copies still here with a player of their own, and the copy that runs a shared world, as smooth.js asks for them. */
+const smoothCopies = (state) => ({
+  players: state.cells.filter((c) => !c.gone && !c.server && c.bridge.me !== null).map((c) => ({ key: c.key, id: c.bridge.me })),
+  host: state.status?.mode === 'shared-world' ? (state.cells.find((c) => c.bridge.me === state.status.host)?.key ?? null) : null,
+});
+
 /** What a copy's game sent and received, over every frame it had. */
 const sentBy = (cell) => cell.sent + (cell.bridge?.stats.sent ?? 0);
+const receivedBy = (cell) => cell.received + (cell.bridge?.stats.received ?? 0);
+
+/** The bytes a copy's game sent another copy so far, the one it sent most to. */
+const bytesBy = (cell) => Math.max(0, ...cell.traffic.to.values());
+
+/** A message from one copy to another arrived: how long it took, for the readout. The hub's own are left out. */
+function noteDelivery(from, to, ms) {
+  if (from === 'hub' || to === 'hub') return;
+  const cell = current?.cells.find((c) => c.key === to);
+  if (cell && cell.meter.delays.length < 5000) cell.meter.delays.push(ms);
+  smooth?.delivered(from, to, ms);
+}
+
+/**
+ * How a copy has shown the others' players over the last five seconds, the worst of them, for its bar: a copy at a
+ * time, since laying the tracks over each other takes this page a few milliseconds of the frames it is measuring.
+ */
+let looked = 0;
+function lookSmooth(state) {
+  if (auto || !smooth?.called) return;
+  const cells = state.cells.filter((c) => !c.gone && !c.server);
+  const cell = cells[looked++ % cells.length];
+  if (!cell) return;
+  const seen = smooth.pictures({ ...smoothCopies(state), since: performance.now() - 5_000, only: cell.key }).filter((p) => p.judged);
+  const worst = (key) => Math.max(...seen.map((p) => p[key]));
+  cell.meter.smooth = seen.length ? `others still ${Math.round(worst('still') * 100)}%, ${worst('jumps').toFixed(1)} jumps/s, ${Math.round(worst('lag'))} ms behind` : '';
+}
+
+/**
+ * The readout on each copy's bar, once a second: the frames it drew, the
+ * messages its game sent and got, the kilobytes it sent each other copy, how
+ * long the other copies' messages took to arrive (the latency and jitter set
+ * above, and any wait for the sender's upload or behind an earlier reliable
+ * message), and how the others' players move on it (lookSmooth).
+ */
+setInterval(() => {
+  const state = current;
+  if (!state) return;
+  lookSmooth(state);
+  const at = performance.now();
+  for (const cell of state.cells) {
+    const m = cell.meter;
+    const now = { at, frames: m.frames, sent: sentBy(cell), received: receivedBy(cell), bytes: bytesBy(cell) };
+    const was = m.last;
+    const delays = m.delays.splice(0);
+    m.last = now;
+    if (!was || cell.gone) continue;
+    const secs = (at - was.at) / 1000;
+    const each = (key) => Math.max(0, Math.round((now[key] - was[key]) / secs));
+    const bits = [`${each('frames')} fps`, `↑${each('sent')}/s ↓${each('received')}/s`, `${(each('bytes') / 1000).toFixed(1)} KB/s`];
+    if (delays.length) bits.push(`delay ${Math.round(delays.reduce((a, b) => a + b, 0) / delays.length)} ms, max ${Math.round(Math.max(...delays))}`);
+    if (m.smooth) bits.push(m.smooth);
+    cell.label.querySelector('.cell__meters').textContent = bits.join(' · ');
+  }
+}, 1000);
 
 function releaseRound(state = current) {
   if (!state || state !== current || state.coordinator.released) return;
@@ -386,8 +635,11 @@ function removeCell(cell, tellRound = true) {
   }
 }
 
+/** The copy that runs a shared world: the server's, else the seat asked for (?host=). */
+const hostCell = (state) => state.cells.find((c) => c.server) ?? state.cells.find((c) => c.key === state.host) ?? state.cells[0];
+
 function renderWho(state) {
-  $('who').replaceChildren(...state.cells.map((c) => new Option(`${c.name} (${c.key})${c.server ? ' — host, no player' : c.slot === 0 && !serverMode ? ' — host' : ''}`, c.key)));
+  $('who').replaceChildren(...state.cells.map((c) => new Option(`${c.name} (${c.key})${c.server ? ' — host, no player' : c === hostCell(state) ? ' — host' : ''}`, c.key)));
 }
 
 function render(state) {
@@ -404,14 +656,13 @@ function render(state) {
     else bits.push('loading');
     const last = cell.progress.at(-1);
     if (last && !p.result) bits.push(`progress ${last.score}${last.label ? ` (${last.label})` : ''}`);
-    bits.push(`↑${cell.bridge.stats.sent} ↓${cell.bridge.stats.received}`);
     cell.label.querySelector('.cell__state').textContent = bits.join(' · ');
     cell.el.classList.toggle('is-out', !!p.out || cell.gone);
   }
   const lines = [`Round ${s.round} · ${s.mode || 'mode unknown'}${s.play ? ` ${s.play}` : ''} · phase ${s.phase}`, `Host: ${s.server ? 'the server, no player' : `player ${s.host}`} · seed ${state.seed}`];
   if (s.moments) {
-    lines.push(`Moment ${Math.min(s.step + 1, s.steps)} of ${s.steps}: ${s.moments.map((m, i) => `${i === s.step ? '▸ ' : ''}${m.id} (${m.verb}, ${m.seconds} s)`).join(' · ')}`);
-    s.played.forEach((p, i) => lines.push(`  ${i + 1}. ${p.id}: ${Object.entries(p.results).map(([id, r]) => `${s.players[id]?.name ?? id} ${r.won ? '✓' : '✗'} ${(r.time / 1000).toFixed(1)} s`).join(', ') || p.reason}`));
+    lines.push(`Challenge ${Math.min(s.step + 1, s.steps)} of ${s.steps}: ${s.moments.map((m, i) => `${i === s.step ? '▸ ' : ''}${m.id} (${m.verb}, ${m.seconds} s)`).join(' · ')}`);
+    s.played.forEach((p, i) => lines.push(`  ${i + 1}. ${p.id}: ${Object.entries(p.results).map(([id, r]) => `${s.players[id]?.name ?? id} ${r.most ? '•' : r.won ? '✓' : '✗'} ${(r.time / 1000).toFixed(1)} s${r.score === undefined ? '' : `, ${r.score}${r.target ? ` of ${r.target}` : ''} ${r.label ?? ''}`.trimEnd()}`).join(', ') || p.reason}`));
   }
   if (s.gate && !s.released) lines.push(`Card: ${state.cells.some((c) => c.bridge.showsCard) ? 'the game’s own, ' : ''}${state.splashUntil ? `${Math.max(0, Math.ceil((state.splashUntil - performance.now()) / 1000))} s left` : 'held'} (Start now ends it)`);
   if (state.record) {
@@ -435,10 +686,17 @@ $('hide').onclick = () => {
   if (!current) return;
   current.hidden = !current.hidden;
   $('hide').setAttribute('aria-pressed', String(current.hidden));
-  (current.cells.find((c) => c.server) ?? current.cells[0])?.bridge.visibility(current.hidden);
+  hostCell(current)?.bridge.visibility(current.hidden);
   log(`host tab ${current.hidden ? 'hidden' : 'shown'}`);
 };
-for (const id of ['latency', 'jitter', 'loss']) $(id).onchange = applyNet;
+for (const id of ['latency', 'jitter', 'loss', 'upload']) $(id).onchange = applyNet;
+$('host').onchange = () => newRound();
+$('what').onchange = () => {
+  const [what, ...rest] = $('what').value.split(' ');
+  const [mode = null, how = null] = what === 'mode' ? rest : [];
+  wants = what ? { mode, how, kind: what === 'kind' ? rest[0] : null, ids: what === 'id' ? rest : [], every: what === 'every' } : fromAddress;
+  newRound();
+};
 
 /* ---------------------------------------------------------------------------
  * ?auto=1 — the conformance run. It presses keys inside each frame with
@@ -457,27 +715,30 @@ async function until(test, ms) {
   return test();
 }
 
-function poke(cell, key) {
+/** Press a key in a copy's game, and let it go `held` ms later. */
+function poke(cell, key, held = 120) {
   const doc = cell.frame.contentDocument;
   const win = cell.frame.contentWindow;
   if (!doc || !win) return false;
   const target = doc.activeElement && doc.activeElement !== doc.documentElement ? doc.activeElement : doc.body || doc.documentElement;
   const init = { key, code: key === ' ' ? 'Space' : key, bubbles: true, cancelable: true, view: win };
   target.dispatchEvent(new win.KeyboardEvent('keydown', init));
-  setTimeout(() => target.dispatchEvent(new win.KeyboardEvent('keyup', init)), 120);
+  setTimeout(() => target.dispatchEvent(new win.KeyboardEvent('keyup', init)), held);
   return true;
 }
 
 async function conformance() {
   const checks = [];
-  const check = (name, pass, detail = '') => {
-    checks.push({ name, pass: !!pass, detail });
+  /** One line of the checklist. `newer`: one of the checks a build from before them is not held to (strict): its failure is a note. */
+  const check = (name, pass, detail = '', { newer = false } = {}) => {
+    checks.push({ name, pass: !!pass, detail, ...(newer && !strict ? { held: false } : {}) });
     renderChecks(checks);
     return !!pass;
   };
   const report = { done: false, pass: false, game: $('game').value, players: Number($('players').value), scenario, checks, log: logLines };
   window.__hubCheck = report;
   try {
+    if (wants.every) return await everyConformance(check);
     const state = await newRound();
     if (!state) {
       check('game named', false, 'pass ?game=<path> of a page on this site');
@@ -490,6 +751,9 @@ async function conformance() {
     const [least, most = least] = seats;
     check('hub:session-players is a range within 1–4', seats.length >= 1 && seats.length <= 2 && least >= 1 && least <= most && most <= 4, `hub:session-players=${m?.players}`);
     if (m?.minutes != null) check('hub:session-minutes, when given, is a number', Number(m.minutes) > 0, `hub:session-minutes=${m.minutes}`);
+    // With no such mode in the game the page plays its main one (roundModeOf), and the one asked for would look tested.
+    if ((wants.mode || wants.how) && !wantsChallenges() && !check('the mode asked for is one the game names', (!wants.mode || state.mode === modeOf(wants.mode)) && (!wants.how || state.play === wants.how), `asked for ${[wants.mode, wants.how].filter(Boolean).join(' ')}, and it plays ${state.mode}${state.play ? ` ${state.play}` : ''}`)) return;
+    if (wantsChallenges() && !check('the challenge asked for is in the game', state.mode === 'moments' && !state.missing.length, state.mode === 'moments' ? `it has no ${state.missing.join(', ')}` : 'hub:multiplayer names no moments, the mode that plays challenges, or the game has no challenge to play')) return;
     if (state.mode === 'moments') return await momentsConformance(state, check);
 
     // Every copy: the players, and in a server round the server's copy.
@@ -514,6 +778,8 @@ async function conformance() {
     if (caps.some((c) => c?.card)) {
       const players = state.cells.filter((c) => !c.server);
       const sent = await until(() => players.every((c) => c.cardSent), 2000);
+      // The card is on its way to the game, which takes an answer once it is up.
+      await sleep(100);
       for (const cell of players) poke(cell, 'Enter');
       const answered = await until(() => players.every((c) => state.answers.ready.has(c.key)), 3000);
       check('its own card: Enter answers Ready', sent && answered, players.filter((c) => !state.answers.ready.has(c.key)).map((c) => `${c.key}${c.cardSent ? '' : ' (no card yet)'}`).join(', '));
@@ -532,9 +798,26 @@ async function conformance() {
         await sleep(150);
       }
     };
+    /** Each way a player goes, on the arrows and on WASD at once: a game may take either. */
+    const ways = [['ArrowLeft', 'a'], ['ArrowRight', 'd'], ['ArrowUp', 'w'], ['ArrowDown', 's']];
+    /** Every copy's keys for `ms`, each way held half a second to a second and never twice running: long enough for its player to be seen moving on the other copies. */
+    const hold = async (ms) => {
+      const end = performance.now() + ms;
+      await Promise.all(state.cells.filter((c) => !c.gone && !c.server).map(async (cell) => {
+        let way = -1;
+        while (performance.now() < end && !state.record && !cell.gone) {
+          way = (way + 1 + Math.floor(Math.random() * (way < 0 ? 4 : 3))) % 4;
+          const held = Math.min(500 + Math.random() * 600, end - performance.now());
+          for (const key of ways[way]) poke(cell, key, held);
+          await sleep(held + 100);
+        }
+      }));
+    };
     await randomly(Math.min(1500, playMs / 4));
 
     const mode = state.coordinator.mode;
+    // A player on their own is dealt a shared world that takes one: with nobody to beat, it is not won already.
+    if (n === 1 && mode === 'shared-world') check('shared-world: a round of one player is not over as it begins', !state.record, state.record ? `${state.record.status} (${state.record.reason})` : '', { newer: true });
     // Parallel and ghost: every copy runs its own world from the same seeded start. A game
     // still tagged race was built to race's contract: no seeded start, and no progress asked.
     const own = SELF_REPORTED.includes(mode);
@@ -544,10 +827,57 @@ async function conformance() {
       check(`${mode}: Math.random is seeded, the same on every copy`, seeded, state.cells.map((c) => `${c.key}: client ${c.frame.contentWindow?.AIHub?.version ?? '?'} seeded ${c.frame.contentWindow?.AIHub?.seeded}`).join('; '));
     }
 
-    if (scenario === 'host-leave') removeCell(state.cells[0]);
-    else if (n >= 3) removeCell(state.cells[n - 1]);
-    await randomly(playMs / 2);
+    // One player leaves a round of three or four: the last seat, or seat 0 where another hosts, as when the night's
+    // host goes and the world's host stays.
+    const host = hostCell(state);
+    if (scenario === 'host-leave') removeCell(host);
+    else if (n >= 3) removeCell(state.cells[0] === host || serverMode ? state.cells[n - 1] : state.cells[0]);
+    // Each copy's sends from here to the window's end: a ghost race and a shared world send at least LIMITS.leastPerS a
+    // second while the round plays (README, Between messages). hub-check asks for none of a build made before the
+    // standard went live, 2026-11-30 19:03:36 UTC (its own made date in data/source-dates.json, its arrival date only
+    // where none is recorded: &sendMinimum=0, catalogue-check.mjs minimumSendsForFile); a bare page is held to it.
+    const sendsFrom = { at: performance.now(), sent: new Map(state.cells.map((c) => [c, sentBy(c)])) };
+    // And what those sends weigh, from the same moment.
+    for (const cell of state.cells) cell.traffic = noTraffic();
+    // This page's frame rate over the same window. The copies are frames of this page and draw with it, so where three
+    // or four copies of a heavy game cannot all draw 30 frames a second here, a game that sends with its frames is held
+    // to what the page could draw, not failed for the machine running the test.
+    const drawn = { frames: 0, on: true };
+    const countFrame = () => {
+      if (!drawn.on) return;
+      drawn.frames++;
+      requestAnimationFrame(countFrame);
+    };
+    requestAnimationFrame(countFrame);
+    // Six seconds at the least for a game that says where it draws its players: what each copy shows is judged on them.
+    await hold(smooth?.called ? Math.max(playMs / 2, 6_000) : playMs / 2);
+    drawn.on = false;
     const remaining = state.cells.filter((c) => !c.gone);
+    const sendLeast = params.get('sendMinimum') === '0' ? 0 : LIMITS.leastPerS;
+    const secs = (performance.now() - sendsFrom.at) / 1000;
+    const measured = remaining.filter((c) => sendsFrom.sent.has(c));
+    if (sendLeast && mode !== 'parallel' && !legacyRace && !state.record && secs >= 2 && measured.length >= 2) {
+      const fps = drawn.frames / secs;
+      const asked = Math.min(sendLeast, fps);
+      // A tenth below what is asked, for a page's timers: 30 a second on a 60 Hz screen is every other frame.
+      const rates = measured.map((c) => ({ key: c.key, rate: (sentBy(c) - sendsFrom.sent.get(c)) / secs }));
+      check(`${mode}: every copy sends at least ${sendLeast} messages a second while the round plays`, rates.every((r) => r.rate >= asked * 0.9),
+        rates.map((r) => `${r.key} ${r.rate.toFixed(1)}/s`).join(' ') + (fps < sendLeast ? ` (this page drew ${fps.toFixed(0)} frames a second, so ${Math.floor(asked)} were asked)` : ''));
+    }
+    // What they weigh (README, `send()` and `message`): the bytes to each other copy; unreliable messages of one packet,
+    // all but a tenth of them; and most of them unreliable, since a reliable one that is lost holds up every one after it.
+    if (mode !== 'parallel' && !legacyRace && !state.record && secs >= 2 && measured.length >= 2) {
+      const most = LIMITS.steadyBytesPerS;
+      check(`${mode}: no copy sends another more than ${most / 1000} KB a second while the round plays`, measured.every((c) => bytesBy(c) / secs <= most),
+        measured.map((c) => `${c.key} ${(bytesBy(c) / secs / 1000).toFixed(1)} KB/s`).join(' '), { newer: true });
+      check(`${mode}: unreliable messages fit one packet, ${LIMITS.packetBytes} bytes at most`, measured.every((c) => c.traffic.big <= c.traffic.loose * 0.1),
+        measured.map((c) => `${c.key} ${c.traffic.big} of ${c.traffic.loose} over, the largest ${c.traffic.largest} bytes`).join('; '), { newer: true });
+      check(`${mode}: most of what a copy sends is unreliable, so that a lost message holds nothing up`, measured.every((c) => c.traffic.loose >= c.traffic.messages / 2),
+        measured.map((c) => `${c.key} ${c.traffic.messages - c.traffic.loose} of ${c.traffic.messages} reliable`).join('; '), { newer: true });
+    }
+    if (smooth && (mode === 'ghost' || mode === 'shared-world') && !state.record && remaining.filter((c) => !c.server).length >= 2) {
+      judgeSmooth(state, { mode, since: sendsFrom.at, fps: drawn.frames / secs, check, report });
+    }
     if (own) {
       if (mode === 'parallel') {
         check('parallel: no game traffic', state.cells.every((c) => c.bridge.stats.sent === 0),
@@ -577,22 +907,19 @@ async function conformance() {
     } else {
       check('the round ends with a valid result', ended && record.status === 'played', record ? `${record.status} (${record.reason})` : 'no end within the grace period');
     }
+    // A round of these is played on its copies' progress alone; but a run nobody hears the end of lasts to the round's limit.
+    if (own) check(`${mode}: every copy reports its result by the end of its grace`, remaining.every((c) => c.results.size), remaining.filter((c) => !c.results.size).map((c) => c.key).join(', '), { newer: true });
     await sleep(300);
     check('every remaining copy is told the round ended', remaining.every((c) => c.bridge.ended), remaining.filter((c) => !c.bridge.ended).map((c) => c.key).join(', '));
     const issues = [...(state.status?.issues ?? []), ...state.cells.flatMap((c) => c.bridge.issues)];
     check('no protocol problems', issues.length === 0, issues.map((i) => `${i.key}: ${i.problem}`).join('; '));
-    const violations = state.cells.flatMap((c) => {
-      let extra = [];
-      try {
-        extra = c.frame.contentWindow?.__hubViolations ?? [];
-      } catch {}
-      return [...c.violations, ...extra].map((v) => `${c.key}: ${v}`);
-    });
+    const violations = state.cells.flatMap((c) => violationsOf(c).map((v) => `${c.key}: ${v}`));
     check('no errors, dialogs, popups or sockets', violations.length === 0, violations.slice(0, 6).join('; '));
+    check('the client had nothing to warn of', !clientWarnings(state.cells).length, clientWarnings(state.cells).slice(0, 4).join('; '), { newer: true });
   } catch (error) {
     check('harness ran', false, String(error?.stack || error));
   } finally {
-    report.pass = checks.length > 0 && checks.every((c) => c.pass);
+    report.pass = checks.length > 0 && checks.every((c) => c.pass || c.held === false);
     report.done = true;
     document.body.dataset.complete = 'true';
     log(`conformance: ${report.pass ? 'PASS' : 'FAIL'}`);
@@ -600,24 +927,117 @@ async function conformance() {
 }
 
 /**
- * A round of moments, checked: the game's moments read, and each moment the
- * round plays loads afresh, is welcomed with its id, readies up with no key,
- * starts after its cue, and has every copy report it cleared or failed (won
- * and its time) by the end of its grace; the round ranks them all.
+ * How well each copy showed the others' players move since `since` (smooth.js), checked, for a game that says where it
+ * draws them. What was not judged says why in a line of its own, which fails nothing: a game whose players have no
+ * place in a world never calls drawn(), and a page drawing too few frames shows the machine, not the game.
+ */
+function judgeSmooth(state, { mode, since, fps, check, report }) {
+  const copies = smoothCopies(state);
+  const named = (key) => state.cells.find((c) => c.key === key)?.name ?? key;
+  const skipped = (why) => check(`${mode}: how smoothly the other players move was not measured: ${why}`, true);
+  if (!smooth.called) {
+    // An older client has no drawn() to call.
+    if (state.cells.some((c) => typeof c.frame?.contentWindow?.AIHub?.drawn === 'function')) skipped('the game never called AIHub.drawn()');
+    return;
+  }
+  const wrong = copies.players.filter((p) => smooth.wrong(p.key));
+  check(`${mode}: drawn() is given numbers`, !wrong.length, wrong.map((p) => `${p.key}: ${smooth.wrong(p.key)} calls with an x, y or z that is no number`).join('; '));
+  const pictures = smooth.pictures({ ...copies, since });
+  report.smooth = { fps: Math.round(fps), pictures: pictures.map((p) => ({ ...p, still: p.still && Number(p.still.toFixed(3)), jumps: p.jumps && Number(p.jumps.toFixed(2)), network: Math.round(p.network), back: Math.round(p.back), apart: p.apart && Math.round(p.apart) })) };
+  for (const p of pictures) log(`${p.viewer} shows ${named(p.owner)}: ${p.judged ? `still ${Math.round(p.still * 100)}%, ${p.jumps.toFixed(1)} jumps/s, ${Math.round(p.lag)} ms behind (network ${Math.round(p.network)}), ${Math.round(p.apart)} ms off its path` : `not judged: it moved for ${(p.movedMs / 1000).toFixed(1)} s on its own copy, and this one showed it on ${p.seen} frames`}`);
+  const unsaid = copies.players.filter((p) => !smooth.says(p.key, p.id));
+  check(`${mode}: every copy says where it draws its own player`, !unsaid.length, unsaid.map((p) => `${p.key} never called drawn(${p.id}, …)`).join('; '));
+  if (fps < SMOOTH.fps) return skipped(`this page drew ${fps.toFixed(0)} frames a second (${SMOOTH.fps} needed)`);
+  for (const c of smoothChecks({ pictures, host: copies.host, mode, name: named })) check(c.name, c.pass, c.detail);
+  if (!wrong.length && !unsaid.length && !pictures.some((p) => p.judged)) skipped('with the arrow keys and WASD held, no player moved for a second on its own copy and was shown on another');
+}
+
+/** The game's challenge tags, checked: each reads, no ID is given twice, and there are enough for the moments mode to deal. */
+function challengeTags(metas, check) {
+  const { moments, problems } = parseMoments(metas?.moments ?? []);
+  // A bare page can play a round with three. hub-check also knows the submitted or published build's minimum. A short,
+  // medium or long challenge gives the mode a round of its own, whatever the moments (the protocol, *Challenges*).
+  const minimum = Number(params.get('momentMinimum')) === MOMENTS.least ? MOMENTS.least : MOMENTS.perRound;
+  const kinds = CHALLENGE_KINDS.map((kind) => parseChallenges(metas?.[kind] ?? []));
+  const others = kinds.flatMap((k) => k.challenges);
+  const ids = [...moments, ...others].map((c) => c.id);
+  const twice = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))].map((id) => `the id ${id} is given twice: each challenge has its own, whatever its kind`);
+  const wrong = [...problems, ...kinds.flatMap((k) => k.problems), ...twice];
+  return check(`hub:moment: at least ${minimum} moments, each ID VERB SECONDS GOAL, or a short, medium or long challenge, each ID VERB GOAL`, (moments.length >= minimum || others.length > 0) && !wrong.length, wrong.join('; ') || `${moments.length} moment${moments.length === 1 ? '' : 's'}, ${others.length} other challenge${others.length === 1 ? '' : 's'}`);
+}
+
+/** A challenge's result as its game gave it, in a line: "not won, 3 of 20 gates". */
+const resultLine = (r) => (r ? `${r.won === true ? 'won' : r.won === false ? 'not won' : 'the most'}, ${r.score ?? 'no score'}${r.target === undefined ? '' : ` of ${r.target}`} ${r.label ?? ''}`.trim() : 'no result');
+
+/**
+ * ?scenario=every: every challenge the game names, whatever its kind, or those ?moment= lists, one after another on one
+ * copy, a few seconds each. Each is a round of its own, as the hub deals a longer one, so one that fails keeps none of
+ * the others from their turn: it opens, is welcomed by its ID, readies up with no key, starts, and once time is called
+ * has a result that adds up (round.js resultProblems). One line a challenge, with all that was wrong with it.
+ */
+async function everyConformance(check) {
+  const metas = gameUrl($('game').value.trim()) ? await metasOf($('game').value.trim()) : null;
+  const named = everyChallenge(gameOf(metas));
+  const all = wants.ids.length ? named.filter((c) => wants.ids.includes(c.id)) : named;
+  const missing = wants.ids.filter((id) => !named.some((c) => c.id === id));
+  const plays = modesOf(gameOf(metas)).some((m) => m.where === 'moments');
+  if (!check('the game names challenges, and moments in hub:multiplayer, the mode that plays them', plays && named.length, metas ? `${named.length} challenge${named.length === 1 ? '' : 's'}` : 'could not fetch the page')) return;
+  if (missing.length) check('the challenges asked for are in the game', false, `it has no ${missing.join(', ')}`);
+  challengeTags(metas, check);
+  // One start for them all, so the browser keeps the page it has already compiled.
+  const seed = params.has('seed') ? Number(params.get('seed')) >>> 0 : 52;
+  for (const c of all) {
+    const state = await newRound({ metas, only: c, seed });
+    const [cell] = state.cells;
+    const wrong = [];
+    const p = () => state.status?.players[0];
+    if (!(await until(() => p()?.hello, TIMINGS.helloMs + 1000))) wrong.push('no hello');
+    else if (!(await until(() => cell.welcome, 10_000)) || cell.welcome.moment !== c.id) wrong.push('not welcomed by its ID');
+    else if (!(await until(() => p()?.ready || state.record, 20_000)) || state.record) wrong.push(`not ready without a key${state.record ? `: ${state.record.reason}` : ''}`);
+    else {
+      releaseRound(state);
+      await until(() => state.status?.phase === 'playing' || state.record, TIMINGS.countdownMs + 2000);
+      await pressAtRandom(state, Math.min(playMs, EVERY_MS));
+      const early = state.status?.phase === 'playing';
+      if (!state.record) state.coordinator.timeUpMoment();
+      await until(() => state.record, TIMINGS.momentGraceMs + 2000);
+      const result = cell.results.get(0);
+      if (!result) wrong.push('no result by the end of its grace');
+      else wrong.push(...resultProblems(result, { early }));
+    }
+    wrong.push(...(state.status?.issues ?? []).map((i) => i.problem), ...cell.bridge.issues.map((i) => i.problem), ...violationsOf(cell), ...cell.warnings);
+    if (cell.bridge.stats.sent) wrong.push(`it sent ${cell.bridge.stats.sent} messages`);
+    check(`${c.kind} ${c.id}: opens, readies up without a key, and its result adds up`, !wrong.length, [...new Set(wrong)].slice(0, 6).join('; ') || resultLine(cell.results.get(0)), { newer: true });
+  }
+}
+
+/** Every copy still here is played at random for `ms`, or until its round is over. */
+const KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', ' '];
+async function pressAtRandom(state, ms) {
+  const end = performance.now() + ms;
+  while (performance.now() < end && !state.record) {
+    for (const cell of state.cells) if (!cell.gone && !cell.server) poke(cell, KEYS[Math.floor(Math.random() * KEYS.length)]);
+    await sleep(150);
+  }
+}
+
+/**
+ * A round in the moments mode, checked: the game's challenges read, and each
+ * one the round plays loads afresh, is welcomed with its id, readies up with
+ * no key, starts after its cue, and has every copy report it by the end of its
+ * grace, with won or a score, in a result that adds up; the round ranks them all.
  */
 async function momentsConformance(state, check) {
-  const { moments, problems } = parseMoments(state.metas?.moments ?? []);
-  check(`hub:moment: at least ${MOMENTS.least} moments, each ID VERB SECONDS GOAL`, moments.length >= MOMENTS.least && !problems.length, problems.join('; ') || `${moments.length} moment${moments.length === 1 ? '' : 's'}`);
+  challengeTags(state.metas, check);
   if (!state.picked.length) return;
   const named = (c) => (Array.isArray(c.mode) ? c.mode : [c.mode]).map(modeOf);
   const here = () => state.cells.filter((c) => !c.gone);
-  const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', ' '];
   for (let step = 0; step < state.picked.length; step++) {
     const moment = state.picked[step];
-    const label = `moment ${step + 1} (${moment.id})`;
+    const label = `${moment.kind} ${step + 1} (${moment.id})`;
     const mine = () => (state.status?.step === step ? state.status.players : null);
-    const helloed = await until(() => mine()?.every((p) => p.hello || p.out), TIMINGS.helloMs + TIMINGS.momentCueMs + 1000);
-    check(`${label}: every copy loads afresh and says hello`, helloed, (mine() ?? []).filter((p) => !p.hello && !p.out).map((p) => p.key).join(', ') || `the round is on moment ${(state.status?.step ?? 0) + 1}`);
+    const helloed = await until(() => mine()?.every((p) => p.hello || p.out), TIMINGS.helloMs + TIMINGS.momentFlashMs + 1000);
+    check(`${label}: every copy loads afresh and says hello`, helloed, (mine() ?? []).filter((p) => !p.hello && !p.out).map((p) => p.key).join(', ') || `the round is on challenge ${(state.status?.step ?? 0) + 1}`);
     if (!helloed) return;
     if (step === 0) {
       const caps = state.coordinator.seats().map((s) => s.caps).filter(Boolean);
@@ -632,8 +1052,9 @@ async function momentsConformance(state, check) {
     const loaded = await until(() => mine()?.every((p) => p.ready || p.out), 20_000);
     check(`${label}: ready without a key press`, loaded, (mine() ?? []).filter((p) => !p.ready && !p.out).map((p) => p.key).join(', '));
     if (step === 0) releaseRound(state);
-    const started = await until(() => state.record || state.status?.step !== step || ['countdown', 'playing', 'grace'].includes(state.status?.phase), TIMINGS.momentCueMs + TIMINGS.loadGraceMs);
-    check(`${label}: starts ${step ? 'once its cue is over' : 'when the card ends'}`, started, state.status?.phase);
+    const started = await until(() => state.record || state.status?.step !== step || ['countdown', 'playing', 'grace'].includes(state.status?.phase), TIMINGS.momentFlashMs + TIMINGS.loadGraceMs);
+    // A record already here is a round that ended unplayed: every copy gave up while the challenge loaded.
+    check(`${label}: starts ${step ? 'once its cue is over' : 'when the card ends'}`, started && !state.record, state.record ? `${state.record.status} (${state.record.reason})` : state.status?.phase);
     if (!started || state.record) return;
     if (step === 0) {
       const seeded = here().every((c) => c.frame.contentWindow?.AIHub?.seeded === true);
@@ -642,17 +1063,26 @@ async function momentsConformance(state, check) {
     // Play it at random for a while, then call time on it if it is still going: every copy must report by the grace's end.
     await until(() => state.status?.step !== step || state.status?.phase === 'playing' || state.record, TIMINGS.countdownMs + 2000);
     const end = performance.now() + Math.min(playMs, moment.seconds * 1000 + 500);
+    const host = hostCell(state);
     while (performance.now() < end && state.status?.step === step && !state.record) {
-      for (const cell of here()) poke(cell, arrows[Math.floor(Math.random() * arrows.length)]);
-      if (step === 0 && scenario === 'host-leave' && !state.cells[0].gone && performance.now() > end - Math.min(playMs, moment.seconds * 1000) / 2) removeCell(state.cells[0]);
+      for (const cell of here()) poke(cell, KEYS[Math.floor(Math.random() * KEYS.length)]);
+      if (step === 0 && scenario === 'host-leave' && !host.gone && performance.now() > end - Math.min(playMs, moment.seconds * 1000) / 2) removeCell(host);
       await sleep(150);
     }
+    // Who had not reported when time was called here, before the challenge's own was up (resultProblems, early).
+    const called = state.status?.step === step && state.status.phase === 'playing' && !state.record;
+    const cut = new Set(called ? here().filter((c) => !c.results.has(step)) : []);
     if (state.status?.step === step && !state.record) state.coordinator.timeUpMoment();
     const over = await until(() => state.record || state.status?.step !== step, TIMINGS.momentGraceMs + 2000);
     const played = state.status?.played?.[step] ?? state.record?.moments?.[step];
     const ids = here().map((c) => state.players.findIndex((p) => p.key === c.key));
     check(`${label}: every copy reports cleared or failed by the end of its grace`, over && played?.status === 'played' && ids.every((id) => typeof played.results?.[id]?.won === 'boolean'),
       played ? ids.map((id) => `${state.players[id].key}: ${played.results?.[id] ? (played.results[id].won ? 'cleared' : 'failed') : 'no result'}`).join(', ') : 'the moment did not end');
+    // What each copy's game said of it: a score, the target it is measured by and what it counts, the same on every copy.
+    const said = here().filter((c) => c.results.has(step)).map((c) => ({ key: c.key, result: c.results.get(step), wrong: resultProblems(c.results.get(step), { early: cut.has(c) }) }));
+    const same = new Set(said.map(({ result }) => JSON.stringify([result.target ?? null, result.label ?? null]))).size <= 1;
+    check(`${label}: every copy's result adds up, its score with its target and its label`, same && said.every((s) => !s.wrong.length),
+      [...said.map((s) => `${s.key}: ${s.wrong.join(', ') || resultLine(s.result)}`), ...(same ? [] : ['the copies give it different targets or labels'])].join('; '), { newer: true });
   }
   const ended = await until(() => state.record, 5000);
   const record = state.record;
@@ -662,21 +1092,16 @@ async function momentsConformance(state, check) {
   check('every remaining copy is told the round ended', here().every((c) => c.bridge.ended), here().filter((c) => !c.bridge.ended).map((c) => c.key).join(', '));
   const issues = [...(record?.issues ?? state.status?.issues ?? []), ...state.cells.flatMap((c) => [...c.pastIssues, ...c.bridge.issues])];
   check('no protocol problems', issues.length === 0, issues.map((i) => `${i.key}: ${i.problem}`).join('; '));
-  const violations = state.cells.flatMap((c) => {
-    let extra = [];
-    try {
-      extra = c.frame.contentWindow?.__hubViolations ?? [];
-    } catch {}
-    return [...c.violations, ...extra].map((v) => `${c.key}: ${v}`);
-  });
+  const violations = state.cells.flatMap((c) => violationsOf(c).map((v) => `${c.key}: ${v}`));
   check('no errors, dialogs, popups or sockets', violations.length === 0, violations.slice(0, 6).join('; '));
+  check('the client had nothing to warn of', !clientWarnings(state.cells).length, clientWarnings(state.cells).slice(0, 4).join('; '), { newer: true });
 }
 
 function renderChecks(checks) {
   $('checklist').replaceChildren(
     ...checks.map((c) => {
       const li = document.createElement('li');
-      li.className = c.pass ? 'ok' : 'bad';
+      li.className = c.pass ? 'ok' : c.held === false ? 'note' : 'bad';
       li.textContent = c.name + (c.detail && !c.pass ? ` — ${c.detail}` : '');
       li.title = c.detail;
       return li;
