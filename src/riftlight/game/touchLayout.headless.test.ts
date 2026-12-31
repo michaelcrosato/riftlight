@@ -20,9 +20,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Lang } from '../../engine';
 import { gameById } from '../../games';
-import { type HeadlessTrial, type HeadlessRiftlight, headlessTrial, headlessRiftlight, makeRiftlight } from '../headless';
+import { type HeadlessMoment, type HeadlessRiftlight, headlessMoment, headlessRiftlight, makeRiftlight } from '../headless';
 import { Riftlight } from '../index';
-import { TRIALS } from '../trials/table';
+import { momentById } from '../session/moments';
 import { installLanguage, riftlightLines, t } from '../lang';
 import { riftlightTranslations } from '../lang/translations';
 import type { Box } from '../ui/layout';
@@ -519,9 +519,9 @@ describe('a 52in1 round on a phone held sideways with no room for a corner map b
     it(
       `${viewport.width}×${viewport.height}: the Map button in ≡'s place, below the band and a thumb across, opens the level's map by touch during the round and closes it; recorded, a replay with no hub behind it opens it too`,
       async () => {
-        let r: HeadlessTrial | null = null;
+        let r: HeadlessMoment | null = null;
         try {
-          r = await headlessTrial(TRIALS.get('gale-escape'), { seed: 1, viewport, options: { touch: true, hubSettings: {} } });
+          r = await headlessMoment(momentById('gale-escape')!, { seed: 1, viewport, options: { touch: true, hubSettings: {} } });
           const { engine, game: g } = r;
           engine.input.noteTouch();
           r.hub.start();
@@ -583,7 +583,7 @@ describe('a 52in1 round on a phone held sideways with no room for a corner map b
           const rec = engine.recording()!;
           await engine.replay(rec, () => engine.loadGame(new Riftlight({}, { store: new SaveStore(null) })));
           const again = engine.game as Riftlight;
-          expect([again.round?.trial?.spec.id, again.mapOpen], 'replayed: the round, its map open').toEqual(['gale-escape', true]);
+          expect([again.round?.moment?.id, again.mapOpen], 'replayed: the round, its map open').toEqual(['gale-escape', true]);
           expect(engine.errors).toEqual([]);
         } finally {
           r?.engine.dispose();

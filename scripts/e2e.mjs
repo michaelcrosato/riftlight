@@ -1838,11 +1838,6 @@ const SUITES = {
     await runWorld({ ...helpers, scenario: SCENARIOS[0] });
   },
   hub: (exe) => runHub({ exe, root: ROOT, check, run, tail, port: PORT + 3 }),
-  // every trial played through, in Node (src/riftlight/trials/play.*.test.ts): CI's `npm test` leaves them to this
-  trials: async () => {
-    const r = await run('npx', ['vitest', 'run', 'src/riftlight/trials/play'], { env: { TRIAL_PLAYS: '1' }, timeout: 600_000 });
-    check(r.code === 0, `trials: each one played through (${/Tests .*/.exec(r.out)?.[0].trim() ?? 'no tests ran'})${r.code === 0 ? '' : `\n${tail(r.out, 60)}`}`);
-  },
 };
 
 // CI runs one job per group, in parallel (.github/workflows/ci.yml: `test:e2e -- @core`).
@@ -1853,11 +1848,10 @@ const GROUPS = {
   '@core': ['webgpu', 'no-webgpu', 'touch', 'phone', 'fullscreen', 'moves', 'settings', 'riftlight', 'riftlight-combat'],
   '@cameras': ['cameras', 'camera-swap', 'lab', 'riftlight-tree', 'riftlight-levels', 'riftlight-builds', 'riftlight-showcase', 'tools', 'systems', 'riftlight-loot', 'riftlight-monsters'],
   '@filters': ['filters-webgpu', 'bundle'],
-  // the hub's harness takes seven minutes of real time, whatever the runner: little else with it
-  '@world': ['riftlight-replay', 'riftlight-snapshot', 'hub'],
+  '@world': ['world', 'riftlight-replay', 'riftlight-snapshot', 'hub'],
   // every library model drawn, in slices: the library grows (MODEL_SHARDS)
   '@assets': ['asset-lab', 'asset-lab-models-1'],
-  '@assets-2': ['asset-lab-models-2', 'world', 'trials'],
+  '@assets-2': ['asset-lab-models-2'],
   '@assets-3': ['asset-lab-models-3'],
 };
 const grouped = Object.values(GROUPS).flat();

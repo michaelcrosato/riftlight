@@ -185,5 +185,5 @@ Set once the first room runs (it exists when `window.__PIXEL_READY__` resolves) 
 
 Headless, `src/world/*.headless.test.ts` and `src/world/rooms/*.headless.test.ts` play the shell and
 every wing's rooms (`src/world/testWorld.ts`: `headlessWorld`, `roomApi`). The `world` e2e suite
-(`scripts/e2e-world.mjs`, group `@assets-2`) draws them, with the GPU rooms and live play; its frames
+(`scripts/e2e-world.mjs`, group `@world`) draws them, with the GPU rooms and live play; its frames
 land in `.scratch/e2e/world-*.png`.

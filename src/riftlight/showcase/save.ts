@@ -57,27 +57,6 @@ export function showcaseOf(save: SaveData): ShowcaseSave {
   return (save.showcase ??= emptyShowcase());
 }
 
-/** The better of two runs' records (what the player keeps for good: `game/save.ts` `Profile`): the best times and counts, every species met. */
-export function mergeShowcase(a: ShowcaseSave | undefined, b: ShowcaseSave): ShowcaseSave {
-  if (!a) return structuredClone(b);
-  const best = a.arcade.best && b.arcade.best ? Math.min(a.arcade.best, b.arcade.best) : a.arcade.best || b.arcade.best;
-  const most = (k: 'coins' | 'plays' | 'clears' | 'paid') => Math.max(a.arcade[k], b.arcade[k]);
-  const bestiary = new Map(a.bestiary.map((e) => [e.key, e]));
-  for (const e of b.bestiary) if ((bestiary.get(e.key)?.kills ?? -1) < e.kills) bestiary.set(e.key, structuredClone(e));
-  return { arcade: { best, coins: most('coins'), plays: most('plays'), clears: most('clears'), paid: most('paid') }, bestiary: withinLimit([...bestiary.values()]), bred: Math.max(a.bred, b.bred) };
-}
-
-/** At most `BESTIARY_LIMIT` species, in place: the least-killed that is no boss makes room (of equals the newest; `keep` never). */
-function withinLimit(list: BestiaryEntry[], keep?: BestiaryEntry): BestiaryEntry[] {
-  while (list.length > BESTIARY_LIMIT) {
-    let worst = -1;
-    for (const [i, x] of list.entries()) if (x !== keep && x.rank !== 'boss' && (worst < 0 || x.kills <= list[worst]!.kills)) worst = i;
-    if (worst < 0) break; // bosses all
-    list.splice(worst, 1);
-  }
-  return list;
-}
-
 /**
  * The species a genome belongs to: pack mates share a body shape (plan + parts) and an
  * archetype, so they count as one; bosses are one of a kind and go by name.
@@ -108,7 +87,16 @@ export function recordKill(list: BestiaryEntry[], genome: Genome, o: { name: str
   }
   e = { key, name: o.name, rank: o.rank, kills: 1, first: o.depth, last: o.depth, genome };
   list.push(e);
-  withinLimit(list, e);
+  if (list.length > BESTIARY_LIMIT) {
+    // make room: the least-killed non-boss entry that is not the one just added
+    let worst = -1;
+    for (let i = 0; i < list.length; i++) {
+      const x = list[i]!;
+      if (x === e || x.rank === 'boss') continue;
+      if (worst < 0 || x.kills < list[worst]!.kills) worst = i;
+    }
+    if (worst >= 0) list.splice(worst, 1);
+  }
   return e;
 }
 

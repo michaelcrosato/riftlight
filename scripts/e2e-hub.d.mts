@@ -6,15 +6,10 @@ export interface HubOfferMode {
   readonly play?: string | null;
   readonly seats: readonly [number, number];
 }
-/** One of a page's challenges: its id and its kind (`moment`, `short`, `medium`, `long`). */
-export interface HubChallenge {
-  readonly id: string;
-  readonly kind: string;
-}
-/** The online modes a built page offers, and its challenges. */
-export function pageModes(html: string): { modes: HubOfferMode[]; challenges: HubChallenge[] };
+/** The online modes a built page offers, and the ids of its moments. */
+export function pageModes(html: string): { modes: HubOfferMode[]; moments: string[] };
 /** The harness runs (each a query) for each online mode a page offers; `full`: the hub's own set. */
-export function protocolRuns(offer: { readonly modes: readonly HubOfferMode[]; readonly challenges: readonly HubChallenge[] }, options?: { full?: boolean }): string[];
+export function protocolRuns(offer: { readonly modes: readonly HubOfferMode[]; readonly moments: readonly string[] }, options?: { full?: boolean }): string[];
 /** Where the `hub` suite's runs that fail leave their evidence (CI keeps it). */
 export const EVIDENCE: string;
 /** An empty evidence folder at `dir`; returns where the run `query`, the `index`th of its set, leaves its evidence there. */

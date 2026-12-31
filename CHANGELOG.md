@@ -8,19 +8,6 @@ When a change alters the public API (`src/bundle.ts` exports) or something a gam
 bump the version (minor while it is 0.x) and add its section here; `npm test` fails when
 `package.json`'s version has no section.
 
-## 0.83.0
-
-52in1's current session protocol (client 1.6.0). A game made for 0.82 plays on unchanged; to pass 52in1's harness today, send with `stream` and `step`, report scores with a target, and say `drawn`.
-
-- **`HubSession` sends 30 packets a second, most of them allowed to be lost.** `stream(fill, { extra })` is how things stand now: asked for JSON of at most `room` bytes as each packet leaves, only the newest arrives. `step(item)` is what a player did: each arrives once and in order, repeated in four packets instead of waited for. `send(data, to?)` stays reliable, for what must arrive. The session keeps to 1,100 bytes a packet, and an `extra` stream gives way before a poor line's 66 KB a second are full (`HUB_PACKETS`). It sends from every display frame as well as a timer (`Engine.everyFrame`, a new `Set` of functions called as each display frame begins), and `sendHz` now means packets (default 30, was bundles at 10). `session.sent` counts them.
-- A player whose page reloads mid-round is heard again by the others at once: packets name the page they come from.
-- **`session.drawn(id, x, y, z)`** says, every display frame, where this copy draws each player: 52in1's harness measures how smoothly the others move by it.
-- **Challenges.** `info.moment` is a moment (3 to 15 s, five or more a page) or a short, medium or long challenge (`hub:short`, `hub:medium`, `hub:long`). `result({ won, time, score, target, label })` counts from 0 to a target; `won` may be left out where the goal is to make the most. `challengeProblems(result)` says what doesn't add up. `HubResult` has `target` and `label`.
-- **`RemoteClock`**, and `RemoteTrack({ delay: 'auto' })` or `{ clock }`: how far behind another copy is shown follows the network, as short as its unevenness allows, sliding instead of jumping. A track with a number for `delay` works as before.
-- **`LocalHub`** plays on a poor network (`jitterMs`, `loss`: the same losses every run), lets any copy host (`host`), holds each mode to its limits (`hubLimitsFor`, `HUB_GHOST_LIMITS`; `HUB_LIMITS` is now 60 messages a second), and keeps what each copy said it drew (`client(i).drawnAt`).
-- **`playBegan(engine)`** tells 52in1 when the player first has control (`hub:play-start`); sent once, never in a replay.
-- docs/engine/hub.md is rounds with others; the player's 52in1 settings and the DualSense moved to docs/engine/hub-settings.md.
-
 ## 0.82.0
 
 - `settings.padButton` defaults to `'auto'`: Options and Esc open the engine's settings in a game that doesn't use them itself, so every game reaches its settings (Xbox prompts among them) from a pad. It stays off once the game's code reads `PadStart` or `Escape` in `update` or `fixedUpdate` (`input.claimed`), while its `controls` bind them to an action of its own (any but `settings`), and on a 52in1 game night's round page. A game whose Options or Esc already did something keeps it; one where they did nothing now opens its settings (`padButton: false` keeps the old way). `true` and `false` keep their meaning. The rule is `optionsOpensSettings(padButton, controls, { roundPage, claimed })`.

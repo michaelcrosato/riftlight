@@ -51,7 +51,7 @@ Folders are under `src/riftlight/`. Read only the topic file you need.
 | `tree/`, `ui/tree/` | the passive tree: generator, allocation, respec, view | docs/game/tree.md |
 | `loot/`, `ui/items/` | item bases, affixes, uniques, currency, drops, inventory, stash, vendors, filter | docs/game/loot.md |
 | `balance/` | the headless combat sim; the agent CLIs (`scripts/riftlight/`) | docs/game/balance.md |
-| `game/` | the `Riftlight` shell: flow, couch co-op, ports, difficulty, camera, music, `window.__RIFTLIGHT__`, the playtest bot | docs/game/shell.md (saves and settings: docs/game/saves.md) |
+| `game/` | the `Riftlight` shell: flow, couch co-op, ports, saves, difficulty, camera, music, `window.__RIFTLIGHT__`, the playtest bot | docs/game/shell.md |
 | `game/` (snapshot) | save-states: `Riftlight.snapshot` / `restore` and every part's saved state | docs/game/save-states.md |
 | `ui/` | pixel HUD layout, touch controls, gem icons, menus and panels, the look studio | docs/game/ui.md |
 | `wire/` | the real ports: combat worlds, hero, levels, monsters, loot, sockets, tree | docs/game/wire.md |
@@ -59,7 +59,6 @@ Folders are under `src/riftlight/`. Read only the topic file you need.
 | `showcase/` | a side-scroller, a first-person gallery and photo mode inside Riftlight, as templates | docs/game/showcase.md |
 | labs | `/monster-lab.html` (`src/labs/monster-lab/`), `/tree.html`, `?game=arena`, `?game=lootlab`, `?game=levellab` | the system's doc |
 | `packs.ts` | the imported Kenney packs Riftlight loads before building the town and levels | docs/assets/importing.md |
-| `session/` | 52in1 sessions: a round with friends in parallel, ghost, one shared world (co-op or versus) or a challenge; the page built for the hub | docs/game/session.md |
-| `trials/` | short goals with a hero made for each, seconds to ten minutes: the Trials board in town and 52in1's challenges, from one table; `npm run trial` | docs/game/trials.md |
+| `session/` | 52in1 sessions: a round with friends in parallel, ghost, one shared world (co-op or versus) or moments; the page built for the hub | docs/game/session.md |
 | `lang/` | every line a player reads (`t()`), the brief and names, translations as data and the hand-over build | docs/game/lang.md |
 | `scripts/hub/package.mjs` | the 52in1 package (`npm run hub`): the hand-over page, its covers, the catalogue's checks | docs/game/hub.md |

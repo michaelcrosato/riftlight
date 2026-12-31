@@ -14,8 +14,7 @@ import type { ActorLike, Item } from '../core/types';
 import type { RealLoot } from '../wire/loot';
 import { type HeadlessRiftlight, headlessRiftlight, hudTexts, pointAtArt } from '../headless';
 import { t } from '../lang';
-import { TrialRun } from '../trials/run';
-import { TRIALS } from '../trials/table';
+import { momentById } from '../session/moments';
 import { cameraBasis } from './controls';
 import { LEVEL_GAP, RUMBLE } from './padFeel';
 
@@ -416,13 +415,13 @@ describe('Riftlight on a controller', () => {
     engine.input.setGamepads([pad()]);
     engine.input.noteDevice('pad');
     engine.step(1);
-    const moment = TRIALS.get('skraal');
-    expect(moment.level, 'a moment that gives levels').toBeGreaterThan(2);
+    const moment = momentById('skraal')!;
+    expect(moment.heroLevel, 'a moment that gives levels').toBeGreaterThan(2);
     const rumble = vi.spyOn(engine.input, 'rumble');
     try {
-      await game.startTrial(new TrialRun(moment, game), 7);
+      await game.startMoment(moment, 7);
       engine.step(Math.ceil(LEVEL_GAP * 60) + 2); // a level-up's second pulse would come by now
-      expect(game.save.hero.level).toBe(moment.level);
+      expect(game.save.hero.level).toBe(moment.heroLevel);
       expect(rumble, 'no rumble at a moment’s start').not.toHaveBeenCalled();
     } finally {
       rumble.mockRestore();

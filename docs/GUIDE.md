@@ -875,12 +875,7 @@ Code that touches `document` guards it, as the starter does.
 **A 52in1 round in Node** (CONTROLS.md section 6): `LocalHub` plays one in memory, on a manual
 clock: `new LocalHub({ mode: 'moments', moment: { id: 'gem-dash', seconds: 8 }, players: 2 })`,
 its `client(i)` passed to `HubSession.join` for each copy of the game, `hub.advance(ms)` to move
-time. Others on screen (`ghost`, `shared-world`): each copy moves its own player and tells the rest, 30
-packets a second: `session.step(item)` what the player did, `session.stream((room) => state)` how things
-stand now, `session.send(data)` what must arrive. A `RemoteTrack` on a `RemoteClock({ delay: 'auto' })`
-draws them evenly, and `session.drawn(id, x, y, z)` says each frame where. Test on a poor line
-(`latencyMs: 150, jitterMs: 50, loss: 0.05`), then run 52in1's harness on the built page, in every
-mode the game offers.
+time. Then run 52in1's harness on the built page, in every mode the game offers.
 
 ## 9. Before you hand back
 

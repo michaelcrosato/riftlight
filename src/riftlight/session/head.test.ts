@@ -6,23 +6,21 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { checkPage, DUALSENSE, opensWithKeys, readMultiplayer, TAGS as WALL_TAGS } from '../../../scripts/hub/catalogue-check.mjs';
+import { checkPage, DUALSENSE, readMultiplayer } from '../../../scripts/hub/catalogue-check.mjs';
 import { hubHead, hubPage, readHead } from '../../../scripts/hub/head.mjs';
 import { CATALOGUE, riftlightTags } from '../../../scripts/hub/riftlight.mjs';
 import { headSession, TOUCHPAD_KEYS, VOICE_KEYS } from '../../engine';
 import { COOP } from '../game/coop';
 import { KEYS, MOUSE } from '../game/controls';
-import { newProfile, newSave, PROGRESS_KEYS, SaveStore, SLOT_COUNT } from '../game/save';
-import { SETTINGS_KEY } from '../game/settings';
 import { RIFTLIGHT_OPTIONS } from '../index';
 import { riftlightLines } from '../lang';
-import { trialTags } from '../trials/words';
+import { momentTags } from './moments';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const { tags, session, challenges } = riftlightTags({ model: 'Claude Opus 5.6', effort: 'max', saves: PROGRESS_KEYS, challenges: trialTags() });
-/** The page's head as build:single writes it, on a page with no game code but the hub settings it reads and the storage keys it writes. */
+const { tags, session, moments } = riftlightTags({ model: 'Claude Opus 5.5', effort: 'max', moments: momentTags() });
+/** The page's head as build:single writes it, on a page with no game code but the hub settings it reads. */
 const page = hubPage(
-  `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body><script type="module">window.AIHubSettings?.addEventListener("change", () => {});\n${readFileSync(join(root, 'src/riftlight/game/save.ts'), 'utf8')}</script></body>\n</html>\n`,
+  '<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body><script type="module">window.AIHubSettings?.addEventListener("change", () => {});</script></body>\n</html>\n',
   hubHead({
     client: true,
     title: `${CATALOGUE.name} — ${CATALOGUE.tagline}`,
@@ -31,7 +29,7 @@ const page = hubPage(
     icon: `data:image/svg+xml;base64,${readFileSync(join(root, 'public/favicon.svg')).toString('base64')}`,
     tags,
     session,
-    challenges,
+    moments,
     lines: riftlightLines(),
   }),
   'en',
@@ -44,20 +42,8 @@ describe('Riftlight’s 52in1 head', () => {
     expect(checkPage(page).problems).toEqual([]);
   });
 
-  it('has every tag of the wall’s that fits, its inputs and its ways to play together among them', () => {
-    const own = one('hub:tags').split(', ');
-    expect(own.filter((x) => !WALL_TAGS.includes(x))).toEqual([]);
-    expect(own).toEqual(expect.arrayContaining(['pixel art', 'isometric', 'action-rpg', 'loot', 'touch', 'gamepad']));
-    // the together ones say what hub:multiplayer does
-    const ways = one('hub:multiplayer');
-    expect(own.filter((x) => ['co-op', 'versus', 'race'].includes(x)).sort()).toEqual([...(ways.includes('co-op') ? ['co-op'] : []), ...(ways.includes('versus') ? ['versus'] : []), ...(ways.includes('ghost') ? ['race'] : [])].sort());
-  });
-
-  it('the card before a round has a row for each control, keys first', () => {
-    const rows = one('hub:session-howto').split('; ');
-    expect(rows.length).toBeGreaterThan(2);
-    for (const row of rows) expect(opensWithKeys(row), row).toBe(true);
-    expect(one('hub:session-howto').length).toBeLessThanOrEqual(80);
+  it('is tagged for its inputs: a controller and touch alone play it all', () => {
+    expect(one('hub:tags')).toBe('action-rpg, pixel art, co-op, gamepad, touch');
   });
 
   it('names the keys the game binds, then a pad or touch, then couch co-op’s pads', () => {
@@ -111,25 +97,6 @@ describe('Riftlight’s 52in1 head', () => {
     };
     expect(one('hub:dualsense')).toBe(DUALSENSE.filter((x) => uses[x]).join(', '));
     expect(one('hub:dualsense')).toBe('light bar, adaptive triggers, haptics, motion, touchpad, speaker, microphone');
-  });
-
-  it('names the storage of the player’s progress, and nothing of the device’s', () => {
-    const names = one('hub:saves').split(', ');
-    const named = (key: string) => names.some((n) => (n.endsWith('*') ? key.startsWith(n.slice(0, -1)) : n === key));
-    // a run in every slot, what outlives a run, and the settings: where each really goes
-    const kept = new Map<string, string>();
-    const storage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
-    const store = new SaveStore(storage);
-    for (let slot = 0; slot < SLOT_COUNT; slot++) expect(store.save(slot, newSave(1))).toBe(true);
-    expect(store.saveProfile({ ...newProfile(), codex: ['embers'] })).toBe(true);
-    expect([...kept.keys()].filter((k) => !named(k))).toEqual([]);
-    expect(kept.size).toBe(SLOT_COUNT + 1);
-    for (const n of names) expect(n).toMatch(/^riftlight:/);
-    for (const k of [SETTINGS_KEY, 'pixel-engine:settings:riftlight', 'pixel-engine:audio:riftlight']) expect(named(k), k).toBe(false);
-  });
-
-  it('says when play begins', () => {
-    expect(one('hub:play-start')).toBe('1');
   });
 
   it('offers couch co-op on one device, and only the online modes to a session', () => {

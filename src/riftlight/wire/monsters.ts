@@ -83,8 +83,6 @@ export interface MonsterObserver {
   telegraph(unit: MonsterUnit, spec: TelegraphSpec, from: Vector3, to: Vector3, seconds: number): void;
   /** A monster joined after the level was built (an add: a summon, a split). */
   spawn?(unit: MonsterUnit, genome: Genome, at: Vector3): void;
-  /** Its brain asked something of the world: an elite's nova or trail, a boss's pattern. */
-  event?(unit: MonsterUnit, e: MonsterEvent): void;
 }
 
 /** Where a puppet monster is (a shared world's client follows its host's: docs/game/session.md). */
@@ -608,7 +606,7 @@ export class MonsterUnit implements MonsterHandle {
 
   /**
    * The host's monster started a skill (a shared world's client: docs/game/session.md): start it
-   * here too, whatever this copy's cooldowns say. What it hits here is this copy's hero, for real.
+   * here too, whatever this copy's cooldowns say. Its hits are a puppet's: they show, the host decides.
    */
   replaySkill(id: string, aim: Vector3): boolean {
     if (!MONSTER_SKILLS.has(id) || !this.actor.alive) return false;
@@ -619,24 +617,18 @@ export class MonsterUnit implements MonsterHandle {
   }
 
   /**
-   * Make this monster a puppet of another copy's (a shared world's client): no brain, and what hits
-   * it takes nothing (`Actor.puppet`); it walks to `puppet` (the host's pose, set each step) and
-   * plays what the host starts (`replaySkill`, `showTelegraph`, `told`). Its own attacks land here
-   * for real, on this copy's hero.
+   * Make this monster a puppet of another copy's (a shared world's client): no brain, no damage
+   * taken or dealt for real (`Actor.puppet`); it walks to `puppet` (the host's pose, set each frame)
+   * and plays what the host starts (`replaySkill`).
    */
   makePuppet(): void {
     this.actor.puppet = true;
     this.puppet ??= { x: this.actor.position.x, z: this.actor.position.z, facing: this.actor.facing };
   }
 
-  /** The host's monster died, by `killer` (this copy's hero, or null: another's): so does this one (a puppet dies only when told). */
-  dieNow(killer: ActorLike | null = null): void {
-    if (this.actor.alive) this.actor.die(killer, true);
-  }
-
-  /** What the host's monster asked of its world, asked of this one (a puppet's own brain asks nothing). */
-  told(e: MonsterEvent): void {
-    this.heed(e);
+  /** The host's monster died: so does this one (a puppet dies only when told). */
+  dieNow(): void {
+    if (this.actor.alive) this.actor.die(null, true);
   }
 
   teleport(to: Vector3): void {
@@ -669,12 +661,6 @@ export class MonsterUnit implements MonsterHandle {
   }
 
   emit(e: MonsterEvent): void {
-    if (this.puppet) return; // its host's to ask (`told`)
-    this.host.observer?.event?.(this, e);
-    this.heed(e);
-  }
-
-  private heed(e: MonsterEvent): void {
     if (e.type === 'phase' && this.boss) {
       this.phase = e.phase;
       const mods = this.boss.phases[e.phase]?.mods ?? [];

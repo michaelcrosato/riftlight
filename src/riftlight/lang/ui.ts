@@ -40,8 +40,28 @@ const ROUND: LineArea = {
   max: { 'round.go': 8, 'round.kills': 24, 'round.stat.kills': 16, 'round.stat.deaths': 16, 'round.stat.depth': 16, 'round.moment_cleared': 16, 'round.moment_failed': 16, 'round.moment_left': 17 },
 };
 
+/**
+ * The moments' goals (session/moments.ts): what clears each, shown under the countdown and, in
+ * English with the boss's name filled in, in the page's `hub:moment` tags (at most 60 characters).
+ */
+const MOMENT: LineArea = {
+  lines: {
+    'moment.vorgath': 'Defeat {boss}',
+    'moment.crypt_hall': 'Defeat every monster in the dark hall',
+    'moment.skraal': 'Stay alive against {boss}',
+    'moment.gale_escape': 'Escape the elite pack: run to the marked spot',
+  },
+  notes: {
+    'moment.vorgath': 'A moment’s goal (a few seconds of play against friends): kill the first level’s boss. {boss} is his name, as the game names him.',
+    'moment.crypt_hall': 'A moment’s goal: kill all the monsters in a dark crypt hall.',
+    'moment.skraal': 'A moment’s goal: don’t die while the third level’s boss attacks, until the moment’s time is up. {boss} is her name, as the game names her.',
+    'moment.gale_escape': 'A moment’s goal: a strong monster leader and its pack charge the hero, too strong to fight; run back to the spot marked on the ground before they catch you.',
+  },
+  max: { 'moment.vorgath': 60, 'moment.crypt_hall': 60, 'moment.skraal': 60, 'moment.gale_escape': 60 },
+};
+
 export const UI: LineArea = {
-  lines: { ...ROUND.lines },
-  notes: { ...ROUND.notes },
-  max: { ...ROUND.max },
+  lines: { ...ROUND.lines, ...MOMENT.lines },
+  notes: { ...ROUND.notes, ...MOMENT.notes },
+  max: { ...ROUND.max, ...MOMENT.max },
 };

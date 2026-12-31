@@ -1,5 +1,5 @@
 // A DualSense's touchpad in Riftlight, headless, through a fake 52in1 whose touchpad the test
-// strokes (`input.touchpad`, the engine's gestures: docs/engine/hub-settings.md *Motion and the touchpad*):
+// strokes (`input.touchpad`, the engine's gestures: docs/engine/hub.md *Motion and the touchpad*):
 // on a character screen a swipe right or left pages the ring as R1 / L1 do, recorded; in play a
 // swipe does nothing and the pad's press still opens the map; the legend and the strip draw the
 // swipes beside L1 / R1 on the pad while 52in1 lets the game read the touchpad, and neither the

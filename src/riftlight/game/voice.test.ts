@@ -1,5 +1,5 @@
 // Riftlight's voice, headless, through a fake 52in1 and the engine's microphone seam
-// (`input.microphone`, a `VoiceInput` whose loudness the test sets: docs/engine/hub-settings.md *Shouts*):
+// (`input.microphone`, a `VoiceInput` whose loudness the test sets: docs/engine/hub.md *Shouts*):
 // Settings → Controller has a Voice row, off with 52in1's line until 52in1 allows the
 // microphone, then on with its hint; with War Cry on the bar the game listens, and a shout uses War
 // Cry as its button does, once a shout; recorded, the shout replays the same without the microphone
