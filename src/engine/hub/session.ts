@@ -458,10 +458,18 @@ export class HubSession {
   private steps: Step[] = [];
   private stepAt = 1;
   private readonly heard = new Map<number, Heard>();
+  /**
+   * What to report when time is called and no frame runs to say it: a page in a hidden tab draws
+   * none, and one that is starved may miss the grace. Asked half way through the grace while
+   * nothing is reported; it reports from how things stand and changes nothing of the game (it is
+   * not in a recording). Only in a page.
+   */
+  lastWord: (() => void) | null = null;
   private warned = false;
   private readied = false;
   private reported = false;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private lateTimer: ReturnType<typeof setTimeout> | null = null;
   private offs: (() => void)[] = [];
   private endHooks: ((reason: string) => void)[] = [];
 
@@ -534,6 +542,7 @@ export class HubSession {
     this.clock = options.clock ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now())); // real time: the hub's send rate (never gameplay)
     this.tokens = Math.floor(this.limits.burst * SHARE);
     this.refilled = this.clock();
+    const auto = options.autoFlush ?? typeof window !== 'undefined';
     const on = (type: string, fn: (...args: never[]) => void) => this.offs.push(client.on(type, fn));
     on('card', (card: HubCard) => this.deliver({ type: 'card', card }));
     on('start', (s: { in: number }) => {
@@ -547,10 +556,14 @@ export class HubSession {
     });
     on('time-up', (t: { graceMs: number }) => {
       if (this.phase !== 'ended') this.phase = 'time-up';
-      this.deliver({ type: 'time-up', graceMs: Number(t?.graceMs ?? 0) });
+      const graceMs = Number(t?.graceMs ?? 0);
+      this.deliver({ type: 'time-up', graceMs });
+      if (auto)
+        this.lateTimer ??= setTimeout(() => {
+          if (!this.reported && !this.ended) this.lastWord?.();
+        }, graceMs / 2);
     });
     on('end', (e: { reason: string; standings: number[][] | null }) => this.end(String(e?.reason ?? 'finished'), e?.standings ?? null));
-    const auto = options.autoFlush ?? typeof window !== 'undefined';
     if (auto) this.timer = setInterval(() => this.pump(), 8); // often enough that a packet leaves on time between two frames
   }
 
@@ -781,11 +794,17 @@ export class HubSession {
 
   /** Stop: no timer, no handlers. The round may still be on (a test, a page closing). */
   dispose(): void {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
-    this.host?.everyFrame?.delete(this.onFrame);
+    this.stopTimers();
     for (const off of this.offs) off();
     this.offs = [];
+  }
+
+  /** No timer and no frame of it any more. */
+  private stopTimers(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    if (this.lateTimer) clearTimeout(this.lateTimer);
+    this.host?.everyFrame?.delete(this.onFrame);
   }
 
   /** The copies send each other something in this mode (in parallel and moments, nothing). */
@@ -920,9 +939,7 @@ export class HubSession {
     this.direct.clear();
     this.pending.clear();
     this.steps = [];
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
-    this.host?.everyFrame?.delete(this.onFrame);
+    this.stopTimers();
     this.quiet();
     for (const fn of this.endHooks) fn(reason);
   }

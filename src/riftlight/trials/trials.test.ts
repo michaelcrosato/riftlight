@@ -155,6 +155,30 @@ describe('in a 52in1 round', () => {
   );
 
   it(
+    'a page that draws no frame when time is called (a hidden tab) still says how it went, and nothing of the game changes',
+    async () => {
+      for (const id of ['bog-bombers', 'hollow-star'] as const) {
+        const r = await load(TRIALS.get(id));
+        r.hub.start();
+        for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
+        for (let f = 0; f < 120; f++) await r.frame();
+        const was = r.engine.fingerprint();
+        r.hub.timeUp();
+        r.hub.advance(10);
+        r.session.lastWord!(); // what the session asks half way through the grace
+        r.hub.advance(10);
+        const got = r.hub.results.get(0)!;
+        expect(got, id).toMatchObject({ won: id === 'hollow-star', label: expect.any(String) });
+        expect(r.hub.problems, id).toEqual([]);
+        expect(r.engine.fingerprint(), id).toBe(was);
+        r.engine.dispose();
+        open = null;
+      }
+    },
+    T,
+  );
+
+  it(
     'a trial shorter than its kind’s round calls its own time',
     async () => {
       const r = await load(TRIALS.get('bounty'));

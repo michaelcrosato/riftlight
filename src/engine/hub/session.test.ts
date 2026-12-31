@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { Vector3 } from 'three/webgpu';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Engine, type Game, type GameContext } from '../Engine';
 import { LocalHub } from './local';
 import { challengeProblems, headSession, HUB_PACKETS, type HubClient, HubSession, hubEvents, type HubEvent, type HubHost, type HubInfo, type HubMode, type HubResult, onlineModes, parseMultiplayer } from './session';
@@ -766,6 +766,47 @@ describe('moments', () => {
     expect(hub.endReason).toBe('finished');
     expect(hub.standings()).toEqual([[0], [1], [3], [2]]);
     expect(events(copies[0]!.engine.commands).at(-1)).toEqual({ type: 'end', reason: 'finished', standings: [[0], [1], [3], [2]] });
+  });
+});
+
+describe('the last word', () => {
+  it('time called on a page that draws no frame: asked once, half way through the grace, and only while nothing is reported', async () => {
+    vi.useFakeTimers();
+    try {
+      const joined = async () => {
+        const hub = new LocalHub({ mode: 'moments', moment: { id: 'a', seconds: 5 }, players: 1 });
+        const session = (await HubSession.join({ mode: 'moments', seats: [1, 4], client: hub.client(0), clock: () => hub.now, autoFlush: true }))!;
+        let asked = 0;
+        session.lastWord = () => {
+          asked++;
+          session.result({ won: false, time: 5000, score: 1, target: 3, label: 'gems' });
+        };
+        session.ready();
+        hub.start();
+        hub.advance(3000);
+        return { hub, session, asked: () => asked };
+      };
+      const late = await joined();
+      late.hub.advance(5000); // the limit: time is called
+      vi.advanceTimersByTime(900);
+      expect(late.asked()).toBe(0);
+      vi.advanceTimersByTime(200);
+      expect(late.asked()).toBe(1);
+      late.hub.advance(10);
+      expect(late.hub.results.get(0)).toMatchObject({ won: false, score: 1 });
+      expect(late.hub.endReason).toBe('finished');
+      late.session.dispose();
+      // a page whose frames run says it itself
+      const live = await joined();
+      live.hub.advance(4990);
+      live.hub.advance(20);
+      live.session.result({ won: true, time: 5000, score: 3, target: 3, label: 'gems' });
+      vi.advanceTimersByTime(5000);
+      expect(live.asked()).toBe(0);
+      live.session.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

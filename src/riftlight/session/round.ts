@@ -19,7 +19,7 @@
  * that moment, read from real time, enters the game as a recorded command too (`{ rl: 'round-go' }`).
  */
 import type { Camera, Vector3 } from 'three/webgpu';
-import { type GameContext, HUB_COLORS, type HubEvent, type HubInfo, type HubMode, hubEvents, type HubSession } from '../../engine';
+import { type GameContext, HUB_COLORS, type HubEvent, type HubInfo, type HubMode, hubEvents, type HubResult, type HubSession } from '../../engine';
 import type { HeroIntent } from '../game/ports';
 import type { GuestStrip } from '../ui/hud';
 import type { UiCanvas } from '../ui/kit';
@@ -181,6 +181,7 @@ export class SessionRound {
       const seat = info.server ? 0 : Math.max(0, info.players.findIndex((p) => p.id === info.me));
       built = this.host.startRound(info.seed, this.depth, roundHeroLevel(this.depth), seat);
     }
+    this.session.lastWord = () => this.lastWord();
     void built
       .then(() => {
         this.modes.push(...this.host.roundModes(info));
@@ -291,8 +292,13 @@ export class SessionRound {
   private trialTimeUp(run: TrialRun): void {
     if (this.outcome !== null) return;
     if (this.phase === 'playing') run.update(this.playTime);
+    this.finishTrial(this.holdsAtTimeUp(run));
+  }
+
+  /** Time running out reaches the trial's goal: still standing where that is it, or enough made of the time. */
+  private holdsAtTimeUp(run: TrialRun): boolean {
     const { aim } = run.spec;
-    this.finishTrial(this.phase === 'playing' && (aim.is === 'survive' || (aim.is === 'gold' && run.score >= run.target)));
+    return this.phase === 'playing' && (aim.is === 'survive' || (aim.is === 'gold' && run.score >= run.target));
   }
 
   /** A trial from the board, given up from its pause menu. */
@@ -358,18 +364,37 @@ export class SessionRound {
     this.phase = 'over';
     this.reported = true;
     const { spec } = run;
-    const now = this.session.time();
-    const time = Math.round(Math.min(this.info.limitMs, Math.max(0, Number.isFinite(now) ? now : this.playTime * 1000)));
     const most = spec.aim.is === 'gold';
-    // time called early finds one who still holds out at the seconds they lasted; a miss is always short of the target
-    const lasted = Math.min(run.target, Math.floor(time / 100) / 10);
-    const score = most ? run.score : won ? (spec.aim.is === 'survive' ? lasted : run.target) : Math.min(run.score, run.target - (spec.aim.is === 'survive' ? 0.1 : 1));
-    this.result = { ...(most ? {} : { won }), score: Math.max(0, score), target: run.target, seconds: time / 1000 };
-    this.session.result({ ...(most ? {} : { won }), time, score: this.result.score, target: run.target, label: trialLabel(spec), stats: { [t('round.stat.kills')]: this.host.session.kills } });
+    this.result = this.trialResult(run, won);
+    this.reportTrial(run, this.result);
     // already open: the last result in ends the round at once, and the end stills the game (its
     // banner too), so one still opening would stay shut, its words never shown
     this.host.banner(most ? t('trial.time_up') : won ? t('round.moment_cleared') : t('round.moment_failed'), trialGoal(spec), 3, BANNER_OPENS);
     if (won) this.host.ctx.audio.play('rl.clear');
+  }
+
+  /** The trial over now, `won` or not: how far it got, out of the score that reaches the goal. */
+  private trialResult(run: TrialRun, won: boolean): TrialResult {
+    const { spec } = run;
+    const now = this.session.time();
+    const time = Math.round(Math.min(this.info!.limitMs, Math.max(0, Number.isFinite(now) ? now : this.playTime * 1000)));
+    const most = spec.aim.is === 'gold';
+    // time called early finds one who still holds out at the seconds they lasted; a miss is always short of the target
+    const lasted = Math.min(run.target, Math.floor(time / 100) / 10);
+    const score = most ? run.score : won ? (spec.aim.is === 'survive' ? lasted : run.target) : Math.min(run.score, run.target - (spec.aim.is === 'survive' ? 0.1 : 1));
+    return { ...(most ? {} : { won }), score: Math.max(0, score), target: run.target, seconds: time / 1000 };
+  }
+
+  private reportTrial(run: TrialRun, { won, score, target, seconds }: TrialResult): void {
+    this.session.result({ ...(won === undefined ? {} : { won }), time: Math.round(seconds * 1000), score, target, label: trialLabel(run.spec), stats: { [t('round.stat.kills')]: this.host.session.kills } });
+  }
+
+  /** Time was called and no frame ran to say so (`HubSession.lastWord`): the report as things stand. */
+  private lastWord(): void {
+    if (this.trial) {
+      if (this.outcome === null) this.reportTrial(this.trial, this.trialResult(this.trial, this.holdsAtTimeUp(this.trial)));
+    } else if (this.mode !== 'shared-world') this.session.result(this.roundResult(false));
+    else if (this.clearedAt === null) for (const m of this.modes) m.timeUp?.();
   }
 
   private progress(): void {
@@ -382,10 +407,14 @@ export class SessionRound {
   report(clear: boolean): void {
     if (this.reported || this.mode === 'shared-world' || this.mode === 'moments') return;
     this.reported = true;
+    this.session.result(this.roundResult(clear));
+  }
+
+  private roundResult(clear: boolean): HubResult {
     // the results show the stats' names as written: in the player's language
     const stats = { [t('round.stat.kills')]: this.host.session.kills, [t('round.stat.deaths')]: this.host.session.deaths, [t('round.stat.depth')]: this.depth };
-    if (clear && this.clearedAt !== null && Number.isFinite(this.clearedAt)) this.session.result({ time: Math.max(0, Math.round(this.clearedAt)), stats });
-    else this.session.result({ score: this.score(), stats });
+    if (clear && this.clearedAt !== null && Number.isFinite(this.clearedAt)) return { time: Math.max(0, Math.round(this.clearedAt)), stats };
+    return { score: this.score(), stats };
   }
 
   private event(e: HubEvent): void {
