@@ -56,6 +56,7 @@ export {
   looksEqual,
   normalizeLook,
   paramsOf,
+  pixelsEqual,
   planLook,
   scenePixel,
   setLookLayer,
@@ -331,7 +332,7 @@ export { NavGrid, type NavGridOptions } from './ai/navgrid';
 export { Boids, type BoidOptions } from './ai/boids';
 export { BulletPool, emitter, type Emitter, type Pattern, type PatternDef, type Team } from './ai/bullets';
 export { BehaviorTree, bt, BtNode, type Status as BtStatus, type TraceRow } from './ai/behavior';
-export { Timeline, type CameraKey, type CameraShot, type Cue, type Line as TimelineLine, type TimelineOptions } from './cinematic/timeline';
+export { shotFov, Timeline, type CameraKey, type CameraShot, type Cue, type Line as TimelineLine, type TimelineOptions } from './cinematic/timeline';
 export { Vehicle, type DriveInput, type VehicleOptions } from './physics/vehicle';
 export { Rewind, type RewindOptions } from './physics/rewind';
 export { GpuSwarm, type GpuSwarmOptions } from './render/gpuSwarm';
@@ -346,6 +347,8 @@ export { patternTiles, Wfc, type PatternTile, type WfcOptions, type WfcTile } fr
 export { expand, PLANTS, turtle, type Branch, type Leaf, type LRule, type LSystemDef, type TurtleOptions } from './procgen/lsystem';
 export { MAX_WAVES, WaterSurface, type WaterOptions } from './render/water';
 export { Precipitation, type PrecipitationKind, type PrecipitationOptions } from './render/precipitation';
+export { type Impact, type ImpactName, type ImpactOptions, IMPACTS } from './impact';
+export { MOODS, MOOD_NAMES, mixMoods, type Mood, type MoodGrade } from './render/mood';
 export { applySky, groundFog, skyAt, type SkyState } from './render/sky';
 export { GrassField, MAX_PUSHERS, type GrassOptions } from './render/grass';
 export { WindUniforms, swayMaterial, swayObject, type SwayOptions } from './render/sway';

@@ -692,26 +692,21 @@ it(
 );
 
 it(
-  'a tap on the room card during the cutscene hides the card and does not skip the scene, nor does a swipe that sends the card away; a tap elsewhere skips when it lifts',
+  'the cutscene owns the screen: no card, title or prompts over it, and a phone\'s controls are away; a tap skips it when it lifts, a swipe does not',
   async () => {
     await w.goto('cutscene', { instant: true });
     engine.step(10);
     try {
       engine.input.noteDevice('touch');
+      shell.showCard(60);
+      engine.step(2);
+      expect(w.state().card).toBe(true);
+      expect(shell.touchBoxes().length).toBeGreaterThan(0);
       room().play();
       engine.step(30);
       expect(room().playing()).toBe(true);
-      shell.showCard(10);
-      engine.step(2);
-      finger(60, 60, true);
-      engine.step(3);
-      finger(60, 60, false);
-      engine.step(3);
-      expect(w.state().card).toBe(false);
-      expect(room().playing(), 'the tap was the card\'s, not a skip').toBe(true);
-      // a swipe sends the card away from anywhere on a phone: from off the card, it skips nothing
-      shell.showCard(10);
-      engine.step(2);
+      expect(w.state().card, 'the card waits').toBe(false);
+      expect(shell.touchBoxes()).toEqual([]);
       const off = { x: engine.hud.width - 60, y: engine.hud.height - 60 };
       finger(off.x, off.y, true);
       engine.step(2);
@@ -719,14 +714,15 @@ it(
       finger(off.x - 40, off.y, false);
       engine.input.setKey('SwipeLeft', false);
       engine.step(2);
-      expect(w.state().card, 'the swipe sent the card away').toBe(false);
       expect(room().playing(), 'the swipe was no skip').toBe(true);
       finger(60, 60, true);
       engine.step(2);
       expect(room().playing(), 'a tap skips when it lifts').toBe(true);
       finger(60, 60, false);
       engine.step(2);
-      expect(room().playing(), 'with the card gone, a tap skips').toBe(false);
+      expect(room().playing()).toBe(false);
+      engine.step(2);
+      expect(shell.touchBoxes().length, 'the controls are back').toBeGreaterThan(0);
     } finally {
       if (room().playing()) room().skip();
       keyboard();

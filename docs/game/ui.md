@@ -261,7 +261,7 @@ back (`UiLayer.togglePeek`, `Panel.focusLine`).
 - **Apply to**: whole scene · characters (the hero, monsters, townsfolk, the cat, loot on the
   ground, chests and shrines: tagged with `setLookLayer`) · environment.
 - **Pixel art**: on (preset `crisp` / `no lines` / `inked` / `chunky` / `blocky` / `mosaic`;
-  pixel size, outline, creases) or off (clean, full resolution). For the whole scene it sets
+  pixel size, outline, creases, contact) or off (clean). For the whole scene it sets
   both layers.
 - **Cel shading, Palettes, Colour grade, Consoles, Screen, Signal, Stylize**: a page per filter
   type, each filter on/off for the chosen part; an active one shows its preset and a slider per

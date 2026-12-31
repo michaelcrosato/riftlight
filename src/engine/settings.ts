@@ -130,7 +130,8 @@ export function chunkyResolution(base: Resolution): Resolution {
 
 /** What the settings change in the engine (Engine implements it; tests pass a fake). */
 export interface SettingsHost {
-  readonly look: Look;
+  /** The look on screen, without a mood's grade over it. */
+  readonly lookUnder: Look;
   setLook(look: Look): void;
   readonly renderer: { readonly mode: RenderMode; readonly baseResolution: Resolution; readonly lookVersion: number; setMode(mode: RenderMode): void; setResolution(resolution: Resolution): void };
   maxFps: number;
@@ -202,7 +203,7 @@ export class Settings {
    */
   start(skip: ReadonlySet<keyof PlayerSettings> = new Set()): void {
     const h = this.host;
-    this.game = { look: h.look, mode: h.renderer.mode, resolution: h.renderer.baseResolution, quality: h.qualityOption, fps: h.maxFps, debug: h.debugShown };
+    this.game = { look: h.lookUnder, mode: h.renderer.mode, resolution: h.renderer.baseResolution, quality: h.qualityOption, fps: h.maxFps, debug: h.debugShown };
     for (const field of skip) {
       if (!(field in this.current)) continue;
       Object.assign(this.held, { [field]: this.current[field] });
@@ -219,7 +220,7 @@ export class Settings {
   levelStarted(): void {
     if (!this.game) return;
     if (this.current.look && this.host.renderer.lookVersion === this.lookShown) return; // nothing set a look since the player's
-    this.game.look = this.host.look;
+    this.game.look = this.host.lookUnder;
     if (this.current.look) this.apply(this.current, ['look']);
   }
 

@@ -115,6 +115,7 @@ export async function runSystems(h) {
       const f = e.game.hero.feet;
       e.particles.burst('sparkle', [f.x + 1.5, f.y + 1, f.z + 1.5], { count: 40, scale: 2 });
       e.particles.burst('impact', [f.x - 1.5, f.y, f.z + 1.5]);
+      e.particles.burst({ count: 1, max: 1, life: 2, speed: 0, size: [4, 4], colors: ['white'] }, [f.x, f.y + 2, f.z]); // a pool of one draws like any other
       e.step(8);
     });
     const withParticles = await freshCapture(page, `systems-${tag}-particles.png`);

@@ -157,6 +157,7 @@ class CoinGarden {
 
   update(ctx, dt) {
     this.hero.updateVisual(this.model, dt, ctx.physics.alpha); // pose and interpolate
+    this.model.visible = !ctx.camera.hidesTarget; // first person, or a camera up against a wall: no body in the way
     const feet = this.model.position;
     const ground = ctx.physics.groundBelow(this.ground.set(feet.x, feet.y + 0.1, feet.z), 20, this.hero.body);
     if (ground) this.shadow.place(feet.x, ground.y, feet.z, feet.y - ground.y);
@@ -182,7 +183,6 @@ class CoinGarden {
 
   onCameraChange(ctx) {
     this.hero.setLockDepth(ctx.camera.lockDepth); // side view: stay on the lane
-    this.model.visible = !ctx.camera.hidesTarget; // first person: no body in the way
   }
 
   status() {
@@ -372,6 +372,8 @@ platform coming down on the hero: decide what it does. Ledges are fixed bodies o
 ```js
 const water = new WaterSurface({ size: [14, 8], at: [0, -0.2, 0], waves: WAVES_CALM, ripples: new RippleField({ size: [14, 8], cells: [112, 64] }) });
 const floaters = new Floaters(ctx.physics.world, (x, z) => (water.covers(x, z) ? water.heightAt(x, z) : null));
+ctx.engine.setMood('dusk');                                    // sun, fill light, sky, mist and grade by name; { seconds: 3 } eases there. MOODS:
+                                                               //   noon dawn golden dusk night overcast storm misty winter desert dungeon haunted neon underwater
 applySky(ctx.engine, skyAt(19));                              // time of day: sun, colours, background
 const rain = new Precipitation({ kind: 'rain', count: 3000 }); // also 'snow'; rain.intensity, rain.wind
 const grass = new GrassField({ area: [20, 14], at: [0, 0, 0], count: 6000 });  // grass.push(0, heroFeet, 0.8)
@@ -420,7 +422,7 @@ const rewind = new Rewind(ctx.physics, { seconds: 5 }); // rewind.trackAll(); pe
 ```js
 const noise = createNoise(7); // noise.fbm2(x * 0.05, z * 0.05) about -1..1; noise.ridged2 for crests
 const land = new Terrain({ size: [40, 30] }).generate((x, z) => 4 * noise.fbm2(x * 0.05, z * 0.05)); // land.erode(); land.attach(ctx.physics); ctx.scene.add(land.mesh)
-const wfc = new Wfc(patternTiles([{ pattern: ['#.#', '#.#', '#.#'] }, { pattern: ['###', '###', '###'] }]), 10, 8, { seed: 3 }); // wfc.run(); wfc.result
+const wfc = new Wfc(patternTiles([{ pattern: ['#.#', '#.#', '#.#'] }, { pattern: ['###', '###', '###'] }]), 10, 8, { seed: 3 }); // wfc.run(); wfc.result; { border: '###', connected: true }: every room reached
 const plant = turtle(expand(PLANTS.fern.system, 5), PLANTS.fern.turtle); // plant.branches: { from, to, radius }, plant.leaves
 ```
 
@@ -449,7 +451,7 @@ const hum = ctx.audio.loop('coin', { volume: 0 }); // per frame: const s = spati
 | `iso` | orthographic 3/4 view, 32° pitch, 45° yaw | the default; `pitch`, `yaw` configurable |
 | `topdown` | straight down, screen up = −Z | |
 | `side` | straight side-on, screen right = +X | `ctx.camera.lockDepth` is true: pass it to the hero |
-| `third` | perspective orbit behind the player | drag or Q/E to orbit |
+| `third` | perspective orbit behind the player, in front of any wall | drag or Q/E to orbit; so close to the player that they would fill the view, `ctx.camera.hidesTarget` is true: hide your model |
 | `first` | first person, mouse look (click locks the pointer) | `ctx.camera.hidesTarget`: hide your model |
 | `free`, `fixed` | authoring fly-cam; a frozen view | `{ preset: 'fixed', position, target, fov }` |
 
@@ -478,7 +480,7 @@ ctx.hud.sprite(6, 20, ['.oo.', 'oyyo', '.oo.'], { o: 'orange', y: 'sand' }); // 
 ### Audio
 
 ```js
-ctx.audio.play('coin');                       // built-in: jump doubleJump land coin step skid punch groundPound whoosh hurt fanfare
+ctx.audio.play('coin');                       // built-in: jump doubleJump land coin step skid punch groundPound clang explosion whoosh hurt fanfare
 ctx.audio.play('coin', { pitch: 5, volume: 0.6, pan: -0.3 });
 ctx.audio.register('zap', { wave: 'square', duty: 0.25, freq: 1200, freqEnd: 200, decay: 0.15, volume: 0.3 });
 ctx.audio.playMusic(SONG);                    // a Song (data: RECIPES.md's Lantern Night); playMusic(null) stops
@@ -508,6 +510,8 @@ fixed pool (4 to 16 by quality), handed to the most important requests: never ad
 ### Game feel and scene changes
 
 ```js
+ctx.engine.impact('heavy', hitPoint);        // a hit in one call: freeze, shake, flash, particles, sound, rumble
+                                             //   light heavy critical blocked slam explosion; { power, direction }; or your own (IMPACTS)
 ctx.engine.hitstop(0.08);                    // freeze the game 0.08 s when a hit lands (rendering goes on)
 ctx.engine.shake.add(0.4);                   // screen shake: trauma 0..1 that drains; whole art pixels
 ctx.engine.timeScale = 0.25;                 // slow motion (1 normal, 0 a frozen menu); loadGame resets it
@@ -527,11 +531,12 @@ running while a level loads.
 ### Looks
 
 A `Look` sets the art style per layer: `{ scene, actors, environment }`. Each layer is
-`{ pixel: { size, outline, crease } | null, filters: [...] }` (`null` renders it clean, at
+`{ pixel: { size, outline, crease, contact } | null, filters: [...] }` (`contact`: how much the
+ground darkens where something stands on it; `null` renders the layer clean, at
 full resolution); `scene` filters apply to the whole frame on top.
 
 ```js
-engine.setLook(LOOK_PRESETS.noir);            // or Engine.start(game, { look }) / ?look=noir
+engine.setLook('noir');                       // or Engine.start(game, { look: 'noir' }) / ?look=noir
 engine.setLook({
   scene: [{ id: 'vignette' }],
   actors: { pixel: { size: 2, outline: 0.8, crease: 0.1 }, filters: [{ id: 'nes' }] },
@@ -549,7 +554,9 @@ Filters (`FILTERS`, each with parameters and presets, see API.md): `cel 8bit 16b
 sweetie16 pico8 nes c64 zx ega cga gameboy gbpocket virtualboy onebit dither posterize adjust
 grayscale sepia invert bleach sunset moonlight thermal nightvision scanlines lcd crt vignette
 chromatic grain vhs ntsc bloom halftone sketch`. Changing parameters or pixel sizes is free;
-changing which filters are on rebuilds the pipeline once.
+changing which filters are on rebuilds the pipeline once. A look, quality or camera preset the
+engine doesn't know throws and says which it knows; an unknown filter or parameter is left out,
+with a warning in the console.
 
 ## 5. Recipes
 
@@ -707,6 +714,7 @@ class CliffRun {
   update(ctx, dt) {
     this.startTime ??= ctx.time;
     this.hero.updateVisual(this.model, dt, ctx.physics.alpha);
+    this.model.visible = !ctx.camera.hidesTarget;
     const feet = this.model.position;
     const ground = ctx.physics.groundBelow(this.target.set(feet.x, feet.y + 0.1, feet.z), 20, this.hero.body);
     this.shadow.visible = !!ground;
@@ -736,7 +744,6 @@ class CliffRun {
 
   onCameraChange(ctx) {
     this.hero.setLockDepth(ctx.camera.lockDepth);
-    this.model.visible = !ctx.camera.hidesTarget;
   }
 
   status() {
@@ -825,7 +832,7 @@ await e.replay(rec, () => e.loadGame(new MyGame())); e.fingerprint() === end;  /
 const snap = await e.snapshot(); e.step(300); await e.restore(snap);   // a save-state (Game.snapshot / restore), not yet with the hero, triggers or movers
 await e.renderer.capture();   // { width, height, pixels }: the exact frame (without the HUD canvas)
 e.game;                   // your game object: e.game.hero.teleport([x, y, z]) to test a spot
-e.setLook(e.lookPresets.noir); e.setCamera({ preset: 'third' }, { syncUrl: false });
+e.setLook('noir'); e.setCamera({ preset: 'third' }, { syncUrl: false });
 e.audio.counts; e.particles.alive; e.physics.counts(); e.hud.canvas;
 ```
 

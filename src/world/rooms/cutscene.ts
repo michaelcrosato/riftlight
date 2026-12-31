@@ -4,7 +4,7 @@
  * bottom and the bars slide in. Skip it and the world still ends up the way the scene left it.
  */
 import { BoxGeometry, type Camera, Mesh, PerspectiveCamera, Vector3 } from 'three/webgpu';
-import { type CameraConfig, type CameraRig, PALETTE, SWIPE_KEYS, Timeline, toonMaterial } from '../../engine';
+import { type CameraConfig, type CameraRig, PALETTE, shotFov, SWIPE_KEYS, Timeline, toonMaterial } from '../../engine';
 import { WORLD_KEYS } from '../controls';
 import { mannequin, type Mannequin } from '../kit/mannequin';
 import { WORLD_CAMERA } from '../shell';
@@ -16,6 +16,8 @@ const SKIP = WORLD_KEYS.skip;
 const SWIPES = Object.values(SWIPE_KEYS);
 
 const GUIDE_AT: [number, number, number] = [-2, 0, -2];
+/** Where the hero stands when the room opens and after the scene: clear of the pad that plays it. */
+const SPAWN: [number, number, number] = [0, 0, 2.6];
 
 /** Words into lines no wider than `width` (a word longer than that gets a line of its own). */
 export function wrap(text: string, width: number, measure: (t: string) => number): string[] {
@@ -40,9 +42,9 @@ export const CUTSCENE: RoomDef = {
   about:
     'A short scene played from a timeline: the camera glides through keys and cuts between shots, two actors wave and shout on cues, subtitles run, the bars slide in. Skip it halfway and the chest and the gate still end up open.',
   try: ['Step on PLAY SCENE', 'Press {key:skip} to skip: the world ends the same', 'Slow the scene down ({key:tweak}) and watch the camera ease into each key'],
-  spawn: [0, 0, 3],
+  spawn: SPAWN,
   facing: Math.PI,
-  background: 'navy',
+  mood: 'dusk',
   guide: {
     what: 'A small stage: two actors (clones of the hero model), a chest, a gate at the back and a PLAY SCENE pad. The scene is about 16 seconds of camera, cues and lines.',
     how: [
@@ -100,10 +102,8 @@ export const CUTSCENE: RoomDef = {
     const smith = await mannequin(ctx, 'Idle', SMITH_AT, -Math.PI / 2);
     hat(guide, PALETTE.plum);
     hat(smith, PALETTE.orange);
-    kit.label([GUIDE_AT[0], 2.3, GUIDE_AT[2]], 'GUIDE', { color: 'plum', range: 6 });
+    kit.label([GUIDE_AT[0], 2.3, GUIDE_AT[2]], 'GUIDE', { color: 'sand', range: 6 });
     kit.label([SMITH_AT[0], 2.3, SMITH_AT[2]], 'SMITH', { color: 'orange', range: 6 });
-    // no labels over the film (the actors' names, the pad's)
-    const showNames = (on: boolean) => kit.labels.forEach((l) => (l.visible = on));
 
     let chestOpen = false;
     let gateOpen = false;
@@ -177,8 +177,7 @@ export const CUTSCENE: RoomDef = {
       // back to the camera from before the scene (unless something else took it meanwhile)
       if (e.camera === rig) e.setCamera(back, { syncUrl: false });
       rig = null;
-      showNames(true);
-      room.enterWorld([0, 0, 4.4], Math.PI);
+      room.enterWorld(SPAWN, Math.PI);
     };
     const play = () => {
       if (playing) return;
@@ -188,7 +187,6 @@ export const CUTSCENE: RoomDef = {
       lastCut = 0;
       firedFrom = scene.fired.length;
       room.leaveWorld();
-      showNames(false);
       const own = room.def.camera ?? WORLD_CAMERA;
       back = e.camera.preset === own.preset ? own : { preset: e.camera.preset };
       const first = scene.camera(0)!;
@@ -225,13 +223,14 @@ export const CUTSCENE: RoomDef = {
       if (!s || !(cam instanceof PerspectiveCamera)) return;
       cam.position.set(...s.position);
       cam.lookAt(tmp.set(...s.target));
-      if (cam.fov !== s.fov) {
-        cam.fov = s.fov;
+      const fov = shotFov(s.fov, cam.aspect);
+      if (cam.fov !== fov) {
+        cam.fov = fov;
         cam.updateProjectionMatrix();
       }
       cam.updateMatrixWorld();
     };
-    kit.pad([0, 0, 6], { label: 'PLAY SCENE', color: 'lime', quiet: true, note: 'The timeline takes the camera; {key:skip} skips.', apply: play });
+    kit.pad([0, 0, 4.5], { label: 'PLAY SCENE', color: 'lime', quiet: true, note: 'The timeline takes the camera; {key:skip} skips.', apply: play });
     const knobs: Knob[] = [
       {
         id: 'speed',
@@ -281,8 +280,9 @@ export const CUTSCENE: RoomDef = {
           hud.rect(0, 0, hud.width, bottom, 'ink', 'bottom-left');
         }
         rows.forEach((r, i) => hud.text(0, 8 + (rows.length - 1 - i) * 9, r, { anchor: 'bottom', color: line!.who === 'SMITH' ? 'orange' : 'sand' }));
-        if (top > 30) hud.prompt(4, 22, 'skip', 'SKIP', { color: 'slate' }); // under the room's title (narrow screens)
+        if (top > 30) hud.prompt(4, 13, 'skip', 'SKIP', { color: 'mist' });
       },
+      cinematic: () => playing,
       dispose() {
         playing = false;
       },

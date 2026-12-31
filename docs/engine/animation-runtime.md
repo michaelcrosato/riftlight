@@ -47,7 +47,8 @@ Each frame it runs, in order:
      is guarded the same way where it is lowered toward lower ground ahead.
    - `'lock'`: like `'ik'`, but a foot the clip puts on the ground **stays where it landed in
      the world**. When the body drifts more than `maxDrift` from it, or the foot is about to
-     go out of reach, it takes a quick step (`stepTime`, `stepLift`). Starts, stops, idles,
+     go out of reach, it takes a quick step (`stepTime`, `stepLift`); a body faster than a step
+     (`stepSpeed`: a run, a jump off one) lets it go instead. Starts, stops, idles,
      skid-turns and blends therefore don't skate. Feet in swing (moving faster than the
      body) are never locked. A lock holds the point that touched first (heel or toe) and
      lets go when the foot is clearly lifted (`release` × `contact`). A re-planting step

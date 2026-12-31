@@ -21,6 +21,7 @@ import {
   smoothstep,
   step,
   time,
+  uint,
   vec2,
   vec3,
   vec4,
@@ -106,8 +107,8 @@ export interface FilterDef {
    * with the other layer (render/look.ts drops these from layer stacks).
    */
   readonly sceneOnly?: boolean;
-  /** Side effects outside the post pass (e.g. PS1 vertex snapping), toggled with the filter. */
-  setActive?(active: boolean): void;
+  /** Side effects outside the post pass (the PS1's vertex snapping), at the filter's strength (0 = off). */
+  setStrength?(amount: number): void;
 }
 
 /** Every filter's strength: the filtered colour mixed over the input (0 = off, 1 = full). */
@@ -121,6 +122,15 @@ const toTexture = (c: N, fx: FilterContext): N => (fx.texture ? fx.texture(c) : 
 
 /** Integer art-pixel coordinate of the current fragment. */
 const artCoord = (fx: FilterContext): N => floor(screenCoordinate.xy.div(fx.pixelSize));
+
+/**
+ * Noise in -0.5..0.5, one value per cell, new `fps` times a second. The seed is built in whole
+ * numbers: a float runs out of digits after a minute or so of `time`, and neighbours share a value.
+ */
+const flicker = (cell: N, fps: number): N => hash(uint(cell.x).add(uint(cell.y).mul(1291)).add(uint(time.mul(fps)).mul(7919))).sub(0.5);
+
+/** three's vignette darkens the alpha too: the frame would be see-through in its corners. */
+const vignette = (c: N, intensity: N, softness: N): N => vec4(crtVignette(vec4(c.rgb, 1) as N, intensity, softness, screenUV).rgb, c.a);
 
 /** Ordered-dither threshold in [0,1) from a 4×4 Bayer matrix, per art pixel. */
 const bayer2 = (a: N): N => fract(a.x.div(2).add(a.y.mul(a.y).mul(0.75)));
@@ -307,8 +317,8 @@ export const FILTERS: readonly FilterDef[] = [
       const v = clamp(c.rgb.mul(255).add(ps1Dither(fx).mul(p('dither'))), float(0), float(255));
       return vec4(floor(v.div(8)).mul(8).div(255), c.a);
     },
-    setActive: (active) => {
-      vertexSnap.enabled.value = active ? 1 : 0;
+    setStrength: (amount) => {
+      vertexSnap.enabled.value = amount;
     },
   },
 
@@ -414,8 +424,7 @@ export const FILTERS: readonly FilterDef[] = [
     ],
     presets: { goggles: { gain: 1.6, noise: 0.15 }, starlight: { gain: 2.6, noise: 0.3 }, clear: { gain: 1.3, noise: 0.03 } },
     apply: (c, fx, p) => {
-      const noise = hash(artCoord(fx).x.add(artCoord(fx).y.mul(977)).add(floor(time.mul(24)).mul(131))).sub(0.5).mul(p('noise'));
-      const l = luminance(c.rgb).mul(p('gain')).add(noise);
+      const l = luminance(c.rgb).mul(p('gain')).add(flicker(artCoord(fx), 24).mul(p('noise')));
       return vec4(vec3(0.1, 1, 0.2).mul(l), c.a);
     },
   },
@@ -475,7 +484,7 @@ export const FILTERS: readonly FilterDef[] = [
       const hi = float(1).add(p('mask'));
       const lo = float(1).sub(p('mask'));
       const mask = vec3(select(triad.equal(0), hi, lo), select(triad.equal(1), hi, lo), select(triad.equal(2), hi, lo));
-      return crtVignette(vec4(base.mul(scan).mul(mask).mul(1.12), 1) as N, p('vignette'), float(0.55), screenUV);
+      return vignette(vec4(base.mul(scan).mul(mask).mul(1.12), 1), p('vignette'), float(0.55));
     },
   },
   {
@@ -488,7 +497,7 @@ export const FILTERS: readonly FilterDef[] = [
       { key: 'softness', label: 'Softness', min: 0.1, max: 1, step: 0.05, default: 0.6, unit: '%' },
     ],
     presets: { subtle: { intensity: 0.25, softness: 0.8 }, classic: { intensity: 0.45, softness: 0.6 }, tunnel: { intensity: 0.85, softness: 0.35 } },
-    apply: (c, _fx, p) => crtVignette(c, p('intensity'), p('softness'), screenUV),
+    apply: (c, _fx, p) => vignette(c, p('intensity'), p('softness')),
   },
 
   // ---- analog signal ----
@@ -514,11 +523,7 @@ export const FILTERS: readonly FilterDef[] = [
     space: 'art',
     params: [{ key: 'noise', label: 'Grain', min: 0, max: 0.4, step: 0.01, default: 0.12 }],
     presets: { fine: { noise: 0.06 }, classic: { noise: 0.12 }, heavy: { noise: 0.25 } },
-    apply: (c, fx, p) => {
-      const a = artCoord(fx);
-      const n = hash(a.x.add(a.y.mul(1291)).add(floor(time.mul(24)).mul(7919))).sub(0.5).mul(p('noise'));
-      return vec4(clamp(c.rgb.add(n), 0, 1), c.a);
-    },
+    apply: (c, fx, p) => vec4(clamp(c.rgb.add(flicker(artCoord(fx), 24).mul(p('noise'))), 0, 1), c.a),
   },
   {
     id: 'vhs',
@@ -542,7 +547,7 @@ export const FILTERS: readonly FilterDef[] = [
       const r = tex.sample(uv.add(split)).r;
       const g = tex.sample(uv).g;
       const b = tex.sample(uv.sub(split)).b;
-      const noise = hash(floor(screenCoordinate.y).add(floor(time.mul(30)).mul(613))).sub(0.5).mul(p('noise'));
+      const noise = flicker(vec2(0, floor(screenCoordinate.y)), 30).mul(p('noise')); // a value per line
       return vec4(clamp(vec3(r, g, b).mul(vec3(1.05, 0.98, 1.02)).add(noise), 0, 1), 1);
     },
   },

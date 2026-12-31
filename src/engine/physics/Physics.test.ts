@@ -51,6 +51,25 @@ describe('Physics lifecycle', () => {
     expect(Math.abs(rider.linvel().x)).toBeLessThan(0.05);
   });
 
+  it('castBall: how far a ball gets, past sensors and the tags it is told to ignore', async () => {
+    const p = await Physics.create();
+    const ignore = ['ghost'];
+    const cast = (z: number, radius: number) => p.castBall(new Vector3(0, 0, z), new Vector3(0, 0, -1), 10, radius, ignore);
+    p.tag(p.addStaticBox({ position: [0, 0, -2], halfExtents: [1, 1, 0.1] }), 'ghost');
+    p.trigger({ sphere: 1 }, [0, 0, -3]);
+    p.world.step();
+    expect(cast(0, 0.25), 'nothing solid in the way').toBeNull();
+    p.addStaticBox({ position: [0.3, 0, -5.5], halfExtents: [0.1, 1, 0.5] }); // beside the line: only a ball touches it
+    p.world.step();
+    expect(cast(0, 0.1)).toBeNull();
+    expect(cast(0, 0.25)).toBeGreaterThan(4.7);
+    p.addStaticBox({ position: [0, 0, -7], halfExtents: [2, 2, 0.5] }); // its face at z = -6.5
+    p.world.step();
+    expect(cast(0, 0.1)).toBeCloseTo(6.4, 3);
+    expect(cast(-6.45, 0.1), 'already touching').toBe(0);
+    p.dispose();
+  });
+
   it('clear() empties the world, including character controllers and triggers', async () => {
     const p = await Physics.create();
     for (let i = 0; i < 3; i++) {

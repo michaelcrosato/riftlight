@@ -65,6 +65,11 @@ it(
     const flags = (room().flags() as number[][]).map((f) => f[1]!);
     for (const y of sheets) expect(y > 0.3 && y < 1.6, `sheet at ${y}`).toBe(true);
     for (const y of flags) expect(y).toBeLessThan(0.5);
+    // no thread runs through the table (its edge would show as a line through the sheet)
+    const threads = room().threads() as [number, number, number][];
+    const through = threads.filter(([x, y, z]) => Math.abs(x + 8) < 1.1 && y < 1.1 && Math.abs(z - 5) < 0.8);
+    expect(threads.length).toBeGreaterThan(400);
+    expect(through).toEqual([]);
   },
   WORLD_T,
 );

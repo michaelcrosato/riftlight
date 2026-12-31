@@ -569,6 +569,7 @@ export class FootPlacement {
     const drop = this.drop * w;
 
     // ---- locking
+    const outrun = (input.speed ?? 0) > T.stepSpeed;
     for (const [i, f] of this.feet.entries()) {
       const other = this.feet[1 - i]!;
       f.lift = 0;
@@ -630,8 +631,10 @@ export class FootPlacement {
           V1.y += this.drop;
           const far = V1.distanceTo(V2.set(f.ankle.x + f.cx, f.ankle.y + f.used, f.ankle.z + f.cz)) > (L.upper + L.lower) * 0.97;
           const drifted = far || f.cx * f.cx + f.cz * f.cz > T.maxDrift * T.maxDrift;
-          // the clip is already lifting it (a hop, a kick): let it go where the clip takes it
-          if (drifted && Math.min(e0, e1) > T.contact) f.ref = -1;
+          // the clip is already lifting it (a hop, a kick), or the body outruns a step (a run, a
+          // jump off one): let it go where the clip takes it. A step would hold the leg out
+          // straight behind, then fold the knee in one frame
+          if (drifted && (outrun || Math.min(e0, e1) > T.contact)) f.ref = -1;
           // (one foot at a time, though the next may lift as the last one comes down)
           else if (drifted && (other.step < 0 || other.step > 0.6)) {
             f.sref = f.ref;
@@ -659,7 +662,8 @@ export class FootPlacement {
         }
       }
       if (f.ref < 0 && f.step < 0) {
-        const r = 1 - k(T.releaseRate);
+        // (let go at speed, it keeps its offset until it is off the floor: easing back would slide it)
+        const r = outrun && (on0 || on1) ? 1 : 1 - k(T.releaseRate);
         f.cx *= r;
         f.cz *= r;
       }

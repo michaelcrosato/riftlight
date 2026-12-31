@@ -19,7 +19,7 @@ import {
   WebGPURenderer,
 } from 'three/webgpu';
 import { SCREEN_LAYER } from './renderView';
-import { convertToTexture, float, min, pass, renderOutput, rtt, screenUV, select, uniform } from 'three/tsl';
+import { convertToTexture, float, min, pass, renderOutput, rtt, screenUV, select, textureSize, uniform } from 'three/tsl';
 import { pixelationPass } from 'three/addons/tsl/display/PixelationPassNode.js';
 import { type AspectMode, type Framing, type Resolution, RESOLUTIONS, touchScale, type Viewport, frameView } from '../framing';
 import { droppedScopes } from './deviceLoss';
@@ -31,8 +31,8 @@ import {
   type LookPlan,
   type LookSource,
   type LookTarget,
-  activeIds,
   cloneLook,
+  filterStrength,
   lookFilters,
   lookFromFilters,
   lookLayerOf,
@@ -43,6 +43,7 @@ import {
   planLook,
 } from './look';
 import { type Bookkeeping, type GpuMemory, keepBooks } from './bookkeeping';
+import { ContactShade } from './contact';
 import { ScreenFx } from './screenFx';
 import { Sight } from './sight';
 import { vertexSnap } from './toon';
@@ -77,7 +78,7 @@ export interface PixelRendererOptions {
   /** Post filters (ids from FILTERS), applied in order in Pixel mode, on the whole scene. */
   filters?: readonly string[];
   /** A full look (per-layer pixel art and filters); wins over `filters` and `edges`. */
-  look?: Look;
+  look?: Look | string;
   /** About how many CSS pixels per art pixel on a phone (`touchScale`; `EngineOptions.touchDensity`), 0 for none. */
   touchDensity?: number;
 }
@@ -123,6 +124,7 @@ interface Source {
   size: NumberUniform;
   depthEdge: NumberUniform;
   normalEdge: NumberUniform;
+  contact: NumberUniform;
 }
 
 /** An image while a graph is built: a node, the resolution it is evaluated at and its depth. */
@@ -187,6 +189,7 @@ export class PixelRenderer implements View {
    * `engine.screen`, render/screenFx.ts).
    */
   readonly screen = new ScreenFx();
+  private readonly contact = new ContactShade();
 
   private _renderer!: WebGPURenderer;
   private books!: Bookkeeping;
@@ -407,6 +410,7 @@ export class PixelRenderer implements View {
       s.pixelSize.value = p ? scale * p.size : 1;
       s.depthEdge.value = p ? p.outline : 0;
       s.normalEdge.value = p ? p.crease : 0;
+      s.contact.value = p ? p.contact : 0;
     }
   }
 
@@ -432,8 +436,8 @@ export class PixelRenderer implements View {
    * the whole-scene filters between passes, plus a layer's own filters while its pass draws.
    */
   private syncFilterEffects(layer?: LookLayer): void {
-    const on = this._mode === 'pixel' ? new Set([...activeIds(this._look, 'scene'), ...(layer ? activeIds(this._look, layer) : [])]) : new Set<string>();
-    for (const f of FILTERS) f.setActive?.(on.has(f.id));
+    const targets: LookTarget[] = this._mode === 'raw' ? [] : layer ? ['scene', layer] : ['scene'];
+    for (const f of FILTERS) f.setStrength?.(filterStrength(this._look, f.id, targets));
   }
 
   toggleMode(): RenderMode {
@@ -574,6 +578,7 @@ export class PixelRenderer implements View {
     try {
       this.renderViews();
       if (this.beforeRender.size) this.sight.walk(scene, this.camera); // a listener may have moved something
+      this.contact.update(this.camera);
       this.camera.layers.enable(SCREEN_LAYER); // the main camera always sees the screens' layer
       this._pipeline.render();
     } finally {
@@ -756,7 +761,8 @@ export class PixelRenderer implements View {
       const s = this.source(src.layer);
       const depthTex = s.pass.getTextureNode('depth');
       const depth = (uv: Node) => (depthTex.sample(uv as never) as unknown as { r: Node }).r;
-      const node = renderOutput(s.pass, this._renderer.toneMapping, this._renderer.outputColorSpace) as unknown as Node;
+      const scene = src.pixel ? this.contact.node(s.pass, { normal: s.pass.getTextureNode('normal'), depth: depthTex, size: textureSize(depthTex as never) as unknown as Node }, s.contact as unknown as Node) : s.pass;
+      const node = renderOutput(scene as never, this._renderer.toneMapping, this._renderer.outputColorSpace) as unknown as Node;
       return src.pixel
         ? { node, art: true, px: s.size as unknown as Node, devicePx: s.pixelSize as unknown as Node, depth }
         : { node, art: false, px: this.scale as unknown as Node, devicePx: this.scale as unknown as Node, depth };
@@ -790,9 +796,10 @@ export class PixelRenderer implements View {
     const size = uniform(1);
     const depthEdge = uniform(0);
     const normalEdge = uniform(0);
+    const contact = uniform(0);
     const pass = pixelationPass(this.scene, this.camera, pixelSize, normalEdge, depthEdge) as unknown as PassNode;
     if (layer !== 'all') this.drawOnly(pass, layer);
-    s = { pass, pixelSize, size, depthEdge, normalEdge };
+    s = { pass, pixelSize, size, depthEdge, normalEdge, contact };
     this.sources.set(layer, s);
     this.syncSources();
     return s;

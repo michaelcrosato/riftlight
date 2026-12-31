@@ -662,6 +662,27 @@ function meanDiff(a, b) {
   return sum / (a.pixels.length / 4) / 3;
 }
 
+/** The lowest alpha in a frame: 255 when no pixel of it is see-through (a saved photo has no pale corners). */
+function lowestAlpha({ pixels }) {
+  let a = 255;
+  for (let i = 3; i < pixels.length; i += 4) a = Math.min(a, pixels[i]);
+  return a;
+}
+
+/** Noise over a flat colour: the share of art pixels with the same value as the one before them (a frame `plain` without it says where it is flat). */
+function streaks(noisy, plain, scale) {
+  let same = 0;
+  let n = 0;
+  const at = (f, x, y) => (f.pixels[(y * scale * f.width + x * scale) * 4] << 8) | f.pixels[(y * scale * f.width + x * scale) * 4 + 1];
+  for (let y = 0; y < Math.floor(plain.height / scale); y++)
+    for (let x = 1; x < Math.floor(plain.width / scale); x++) {
+      if (at(plain, x, y) !== at(plain, x - 1, y)) continue;
+      n++;
+      if (at(noisy, x, y) === at(noisy, x - 1, y)) same++;
+    }
+  return same / n;
+}
+
 /**
  * Manual time: one Engine.step stops the render loop from drawing or advancing the game,
  * so every capture() renders the identical scene and differs only by the filter.
@@ -683,11 +704,29 @@ async function runFilters(browserExe, s, label) {
       const f = await capture(page, `${label}-${id}.png`);
       const d = meanDiff(base, f);
       const errs = (await state(page)).gpuErrors.length;
-      const good = d > 0.5 && errs === 0 && logs.length === before && colorCount(f) >= 2;
+      const good = d > 0.5 && errs === 0 && logs.length === before && colorCount(f) >= 2 && lowestAlpha(f) === 255;
       if (good) ok++;
-      else check(false, `filter ${id}: diff ${d.toFixed(2)}, gpuErrors ${errs}, ${logs.slice(before).join(' | ')}`);
+      else check(false, `filter ${id}: diff ${d.toFixed(2)}, gpuErrors ${errs}, alpha from ${lowestAlpha(f)}, ${logs.slice(before).join(' | ')}`);
     }
-    check(ok === ids.length, `${ok}/${ids.length} filters compile, render and change the frame`);
+    check(ok === ids.length, `${ok}/${ids.length} filters compile, render, change the frame and leave it opaque`);
+
+    // Strength 0 is the frame without the filter, the PS1's wobbling vertices included.
+    const setScene = (scene) => page.evaluate((scene) => window.__PIXEL_ENGINE__.setLook({ scene }), scene);
+    await setScene([{ id: 'ps1', params: { amount: 0 } }]);
+    const off = meanDiff(base, await capture(page, `${label}-ps1-off.png`));
+    check(off < 0.01, `the PS1 filter at strength 0 changes nothing (diff ${off.toFixed(3)})`);
+
+    // Noise is per pixel (per line on a tape) however long the page has been open.
+    const setClock = (s) => page.evaluate((s) => void (window.__PIXEL_ENGINE__.renderer.renderer.inspector.nodeFrame.time = s), s);
+    const scale = await page.evaluate(() => window.__PIXEL_ENGINE__.renderer.framing.scale);
+    for (const [id, params] of [['grain', { noise: 0.4 }], ['nightvision', { noise: 0.4 }]]) {
+      await setScene([{ id, params: { ...params, noise: 0 } }]);
+      const plain = await capture(page, `${label}-${id}-still.png`);
+      await setScene([{ id, params }]);
+      await setClock(3600);
+      const share = streaks(await capture(page, `${label}-${id}-after-an-hour.png`), plain, scale);
+      check(share < 0.1, `${id} after an hour is noise, not streaks (${(share * 100).toFixed(1)}% of neighbours alike)`);
+    }
 
     // Looks: characters & objects (the hero, crates, coins) and the environment render as
     // two passes with their own pixel art and filters, composed by depth.
@@ -704,9 +743,9 @@ async function runFilters(browserExe, s, label) {
       const before = logs.length;
       const f = await shotLook(name, `${label}-look-${name}.png`);
       const st = await state(page);
-      const good = st.gpuErrors.length === 0 && logs.length === before && colorCount(f) >= 2 && st.look === name && (name === 'none' || meanDiff(base, f) > 0.05);
+      const good = st.gpuErrors.length === 0 && logs.length === before && colorCount(f) >= 2 && st.look === name && (name === 'none' || meanDiff(base, f) > 0.05) && lowestAlpha(f) === 255;
       if (good) lookOk++;
-      else check(false, `look ${name}: look ${st.look}, diff ${meanDiff(base, f).toFixed(2)}, gpuErrors ${st.gpuErrors.length}, ${logs.slice(before).join(' | ')}`);
+      else check(false, `look ${name}: look ${st.look}, diff ${meanDiff(base, f).toFixed(2)}, alpha from ${lowestAlpha(f)}, gpuErrors ${st.gpuErrors.length}, ${logs.slice(before).join(' | ')}`);
     }
     check(lookOk === looks.length, `${lookOk}/${looks.length} looks render (${looks.length - 1} besides the default)`);
     const hd = await shotLook('no_filters', `${label}-look-hd.png`);
@@ -732,6 +771,30 @@ async function runFilters(browserExe, s, label) {
     const moved = meanDiff(grayWorld, tweaked);
     check(graph.same && graph.amount === 0.4 && moved > 0.5, `sliders (strength, pixel size, outline) change the frame (diff ${moved.toFixed(2)}) and only move uniforms: the graph is not rebuilt`);
     await page.evaluate(() => window.__PIXEL_ENGINE__.setLook(window.__PIXEL_ENGINE__.lookPresets.none));
+
+    // Moods: light, sky, mist and grade by one name; after the first, uniforms only
+    const moods = await page.evaluate(() => [...window.__PIXEL_ENGINE__.availableMoods]);
+    let moodOk = 0;
+    for (const name of moods) {
+      const before = logs.length;
+      const same = await page.evaluate((n) => {
+        const e = window.__PIXEL_ENGINE__;
+        e.setMood(n);
+        const node = e.renderer.pipeline.outputNode;
+        const kept = !window.__moodGraph || n === 'noon' || window.__moodGraph === node;
+        if (n !== 'noon') window.__moodGraph ??= node;
+        return kept;
+      }, name);
+      const f = await capture(page, `${label}-mood-${name}.png`);
+      const st = await state(page);
+      const good = st.mood === name && st.gpuErrors.length === 0 && logs.length === before && lowestAlpha(f) === 255 && meanDiff(base, f) > 2 && same;
+      if (good) moodOk++;
+      else check(false, `mood ${name}: state ${st.mood}, diff ${meanDiff(base, f).toFixed(2)}, alpha from ${lowestAlpha(f)}, same graph ${same}, gpuErrors ${st.gpuErrors.length}, ${logs.slice(before).join(' | ')}`);
+    }
+    check(moodOk === moods.length, `${moodOk}/${moods.length} moods change the picture and move uniforms only`);
+    await page.evaluate(() => window.__PIXEL_ENGINE__.setMood(null));
+    const after = meanDiff(base, await capture(page, `${label}-mood-off.png`));
+    check(after < 0.01, `without a mood the picture is as before (diff ${after.toFixed(3)})`);
 
     // Stacks and raw-mode bypass (the P hotkey itself is covered by the core suites).
     await page.evaluate(() => window.__PIXEL_ENGINE__.setFilters(['gameboy', 'lcd', 'vignette']));
@@ -1335,6 +1398,12 @@ async function runTools(browserExe) {
     check(st.backend === s.backend, `runs from file:// (backend "${st.backend}")`);
     const shot = await capture(page, 'single-file.png');
     check(colorCount(shot) > 8, `renders (${colorCount(shot)} distinct colors)`);
+    checkClean(await state(page), logs);
+    // Engine World's shelves find the packs that went in (an index of just those), each with models
+    await page.goto(`${pathToFileURL(file.pathname).href}?game=world&room=workshop`);
+    await ready(page);
+    const shelves = await page.evaluate(() => window.__WORLD__.knobs().find((k) => k.id === 'shelf').options.filter((o) => o.startsWith('PACK')));
+    check(shelves.length >= 4 && shelves.every((o) => !/\(0\)/.test(o)), `Engine World lists the packs embedded (${shelves.join(', ')})`);
     check(external.length === 0, `self-contained: no network requests${external.length ? ': ' + external.slice(0, 5).join(', ') : ''}`);
     checkClean(await state(page), logs);
   } catch (e) {

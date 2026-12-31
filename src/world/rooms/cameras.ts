@@ -22,7 +22,7 @@ export const CAMERAS: RoomDef = {
   title: 'Camera Bench',
   wing: 'movement',
   about: 'Seven cameras over one course: isometric, a high isometric, top-down, side-on, third and first person and a fixed cinematic shot. Swapping never touches the world: the hero stays exactly where they are.',
-  try: ['SIDE, then run across the course: the lane lock keeps you on a line', 'THIRD, then walk into the tunnel: the camera pulls in', 'FIRST, then climb the steps: zoom pads do nothing there'],
+  try: ['SIDE, then run across the course: the lane lock keeps you on a line', 'THIRD, then crouch ({key:crouch}) through the tunnel: the camera pulls in until you look through the hero\'s eyes', 'FIRST, then climb the steps: zoom pads do nothing there'],
   spawn: [0, 0, 8.6],
   facing: Math.PI,
   guide: {
@@ -32,7 +32,7 @@ export const CAMERAS: RoomDef = {
       'Swapping (engine.setCamera) builds the new rig and points the render passes at its camera. The scene, physics, the hero and the pipeline are untouched; the game is told (onCameraChange) so it can lock the side lane or hide the model in first person.',
       'Orthographic rigs (iso, top-down, side) snap their position to whole art pixels in the view plane, so the picture never swims; physics is never snapped.',
       'Movement is camera-relative: the stick is turned into world directions through camera.groundBasis(), so "up" is always "away from the camera".',
-      'The third-person rig casts a ray from the hero to where it wants to be and pulls in in front of anything in the way (colliders tagged noCamera are ignored).',
+      'The third-person rig sends a small ball from the hero to where it wants to be and stops in front of whatever the ball touches (colliders tagged noCamera are ignored). Up against a wall it ends up so close that the hero would fill the picture: the rig says so (hidesTarget) and the game leaves the hero out.',
     ],
     uses: [
       'Isometric: Diablo, Hades, Final Fantasy Tactics. Top-down: Zelda: A Link to the Past, Hotline Miami.',
@@ -40,7 +40,7 @@ export const CAMERAS: RoomDef = {
       'Third person: Mario 64\'s Lakitu camera; first person: every shooter; fixed angles: Resident Evil.',
     ],
     ask: ['an isometric camera that snaps to pixels', 'a side-scroller camera with a depth lane', 'a third-person camera that avoids walls', 'a fixed cinematic camera angle'],
-    cost: 'A few vector operations per frame; the third-person rig adds one ray cast.',
+    cost: 'A few vector operations per frame; the third-person rig adds one ball cast.',
     code: [
       {
         title: 'Pixel snapping in the view plane',
@@ -67,8 +67,8 @@ pos.copy(this.right).multiplyScalar(r).addScaledVector(this.up, up)
     kit.box([2.2, 0.8, -3], [1.8, 1.6, 2], 'mist', { side: 'slate' });
     // a tunnel
     kit.box([5.5, 1.2, -3], [3, 0.3, 2.4], 'night', { side: 'slate' });
-    kit.box([5.5, 0.5, -1.95], [3, 1, 0.3], 'night', { side: 'slate' });
-    kit.box([5.5, 0.5, -4.05], [3, 1, 0.3], 'night', { side: 'slate' });
+    kit.box([5.5, 0.525, -1.95], [3, 1.05, 0.3], 'night', { side: 'slate' });
+    kit.box([5.5, 0.525, -4.05], [3, 1.05, 0.3], 'night', { side: 'slate' });
     // a climbing wall
     kit.box([9, 1.75, -3], [1.2, 3.5, 2], 'lime', { side: 'green', tags: ['climbable'] });
     kit.label([0, 2.4, -3], 'THE COURSE', { color: 'sand', range: 9 });

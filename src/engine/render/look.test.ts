@@ -8,6 +8,7 @@ import {
   PIXEL_PRESETS,
   defaultLook,
   filterPresetOf,
+  filterStrength,
   lookFromFilters,
   lookLayerOf,
   lookPresetLabel,
@@ -95,6 +96,7 @@ describe('looks', () => {
       size: 3,
       outline: 1,
       crease: DEFAULT_PIXEL.crease,
+      contact: DEFAULT_PIXEL.contact, // what a look saved without it gets
     });
     expect(look.actors.filters[0]!.params!.bands).toBe(4);
     expect(look.environment).toEqual({ pixel: null, filters: [] });
@@ -171,6 +173,15 @@ describe('looks', () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+
+  it('a filter runs as strongly as the strongest target it is on, and at strength 0 not at all', () => {
+    const look = normalizeLook({ scene: [{ id: 'ps1', params: { amount: 0 } }], actors: { filters: [{ id: 'ps1', params: { amount: 0.4 } }] } });
+    expect(filterStrength(look, 'ps1', ['scene'])).toBe(0);
+    expect(filterStrength(look, 'ps1', ['scene', 'actors'])).toBe(0.4);
+    expect(filterStrength(look, 'ps1', ['scene', 'environment'])).toBe(0);
+    expect(filterStrength(normalizeLook({ scene: ['ps1'] }), 'ps1', ['scene'])).toBe(1);
+    expect(filterStrength(look, 'ps1', []), 'no filters run (raw mode)').toBe(0);
   });
 
   it('finds the preset a filter is on', () => {

@@ -22,8 +22,8 @@ Walk into a door to enter a room; every room has its pads on the floor: step on 
 change something (the toast says what and why; the guide lists them all). A swipe or a tap sends
 the card and a toast away, and a click or a tap on one is the shell's: nothing is placed, grabbed
 or skipped behind it, even when the finger lifts (`RoomRuntime.pointerFree`); so is one a panel
-took (a menu row, the close box) until it lets go, and the Cutscene skips on a tap as it lifts, so
-the swipe that sends the card away skips nothing. Every prompt (the row along the bottom, the card, toasts, labels, the
+took (a menu row, the close box) until it lets go, and the Cutscene skips on a tap as it lifts, not
+on a swipe. Every prompt (the row along the bottom, the card, toasts, labels, the
 guide, the menu, each panel's legend: ✕ Select ○ Back, a guide's L1 R1 Headings) names the control for
 the input used last (`controls.ts` `WORLD_CONTROLS`, each room's `Game.controls`; a line names one as
 `{key:action}`, `keyText`). Rooms with actions of their
@@ -75,7 +75,7 @@ Each room is a technique to copy from: its guide says how the engine does it, it
 
 | File | What |
 | --- | --- |
-| `types.ts` | `RoomDef` (a room as data: card, guide, camera, look, spawn, `build`), `RoomLogic` (what `build` returns: per-frame hooks, knobs, HUD, an agent API), `PadDef`, `Knob`, `Guide` |
+| `types.ts` | `RoomDef` (a room as data: card, guide, camera, look, mood, spawn, `build`), `RoomLogic` (what `build` returns: per-frame hooks, knobs, HUD, an agent API), `PadDef`, `Knob`, `Guide` |
 | `shell.ts` | `WorldShell`: what survives room loads (the UI, hotkeys, transitions, visited rooms); `RoomGame`: a room as a `Game` (the hero, the room's build and logic, the shell's UI) |
 | `controls.ts` | the World's controls on every device: `WORLD_CONTROLS` (key, pad, touch per action: the prompts), `WORLD_KEYS` (the codes each reads), `WORLD_TOUCH_BUTTONS` (the hero's cluster, ≡ GO ?, three room slots), `keyText` |
 | `kit/RoomKit.ts` | the building kit: `box`, `cylinder`, `solid`, `crate`, `map` / `room` (ASCII maps), `pad` / `padGrid`, `label`, `door`, `light`, `glow` |
@@ -103,7 +103,9 @@ titled by its room), the station guide
 for, what it costs, the engine's code, field-guide words) and a `build(room)` that uses the
 kit. Floors and walls can be an ASCII map (one character per metre, merged into boxes);
 pads are `{ label, note, group, apply(room, pad), enabled? }` (`enabled()` false: stepping on
-it does nothing, no note, no sound). A room's words name controls as `{key:action}` (an action of
+it does nothing, no note, no sound), `quiet` where the pad says itself what it did. A pad stands in
+the open: clear of the spawn and of what hides it from the room's camera
+(`rooms.headless.test.ts` looks at each). A room's words name controls as `{key:action}` (an action of
 `WORLD_CONTROLS`), filled in for the device in use; `RoomDef.controls` renames an action where the
 room's own controls differ on a device (the Workshop's shelves on a phone are its panel's < >), so
 a line never names a button the room has not got, nor a bare key: the hero's moves and Tweak are
@@ -117,7 +119,8 @@ A room reads input itself only while `room.inputFree`: false while a panel or a 
 the keys and for the rest of a frame that began with one, so the Circle that closes the guide is
 not the Workshop's undo as well; a held action through `room.held(...codes)`, which leaves out a
 key a panel's press still holds; the pointer's buttons only while `room.pointerFree` (a click or
-a tap that hid the card, or that a panel took, is theirs until it lets go). The card and a toast
+a tap that hid the card, or that a panel took, is theirs until it lets go). While a scene owns the screen (`RoomLogic.cinematic()`) the shell draws no
+labels, title, card, toast or prompts over it. The card and a toast
 count down on the frame's recorded time (`shownTime`: unscaled, so slow motion doesn't hold them;
 held while a menu freezes the room), the card's length comes from the recorded args (14 s on a
 fresh start, 8 s through a door), and a room's level starts with nothing held (`roomStarted`), so
@@ -125,7 +128,7 @@ whether the card or a toast takes a click is input-derived and a recording repla
 
 A room's HUD keeps clear of the shell's and of a phone's controls: its line of counts or state
 goes through `room.hudLine(text, color)` (bottom left over the prompts, over the joystick and the
-buttons where they share its columns, wrapped to a phone's 130 columns); a block of its own
+buttons where they share its columns, wrapped to a phone's 130 columns; a toast goes above it); a block of its own
 starts at `room.lineTop(width, rows)` (the Time Lab's prompt and bar), a panel along the bottom
 ends at `room.hudFloor(x0, x1)` (the Gallery's), one `width` art pixels wide along the top
 starts at `room.hudTop(width)` (under ≡ GO ?: the mixer, the robots' tree), and

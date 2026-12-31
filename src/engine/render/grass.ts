@@ -100,10 +100,13 @@ export class GrassField extends InstancedMesh {
     const flutter = sin(this.uTime.mul(5.3).add(root.z)).mul(0.15) as any;
     const lean = strength.mul(this.uSway).mul(gust.mul(0.8).add(0.4).add(flutter)) as any;
     let off: any = vec3(windDir.x.mul(lean), lean.mul(-0.25), windDir.y.mul(lean));
+    const tipY = (positionLocal as any).y.add(root.w.mul(float(1).sub(y01))) as any;
     for (const P of this.uPush) {
       const dxz = root.xy.sub(P.xz) as any;
       const dist = max(length(dxz), 1e-3) as any;
-      const push = max(float(1).sub(dist.div(max(P.w, 1e-3))), 0) as any;
+      // how near it comes to the blade: something over the tips (a hero in a jump) is that much further off
+      const near = length(vec2(dist, max(P.y.sub(tipY), 0))) as any;
+      const push = max(float(1).sub(near.div(max(P.w, 1e-3))), 0) as any;
       const dir = dxz.div(dist) as any;
       off = off.add(vec3(dir.x.mul(push).mul(0.5), push.mul(-0.55), dir.y.mul(push).mul(0.5)));
     }
@@ -115,7 +118,7 @@ export class GrassField extends InstancedMesh {
     material.colorNode = mix(base, tip, floor(y01.mul(3)).div(2).min(1));
   }
 
-  /** Pusher `i` (0..3): blades within `radius` of `at` part and flatten (radius 0: none). */
+  /** Pusher `i` (0..3): blades within `radius` of `at` (feet, a ball's middle) part and flatten (radius 0: none). */
   push(i: number, at: Vector3Like | null, radius = 0.8): void {
     const u = this.uPush[i];
     if (!u) return;

@@ -413,6 +413,163 @@ describe('PlatformerCharacter', () => {
     expect(h.animationFor().name).not.toBe('PushIdle');
   });
 
+  it('a block it holds or pushes that is taken away is let go of, by itself, on a hit and on a jump', async () => {
+    for (const [name, hold, then] of [
+      ['held', { grab: true }, { grab: true }],
+      ['held, then let go', { grab: true }, {}],
+      ['pushed', { move: new Vector3(0, 0, 1) }, { move: new Vector3(0, 0, 1) }],
+      ['held, then a jump', { grab: true }, { jump: true, jumpHeld: true }],
+      ['held, then a hit', { grab: true }, 'hurt'],
+    ] as const) {
+      const p = await setup();
+      const b = p.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.5, 1));
+      p.tag(p.world.createCollider(RAPIER.ColliderDesc.cuboid(0.5, 0.5, 0.5).setDensity(2), b), 'pushable', 'grabbable');
+      const h = new PlatformerCharacter(p, { position: [0, 0, 0] });
+      const seen = run(p, h, inp(hold), 40);
+      expect(seen, name).toContain('grab' in hold ? 'grab' : 'push');
+      p.remove(b);
+      if (then === 'hurt') h.hurt(new Vector3(0, 0, 1));
+      run(p, h, inp(then === 'hurt' ? {} : then), 60);
+      expect(h.block, name).toBeNull();
+      expect(['grab', 'push', 'pull'], name).not.toContain(h.state);
+      expect(() => p.world.step(), `${name}: the physics world still runs`).not.toThrow();
+    }
+  });
+
+  it('climbing to a top with no room on it: it holds on there, and can go down, along, jump off or let go', async () => {
+    const top = async (deep: number) => {
+      const p = await setup();
+      box(p, [0, 1.5, -3.5], [2, 1.5, 2], ['climbable']); // its face at z = -1.5, its top at 3
+      box(p, [0, 3, -1.5 - deep - 1], [2, 3, 1]); // a higher wall `deep` m behind the edge
+      const h = new PlatformerCharacter(p, { position: [0, 0, -1.1] });
+      const seen = run(p, h, inp({ move: new Vector3(0, 0, -1) }), 240);
+      return { p, h, seen };
+    };
+    for (const deep of [0.4, 0.5, 0.7]) {
+      const { h, seen } = await top(deep);
+      expect(h.state, `${deep} m deep: at the top`).toBe('climb');
+      expect(seen, `${deep} m deep: no flicker`).not.toContain('fall');
+      expect(h.feet.y).toBeGreaterThan(1.9);
+      for (const [name, i, ends] of [
+        ['down', { move: new Vector3(0, 0, 1) }, (_s: Set<string>, now: PlatformerCharacter) => now.feet.y < 1],
+        ['along', { move: new Vector3(1, 0, 0) }, (_s: Set<string>, now: PlatformerCharacter) => now.feet.x > 0.8],
+        ['jump', { jump: true, jumpHeld: true }, (s: Set<string>) => s.has('jump')],
+        ['let go', { crouch: true, crouchPressed: true }, (s: Set<string>) => s.has('fall')],
+      ] as const) {
+        const t = await top(deep);
+        const after = run(t.p, t.h, inp(i), 60);
+        expect(ends(after, t.h), `${deep} m deep, ${name}: ${[...after].join(', ')} at ${t.h.feet.toArray().map((v) => v.toFixed(2)).join(', ')}`).toBe(true);
+      }
+    }
+    expect((await top(1.2)).seen, '1.2 m deep: up onto it').toContain('pullUp');
+  });
+
+  it('no pose stands on nothing: off a ledge or with the floor gone it falls, whatever it was doing', async () => {
+    for (const [name, press, settle, state] of [
+      ['sitting', { sit: true }, 60, 'sit'],
+      ['lying', { lie: true }, 90, 'lying'],
+      ['lying down', { lie: true }, 5, 'lieDown'],
+      ['going prone', { prone: true }, 3, 'proneDown'],
+      ['waving', { wave: true }, 5, 'emote'],
+      ['punching', { attack: true }, 2, 'attack'],
+    ] as const) {
+      const p = await Physics.create();
+      box(p, [0, -30.5, 0], [80, 0.5, 80]);
+      const floor = box(p, [0, -0.5, 0], [2, 0.5, 2]);
+      const h = new PlatformerCharacter(p, { position: [0, 0, 0] });
+      run(p, h, inp(), 5);
+      run(p, h, inp(press), 1);
+      run(p, h, inp(), settle);
+      expect(h.state, name).toBe(state);
+      p.world.removeRigidBody(floor.parent()!);
+      run(p, h, inp(), 2 + Math.ceil(TUNING.ground.coyote / DT));
+      expect(h.state, `${name}, its floor gone`).toBe('fall');
+      run(p, h, inp(), 60);
+      expect(h.vy, `${name}: no faster than a fall`).toBeGreaterThanOrEqual(TUNING.maxFall);
+    }
+  });
+
+  it('a crouch slide off a ledge falls, and has a jump only for the grace period', async () => {
+    const off = async (steps: number) => {
+      const p = await Physics.create();
+      box(p, [0, -30.5, 0], [80, 0.5, 80]);
+      box(p, [0, -0.5, -20], [5, 0.5, 20]); // its edge at z = 0
+      const h = new PlatformerCharacter(p, { position: [0, 0, -12] });
+      const forward = { move: new Vector3(0, 0, 1) };
+      while (h.feet.z < -1.2) run(p, h, inp(forward), 1);
+      while (h.grounded) run(p, h, inp({ ...forward, crouch: true }), 1);
+      expect(h.state, 'slides off the edge').toBe('crouchSlide');
+      run(p, h, inp({ ...forward, crouch: true }), steps);
+      const jumps = h.stats.jumps;
+      run(p, h, inp({ ...forward, crouch: true, jump: true, jumpHeld: true }), 1);
+      return { h, jumped: h.stats.jumps - jumps };
+    };
+    const grace = Math.floor(TUNING.ground.coyote / DT) - 2;
+    expect((await off(grace)).jumped, 'just off the edge').toBe(1);
+    const late = await off(grace + 4);
+    expect(late.jumped, 'later').toBe(0);
+    expect(late.h.state).toBe('fall');
+  });
+
+  it('hanging from a wall that goes away falls', async () => {
+    const p = await setup();
+    const wall = box(p, [0, 1.2, -2], [2, 1.2, 0.5]);
+    const h = new PlatformerCharacter(p, { position: [0, 0, -1.1] });
+    h.facing = Math.PI;
+    let first = true;
+    for (let n = 0; h.state !== 'hang' && n < 200; n++) {
+      run(p, h, inp({ move: new Vector3(0, 0, -1), jump: first, jumpHeld: true }), 1);
+      first = false;
+    }
+    expect(h.state).toBe('hang');
+    run(p, h, inp(), 60);
+    expect(h.state, 'holds on while the wall stands').toBe('hang');
+    p.world.removeRigidBody(wall.parent()!);
+    run(p, h, inp(), 60);
+    expect(h.feet.y, 'on the floor').toBeLessThan(0.1);
+  });
+
+  it('attack while falling straight down is a jump kick', async () => {
+    const p = await Physics.create();
+    box(p, [0, -60.5, 0], [80, 0.5, 80]);
+    const h = new PlatformerCharacter(p, { position: [0, 0, 0] });
+    run(p, h, inp(), 40);
+    expect(h.state).toBe('fall');
+    expect(h.vy).toBeLessThan(TUNING.air.fallBelow);
+    run(p, h, inp({ attack: true }), 1);
+    expect(h.animationFor().name).toBe('JumpKick');
+    run(p, h, inp(), 15);
+    expect(h.animationFor().name, 'the kick plays out').toBe('JumpKick');
+    run(p, h, inp(), 20);
+    expect(h.animationFor().name, 'then it falls on').toBe('Fall');
+  });
+
+  it('walking off an edge steers the same whatever the last jump was', async () => {
+    const drift = async (last: 'none' | 'Backflip' | 'LongJump') => {
+      const p = await Physics.create();
+      box(p, [0, -10.5, 0], [80, 0.5, 80]);
+      box(p, [0, -0.5, -20], [5, 0.5, 20]); // its edge at z = 0
+      const h = new PlatformerCharacter(p, { position: [0, 0, -30] });
+      const forward = { move: new Vector3(0, 0, 1) };
+      run(p, h, inp(), 10);
+      if (last === 'LongJump') run(p, h, inp(forward), 60);
+      if (last !== 'none') {
+        run(p, h, inp({ ...(last === 'LongJump' ? forward : {}), crouch: true }), 3);
+        run(p, h, inp({ ...(last === 'LongJump' ? forward : {}), crouch: true, jump: true, jumpHeld: true }), 1);
+        expect(h.jumpKind).toBe(last);
+        run(p, h, inp({ jumpHeld: true }), 120);
+      }
+      for (let n = 0; h.state !== 'fall' && n < 2000; n++) run(p, h, inp({ ...forward, walk: true }), 1);
+      const x = h.feet.x;
+      run(p, h, inp({ move: new Vector3(1, 0, 0) }), 30);
+      return h.feet.x - x;
+    };
+    const plain = await drift('none');
+    expect(plain).toBeGreaterThan(0.5);
+    expect(await drift('Backflip')).toBeCloseTo(plain, 1);
+    expect(await drift('LongJump')).toBeCloseTo(plain, 1);
+  });
+
   it('hurt: knocked back away from the hit, no control for a moment, then invulnerable', async () => {
     const p = await setup();
     const h = new PlatformerCharacter(p, { position: [0, 0, 0] });

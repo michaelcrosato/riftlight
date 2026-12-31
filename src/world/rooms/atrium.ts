@@ -157,7 +157,8 @@ grow: while (row + h < height) {
       const cx = dx * mid;
       const cz = dz * mid;
       const along: [number, number] = dx !== 0 ? [length + 2, CORRIDOR * 2] : [CORRIDOR * 2, length + 2];
-      kit.box([cx, -0.25, cz], [along[0], 0.5, along[1]], i % 2 ? 'mist' : 'white', { side: 'night' });
+      // a hair under the plaza's floor and lapping under it: no pixel falls between the two
+      kit.box([cx, -0.25, cz], [along[0] + 0.04, 0.5, along[1] + 0.04], i % 2 ? 'mist' : 'white', { side: 'night' });
       // end wall
       const ex = dx * (PLAZA + 2 + length + 0.25);
       const ez = dz * (PLAZA + 2 + length + 0.25);

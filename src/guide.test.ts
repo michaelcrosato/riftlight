@@ -12,7 +12,7 @@ import * as THREE from 'three/webgpu';
 import { describe, expect, it, vi } from 'vitest';
 import { guideBlocks, startsEngine } from '../scripts/bundle/guide.mjs';
 import * as bundle from './bundle';
-import { CAMERA_PRESETS, FILTER_IDS, LOOK_PRESETS, PALETTE, PARTICLES, SFX, optionsFromUrl } from './engine';
+import { CAMERA_PRESETS, FILTER_IDS, IMPACTS, LOOK_PRESETS, MOOD_NAMES, PALETTE, PARTICLES, SFX, optionsFromUrl } from './engine';
 import { nodeAssets } from './engine/node';
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -73,6 +73,10 @@ describe('docs/GUIDE.md', () => {
     expect(sfx).toEqual(Object.keys(SFX));
     const particles = guide.match(/ctx\.particles\.burst\('dust', at\);\s+\/\/ built-in: (.*)/)![1]!.split(' ');
     expect(particles).toEqual(Object.keys(PARTICLES));
+    /** The names a line's comment goes on with, on the line under it. */
+    const under = (code: string) => guide.slice(guide.indexOf(code)).match(/\n\s+\/\/\s+([\w ]+)/)![1]!.trim().split(' ');
+    expect(under("ctx.engine.setMood('dusk');")).toEqual([...MOOD_NAMES]);
+    expect(under("ctx.engine.impact('heavy', hitPoint);")).toEqual(Object.keys(IMPACTS));
     const cameras = [...section('Camera').matchAll(/^\| `(\w+)`(?:, `(\w+)`)? \|/gm)].flatMap((m) => m.slice(1).filter(Boolean));
     expect(cameras).toEqual([...CAMERA_PRESETS]);
     // the built-in models are public/assets' GLBs (scripts/bundle.mjs)

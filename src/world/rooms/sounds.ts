@@ -40,7 +40,7 @@ export const SOUNDS: RoomDef = {
   about:
     'Four looping sounds placed in a garden: a fountain, a humming generator behind a wall, a music box and a bush full of crickets. Each is quieter the farther you are, panned to its side, and muffled when the wall is between you. Headphones help.',
   try: ['Walk from the fountain to the music box and listen to them trade places', 'Stand west of the wall: the generator goes dull', 'Turn OCCLUSION or STEREO off and walk the same way'],
-  spawn: [0, 0, 5],
+  spawn: [0, 0, 2.5],
   facing: Math.PI,
   background: 'navy',
   guide: {
@@ -117,9 +117,9 @@ export const SOUNDS: RoomDef = {
     ctx.scene.add(bush);
     add('CRICKETS', 'lime', [6, 0.8, 4], LOOPS.crickets!, 0.7);
 
-    kit.pad([-3, 0, 6.5], { label: 'OCCLUSION', color: 'sky', initial: true, note: 'Off: the wall no longer muffles the generator, as if sound went straight through.', apply: (_r, pad) => ((occlusion = !occlusion), kit.lightPad(pad, occlusion)) });
-    kit.pad([0, 0, 6.5], { label: 'STEREO', color: 'sky', initial: true, note: 'Off: everything sits in the middle; only the volume tells you where it is.', apply: (_r, pad) => ((stereo = !stereo), kit.lightPad(pad, stereo)) });
-    kit.pad([3, 0, 6.5], { label: 'SILENCE', color: 'red', note: 'Every voice to zero (the meters still show what they would do).', apply: (_r, pad) => ((silent = !silent), kit.lightPad(pad, silent)) });
+    kit.pad([-3, 0, 5.5], { label: 'OCCLUSION', color: 'sky', initial: true, note: 'Off: the wall no longer muffles the generator, as if sound went straight through.', apply: (_r, pad) => ((occlusion = !occlusion), kit.lightPad(pad, occlusion)) });
+    kit.pad([0, 0, 5.5], { label: 'STEREO', color: 'sky', initial: true, note: 'Off: everything sits in the middle; only the volume tells you where it is.', apply: (_r, pad) => ((stereo = !stereo), kit.lightPad(pad, stereo)) });
+    kit.pad([3, 0, 5.5], { label: 'SILENCE', color: 'red', note: 'Every voice to zero (the meters still show what they would do).', apply: (_r, pad) => ((silent = !silent), kit.lightPad(pad, silent)) });
     const setRange = (v: number) => {
       range = v;
       for (const s of emitters) {
