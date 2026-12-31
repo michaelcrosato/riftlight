@@ -25,6 +25,9 @@ export interface StatDelta {
   readonly text: string;
 }
 
+/** The stat source of the sword a hero carries until gear brings a weapon (wire/hero.ts). */
+export const STARTER_SOURCE = 'starter';
+
 /** Stats where less is better. */
 export const LOWER_IS_BETTER: ReadonlySet<string> = new Set(['mana.cost', 'echo.delay']);
 
@@ -57,6 +60,7 @@ export function diffEquipment(sheet: StatSheet, before: Equipment, after: Equipm
   const b = cloneSheet(sheet);
   applyEquipment(a, before);
   applyEquipment(b, after);
+  if (after.weapon) b.remove(STARTER_SOURCE); // the sword a hero starts with goes as the first weapon is worn
   const out: StatDelta[] = [];
   const multStats = new Set<string>();
   for (const m of [...keys.values()].sort((x, y) => keyOf(x).localeCompare(keyOf(y)))) {

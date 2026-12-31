@@ -19,6 +19,9 @@ export const ACTOR_BASE: Readonly<Record<string, number>> = {
   mass: 1,
   /** Multiplier on every action (animation, wind-ups, cooldown ticks): Temporal Chains slows it. */
   'action.speed': 1,
+  /** How big a hit must be to stun or freeze it, against its life: 1.5, as if it had half as much life again. */
+  'stun.threshold': 1,
+  'freeze.threshold': 1,
 };
 
 /** Seconds a "recently" condition lasts. */
@@ -29,8 +32,16 @@ export const LOW_LIFE = 0.35;
 export const LEECH_RATE = 0.2;
 /** Frames a block staggers the blocker (shortened by `block.recovery`). */
 export const BLOCK_STAGGER = 6;
+/** Hit-stop holds an actor for at most `most` frames of any `window` (a boss `boss`): quick hits crunch, and never add up to a stun. */
+export const HIT_STOP = { most: 6, boss: 3, window: 30 } as const;
+/** Instances of one ailment that stacks (poison): the one with the least left gives way to a new one. */
+export const AILMENT_STACKS = 20;
+/** Seconds before thorns can hurt the same attacker again, whoever wears them. */
+export const THORNS_EVERY = 0.5;
 /** Attacks per second a skill's `castTime` is authored for; a weapon's `attack.speed.base` scales attack times from it. */
 export const REFERENCE_APS = 1.4;
+/** The reach (`weapon.range`, m) a melee strike's range is authored for: a sword's. */
+export const REFERENCE_REACH = 1.6;
 /** Skill tags that name a weapon class: such skills need `weapon.<class>` (a flag from the equipped weapon). */
 export const WEAPON_CLASSES = ['bow', 'wand'] as const;
 /**
@@ -48,7 +59,18 @@ export const WEAPON_CLASS_TAGS: Readonly<Record<string, string>> = {
   'weapon.wand': 'wand',
   'weapon.bow': 'bow',
   'weapon.twohand': 'twohand',
+  'weapon.dual': 'dualwield',
 };
+
+/** Skills that cast themselves (a trigger support). */
+export const TRIGGER = {
+  /** The share of maximum life lost that sets one off. */
+  hurt: 0.2,
+  /** Seconds before the same skill may again. */
+  again: 0.5,
+  /** Its hits carry this tag: what they do sets nothing off in turn. */
+  tag: 'triggered',
+} as const;
 
 /** Placing a skill through a totem or trap support (skills/build.ts, combat/totems.ts). */
 export const PLACEMENT = {

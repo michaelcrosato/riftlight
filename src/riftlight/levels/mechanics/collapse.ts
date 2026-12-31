@@ -94,7 +94,9 @@ export const COLLAPSE: LevelMechanicDef = {
     const cm = new Matrix4();
     const place = (k: number, tile: Matrix4) => {
       tiles.setMatrixAt(k, tile);
-      cracks.setMatrixAt(k, cm.multiplyMatrices(tile, local[k]!));
+      // from the tile as it is stored (32-bit), which is also what a save keeps: a load draws the same crack
+      tiles.getMatrixAt(k, cm);
+      cracks.setMatrixAt(k, cm.multiply(local[k]!));
     };
     cells.forEach((c, k) => {
       const x = c % W;

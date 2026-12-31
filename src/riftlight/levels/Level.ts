@@ -1,5 +1,6 @@
 import { type AmbientLight, Color, type DirectionalLight, Group, type Mesh, type Node, type Object3D, type Scene, Vector3 } from 'three/webgpu';
 import { fog, max, positionWorld, rangeFogFactor, smoothstep, uniform } from 'three/tsl';
+import { sq } from '../../engine/math';
 import type { AudioManager } from '../../engine/audio/AudioManager';
 import { disposeObject } from '../../engine/lifecycle';
 import type { Particles } from '../../engine/particles/Particles';
@@ -155,6 +156,13 @@ export function buildLevel(spec: LevelSpec, ctx: LevelContext, hooks: LevelHooks
 
 const tmpColor = new Color();
 
+/** The share of a torch's reach that counts as standing in its light. */
+const LIT = 0.75;
+/** Ambient light under this is a blackout (a boss snuffs the lights): dark wherever one stands. */
+const BLACKOUT = 0.8;
+/** Themes with more ambient light than this have no dark corners. */
+const OPEN_AIR = 0.8;
+
 /** Set cells of a 0/1 grid as runs: start, length, start, length… (save-states: the explored map). */
 function runsOf(cells: Uint8Array): number[] {
   const out: number[] = [];
@@ -245,6 +253,8 @@ class LevelRuntime implements Level {
     this.buildPortal();
     ctx.scene.add(this.root);
 
+    this.shadowy = this.theme.ambientIntensity < OPEN_AIR && !plan.spec.mechanics.includes('gloom');
+
     // Mechanics.
     this.mctx = this.mechanicContext();
     for (const id of plan.spec.mechanics) {
@@ -322,6 +332,7 @@ class LevelRuntime implements Level {
       for (const h of heroes.length ? heroes : [hero]) {
         this.activateEncounters(h);
         this.touchFeatures(h);
+        if (this.shadowy) h.stats.setCondition('inDark', this.darkAt(h.position));
       }
       this.touchPortal(hero);
       this.revealTimer -= dt;
@@ -516,6 +527,7 @@ class LevelRuntime implements Level {
       elementsOf: (id) => byMechanic.get(id) ?? [],
       time: () => this.time,
       hero: () => this.hero(),
+      awake: (a) => a.faction !== 'monster' || (this.hooks.awake?.(a) ?? true),
       light: (o) => this.light(o),
       burst: (preset, at, o) => {
         this.ctx.particles?.burst(preset, at, o as Parameters<Particles['burst']>[2]);
@@ -624,6 +636,15 @@ class LevelRuntime implements Level {
 
   // ------------------------------------------------------------------ per frame
 
+  /** A place where a hero can stand in the dark: not in the open, and no Gloom, whose lanterns say it themselves. */
+  private readonly shadowy: boolean;
+
+  /** Out of reach of every light that stands in the level (a hero's own lights only itself), or the lights are out. */
+  private darkAt(p: Vector3): boolean {
+    if (this.env.ambient < BLACKOUT) return true;
+    return !this.geometry.glows.some((g) => sq(p.x - g.position.x) + sq(p.z - g.position.z) < sq(g.radius * LIT));
+  }
+
   private activateEncounters(hero: ActorLike): void {
     const reach = this.ctx.activation ?? 16;
     const heroRoom = this.layout.roomAt(Math.floor(hero.position.x), Math.floor(hero.position.z));
@@ -636,7 +657,7 @@ class LevelRuntime implements Level {
       const level = SCALING.monsterLevel(this.spec.depth);
       for (const m of e.pack.members) {
         const spawn: MonsterSpawn = {
-          archetype: e.pack.archetype,
+          archetype: m.escort ?? e.pack.archetype,
           rank: m.rank,
           position: new Vector3(m.x, 0, m.z),
           level,

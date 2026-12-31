@@ -1,6 +1,7 @@
 import { type Mesh, type Object3D, Vector3 } from 'three/webgpu';
 import type { Actor } from '../../actors/Actor';
 import type { Vec } from '../../core/saved';
+import { StatQuery } from '../stats';
 import { projectileMesh, ringDecal } from '../visuals';
 import { EffectBase, type CastContext, type CombatEffect, type EffectState, v3, vec } from './types';
 
@@ -10,10 +11,16 @@ export const FLY_HEIGHT = 1.05;
 export const SEEK_RANGE = 8;
 /** Fork angle (each side). */
 export const FORK_ANGLE = 0.5;
+/** What a target takes of each hit after its first from one volley (its projectiles and their blasts): point blank is worth it, not worth everything. */
+export const VOLLEY_REPEAT = 0.25;
+/** Metres of its path a shot's wall test looks back over: a step alone is too short to be inside a wall (`LevelStage.wall`). */
+const TAIL = 0.6;
 
 export interface Shot {
   pos: Vector3;
   prev: Vector3;
+  /** Where its last stretch of path began, at most `TAIL` behind it. */
+  tail: Vector3;
   vel: Vector3;
   left: number;
   pierce: number;
@@ -47,7 +54,9 @@ export function segmentDistance(p: Vector3, a: Vector3, b: Vector3): number {
 /** A volley as data: every shot (spent ones too, in order) and the explosion rings still opening. */
 interface ProjectileState extends EffectState {
   readonly age: number;
-  readonly shots: readonly { pos: Vec; prev: Vec; vel: Vec; left: number; pierce: number; chain: number; fork: number; hit: readonly number[]; alive: boolean }[];
+  /** How often the volley hit each target so far (`VOLLEY_REPEAT`). */
+  readonly struck: readonly (readonly [number, number])[];
+  readonly shots: readonly { pos: Vec; prev: Vec; tail: Vec; vel: Vec; left: number; pierce: number; chain: number; fork: number; hit: readonly number[]; alive: boolean }[];
   readonly bursts: readonly { at: Vec; t: number; r: number }[];
   readonly trailTick: number;
 }
@@ -60,6 +69,7 @@ class Projectiles extends EffectBase {
   private readonly homing: number;
   private bursts: { ring: Mesh; t: number; r: number }[] = [];
   private trailTick = 0;
+  private readonly struck = new Map<number, number>();
   private readonly tmp = new Vector3();
   private readonly near: Actor[] = [];
 
@@ -72,9 +82,11 @@ class Projectiles extends EffectBase {
     if (from) {
       this.age = from.age;
       this.trailTick = from.trailTick;
+      for (const [id, n] of from.struck) this.struck.set(id, n);
       for (const s of from.shots) {
         const shot = this.spawn(v3(s.pos), v3(s.vel).normalize(), s.left, s.pierce, s.chain, s.fork, new Set(s.hit));
         shot.prev.fromArray(s.prev);
+        shot.tail.fromArray(s.tail);
         shot.vel.fromArray(s.vel);
         if (!s.alive) this.kill(shot);
       }
@@ -103,7 +115,8 @@ class Projectiles extends EffectBase {
     return {
       ...this.saved(),
       age: this.age,
-      shots: this.shots.map((s) => ({ pos: vec(s.pos), prev: vec(s.prev), vel: vec(s.vel), left: s.left, pierce: s.pierce, chain: s.chain, fork: s.fork, hit: [...s.hit], alive: s.alive })),
+      struck: [...this.struck],
+      shots: this.shots.map((s) => ({ pos: vec(s.pos), prev: vec(s.prev), tail: vec(s.tail), vel: vec(s.vel), left: s.left, pierce: s.pierce, chain: s.chain, fork: s.fork, hit: [...s.hit], alive: s.alive })),
       bursts: this.bursts.map((b) => ({ at: vec(b.ring.position), t: b.t, r: b.r })),
       trailTick: this.trailTick,
     };
@@ -111,7 +124,7 @@ class Projectiles extends EffectBase {
 
   private spawn(at: Vector3, dir: Vector3, life: number, pierce: number, chain: number, fork: number, hit: Set<number>): Shot {
     const mesh = this.show(projectileMesh(this.look));
-    const s: Shot = { pos: at.clone(), prev: at.clone(), vel: dir.clone().multiplyScalar(this.speed), left: life, pierce, chain, fork, hit, mesh, alive: true };
+    const s: Shot = { pos: at.clone(), prev: at.clone(), tail: at.clone(), vel: dir.clone().multiplyScalar(this.speed), left: life, pierce, chain, fork, hit, mesh, alive: true };
     mesh.position.copy(s.pos);
     this.shots.push(s);
     return s;
@@ -127,12 +140,14 @@ class Projectiles extends EffectBase {
       s.pos.addScaledVector(s.vel, dt);
       s.left -= dt;
       // walls first: the shot stops where the wall is
-      const wall = c.combat.wall(s.prev, s.pos);
+      const wall = c.combat.wall(s.tail, s.pos);
       if (wall !== null) {
-        s.pos.lerpVectors(s.prev, s.pos, wall);
+        s.pos.lerpVectors(s.tail, s.pos, wall);
         this.impact(s, null);
         continue;
       }
+      const behind = s.tail.distanceTo(s.pos);
+      if (behind > TAIL) s.tail.lerp(s.pos, 1 - TAIL / behind);
       // enemies along this step's segment
       const mid = this.tmp.addVectors(s.prev, s.pos).multiplyScalar(0.5);
       const reach = s.prev.distanceTo(s.pos) / 2 + 0.8;
@@ -165,10 +180,17 @@ class Projectiles extends EffectBase {
     s.vel.lerp(want, k).setY(0).setLength(this.speed);
   }
 
+  /** The share of a hit `a` takes from this volley now, counting it. */
+  private readonly share = (a: Actor): number => {
+    const n = this.struck.get(a.id) ?? 0;
+    this.struck.set(a.id, n + 1);
+    return n ? VOLLEY_REPEAT : 1;
+  };
+
   private onHit(s: Shot, target: Actor): void {
     const c = this.c;
     s.hit.add(target.id);
-    c.combat.hit(c.caster, target, c.skill, { from: s.prev });
+    c.combat.hit(c.caster, target, c.skill, { from: s.prev, scale: this.share(target) });
     const explode = c.skill.def.explode;
     if (explode) this.explode(s, explode * Math.sqrt(c.skill.area), target);
     if (s.fork > 0) {
@@ -186,6 +208,7 @@ class Projectiles extends EffectBase {
       const next = c.combat.actors.nearest(target.position, SEEK_RANGE, (a) => a.alive && c.caster.hostileTo(a) && !s.hit.has(a.id));
       if (next) {
         s.chain--;
+        s.tail.copy(s.pos);
         s.vel.set(next.position.x - s.pos.x, 0, next.position.z - s.pos.z).setLength(this.speed);
         s.left = Math.max(s.left, SEEK_RANGE / this.speed);
         return;
@@ -210,7 +233,7 @@ class Projectiles extends EffectBase {
   private explode(s: Shot, radius: number, direct: Actor | null): void {
     const c = this.c;
     const ground = new Vector3(s.pos.x, c.caster.position.y, s.pos.z);
-    c.combat.area(c.caster, c.skill, ground, radius, { exclude: direct ? new Set([direct.id]) : undefined, from: ground, quiet: true });
+    c.combat.area(c.caster, c.skill, ground, radius, { exclude: direct ? new Set([direct.id]) : undefined, from: ground, quiet: true, scale: new StatQuery(c.caster.stats).scale('explosion.damage'), share: this.share });
     c.combat.burst(this.look.burst ?? 'fire', s.pos, { scale: Math.max(1, radius / 1.5) });
     c.combat.play(this.look.sound?.impact ?? 'explode', { pitch: c.combat.rng.range(-1, 1) });
     if (this.look.shake) c.combat.shake.add(this.look.shake);

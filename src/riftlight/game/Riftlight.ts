@@ -75,6 +75,9 @@ import { gemName, itemLabel } from '../loot/names';
 
 export type Screen = 'title' | 'town' | 'level' | 'loading';
 
+/** Seconds a hero who arrives in a level and does nothing yet can't be hurt: long enough to read its name. */
+const ARRIVAL = 4;
+
 /** The least seconds between two saves of play: a find after a quiet while is saved in its own frame, a fight's every so often. */
 const SAVE_EVERY = 2;
 
@@ -93,6 +96,7 @@ interface MutableIntent {
   skill: number;
   dodge: boolean;
   held: number;
+  flask: boolean;
 }
 
 export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShell {
@@ -190,7 +194,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   private shakeStrength = 0;
   private zoomGoal: number = CAMERA.title;
   // input
-  private readonly intent: MutableIntent = { move: { x: 0, z: 0 }, aim: new Vector3(), attack: false, skill: -1, dodge: false, held: 0 };
+  private readonly intent: MutableIntent = { move: { x: 0, z: 0 }, aim: new Vector3(), attack: false, skill: -1, dodge: false, held: 0, flask: false };
   /** An agent's intent this frame (`agentInput`: it arrives as recorded input), else null (the player's). */
   botIntent: (HeroIntent & { interact?: boolean }) | null = null;
   /** The frame's commands `frameInput` took last (it runs once a frame). */
@@ -801,6 +805,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.hero.object.visible = true;
     this.hero.enter(level, level.start, Math.PI);
     this.hero.restore();
+    if (!this.round?.trial) this.hero.shelter?.(ARRIVAL); // a trial starts in the middle of it, by design
     this.screen = 'level';
     this.coop.enter(level.start, Math.PI);
     this.stripHeroes = null; // a new stage: the strips placed anew once its heroes are known
@@ -1202,7 +1207,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.events.emit('xp', { amount, level: this.save.hero.level });
     if (gained > 0) {
       this.hero.setLevel(this.save.hero.level);
-      this.hero.restore();
+      this.hero.refill?.();
       for (const g of this.coop.guests) g.hero?.setLevel(this.save.hero.level); // couch guests are at player 1's level
       this.levelUpAge = 0;
       this.banners.push('levelup', t('banner.levelup', { level: this.save.hero.level }), t('banner.levelup.point'));
@@ -1700,7 +1705,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const intent = this.botIntent ?? this.readIntent(ctx, dt);
     if (this.dead) {
       this.intent.move.x = this.intent.move.z = 0;
-      this.hero.fixedUpdate(dt, { ...this.intent, attack: false, skill: -1, dodge: false, held: 0 });
+      this.hero.fixedUpdate(dt, { ...this.intent, attack: false, skill: -1, dodge: false, held: 0, flask: false });
     } else this.hero.fixedUpdate(dt, intent);
     this.coop.fixedUpdate(dt);
     this.level?.fixedUpdate(dt, this.hero);
@@ -1790,7 +1795,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       i.attack = false;
       i.skill = -1;
       i.held = 0;
-      i.dodge = false;
+      i.dodge = i.flask = false;
     }
     // motion aim holds while the hero acts along it, and lets go `AIM.hold` s after it last did or turned
     if (motion) {
@@ -2073,15 +2078,15 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const ui = this.ui;
     const g = this.geometry();
     const boss = this.level?.boss();
-    let top = 8;
-    if (boss && boss.life > 0) {
-      // under the boss's name and bar as the HUD places them while the big map shows (no corner map)
-      const model = this.hudModel();
-      model.controls = this.hudControls;
-      model.minimap = null;
-      const bar = hudBoxes(ui.w, ui.h, model).find((b) => b.id === 'boss');
-      top = Math.max(30, bar ? bar.y + bar.h + 5 : 0);
-    }
+    // where the HUD's own pieces are while the big map shows (no corner map)
+    const model = this.hudModel();
+    model.controls = this.hudControls;
+    model.minimap = null;
+    const boxes = hudBoxes(ui.w, ui.h, model);
+    const lows = (id: string) => boxes.filter((z) => z.id === id).map((z) => z.y + z.h);
+    // under a round's seconds, and under a boss's name and bar
+    let top = Math.max(8, ...lows('time').map((y) => y + 1));
+    if (boss && boss.life > 0) top = Math.max(top, 30, ...lows('boss').map((y) => y + 5));
     const room = { x: 6, y: top, w: ui.w - 12, h: g.top - 6 - top };
     // an orb that climbed into the top half beside a phone's controls (held sideways, about 300 art
     // px wide: `hudGeometry`'s `lowestSpot`) is no floor for the map, which would shrink to a sliver
@@ -2098,11 +2103,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       else left = Math.max(left, r);
     }
     // beside the orb it starts at the screen's edge, where the HUD's top-left block (the level's
-    // name, the clock, the kills) and a round's seconds are: under them
-    const model = this.hudModel();
-    model.controls = this.hudControls;
-    model.minimap = null;
-    const over = hudBoxes(ui.w, ui.h, model).filter((z) => (z.id === 'where' || z.id === 'time') && z.x < right && z.x + z.w > left && z.y < floor / 2);
+    // name, the clock, the kills) is: under it
+    const over = boxes.filter((z) => z.id === 'where' && z.x < right && z.x + z.w > left && z.y < floor / 2);
     const under = Math.max(top, ...over.map((z) => z.y + z.h + 4));
     const beside = { x: left, y: under, w: right - left, h: floor - 6 - under };
     return beside.w * beside.h > room.w * room.h ? beside : room;
@@ -2996,7 +2998,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   private minimapModel(): MinimapModel | null {
     const level = this.level;
     if (!level) return null;
-    const boss = level.boss();
+    const met = level.boss();
+    const boss = met ? (met.life > 0 ? met.position : null) : level.bossAt?.();
     const L = level.layout;
     const p = this.hero.actor.position;
     return {
@@ -3006,7 +3009,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       explored: level.explored(),
       hero: { x: p.x, z: p.z },
       exit: { x: level.exit.x, z: level.exit.z, open: level.exitOpen },
-      boss: boss && boss.life > 0 ? { x: boss.position.x, z: boss.position.z } : null,
+      boss: boss ? { x: boss.x, z: boss.z, far: !met } : null,
       origin: level.origin,
     };
   }
@@ -3574,7 +3577,7 @@ type RiftCommand =
  * An agent's intent as data (`rl.step`, `rl.moveTo`, the bot): a recording keeps it, so the run
  * replays. In a command, what is off is left out (no attack, no skill, no dodge...).
  */
-export type SavedIntent = { readonly move: { readonly x: number; readonly z: number }; readonly aim: readonly number[]; attack?: boolean; skill?: number; dodge?: boolean; held?: number; interact?: boolean };
+export type SavedIntent = { readonly move: { readonly x: number; readonly z: number }; readonly aim: readonly number[]; attack?: boolean; skill?: number; dodge?: boolean; held?: number; flask?: boolean; interact?: boolean };
 
 /**
  * What the playtest bot does to the shell outside the hero's intent, as recorded input:
@@ -3585,7 +3588,7 @@ export type BotAct = 'close' | 'death' | 'portal';
 
 /** A saved intent back as the hero reads it (what is left out is off). */
 function fromSaved(i: SavedIntent): HeroIntent & { interact?: boolean } {
-  return { move: { x: i.move.x, z: i.move.z }, aim: new Vector3().fromArray(i.aim), attack: !!i.attack, skill: i.skill ?? -1, dodge: !!i.dodge, held: i.held ?? 0, interact: !!i.interact };
+  return { move: { x: i.move.x, z: i.move.z }, aim: new Vector3().fromArray(i.aim), attack: !!i.attack, skill: i.skill ?? -1, dodge: !!i.dodge, held: i.held ?? 0, flask: !!i.flask, interact: !!i.interact };
 }
 
 /** `?seed=123` makes new runs reproducible (tests, bug reports, playtests). */

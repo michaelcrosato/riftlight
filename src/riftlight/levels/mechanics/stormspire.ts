@@ -170,7 +170,7 @@ export const STORMSPIRE: LevelMechanicDef = {
         let next: ActorLike | null = null;
         let best = CHAIN_REACH;
         for (const a of level.actors()) {
-          if (!a.alive || a.faction !== 'monster' || struck.has(a)) continue;
+          if (!a.alive || a.faction !== 'monster' || struck.has(a) || (!monstersOnly && !level.awake(a))) continue;
           const d = a.position.distanceTo(at.position);
           if (d < best) {
             best = d;
@@ -189,7 +189,7 @@ export const STORMSPIRE: LevelMechanicDef = {
     const zap = (from: Vector3, to: Vector3, monstersOnly: boolean, mult: number) => {
       const struck = new Set<ActorLike>();
       for (const actor of level.actors()) {
-        if (!actor.alive || (monstersOnly && actor.faction !== 'monster')) continue;
+        if (!actor.alive || (monstersOnly ? actor.faction !== 'monster' : !level.awake(actor))) continue;
         if (segDist(actor.position, from, to) > 0.7 + actor.radius) continue;
         const amount = actor.faction === 'hero' ? mechanicDamage(depth, 14) : monsterScaleDamage(depth, 18) * mult;
         struck.add(actor);

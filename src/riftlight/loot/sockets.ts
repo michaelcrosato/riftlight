@@ -14,9 +14,10 @@ import { StatSheet } from '../core/mods';
 import type { Item, SaveData } from '../core/types';
 import { expectedHit, sumDamage } from '../combat/damage';
 import { StatQuery } from '../combat/stats';
-import { buildSkill, MAX_GEM_LEVEL, supportFits } from '../skills/build';
+import { buildSkill, fittingSupports, MAX_GEM_LEVEL, MAX_SKILL_LEVEL } from '../skills/build';
 import { SKILLS } from '../skills/actives';
 import { SUPPORTS } from '../skills/supports';
+import { usePeriod } from '../skills/timing';
 import type { ResolvedSkill } from '../skills/types';
 import { GEMS } from './content';
 import { rollUid } from './generate';
@@ -140,15 +141,15 @@ export function autoSocket(s: Sockets, item: Item, slot: number): SocketRef | nu
   const free = socket.supports.findIndex((g) => !g);
   if (free >= 0) return { slot, link: free };
   // replace a support that doesn't apply to this skill
-  const tags = socket.gem ? (SKILLS.get(socket.gem.gem!.id).tags ?? []) : [];
-  const bad = socket.supports.findIndex((g) => g && !supportFits(SUPPORTS.get(g.gem!.id), tags));
+  const bad = socket.supports.findIndex((g) => g && !(supportApplies(socket, g) ?? false));
   return bad >= 0 ? { slot, link: bad } : null;
 }
 
-/** Does a support gem apply to the active gem in its slot? (null when the slot has no skill.) */
-export function supportApplies(socket: SkillSocket, item: Item): boolean | null {
+/** Does a support gem do anything for the active gem in its slot, with the slot's other links and the hero's own stats? (null when the slot has no skill.) */
+export function supportApplies(socket: SkillSocket, item: Item, sheet: StatSheet | null = null): boolean | null {
   if (!socket.gem || !isSupport(item)) return null;
-  return supportFits(SUPPORTS.get(item.gem!.id), SKILLS.get(socket.gem.gem!.id).tags ?? []);
+  const links = [item, ...socket.supports.filter((g) => g && g.uid !== item.uid)].map((g) => SUPPORTS.get(g!.gem!.id));
+  return fittingSupports(SKILLS.get(socket.gem.gem!.id), links, sheet).includes(links[0]!);
 }
 
 /** Every gem in the sockets (saving, "all items" counts). */
@@ -166,13 +167,13 @@ export function socketsToSlots(s: Sockets, sheet?: StatSheet | null): ({ skill: 
 
 /**
  * A socketed skill's level: its gem's level plus the character's `skill.level` mods that fit
- * the skill's tags (gear: "+1 to the level of fire skill gems"), at most MAX_GEM_LEVEL.
+ * the skill's tags (gear: "+1 to the level of fire skill gems"), at most MAX_SKILL_LEVEL.
  */
 export function skillLevel(socket: SkillSocket, sheet: StatSheet | null): number {
   const g = socket.gem?.gem;
   if (!g) return 0;
   const tags = SKILLS.has(g.id) ? (SKILLS.get(g.id).tags ?? []) : [];
-  return Math.max(1, Math.min(MAX_GEM_LEVEL, g.level + Math.round(sheet ? sheet.get('skill.level', tags) : 0)));
+  return Math.max(1, Math.min(MAX_SKILL_LEVEL, g.level + Math.round(sheet ? sheet.get('skill.level', tags) : 0)));
 }
 
 // ---------------------------------------------------------------- gem XP
@@ -265,6 +266,8 @@ export interface SkillNumbers {
   readonly cooldown: number;
   /** Seconds per use after attack / cast speed. */
   readonly castTime: number;
+  /** Seconds from one use to the next with the key held. */
+  readonly period: number;
   readonly channel: boolean;
   /** Average damage of one hit (crits averaged in), 0 for skills that deal none. */
   readonly hit: number;
@@ -284,7 +287,7 @@ export function skillNumbers(socket: SkillSocket, sheet: StatSheet | null): Skil
   const s = resolveSocket(socket, sheet);
   if (!s) return null;
   const d = s.delivery;
-  const period = Math.max(s.castTime, s.cooldown);
+  const period = usePeriod(s);
   let uses = period > 0 ? 1 / period : 0;
   let scale = 1;
   if (s.channel) {
@@ -312,6 +315,7 @@ export function skillNumbers(socket: SkillSocket, sheet: StatSheet | null): Skil
     cost: s.cost,
     cooldown: s.cooldown,
     castTime: s.castTime,
+    period,
     channel: s.channel,
     hit,
     types,

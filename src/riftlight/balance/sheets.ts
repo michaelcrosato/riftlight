@@ -93,7 +93,7 @@ export function heroSheet(h: HeroSetup): RecordingSheet {
 
 /**
  * The minion's sheet: its base record, the summon gem's mods with the 'minion' scope removed
- * and life per gem level, as `placeholderMinion` (combat/minions.ts) builds it; with aliases,
+ * and life per gem level, as `raiseMinion` (combat/minions.ts) builds it; with aliases,
  * also the owner's `minion.*` stats and owner mods scoped to minions.
  */
 export function minionSheet(o: {

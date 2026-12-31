@@ -254,7 +254,7 @@ describe('level save-states: monsters and hazards', () => {
     expect(m2.units.kept.some((k) => k.inWorld)).toBe(true);
     await same(a, m2, 120, () => build(depth, fight));
     // the boss dead and its corpse gone: its bar still reads it
-    until(a, (r) => quiet(r) && !bossOf(r), 3000);
+    until(a, (r) => quiet(r) && !bossOf(r) && !r.stage.world.actors.actors.some((x) => x.gone), 9000);
     const m3 = take(a);
     expect(m3.units.kept.some((k) => k.id === m3.units.boss && !k.inWorld)).toBe(true);
     await same(a, m3, 120, () => build(depth, fight));

@@ -62,7 +62,8 @@ export function riftSpec(seed: number, depth: number): LevelSpec {
     mechanics,
     theme,
     seed: levelSeed,
-    layout: { style, rooms, size: 70 + rooms * 3 + (style === 'town' ? 10 : 0) },
+    // a town is all floor: a side half as long walks as far
+    layout: { style, rooms, size: style === 'town' ? 46 + rooms * 2 : 70 + rooms * 3 },
     archetypes,
     boss: bossGenome(br.int(1, 2 ** 31 - 2), br.pick(PLANS), br.pick(archetypes), theme, br.range(2.4, 3.2)),
   };

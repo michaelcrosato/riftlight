@@ -1,5 +1,7 @@
+import { more } from '../../core/mods';
 import { Registry } from '../../core/registry';
 import type { DamageType, SkillDef } from '../../core/types';
+import type { SkillGem } from '../../skills/types';
 
 /**
  * Monster skills as core `SkillDef`s (combat runs them like any skill) plus what a brain
@@ -28,6 +30,12 @@ export interface MonsterSkillDef extends SkillDef {
   readonly loopAnim?: string;
   /** The monster dies when it fires (bombers). */
   readonly selfDestruct?: boolean;
+  /** Where an area lands: round the monster (default), or on what it aims at. */
+  readonly target?: SkillGem['target'];
+  /** Its own look (default: its element's). */
+  readonly look?: SkillGem['look'];
+  /** Knits this share of the worst hurt ally's life within its range (menders): used only while one is hurt. */
+  readonly mend?: number;
 }
 
 const dmg = (type: DamageType, lo: number, hi: number) => ({ kind: 'damage' as const, base: { [type]: [lo, hi] as [number, number] } });
@@ -39,7 +47,7 @@ export const MONSTER_SKILLS = new Registry<MonsterSkillDef>('monster skills', [
   S({ id: 'claw', name: 'Claw Swipe', tags: ['attack', 'melee'], role: 'melee', range: 1.15, cooldown: 1.2, castTime: 0.65, anim: 'Claw', delivery: { kind: 'strike', range: 1.15, arc: 120 }, effects: [dmg('physical', 4, 8)] }),
   S({ id: 'swing', name: 'Weapon Swing', tags: ['attack', 'melee'], role: 'melee', range: 1.4, cooldown: 1.4, castTime: 0.75, anim: 'Claw', delivery: { kind: 'strike', range: 1.4, arc: 110 }, effects: [dmg('physical', 6, 10), { kind: 'knockback', force: 2 }] }),
   S({ id: 'slam', name: 'Ground Slam', tags: ['attack', 'melee', 'area'], role: 'area', range: 1.8, cooldown: 5, castTime: 1.1, anim: 'Slam', delivery: { kind: 'slam', radius: 2.2, delay: 0 }, effects: [dmg('physical', 9, 14), { kind: 'knockback', force: 5 }, { kind: 'particles', preset: 'impact', count: 20 }], telegraph: { shape: 'circle', size: 2.2, at: 'self' } }),
-  S({ id: 'charge', name: 'Charge', tags: ['attack', 'melee', 'movement', 'charge'], role: 'charge', range: 8, minRange: 3, cooldown: 6, castTime: 0.8, anim: 'ChargeWindup', loopAnim: 'Charge', delivery: { kind: 'dash', distance: 8, hitWidth: 1 }, effects: [dmg('physical', 8, 13), { kind: 'knockback', force: 7 }], telegraph: { shape: 'line', size: 8, width: 1.2, at: 'self' } }),
+  S({ id: 'charge', name: 'Charge', tags: ['attack', 'melee', 'movement', 'charge'], role: 'charge', range: 8, minRange: 3, cooldown: 6, castTime: 0.8, anim: 'ChargeWindup', loopAnim: 'Charge', delivery: { kind: 'dash', distance: 8, hitWidth: 1 }, effects: [dmg('physical', 8, 13), { kind: 'knockback', force: 7 }], telegraph: { shape: 'line', size: 8, width: 2.3, at: 'self' } }),
   S({ id: 'leap', name: 'Pounce', tags: ['attack', 'melee', 'area', 'movement'], role: 'leap', range: 6.5, minRange: 2.5, cooldown: 5, castTime: 0.9, anim: 'Leap', delivery: { kind: 'slam', radius: 1.5, delay: 0 }, effects: [dmg('physical', 7, 11), { kind: 'knockback', force: 3 }], telegraph: { shape: 'circle', size: 1.5, at: 'target' } }),
   S({ id: 'tailwhip', name: 'Tail Whip', tags: ['attack', 'melee', 'area'], role: 'melee', range: 1.6, cooldown: 4, castTime: 0.8, anim: 'TailWhip', delivery: { kind: 'strike', range: 1.6, arc: 240 }, effects: [dmg('physical', 6, 9), { kind: 'knockback', force: 4 }, { kind: 'ailment', ailment: 'poison', chance: 0.2 }] }),
   S({ id: 'spit', name: 'Acid Spit', tags: ['attack', 'projectile', 'chaos'], role: 'ranged', range: 8, minRange: 2, cooldown: 2.2, castTime: 0.7, anim: 'Spit', delivery: { kind: 'projectile', speed: 9, count: 1, spread: 0, pierce: 0, chain: 0, range: 10 }, effects: [dmg('chaos', 4, 7), { kind: 'ailment', ailment: 'poison', chance: 0.3 }] }),
@@ -52,6 +60,9 @@ export const MONSTER_SKILLS = new Registry<MonsterSkillDef>('monster skills', [
   S({ id: 'summon', name: 'Call Minions', tags: ['spell', 'minion'], role: 'summon', range: 14, cooldown: 9, castTime: 1.4, anim: 'Summon', delivery: { kind: 'summon', genome: 'minion', count: 3, duration: 20 }, effects: [{ kind: 'particles', preset: 'smoke', count: 16 }] }),
   S({ id: 'explode', name: 'Detonate', tags: ['attack', 'area', 'fire'], role: 'explode', range: 1.6, cooldown: 99, castTime: 1.0, anim: 'Explode', selfDestruct: true, delivery: { kind: 'nova', radius: 2.6 }, effects: [dmg('fire', 12, 18), { kind: 'knockback', force: 6 }, { kind: 'particles', preset: 'impact', count: 40 }], telegraph: { shape: 'circle', size: 2.6, at: 'self' } }),
   S({ id: 'ward', name: 'Warding Pulse', tags: ['spell', 'aura'], role: 'support', range: 12, cooldown: 8, castTime: 0.9, anim: 'Cast', delivery: { kind: 'aura', radius: 6 }, effects: [{ kind: 'buff', mods: [{ stat: 'damage', kind: 'inc', value: 0.25 }, { stat: 'armour', kind: 'flat', value: 30 }], duration: 6, target: 'allies' }] }),
+  S({ id: 'mend', name: 'Mend', tags: ['spell'], role: 'support', range: 13, cooldown: 5, castTime: 1.5, anim: 'Summon', delivery: { kind: 'aura', radius: 9 }, effects: [], mend: 0.35 }),
+  S({ id: 'hex', name: 'Hex of Lead', tags: ['spell', 'curse', 'area'], role: 'area', range: 11, minRange: 2, cooldown: 7, castTime: 1.2, anim: 'Cast', target: 'aim', delivery: { kind: 'curse', radius: 2.2 }, effects: [{ kind: 'curse', mods: [more('move.speed', -0.3), more('action.speed', -0.15)], duration: 4, color: 'plum' }], telegraph: { shape: 'circle', size: 2.2, at: 'target' }, look: { color: 'plum', glow: ['plum', 'mist'], burst: 'hex', sound: { cast: 'cast', impact: 'hex' } } }),
+  S({ id: 'mortar', name: 'Mortar', tags: ['attack', 'area', 'fire'], role: 'ranged', range: 12, minRange: 3.5, cooldown: 3.6, castTime: 1.1, anim: 'Spit', target: 'aim', delivery: { kind: 'slam', radius: 1.6, delay: 0.35 }, effects: [dmg('fire', 9, 15), { kind: 'ailment', ailment: 'ignite', chance: 0.15 }, { kind: 'knockback', force: 3 }], telegraph: { shape: 'circle', size: 1.6, at: 'target' }, look: { color: 'orange', shape: 'rock', glow: ['sand', 'orange', 'red'], burst: 'fire', sound: { cast: 'cast', impact: 'explode' }, light: { color: 'orange', intensity: 4, radius: 4 }, shake: 0.15 } }),
 ]);
 
 /** Element bolt for a theme. */

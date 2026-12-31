@@ -5,8 +5,20 @@
 Riftlight's keys are `KEYS` and `MOUSE` in `game/controls.ts` (its header lists them), the pad's
 buttons the engine's `Pad*` codes (`GAMEPAD_BUTTONS`): WASD / left stick moves (camera-relative).
 LMB / J / pad Cross is the 3-hit combo (hold to keep swinging), RMB or 1 Q · 2 E · 3 R · 4 T / pad
-Square Triangle L1 R1 are the skill bar, Space / pad Circle is the dodge roll, F / pad R2 interacts.
+Square Triangle L1 R1 are the skill bar, Space / pad Circle is the dodge roll, 5 or X / pad L2 drinks
+from the flask, F / pad R2 interacts.
 Pad buttons are `Pad*` codes, not keys, so menus tell Cross = confirm from Space = dodge.
+
+**The Ember Flask** (`actors/flask.ts`, `Actor.flask`) is the healing the player decides on: three
+draughts (`FLASK.charges`), each 35% of life and 25% of mana over 1.6 s, one at a time. Kills fill it
+(`FLASK.fill` by rank, `draught` to one; everyone's in a co-op level), and a level, town, a rise and a
+level-up leave it full. Gear and passives read `flask.charges`, `flask.effect`, `flask.fill`. The health
+globes some kills drop heal on top of it. Its state is in save-states; the playtest bot drinks at half life.
+
+**Two weapons**: a one-handed melee weapon fits the off hand too (docs/game/loot.md). The hero carries
+what the off hand holds (`offhand.<look>` flags, `HeroWeapons.hold`): the second weapon or a shield in the
+left fist, a quiver on the back, a focus over the palm (`npm run anim -- sheet Idle --weapon sword
+--offhand kite-shield`).
 
 **A shout uses War Cry** (52in1's microphone: `RIFTLIGHT_OPTIONS.settings.voice`, docs/engine/hub-settings.md
 *Shouts*): while War Cry (`SHOUT_SKILL`) is on the bar in town or a level, the shell listens

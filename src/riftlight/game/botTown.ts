@@ -124,7 +124,7 @@ export function evaluate(sheet: StatSheet, sockets: readonly SkillSocket[], dept
   sockets.forEach((sock, i) => {
     const n = skillNumbers(sock, sheet);
     if (!n || !(n.dps > 0)) return;
-    const rate = n.channel ? n.cost : n.cost / Math.max(0.1, n.castTime, n.cooldown);
+    const rate = n.channel ? n.cost : n.cost / Math.max(0.1, n.period);
     const uptime = rate > 0 ? Math.min(1, sustain / rate) : 1;
     // packs: an area hits more of them (about two at 100% area, more as it grows), each
     // projectile finds another
@@ -218,13 +218,13 @@ export function planGems(sockets: readonly SkillSocket[], pool: readonly Item[],
   for (const i of [0, 1, 2, 3]) {
     const sock = s[i];
     if (!sock?.gem?.gem || !SKILLS.has(sock.gem.gem.id)) continue;
-    const tags = SKILLS.get(sock.gem.gem.id).tags ?? [];
-    if (!tags.includes('damage')) continue;
+    const skill = SKILLS.get(sock.gem.gem.id);
+    if (!skill.tags?.includes('damage')) continue;
     for (let l = 0; l < sock.supports.length; l++) {
       const base = score(s);
       let best: { it: Item; v: number } | null = null;
       for (const it of left) {
-        if (!isSupportGem(it) || requiredLevel(it) > level || !supportFits(SUPPORTS.get(it.gem!.id), tags)) continue;
+        if (!isSupportGem(it) || requiredLevel(it) > level || !supportFits(SUPPORTS.get(it.gem!.id), skill)) continue;
         if (s[i]!.supports.some((g, k) => k !== l && g?.gem?.id === it.gem!.id)) continue; // one of each per skill
         const trial = cloneSockets(s);
         trial[i]!.supports[l] = it;

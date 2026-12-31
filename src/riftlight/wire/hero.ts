@@ -5,6 +5,7 @@ import { setLookLayer } from '../../engine/render/lookLayer';
 import { HERO_CLIPS, HERO_MODEL } from '../../game/hero';
 import { Actor } from '../actors/Actor';
 import { HERO_KEYS } from '../actors/controls';
+import { Flask } from '../actors/flask';
 import { HeroController, type HeroControllerState, type InputLike, type SlotSpec } from '../actors/HeroController';
 import { AILMENTS } from '../combat/ailments';
 import { CHARGE_TYPES, CHARGES } from '../combat/charges';
@@ -12,7 +13,8 @@ import type { Mod, StatSheet } from '../core/mods';
 import type { GameEvents, SaveData } from '../core/types';
 import { EventBus } from '../core/events';
 import type { ActorIndex } from '../core/saved';
-import type { BuffView, HeroFactory, HeroIntent, HeroPort, ShellServices, SkillSlotView, StageWorld, Vitals } from '../game/ports';
+import type { BuffView, FlaskView, HeroFactory, HeroIntent, HeroPort, ShellServices, SkillSlotView, StageWorld, Vitals } from '../game/ports';
+import { conditionName } from '../lang/modLines';
 import { socketsToSlots } from '../loot/sockets';
 import { SKILLS, SUPPORTS } from '../skills';
 import { loadSkill } from '../skills/saved';
@@ -116,7 +118,7 @@ export interface RealHeroState {
   readonly mover: ReturnType<StageMover['save']>;
   readonly level: number;
   readonly sockets: SaveData['hero']['skills'];
-  readonly skillLevels: number;
+  readonly grace: number;
   readonly sources: readonly (readonly [string, readonly Mod[]])[];
   readonly owned: ReturnType<CombatWorld['save']> | null;
 }
@@ -153,8 +155,11 @@ export class RealHero implements HeroPort {
   private level = 1;
   /** The save's sockets the bar was built from. */
   private sockets: SaveData['hero']['skills'] = [];
-  private skillLevels = 0;
+  /** Seconds nothing can hurt it yet (`shelter`). */
+  private grace = 0;
   private readonly buffSeen = new Map<string, number>();
+  /** Whether anything of the hero's counts in the light or the dark (its icon shows then), as of a version of the sheet. */
+  private minds = { version: -1, inDark: false, inLight: false };
 
   constructor(
     private readonly services: ShellServices,
@@ -170,6 +175,7 @@ export class RealHero implements HeroPort {
     this.mover = new StageMover(null, [0, 0, 0], 0.35, () => this.actor.impulse.lengthSq() > 16);
     this.hc = new HeroController({ combat: boot.combat, mover: this.mover, model, clips: HERO_CLIPS, at: [0, 0, 0], base: T.base, slots: [null, null, null, null] });
     this.actor = this.hc.actor;
+    this.actor.flask = new Flask(this.actor);
     this.hc.follows = this.actor.puppet = options.follows === true;
     this.owned = boot;
     this.world = boot;
@@ -252,6 +258,13 @@ export class RealHero implements HeroPort {
       const shrine = b.source.startsWith('shrine:');
       add(b.source, b.source.split(':').pop()!.replace(/-/g, ' '), b.remaining, shrine ? 'cyan' : 'lime');
     }
+    // light and dark, for a hero who has something that counts there
+    if (this.minds.version !== a.stats.version) {
+      const of = (when: string) => a.stats.entries().some((e) => e.mod.when === when && !e.source.startsWith('mechanic:'));
+      this.minds = { version: a.stats.version, inDark: of('inDark'), inLight: of('inLight') };
+    }
+    if (this.minds.inDark && a.stats.hasCondition('inDark')) add('in:dark', conditionName('inDark'), 1, 'plum');
+    if (this.minds.inLight && a.stats.hasCondition('inLight')) add('in:light', conditionName('inLight'), 1, 'sand');
     // charges: one icon per kind held, the count as stacks
     for (const t of CHARGE_TYPES) {
       const n = a.charges.count[t];
@@ -285,7 +298,7 @@ export class RealHero implements HeroPort {
       // a stage without its own world (the town), or a phantom anywhere: the hero brings one. A
       // phantom's has an event bus of its own too: its hits, lights and deaths stay its own.
       const services = this.phantom ? (Object.create(this.services, { events: { value: new EventBus<GameEvents>() } }) as ShellServices) : this.services;
-      world = new CombatWorld({ services, root: stage.root, depth: 0, ...(stage.wall ? { wall: (from: Vector3, to: Vector3) => stage.wall!(from, to) } : {}) });
+      world = new CombatWorld({ services, root: stage.root, depth: 0, stage, ...(stage.wall ? { wall: (from: Vector3, to: Vector3) => stage.wall!(from, to) } : {}) });
       if (!this.phantom) this.worlds.set(stage, world);
       this.owned = world;
     }
@@ -298,6 +311,7 @@ export class RealHero implements HeroPort {
     this.hc.teleport([at.x, stage.groundY(at.x, at.z), at.z]);
     this.actor.facing = facing;
     this.actor.impulse.set(0, 0, 0);
+    this.actor.stats.setCondition('inDark', false); // the stage says so, if it has dark corners
     // Riftwalker: more damage per mechanic in the level
     const per = this.actor.stats.get('damage.morePerMechanic');
     const mechanics = stage.kind === 'level' ? ((stage as { spec?: { mechanics: readonly string[] } }).spec?.mechanics.length ?? 0) : 0;
@@ -320,6 +334,12 @@ export class RealHero implements HeroPort {
       a.iframes = Math.max(a.iframes, 0.1);
       a.life = Math.max(a.life, a.maxLife * 0.5);
     }
+    if (this.grace > 0) {
+      const acts = intent.attack || intent.dodge || intent.skill >= 0 || !!intent.held || Math.hypot(intent.move.x, intent.move.z) > 0.1;
+      this.grace = acts ? 0 : this.grace - dt;
+      if (this.grace > 0) a.iframes = Math.max(a.iframes, 2 * dt);
+    }
+    if (intent.flask && a.alive && a.flask!.drink()) this.drank();
     this.input.set(intent);
     this.hc.fixedUpdate(this.ctrl, dt);
     // conditions the tree promises (moving, lowLife, recentlyKilled... are the Actor's)
@@ -356,6 +376,7 @@ export class RealHero implements HeroPort {
   }
 
   setMods(source: string, mods: readonly Mod[]): void {
+    const levels = [...mods, ...(this.sources.get(source) ?? [])].some((m) => m.stat === 'skill.level');
     this.rescaled(() => {
       if (mods.length) this.actor.stats.set(source, mods);
       else this.actor.stats.remove(source);
@@ -363,10 +384,8 @@ export class RealHero implements HeroPort {
     if (mods.length) this.sources.set(source, mods);
     else this.sources.delete(source);
     if (source !== 'starter') this.refreshStarter();
-    // gear's "+1 to the level of fire skill gems" re-levels the bar
-    const levels = this.actor.stats.get('skill.level');
-    if (levels !== this.skillLevels || mods.some((m) => m.stat === 'skill.level')) {
-      this.skillLevels = levels;
+    // gear's "+1 to the level of fire skill gems" re-levels the bar, put on or taken off
+    if (levels) {
       this.setSkills(this.sockets);
     }
   }
@@ -400,7 +419,7 @@ export class RealHero implements HeroPort {
       mover: this.mover.save(),
       level: this.level,
       sockets: structuredClone(this.sockets),
-      skillLevels: this.skillLevels,
+      grace: this.grace,
       sources: [...this.sources],
       owned: this.owned && this.world === this.owned ? this.owned.save() : null,
     };
@@ -430,7 +449,7 @@ export class RealHero implements HeroPort {
   loadState(s: RealHeroState, actors: ActorIndex): void {
     this.level = s.level;
     this.sockets = s.sockets;
-    this.skillLevels = s.skillLevels;
+    this.grace = s.grace;
     this.sources.clear();
     for (const [k, v] of s.sources) this.sources.set(k, v);
     // the town's world (the hero's own): combat's actors first, the hero through them, the world last
@@ -447,6 +466,32 @@ export class RealHero implements HeroPort {
     this.hc.model.position.copy(this.mover.position);
   }
 
+  shelter(seconds: number): void {
+    this.grace = seconds;
+  }
+
+  flask(): FlaskView {
+    const f = this.actor.flask!;
+    return { draughts: f.draughts, size: f.size, next: f.next, drinking: f.drinking };
+  }
+
+  /** A draught goes down: heard and seen, whatever else the hero is doing. */
+  private drank(): void {
+    const { particles, audio } = this.services.ctx;
+    const at = this.actor.position.clone().setY(this.actor.position.y + 1);
+    particles.burst('sparkle', at, { count: 14, colors: ['red', 'orange', 'sand'] });
+    if (!this.phantom) audio.play('rl.flask');
+  }
+
+  refill(): void {
+    const a = this.actor;
+    if (!a.alive) return;
+    a.life = a.unreservedLife;
+    a.mana = a.unreservedMana;
+    a.es = a.maxEs;
+    a.flask!.refill();
+  }
+
   restore(): void {
     const a = this.actor;
     if (!a.alive || a.deadFor >= 0) this.hc.revive();
@@ -460,6 +505,7 @@ export class RealHero implements HeroPort {
     a.life = a.maxLife;
     a.mana = a.maxMana;
     a.es = a.maxEs;
+    a.flask!.refill();
     this.hc.cooldowns.clear();
   }
 

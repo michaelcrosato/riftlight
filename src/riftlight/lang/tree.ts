@@ -77,7 +77,7 @@ export const SMALL_NAMES: Readonly<Record<string, string>> = {
   'minion.damage': 'Minion Damage',
   'minion.life': 'Minion Life',
   'minion.speed': 'Minion Speed',
-  'minion.count': 'Minion Count',
+  minions: 'Minion Count',
   'aura.effect': 'Aura Effect',
   'aura.radius': 'Aura Radius',
   'curse.effect': 'Curse Effect',

@@ -102,6 +102,7 @@ export const THORNWEAVE: LevelMechanicDef = {
           return;
         }
         timers.set(actor.id, TICK);
+        if (!level.awake(actor)) return; // it wanders there, no hero near: the vines leave it be
         // `thorns.reflect` (the Thornskin suffix): the vines turn on what you kite through them
         const amount = hero ? mechanicDamage(depth, 5) : monsterScaleDamage(depth, 6) * (1 + 3 * Math.max(0, heroFlat(level.hero(), 'thorns.reflect')));
         level.damage(actor, { physical: amount }, 'thornweave', { ailments: { bleed: 0.3 } });

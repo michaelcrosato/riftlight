@@ -157,7 +157,7 @@ export class TotemBrain implements Brain {
     a.velocity.set(0, 0, 0);
     this.cooldown -= dt * a.actionSpeed;
     this.sinceCast += dt;
-    const target = world.nearest(a.position, this.range, (x) => x.alive && a.hostileTo(x) && !x.tags.includes('prop'));
+    const target = world.nearest(a.position, this.range, (x) => x.alive && a.hostileTo(x) && !x.tags.includes('prop') && this.combat.sees(a, x));
     if (!target) return;
     a.facing = Math.atan2(target.position.x - a.position.x, target.position.z - a.position.z);
     if (this.cooldown > 0) return;

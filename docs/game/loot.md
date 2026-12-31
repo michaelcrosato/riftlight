@@ -29,7 +29,9 @@ T stash, U vendor, Alt filter).
   (weapon damage, armour); anything else goes to the StatSheet as written. A tier may carry a
   `when` condition (`inDark`, `onIce`, ...). Tooltips call the best tier T1.
 - **Add a unique**: an entry in `uniques.ts` with `base`, `level`, `mods` (any stat, flags
-  for mechanic hooks such as `brazier.selfIgnite`, `well.immune`) and `flavour`.
+  for mechanic hooks such as `brazier.selfIgnite`, `well.immune`) and `flavour`. With `boss: '<id>'` it
+  is a **trophy**: only that boss drops it, for sure the first time it falls and `DROPS.trophy` of the
+  time after (more with increased rarity). Each boss of the twelve designed levels has one.
 - **Add a currency**: an entry in `currency.ts` naming a `CraftAction`; a new action is a pure
   function `(rng, item) → CraftResult` in `craft.ts` plus its blocker in `craftBlocker`.
   Kindling Shard (normal → magic), Ember Bead (augment), Shifting Ash (reroll magic), Crown
@@ -64,11 +66,13 @@ T stash, U vendor, Alt filter).
 weapons give `weapon.<type>.min/max`, `attack.speed.base`, `crit.chance.base`, `weapon.range`
 and a `weapon.<class>` flag; armour gives flat `armour`, `evasion`, `energy.shield`,
 `block.chance`. `applyEquipment(sheet, equipment)` keeps one source per slot (`item:weapon`,
-`item:ring1`, ...). Resistances, leech, block and crit multiplier are fractions.
+`item:ring1`, ...). Resistances, leech, block and crit multiplier are fractions. **Two weapons** strike
+as the average of both (each gives half its own numbers) and `DUAL_WIELD.attackSpeed` faster, with
+everything else on both; `weapon.dual` tags the attacks `dualwield`, which the Twin Blades passives scale.
 
 **Inventory, stash, vendors** (`inventory.ts`, `vendor.ts`) are immutable and pure:
 `pickUp`, `equip` (level check; a two-hander and an offhand push each other out, except bow
-+ quiver), `unequip`, `transfer` (stash tabs), `sell`/`buy` (sell price by rarity and level,
++ quiver; a one-handed melee weapon fits either hand, a right-click takes the main one), `unequip`, `transfer` (stash tabs), `sell`/`buy` (sell price by rarity and level,
 ×4 to buy), `vendorStock(seed, depth, visit, 'smith' | 'gems' | 'gamble')`, and
 `lootToSave`/`lootFromSave`/`writeSave` (grid positions in `SaveData.positions`).
 

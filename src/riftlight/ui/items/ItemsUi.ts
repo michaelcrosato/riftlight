@@ -1593,6 +1593,11 @@ export class ItemsUi {
 
   /** Apply one `orb` (an inventory stack) to `target` (in the bag or equipped). True when it worked. */
   private useOrb(orb: Item, target: Item): boolean {
+    // what an orb rolls may ask for a higher level than the hero's: not on something they are wearing
+    if (Object.values(this.store.state.equipment).includes(target) && Math.floor(target.level * 0.8) > this.store.heroLevel) {
+      this.say({ id: 'item.say.take_off_first' });
+      return false;
+    }
     const r = applyCurrency(this.store.rng, orb.base, target);
     if (!r.ok) {
       this.say(why(r.reason));

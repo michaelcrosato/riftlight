@@ -91,8 +91,8 @@ export type LaterOp =
   /** Echo slam: two rings and a strike where `src` stands then. */
   | { readonly op: 'echo'; readonly src: Actor; readonly delay: number }
   | { readonly op: 'spiral'; readonly src: Actor; readonly arms: number; readonly shots: number; readonly turn: number; readonly type: DamageType }
-  /** A gust toward the hero (none without one). */
-  | { readonly op: 'gust'; readonly src: Actor; readonly hero: Actor | null; readonly force: number; readonly length: number }
+  /** A gust where its telegraph pointed: toward `to`, `length` long and `width` degrees wide. */
+  | { readonly op: 'gust'; readonly src: Actor; readonly to: Vector3; readonly force: number; readonly length: number; readonly width: number }
   /** A pull toward where `src` stands then. */
   | { readonly op: 'pull'; readonly src: Actor; readonly radius: number; readonly force: number; readonly duration: number; readonly collapse: boolean }
   | { readonly op: 'darkness'; readonly duration: number }
@@ -112,6 +112,9 @@ type AsData<T> = { readonly [K in keyof T]: T[K] extends MonsterUnit ? ActorRef 
 type DataOf<T> = T extends unknown ? AsData<T> : never;
 /** `LaterOp` as data: actors (and a unit) by their actor's id, vectors as `[x, y, z]`. */
 export type LaterOpData = DataOf<LaterOp>;
+
+/** The arguments of an op that are places (`Vector3`). */
+const PLACES: ReadonlySet<string> = new Set(['at', 'to']);
 
 function opData(o: LaterOp): LaterOpData {
   const out: Record<string, unknown> = {};
@@ -136,7 +139,7 @@ interface Finder {
 
 function opLive(d: LaterOpData, find: Finder): LaterOp {
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(d)) out[k] = k === 'unit' ? find.unit(v as ActorRef) : ACTOR_KEYS.has(k) ? (v === null ? null : find.actor(v as ActorRef)) : k === 'at' && v ? new Vector3().fromArray(v as Vec) : v;
+  for (const [k, v] of Object.entries(d)) out[k] = k === 'unit' ? find.unit(v as ActorRef) : ACTOR_KEYS.has(k) ? (v === null ? null : find.actor(v as ActorRef)) : PLACES.has(k) && v ? new Vector3().fromArray(v as Vec) : v;
   return out as LaterOp;
 }
 
@@ -887,7 +890,7 @@ export class Hazards {
   }
 
   /** A boss signature (BOSS_ATTACKS pattern) staged in the level. */
-  private pattern(unit: MonsterUnit, id: string, _at: Vector3, d: Readonly<Record<string, number | string>>): void {
+  private pattern(unit: MonsterUnit, id: string, at: Vector3, d: Readonly<Record<string, number | string>>): void {
     const src = unit.actor;
     const delay = num(d.delay, 0.8);
     const type = asType(d.damage);
@@ -902,7 +905,7 @@ export class Hazards {
       case 'spiral':
         return this.later(delay, { op: 'spiral', src, arms: num(d.arms, 4), shots: num(d.shots, 20), turn: num(d.turn, 0.3), type });
       case 'gust':
-        return this.later(delay, { op: 'gust', src, hero, force: num(d.force, 12), length: num(d.length, 12) });
+        return this.later(delay, { op: 'gust', src, to: at.clone(), force: num(d.force, 12), length: num(d.size, num(d.length, 12)), width: num(d.width, 60) });
       case 'pull':
         return this.later(delay, { op: 'pull', src, radius: num(d.radius, 10), force: num(d.force, 8), duration: num(d.duration, 2), collapse: num(d.collapse, 0) > 0 });
       case 'darkness':
@@ -1009,8 +1012,7 @@ export class Hazards {
       case 'spiral':
         return this.spiral(o.src, o.arms, o.shots, o.turn, o.type);
       case 'gust':
-        if (o.hero) this.gust(o.src, o.hero.position, o.force, o.length);
-        return;
+        return this.gust(o.src, o.to, o.force, o.length, o.width);
       case 'pull':
         return this.pull(o.src, o.src.position.clone(), o.radius, o.force, o.duration, o.collapse);
       case 'darkness':
@@ -1084,13 +1086,13 @@ export class Hazards {
     this.effects.push(new Spiral(this, src, arms, per, turn, src.facing, buildSkill(singleBolt(type), [], src.stats)));
   }
 
-  /** A cone of wind from the source toward `toward`: shoves and stings. */
-  gust(src: Actor, toward: Vector3, force: number, length: number): void {
+  /** A cone of wind from the source toward `toward`, `width` degrees wide: shoves and stings. */
+  gust(src: Actor, toward: Vector3, force: number, length: number, width: number): void {
     const dir = new Vector3(toward.x - src.position.x, 0, toward.z - src.position.z).normalize();
     for (const v of this.victims(src, src.position, length)) {
       const to = this.tmp.subVectors(v.position, src.position).setY(0);
       const d = to.length();
-      if (d > 0.01 && to.dot(dir) / d < Math.cos((35 * Math.PI) / 180)) continue;
+      if (d > 0.01 && to.dot(dir) / d < Math.cos(((width / 2) * Math.PI) / 180)) continue;
       v.push(dir.clone().multiplyScalar(force));
       this.hit(src, v, 'physical', 0.35, { knockback: 0 });
     }

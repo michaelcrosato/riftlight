@@ -9,7 +9,7 @@
 import type { Item, SaveData } from '../core/types';
 import type { ReasonId } from '../lang/items';
 import { BASES, CURRENCY } from './content';
-import { baseOf, EQUIP_SLOTS, type EquipSlot, type Equipment, isEquipment, isTwoHanded, requiredLevel } from './itemMods';
+import { baseOf, EQUIP_SLOTS, type EquipSlot, type Equipment, isEquipment, isEitherHanded, isTwoHanded, requiredLevel } from './itemMods';
 import type { Reason } from './names';
 
 export const INVENTORY_SIZE = { w: 12, h: 5 } as const;
@@ -200,13 +200,14 @@ export function slotsFor(item: Item): EquipSlot[] {
   if (!isEquipment(item)) return [];
   const slot = baseOf(item).slot;
   if (slot === 'ring') return ['ring1', 'ring2'];
+  if (slot === 'weapon' && isEitherHanded(item)) return ['weapon', 'offhand'];
   return (EQUIP_SLOTS as readonly string[]).includes(slot) ? [slot as EquipSlot] : [];
 }
 
-/** The slot a right-click equips into: the item's slot, or the first empty ring slot. */
+/** The slot a right-click equips into: the item's slot, or the first empty ring slot (a weapon goes to the main hand; the off hand is for you to fill). */
 export function defaultSlot(item: Item, equipment: Equipment): EquipSlot | null {
   const slots = slotsFor(item);
-  return slots.find((s) => !equipment[s]) ?? slots[0] ?? null;
+  return (slots[0] === 'weapon' ? undefined : slots.find((s) => !equipment[s])) ?? slots[0] ?? null;
 }
 
 /** Why `item` can't go in `slot` (null = it can). Two-handers and offhands push each other out instead. */
@@ -219,8 +220,9 @@ export function equipBlocker(item: Item, slot: EquipSlot, heroLevel: number): Re
 
 /** True when a weapon and an offhand can be held together. */
 export function compatibleHands(weapon: Item | undefined, offhand: Item | undefined): boolean {
-  if (!weapon || !offhand || !isTwoHanded(weapon)) return true;
-  return baseOf(weapon).look === 'bow' && baseOf(offhand).look === 'quiver';
+  if (!weapon || !offhand) return true;
+  if (baseOf(offhand).slot === 'weapon') return isEitherHanded(weapon);
+  return !isTwoHanded(weapon) || (baseOf(weapon).look === 'bow' && baseOf(offhand).look === 'quiver');
 }
 
 /**

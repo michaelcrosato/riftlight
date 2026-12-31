@@ -264,6 +264,7 @@ describe('Riftlight on a controller', () => {
     async () => {
       const { rl, game, engine } = h;
       await rl.enterDepth(1);
+      game.hero.shelter?.(0); // arrived a while ago
       engine.step(3);
       game.dev.ai = false;
       const rumble = vi.spyOn(engine.input, 'rumble');

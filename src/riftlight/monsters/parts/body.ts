@@ -1,4 +1,4 @@
-import { flag, flat, inc, more } from '../../core/mods';
+import { flat, inc, more } from '../../core/mods';
 import { ball, box, cone, cyl, horn, lump, pair, part, slab, taper } from './kit';
 
 /**
@@ -208,6 +208,6 @@ export const TENTACLES = [
   }),
 ];
 
-export const MISC = [part('core.aura', 'Aura Stone', ['core'], ['boss', 'arcane', 'crystal'], 3, [flag('aura.empower'), inc('damage', 0.1)], (c) => {
+export const MISC = [part('core.aura', 'Aura Stone', ['core'], ['boss', 'arcane', 'crystal'], 3, [inc('damage', 0.1)], (c) => {
   cone(c, 'glow', [0, 0, 0], [0.6, 1.0, 0.6], { glow: true });
 }, { weight: 0.3 })];

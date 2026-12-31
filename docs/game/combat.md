@@ -67,6 +67,29 @@ name loot and the tree emit.
 The build systems below read the last of them; `dodge.cooldown` (the roll has no cooldown) became
 `dodge.recovery` in the tree data instead.
 
+## Fair fights
+
+What a player may rely on (`combat/fair` rules; `wire/fair.test.ts`, `actors/status.test.ts` hold them):
+
+- **What hits is what was shown.** A monster's telegraphed attack lands on its telegraph, to where
+  someone's feet stand (`onTarget`, `wire/monsters.ts`); one with none reaches from the edge of its
+  body. A boss draws no telegraph for an attack that never comes, and at most four long shots or
+  shells are aimed at once (`MOST_AIMED`).
+- **Walls stop everything**: shots, waves, curses, blasts, minions, totems. Nobody notices or shoots at
+  what a wall hides.
+- **Freeze and stun** come from a real share of the target's life (`stun.threshold`, `freeze.threshold`,
+  base 1), and leave a pause before the next (`stop.recovery`: the hero 0.8 s, a boss 4 s).
+- **Hit-stop** holds a body at most `HIT_STOP.most` frames in half a second (a boss `HIT_STOP.boss`),
+  so many small hits don't freeze a fight; statuses run on through it.
+- **Damage over time** is resisted once and amplified once; of one ailment only the strongest acts
+  (poison and bleed stack, to `AILMENT_STACKS`). Its bonuses are scoped by the ailment's id.
+- **Thorns** prick once per `THORNS_EVERY`, for at most 5% of the attacker's life from a monster.
+- **One volley** gives a target its first projectile whole and `VOLLEY_REPEAT` of each after it.
+- **A boss entering a phase** takes 80% less for 2.5 s and blinks (`WIRE_TUNING.monster.steeled`), so its
+  new attack is seen however strong the hero is.
+- **Arriving**: nobody stands within `QUIET` metres' walk of the entrance or in plain view that near, and nothing hurts the hero
+  for `ARRIVAL` seconds or until they act.
+
 ## Build systems: charges, curses, totems, traps, auras
 
 What the deep end of the tree and the build-defining loot plug into. Each is a small module in
@@ -82,14 +105,23 @@ What the deep end of the tree and the build-defining loot plug into. Each is a s
 
 Gems that use them: **Vulnerability**, **Elemental Weakness**, **Enfeeble**, **Temporal Chains**
 (curses), **Discharge** (spends every charge: 60% more damage per charge), **Enduring Cry**
-(+2 endurance), **Frenzy Strikes** (a frenzy charge on 25% of hits), **Wrath** and
+(+2 endurance), **Frenzy Strikes** (a frenzy charge on a quarter of hits), **Wrath** and
 **Determination** (auras); supports **Spell Totem**, **Ballista Totem**, **Trap**, **Power Charge
 on Critical**, **Endurance Charge on Melee Stun**, **Frenzy Charge on Hit**. A support's
 `placement: 'totem' | 'trap'` turns its skill into one (`ResolvedSkill.placement` and `.inner`).
 
+**Triggers**: a support's `trigger: 'crit' | 'hurt'` (Cast on Critical, Cast when Hurt) has the linked
+spell cast itself too, free and at once, when another skill of its caster crits, or each time a fifth of
+their life is gone; at most every `TRIGGER.again` seconds, and what it does sets nothing off in turn
+(`HeroController.castThemselves`; its hits carry `triggered`).
+
+**Minions** (`combat/minions.ts`) walk the stage as everyone does, and step to their owner's side when
+left behind or walled off. `CombatOptions.minionBody` gives them bodies: in the game a skeleton and a
+spectre from the monster generator (`wire/raised.ts`); without it, boxes.
+
 Smaller stats: `<ailment>.duration` (`stun.duration`: the support above, Might passives) scales
 that ailment's duration; attacks carry the equipped weapon's class as a tag (`weapon.axe` →
-`axe`, `weapon.twohand` → `twohand`: `WEAPON_CLASS_TAGS`), so class-scoped passives reach them;
+`axe`, `weapon.twohand` → `twohand`, two weapons `dualwield`: `WEAPON_CLASS_TAGS`), so class-scoped passives reach them;
 `thorns.reflect` deals that share of melee damage taken back to the attacker; `action.speed`
 (base 1) slows everything an actor does (Temporal Chains).
 
@@ -106,20 +138,21 @@ colour, mesh, sounds, light and shake.
 
 ```ts
 g({
-  id: 'glacial-hammer', name: 'Glacial Hammer', description: 'A cold strike that freezes.',
-  tags: ['attack', 'melee', 'strike', 'cold', 'damage'],
+  id: 'thunder-hammer', name: 'Thunder Hammer', description: 'A strike with the storm in it.',
+  tags: ['attack', 'melee', 'strike', 'lightning', 'damage'],
   cost: 6, cooldown: 0, castTime: 0.6, anim: 'Slash3',
   delivery: { kind: 'strike', range: 2.4, arc: 80 },
   effects: [
-    { kind: 'damage', base: { cold: [4, 8] }, effectiveness: 1.3 },
-    { kind: 'ailment', ailment: 'freeze', chance: 0.25 },
+    { kind: 'damage', base: { lightning: [2, 14] }, effectiveness: 1.3 },
+    { kind: 'ailment', ailment: 'shock', chance: 0.25 },
   ],
   perLevel: [more('damage', 0.07)],
-  look: { color: 'cyan', glow: ['white', 'cyan'], burst: 'frost', sound: { cast: 'swing', hit: 'ice' }, shake: 0.15 },
+  look: { color: 'cyan', glow: ['white', 'cyan'], burst: 'zap', sound: { cast: 'swing', hit: 'zap' }, shake: 0.15 },
 }),
 ```
 
-Then `npm run combat -- dps glacial-hammer melee-physical` to see what it does. A new kind of
+Then `npm run combat -- dps thunder-hammer melee-physical` to see what it does, on one target and on
+several: a skill that costs mana should beat the free Slash on one of the two. A new kind of
 movement or area goes in the Delivery union (`core/types.ts`) with a runtime in
 `combat/deliveries/`; `npm run typecheck` then names every other place that must know it. A new clip
 goes in `src/game/hero/clips/combat.ts` with its hit frame in `COMBAT_TIMING`.

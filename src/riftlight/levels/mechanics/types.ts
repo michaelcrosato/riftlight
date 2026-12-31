@@ -103,6 +103,8 @@ export interface LevelHooks {
   applyHit?(target: ActorLike, hit: import('../../core/types').Hit): HitResult;
   /** Move an actor (Riftgates). Default: copies `to` into `actor.position`. */
   teleport?(actor: ActorLike, to: Vector3): void;
+  /** Has this monster met a hero yet (default: yes)? What a level does by itself leaves the ones still asleep alone. */
+  awake?(actor: ActorLike): boolean;
   /** Drop loot (chests, Collapse vaults and bonus loot). */
   dropLoot?(at: Vector3, opts: { rarity: Rarity; quantity: number; itemLevel: number; source: string }): void;
   /** The hero walked into the open exit portal. */
@@ -135,6 +137,8 @@ export interface MechanicLevel extends LevelRuntimeContext {
   /** Seconds since the level started. */
   time(): number;
   hero(): ActorLike | null;
+  /** Whether a mechanic that hurts by itself (arcs on a timer, thorns underfoot) may hurt `actor`: a hero, or a monster that has met one. Set off by the hero, it hurts whoever is there. */
+  awake(actor: ActorLike): boolean;
   // ---- services
   light(options: LightRequestOptions): LightHandle | null;
   burst(preset: string, at: Vector3 | readonly [number, number, number], options?: { count?: number; scale?: number; colors?: string[]; direction?: [number, number, number] }): void;

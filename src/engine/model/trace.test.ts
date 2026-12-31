@@ -254,7 +254,7 @@ const TRACES = [
   [obeliskTrace, 'town:obelisk'],
   [coinTrace, 'asset:coin'],
   [vorgathTrace, 'monster:vorgath'],
-  [monsterTrace, 'monster:7'],
+  [monsterTrace, 'monster:7:swarm'],
 ] as const;
 
 describe('the traces (fixtures/trace/)', () => {

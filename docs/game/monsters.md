@@ -69,12 +69,19 @@ const pack = generatePack(rng, { depth, tags: ['insect'] }); // one shared body 
 | `sniper` | long aimed shots, line telegraph | snipe, spit |
 | `leaper` | pounces onto a marked circle, then mauls | leap, melee |
 | `totem` | rooted turret; bolts and an empowering ward | bolt, ward |
+| `mortar` | lobs shells at where you stand (a circle shows it); helpless up close | mortar, melee |
+| `mender` | an escort: knits the worst hurt of its pack (`mend`), flees; kill it first | mend, bolt |
+| `binder` | an escort: curses the ground you stand on, slowing whoever is caught in the circle | hex, bolt |
+
+Escorts (tag `escort`) are never a pack of their own: `levels/plan.ts` (`ESCORTS`) sends at most one
+along with a pack of three or more, from depth 3 (menders) and 5 (binders).
 
 An archetype is data (`MonsterArchetypeDef`): plan weights, skill roles (`melee` resolves to
 bite / claw / weapon swing per body, `bolt` to fire / frost / spark / void per theme), mods,
 pack size, scale, preferred part tags and brain numbers (`aggro`, `leash`, `range`,
 `strafe`, `retreat`, `flee`, `speed`, `rooted`, `think`). Skills are core `SkillDef`s
-(`MONSTER_SKILLS`) plus `range`, `role` and a `telegraph`.
+(`MONSTER_SKILLS`) plus `range`, `role` and a `telegraph`; `target: 'aim'` lands an area where it aims
+instead of round the monster, `look` replaces its element's, `mend` is a mender's share.
 
 `MonsterBrain` is a small utility AI: every `think` seconds it scores `approach`, `strafe`,
 `retreat`, `attack` (one per ready skill), `flee`, `leash`, `wander` and `idle` and runs the

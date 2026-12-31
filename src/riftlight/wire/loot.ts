@@ -29,7 +29,7 @@ import type { GameEvents, Item, Rarity, SaveData } from '../core/types';
 import { filterTier, itemClass } from '../loot/filter';
 import { rollDrops, rollItem } from '../loot/generate';
 import { allItems, findItem, INVENTORY_SIZE, type LootState, lootFromSave, lootToSave, pickUp, removeItem } from '../loot/inventory';
-import { EQUIP_SLOTS, itemMods, sourceKey } from '../loot/itemMods';
+import { EQUIP_SLOTS, equipmentMods, sourceKey } from '../loot/itemMods';
 import { goldLabel, itemLabel } from '../loot/names';
 import { normalizeSockets, type SkillSocket, socketedGems, starterSockets } from '../loot/sockets';
 import { vendorStock, type VendorKind } from '../loot/vendor';
@@ -77,6 +77,7 @@ export interface RealLootState {
   readonly vendor: { readonly kind: VendorKind; readonly stock: readonly Item[] };
   readonly stocks: Partial<Record<VendorKind, readonly Item[]>>;
   readonly stockKey: string;
+  readonly stocked: readonly string[];
   readonly depth: number;
   /** The crafting stream, once the item windows forked it. */
   readonly crafting: number | null;
@@ -104,6 +105,10 @@ export class RealLoot implements LootPort {
   /** The gold the store had from the shell (`sync`, a load): a store change hands back only its own difference. */
   private lastGold = this.store.state.gold;
   private stockKey = '';
+  /** The run being played (its save, as the shell keeps it). */
+  private run: SaveData | null = null;
+  /** What this visit's vendors had to sell at first, by uid. */
+  private stocked: string[] = [];
   /** Has the crafting stream been forked from the run's (the first time the windows open)? */
   private crafting = false;
 
@@ -139,7 +144,7 @@ export class RealLoot implements LootPort {
     // 1 (0.3 = 30% increased); read the sheet the same way when it doesn't
     const sheet = this.heroStats();
     const frac = (given: number | undefined, stat: string) => given ?? (sheet ? Math.max(-0.9, sheet.get(stat) - 1) : 0);
-    const d = rollDrops(rng, { depth: kill.depth, rank: kill.rank, itemRarity: frac(kill.itemRarity, 'item.rarity'), itemQuantity: frac(kill.itemQuantity, 'item.quantity'), goldFind: frac(kill.goldFind, 'gold.find') });
+    const d = rollDrops(rng, { depth: kill.depth, rank: kill.rank, itemRarity: frac(kill.itemRarity, 'item.rarity'), itemQuantity: frac(kill.itemQuantity, 'item.quantity'), goldFind: frac(kill.goldFind, 'gold.find'), ...(kill.boss ? { boss: kill.boss, first: (this.run?.deepest ?? 0) < kill.depth } : {}) });
     const out: Drop[] = d.items.map((item) => ({ kind: 'item', item }));
     if (d.gold > 0) out.push({ kind: 'gold', amount: d.gold });
     return out;
@@ -259,14 +264,12 @@ export class RealLoot implements LootPort {
 
   gearMods(): Readonly<Record<string, readonly Mod[]>> {
     const out: Record<string, readonly Mod[]> = {};
-    for (const slot of EQUIP_SLOTS) {
-      const item = this.store.state.equipment[slot];
-      out[sourceKey(slot)] = item ? itemMods(item) : [];
-    }
-    return out;
+    for (const slot of EQUIP_SLOTS) out[sourceKey(slot)] = [];
+    return { ...out, ...equipmentMods(this.store.state.equipment) };
   }
 
   load(save: SaveData): void {
+    this.run = save;
     this.quiet++;
     try {
       this.ui?.closeAll();
@@ -297,6 +300,11 @@ export class RealLoot implements LootPort {
     save.stash = l.stash;
     save.positions = l.positions;
     save.hero.skills = skills.map((x) => ({ ...x, supports: [...x.supports] }));
+    if (this.stockKey) {
+      const { stocks, vendor } = this.store; // the open tab's stock is the vendor's
+      const left = new Set(Object.values({ ...stocks, [vendor.kind]: vendor.stock }).flatMap((s) => s.map((i) => i.uid)));
+      save.bought = { visit: this.stockKey, uids: this.stocked.filter((uid) => !left.has(uid)) };
+    }
   }
 
   /**
@@ -311,6 +319,7 @@ export class RealLoot implements LootPort {
       vendor: st.vendor,
       stocks: st.stocks,
       stockKey: this.stockKey,
+      stocked: [...this.stocked],
       depth: this.depth,
       crafting: this.crafting ? st.rng.state : null,
       world: this.world?.saveState() ?? null,
@@ -342,6 +351,7 @@ export class RealLoot implements LootPort {
       this.lastEquipment = st.state.equipment;
       this.lastGold = st.state.gold;
       this.stockKey = s.stockKey;
+      this.stocked = [...s.stocked];
       this.depth = s.depth;
       this.crafting = s.crafting !== null;
       if (s.crafting !== null) st.rng.state = s.crafting;
@@ -458,7 +468,10 @@ export class RealLoot implements LootPort {
     if (key === this.stockKey) return;
     this.stockKey = key;
     const kinds: VendorKind[] = ['smith', 'gems', 'gamble'];
-    this.store.stocks = Object.fromEntries(kinds.map((k) => [k, vendorStock(save.seed, depth, visit, k)]));
+    const gone = new Set(save.bought?.visit === key ? save.bought.uids : []);
+    const all = Object.fromEntries(kinds.map((k) => [k, vendorStock(save.seed, depth, visit, k)]));
+    this.stocked = Object.values(all).flatMap((s) => s.map((i) => i.uid));
+    this.store.stocks = Object.fromEntries(kinds.map((k) => [k, all[k]!.filter((i) => !gone.has(i.uid))]));
     this.store.vendor = { kind: 'smith', stock: this.store.stocks.smith ?? [] };
   }
 

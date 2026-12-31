@@ -72,9 +72,9 @@ describe('a shared world', () => {
         expect(p.lag - r.hub.latencyMs, what).toBeLessThan(SMOOTH.behindMs * 0.8);
         expect(p.apart, what).toBeLessThan(SMOOTH.apartMs / 5);
       }
-      // the fight stops; once the last words have arrived both copies hold the same world
+      // the fight stops; once what still burns is out and the last words have arrived, both copies hold the same world
       for (const u of alive(h)) u.actor.hitStop = 1e9;
-      await r.frame(90, safe);
+      await r.frame(6 * 60, safe);
       expect(host(h).kills.size, 'both had kills').toBe(2);
       expect(Object.fromEntries(client(g).kills)).toEqual(Object.fromEntries(host(h).kills));
       expect(alive(g).map((u) => u.actor.id).sort()).toEqual(alive(h).map((u) => u.actor.id).sort());

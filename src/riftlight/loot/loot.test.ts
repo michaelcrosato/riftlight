@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { flat, StatSheet } from '../core/mods';
+import { skillDps } from '../balance/dps';
+import type { Defender } from '../combat/damage';
+import { StatQuery } from '../combat/stats';
+import { flat, type Mod, StatSheet } from '../core/mods';
 import { Rng } from '../core/rng';
 import { SCALING } from '../core/scaling';
 import type { Item, Rarity, SaveData } from '../core/types';
+import { buildSkill } from '../skills/build';
+import { CLUSTERS } from '../tree/data/clusters';
 import { compareEquip, cloneSheet } from './compare';
 import { AFFIXES, affixFits, BASES, CORRUPTIONS, CURRENCY, equipmentBases, GEMS, UNIQUES } from './content';
 import { annul, applyCurrency, augment, chaos, corrupt, craftBlocker, divine, exalt, regal, scour, transmute } from './craft';
@@ -23,20 +28,23 @@ import {
 import {
   addItem,
   canPlace,
+  defaultSlot,
   dropAt,
   emptyLoot,
   equip,
+  equipItem,
   findSpace,
   INVENTORY_SIZE,
   itemSize,
   lootFromSave,
   lootToSave,
   pickUp,
+  slotsFor,
   transfer,
   unequip,
   writeSave,
 } from './inventory';
-import { applyEquipment, defenceStats, equipmentMods, itemMods, requiredLevel, weaponStats } from './itemMods';
+import { applyEquipment, defenceStats, DUAL_WIELD, type Equipment, equipmentMods, itemMods, requiredLevel, weaponStats } from './itemMods';
 import { describeItemMods } from './stats';
 import { buy, BUY_MARKUP, buyPrice, gamblePrice, gemLevelCap, HONED_GEMS, revealGamble, sell, sellPrice, vendorStock } from './vendor';
 
@@ -255,9 +263,9 @@ describe('item mods', () => {
   it('folds local mods into the weapon and exposes weapon stats', () => {
     const base: Item = { uid: 'w', base: 'rusted-blade', rarity: 'magic', level: 10, name: 'x', affixes: [{ id: 'local-phys-inc', tier: 0, mods: [{ stat: 'local.physical', kind: 'inc', value: 1 }] }] };
     const w = weaponStats(base)!;
-    expect(w.damage.physical).toEqual([8, 18]);
+    expect(w.damage.physical).toEqual([12, 22]); // 6 to 11, doubled
     const mods = itemMods(base);
-    expect(mods.find((m) => m.stat === 'weapon.physical.min')?.value).toBe(8);
+    expect(mods.find((m) => m.stat === 'weapon.physical.min')?.value).toBe(12);
     expect(mods.find((m) => m.stat === 'attack.speed.base')?.value).toBe(1.5);
     expect(mods.find((m) => m.stat === 'crit.chance.base')?.value).toBe(0.05);
     expect(mods.some((m) => m.stat.startsWith('local.'))).toBe(false);
@@ -290,6 +298,58 @@ describe('item mods', () => {
   it('describes added damage as one line', () => {
     expect(describeItemMods([flat('added.fire.min', 3, ['attack']), flat('added.fire.max', 7, ['attack'])])).toEqual(['Adds 3 to 7 fire damage to attacks']);
     expect(describeItemMods([flat('res.fire', 0.3)])).toEqual(['+30% fire resistance']);
+  });
+});
+
+describe('dual wielding', () => {
+  const plain = (base: string, uid = base): Item => ({ uid, base, rarity: 'normal', level: 1, name: base, affixes: [] });
+  const target: Defender = { stats: new StatSheet(), life: 1000, maxLife: 1000, es: 0, shock: 0 };
+  const armed = (equipment: Equipment, tree: readonly Mod[] = []) => {
+    const s = new StatSheet();
+    applyEquipment(s, equipment);
+    s.set('tree', [...tree]);
+    return s;
+  };
+  const blade = plain('rusted-blade'); // 6-11, 1.5 a second, 5%
+  const shiv = plain('shiv'); // 4-12, 1.6 a second, 6.5%
+
+  it('a one-handed melee weapon fits either hand; two-handers, bows and wands hold with nothing but what they did', () => {
+    expect(slotsFor(blade)).toEqual(['weapon', 'offhand']);
+    for (const base of ['bastard-sword', 'short-bow', 'driftwood-wand', 'gnarled-staff']) {
+      expect(slotsFor(plain(base)), base).toEqual(['weapon']);
+      const r = equipItem({ offhand: shiv }, plain(base), 'weapon', 99);
+      expect(r.ok && [r.value.equipment.offhand, r.value.displaced.map((d) => d.uid)], base).toEqual([undefined, ['shiv']]);
+      const back = equipItem({ weapon: plain(base) }, shiv, 'offhand', 99);
+      expect(back.ok && [back.value.equipment.weapon, back.value.displaced.map((d) => d.uid)], base).toEqual([undefined, [base]]);
+    }
+    expect(defaultSlot(shiv, { weapon: blade }), 'a right-click still changes the main hand').toBe('weapon');
+  });
+
+  it('two weapons strike as their average, a tenth faster; one in the off hand alone is simply the weapon', () => {
+    const s = armed({ weapon: blade, offhand: shiv });
+    expect([s.get('weapon.physical.min'), s.get('weapon.physical.max')]).toEqual([5, 11.5]);
+    expect(s.get('attack.speed.base')).toBeCloseTo(1.55);
+    expect(s.get('crit.chance.base')).toBeCloseTo(0.0575);
+    expect(new StatQuery(s).scale('attack.speed')).toBeCloseTo(1 + DUAL_WIELD.attackSpeed);
+    expect(['weapon.sword', 'weapon.dagger', 'weapon.dual', 'offhand.dagger'].every((f) => s.has(f))).toBe(true);
+    const alone = armed({ offhand: shiv });
+    expect([alone.get('weapon.physical.min'), alone.get('weapon.physical.max'), alone.has('weapon.dual')]).toEqual([4, 12, false]);
+    const shielded = armed({ weapon: blade, offhand: plain('kite-shield') });
+    expect([shielded.get('weapon.physical.min'), shielded.has('weapon.dual'), shielded.has('offhand.kite-shield')]).toEqual([6, false, true]);
+  });
+
+  it('the Twin Blades passives count with two weapons and only then', () => {
+    const dps = (equipment: Equipment, tree: readonly Mod[]) => {
+      const s = armed(equipment, tree);
+      return skillDps(s, buildSkill('slash', [], s), target).dps.total;
+    };
+    const cluster = CLUSTERS.get('dualwield');
+    for (const n of cluster.notables) {
+      if (n.id === 'parry-and-riposte') continue; // half of it guards
+      expect(dps({ weapon: blade, offhand: blade }, n.mods), n.name).toBeGreaterThan(dps({ weapon: blade, offhand: blade }, []));
+      const melee = n.mods.filter((m) => m.tags?.includes('dualwield'));
+      expect(dps({ weapon: blade }, melee), n.name).toBe(dps({ weapon: blade }, []));
+    }
   });
 });
 

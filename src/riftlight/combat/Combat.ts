@@ -6,7 +6,7 @@ import { type ActorIndex, type ActorRef, refOf, type Vec } from '../core/saved';
 import { type ActorLike, DAMAGE_BURSTS, DAMAGE_TYPES, type DamageType, type Effect, type Faction, type GameEventBus, type HitResult } from '../core/types';
 import { Actor, type ActorState, actorIds, setActorIds } from '../actors/Actor';
 import type { ActorManager } from '../actors/ActorManager';
-import { GridMover, type GridMoverState } from '../actors/movers';
+import { isKept, type KeptMover, type Mover } from '../actors/movers';
 import { levelMods } from '../skills/build';
 import { loadSkill, type SavedSkill, saveSkill } from '../skills/saved';
 import type { ResolvedSkill } from '../skills/types';
@@ -18,7 +18,7 @@ import { skillTrap } from './deliveries/trap';
 import { placeTotem, totemActor } from './totems';
 import { type CastContext, type CastOptions, type CastWiring, type CombatEffect, type EffectState, type SavedCastOptions, saveCastOptions, v3 } from './deliveries/types';
 import { LightService } from './lights';
-import { minionMods, placeholderMinion } from './minions';
+import { type MinionBody, minionMods, raiseMinion } from './minions';
 import { DamageNumbers, type DamageNumbersState, type NumberHud } from './numbers';
 import { registerCombatFx } from './sfx';
 import { CameraShake, type ShakeState } from '../../engine/shake';
@@ -75,7 +75,7 @@ interface SavedBrain {
  * crumbled, a bleed from a minion that is gone), made again bare so those references hold.
  */
 export type MadeActorState =
-  | (MadeArgs & { readonly id: number; readonly actor: ActorState; readonly mover: GridMoverState; readonly brain: unknown })
+  | (MadeArgs & { readonly id: number; readonly actor: ActorState; readonly mover: unknown; readonly brain: unknown })
   | { readonly kind: 'proxy'; readonly id: number; readonly owner: ActorRef; readonly at: Vec; readonly facing: number; readonly life: number; readonly hitStop: number; readonly deadFor: number; readonly rng: number; readonly counters: Actor['counters'] }
   | {
       readonly kind: 'ghost';
@@ -87,7 +87,7 @@ export type MadeActorState =
       readonly tags: readonly string[];
       readonly death: 'ragdoll' | 'anim';
       readonly actor: ActorState;
-      readonly mover: GridMoverState | null;
+      readonly mover: unknown;
     };
 
 /** A repeat (multistrike, spell echo) waiting for its moment, as data. */
@@ -126,6 +126,9 @@ export interface CombatState {
   readonly flashes: readonly (Omit<Flash, 'at'> & { at: Vec })[];
 }
 
+/** Makes the mover of an actor of `radius` standing at `at`; `pushed` says it is being shoved. */
+export type MoverFactory = (at: Vector3, radius: number, pushed: () => boolean) => Mover;
+
 export interface CombatOptions {
   actors: ActorManager;
   /** Effects are added under a group in this scene (null: headless, no visuals). */
@@ -134,7 +137,11 @@ export interface CombatOptions {
   particles?: (ParticlesLike & { register?: unknown; presets?: unknown }) | null;
   rng?: Rng;
   wall?: WallQuery;
+  /** How what combat raises walks this stage (minions): walls and pits as they are for everyone. Default: an open floor. */
+  mover?: MoverFactory;
   summon?: SummonFactory;
+  /** Bodies for what is raised, by genome ('minion', 'spectre'); null: boxes. */
+  minionBody?: (genome: string) => MinionBody | null;
   /** Which actor is the player (red damage numbers, shake when hit). */
   hero?: () => Actor | null;
 }
@@ -142,6 +149,8 @@ export interface CombatOptions {
 export interface HitOptions {
   /** Multiplies the hit (combo finishers, ticks, splash). */
   scale?: number;
+  /** What of it each target of an area takes (a volley's blasts overlap). */
+  share?: (a: Actor) => number;
   /** Where the hit comes from (knockback direction). Default: the caster. */
   from?: Vector3;
   /** Multiplies knockback. */
@@ -176,7 +185,9 @@ export class Combat {
   readonly audio: AudioLike | null;
   readonly particles: ParticlesLike | null;
   readonly wall: WallQuery;
+  readonly mover: MoverFactory | null;
   summonFactory: SummonFactory;
+  readonly minionBody: ((genome: string) => MinionBody | null) | null;
   /** Fixed-step game time. */
   time = 0;
   /** Counters for tools and tests. */
@@ -205,7 +216,9 @@ export class Combat {
     this.audio = o.audio ?? null;
     this.particles = o.particles ?? null;
     this.wall = o.wall ?? (() => null);
-    this.summonFactory = o.summon ?? placeholderMinion;
+    this.mover = o.mover ?? null;
+    this.summonFactory = o.summon ?? raiseMinion;
+    this.minionBody = o.minionBody ?? null;
     this.heroOf = o.hero ?? (() => null);
     this.root.name = 'combat';
     o.scene?.add(this.root);
@@ -408,14 +421,15 @@ export class Combat {
       this.hitCharges(caster, skill, q, result);
       this.reflect(target, caster, result, spec);
     }
+    const holder = this.chargeHolder(caster); // a trap's and a totem's are their owner's
     // keystone `elementalOverload`: a crit grants 40% more elemental damage for 8 s
-    if (result.crit && result.total > 0 && caster.stats.has('elementalOverload')) caster.addBuff('elementalOverload', [more('elemental.damage', 0.4)], 8);
+    if (result.crit && result.total > 0 && holder.stats.has('elementalOverload')) holder.addBuff('elementalOverload', [more('elemental.damage', 0.4)], 8);
     if (result.total > 0) {
       const lifeLeech = q.flat('leech.life', spec.tags);
       const manaLeech = q.flat('leech.mana', spec.tags);
-      if (lifeLeech > 0 || manaLeech > 0) caster.leech(result.total * lifeLeech, result.total * manaLeech);
-      // melee crunch; a killing blow holds two frames longer (the kill reads)
-      if (h.hitStop && spec.tags.includes('melee')) caster.hitStop = Math.max(caster.hitStop, h.hitStop + (target.alive ? 0 : 2));
+      if (lifeLeech > 0 || manaLeech > 0) holder.leech(result.total * lifeLeech, result.total * manaLeech);
+      // melee crunch; a killing blow holds two frames longer (the kill reads); a channel never stops itself
+      if (h.hitStop && spec.tags.includes('melee') && !skill.channel) caster.hold(h.hitStop + (target.alive ? 0 : 2));
       if (!o.quiet) {
         const look = skill.def.look;
         this.play(result.crit ? 'crit' : (look.sound?.hit ?? 'hit'), { pitch: this.rng.range(-1.5, 1.5) });
@@ -438,9 +452,12 @@ export class Combat {
    */
   private reflect(target: Actor, attacker: Actor, result: HitResult, spec: DamageSpec): void {
     if (!spec.tags.includes('melee') || !attacker.alive || attacker === target) return;
-    const amount = result.total * Math.max(0, target.stats.get('thorns.reflect'));
-    if (amount <= 0) return;
-    attacker.takeHit({ source: target, skill: 'thorns', tags: ['thorns', 'physical'], damage: { physical: amount }, crit: false });
+    attacker.prick(target, result.total * Math.max(0, target.stats.get('thorns.reflect')));
+  }
+
+  /** No wall stands between two actors (at chest height). */
+  sees(a: Actor, b: Actor): boolean {
+    return this.wall(chest(a.position), chest(b.position)) === null;
   }
 
   /** Hit every enemy of `caster` within `radius` of `center` once (explosions, novas, slams). */
@@ -449,7 +466,7 @@ export class Combat {
     for (const a of this.actors.query(center, radius, [], (x) => x.alive && caster.hostileTo(x))) {
       if (o.exclude?.has(a.id)) continue;
       if (this.wall(center, a.position) !== null) continue; // no hits through walls
-      if (this.hit(caster, a, skill, { ...o, from: o.from ?? center })) hit.push(a);
+      if (this.hit(caster, a, skill, { ...o, scale: (o.scale ?? 1) * (o.share?.(a) ?? 1), from: o.from ?? center })) hit.push(a);
     }
     return hit;
   }
@@ -644,7 +661,7 @@ export class Combat {
       if (!args) continue;
       const brain = a.brain as Partial<SavedBrain> | null;
       if (!brain?.save) throw new Error(`Combat.save: ${args.kind} ${a.id} (${a.name}) has a brain that keeps no state`);
-      if (!(a.mover instanceof GridMover)) throw new Error(`Combat.save: ${args.kind} ${a.id} (${a.name}) has a mover that keeps no state`);
+      if (!isKept(a.mover)) throw new Error(`Combat.save: ${args.kind} ${a.id} (${a.name}) has a mover that keeps no state`);
       actors.push({ ...args, id: a.id, actor: a.save(), mover: a.mover.save(), brain: brain.save() });
     }
     const standIns = new Set(this.standIns.map((p) => p.actor));
@@ -654,7 +671,7 @@ export class Combat {
     }
     for (const a of this.refs()) {
       if (inWorld.has(a) || standIns.has(a)) continue;
-      actors.push({ kind: 'ghost', id: a.id, faction: a.faction, name: a.name, radius: a.radius, order: a.order, tags: [...a.tags], death: a.death, actor: a.save(), mover: a.mover instanceof GridMover ? a.mover.save() : null });
+      actors.push({ kind: 'ghost', id: a.id, faction: a.faction, name: a.name, radius: a.radius, order: a.order, tags: [...a.tags], death: a.death, actor: a.save(), mover: isKept(a.mover) ? a.mover.save() : null });
     }
     actors.sort((x, y) => x.id - y.id);
     return {
@@ -760,7 +777,7 @@ export class Combat {
         continue;
       }
       a.load(m.actor, index);
-      if (m.mover) (a.mover as GridMover).load(m.mover);
+      if (m.mover) (a.mover as KeptMover).load(m.mover as never);
       if (m.kind !== 'ghost') (a.brain as unknown as SavedBrain).load(m.brain);
     }
     for (const e of s.effects) {

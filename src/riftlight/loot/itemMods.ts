@@ -12,9 +12,13 @@
  *   weapon.range                            reach in metres (bows: projectile range)
  *   weapon.<class>                          flag: weapon.sword, weapon.bow, ... (+ weapon.twohand)
  *
+ * Dual wielding: a one-handed melee weapon also fits the off hand. Two of them strike as their
+ * average, a little faster (`DUAL_WIELD`), with everything else on both; `weapon.dual` says so.
+ * What the off hand holds is flagged for the model: `offhand.<look>`.
+ *
  * Armour pieces and shields give flat `armour`, `evasion`, `energy.shield`, `block.chance`.
  */
-import { flag, flat, type Mod, type StatSheet } from '../core/mods';
+import { flag, flat, type Mod, more, type StatSheet } from '../core/mods';
 import { SCALING } from '../core/scaling';
 import { DAMAGE_TYPES, type DamageType, type Item, type ItemBase } from '../core/types';
 import { AFFIXES, BASES, UNIQUES } from './content';
@@ -36,6 +40,18 @@ export const isEquipment = (item: Item): boolean => {
 };
 
 export const isTwoHanded = (item: Item): boolean => (baseOf(item).tags ?? []).includes('twohand');
+
+/** The library model an off-hand item is shown as, on the hero and on the ground: heavy shields are kite shields. */
+export const modelOf = (item: Item): string => {
+  const base = baseOf(item);
+  return base.look === 'shield' && base.tags?.includes('ar') ? 'kite-shield' : (base.look ?? base.slot);
+};
+
+/** Attack speed two weapons have over one (a `more`: 0.1 = 10%). */
+export const DUAL_WIELD = { attackSpeed: 0.1 } as const;
+
+/** A weapon either hand can hold: one-handed and made to strike with (no wand). */
+export const isEitherHanded = (item: Item): boolean => ['onehand', 'melee'].every((t) => (baseOf(item).tags ?? []).includes(t));
 
 /** Every mod on the item as written, locals included (tooltips, inspectors). */
 export function rawMods(item: Item): { implicit: Mod[]; explicit: Mod[] } {
@@ -138,9 +154,10 @@ export function defenceStats(item: Item): DefenceStats | null {
 /**
  * The mods an equipped item gives the StatSheet: global mods as written, locals folded
  * into base stats, base stats as `weapon.*` / defence stats. Currency and gems give none
- * (gems are socketed by the skills system).
+ * (gems are socketed by the skills system). `share`: how much of the weapon's own numbers count
+ * (half, with a weapon in each hand).
  */
-export function itemMods(item: Item): Mod[] {
+export function itemMods(item: Item, share = 1): Mod[] {
   if (!isEquipment(item)) return [];
   const base = baseOf(item);
   const { implicit, explicit } = rawMods(item);
@@ -148,9 +165,9 @@ export function itemMods(item: Item): Mod[] {
   const w = weaponStats(item);
   if (w) {
     for (const [type, range] of Object.entries(w.damage)) {
-      out.push(flat(`weapon.${type}.min`, range[0]), flat(`weapon.${type}.max`, range[1]));
+      out.push(flat(`weapon.${type}.min`, range[0] * share), flat(`weapon.${type}.max`, range[1] * share));
     }
-    out.push(flat('attack.speed.base', w.aps), flat('crit.chance.base', w.crit), flat('weapon.range', w.range));
+    out.push(flat('attack.speed.base', w.aps * share), flat('crit.chance.base', w.crit * share), flat('weapon.range', w.range * share));
     if (base.look) out.push(flag(`weapon.${base.look}`));
     if (isTwoHanded(item)) out.push(flag('weapon.twohand'));
   }
@@ -167,10 +184,15 @@ export function itemMods(item: Item): Mod[] {
 /** StatSheet sources for every equipment slot: `{ 'item:weapon': Mod[], ... }` (empty slots omitted). */
 export function equipmentMods(equipment: Equipment): Record<string, Mod[]> {
   const out: Record<string, Mod[]> = {};
+  const off = equipment.offhand;
+  const armed = !!off && baseOf(off).slot === 'weapon';
+  const dual = armed && !!equipment.weapon; // a weapon in the off hand alone strikes as the only one
   for (const slot of EQUIP_SLOTS) {
     const item = equipment[slot];
-    if (item) out[sourceKey(slot)] = itemMods(item);
+    if (item) out[sourceKey(slot)] = itemMods(item, dual && (slot === 'weapon' || slot === 'offhand') ? 0.5 : 1);
   }
+  if (off) out[sourceKey('offhand')]!.push(flag(`offhand.${modelOf(off)}`));
+  if (dual) out[sourceKey('offhand')]!.push(flag('weapon.dual'), more('attack.speed', DUAL_WIELD.attackSpeed));
   return out;
 }
 

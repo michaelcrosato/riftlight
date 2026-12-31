@@ -189,6 +189,7 @@ export function migrate(raw: unknown): SaveData {
   const stats = emptyStats();
   for (const k of ['runs', 'clears', 'deaths', 'kills', 'playtime'] as const) stats[k] = num(statsIn[k], 0);
   if (statsIn.best && typeof statsIn.best === 'object') for (const [k, v] of Object.entries(statsIn.best)) if (typeof v === 'number') stats.best[k] = v;
+  const bought = r.bought as { visit?: unknown; uids?: unknown } | undefined;
   return {
     ...base,
     hero,
@@ -201,6 +202,7 @@ export function migrate(raw: unknown): SaveData {
     // grid cells of the inventory and stash (loot keeps items where the player put them)
     ...(r.positions && typeof r.positions === 'object' && !Array.isArray(r.positions) ? { positions: r.positions as NonNullable<SaveData['positions']> } : {}),
     ...(r.trials ? { trials: sanitizeTrials(r.trials) } : {}),
+    ...(typeof bought?.visit === 'string' ? { bought: { visit: bought.visit, uids: arr<string>(bought.uids).filter((u) => typeof u === 'string') } } : {}),
     // the showcase's records (arcade times, the bestiary), cleaned
     ...(r.showcase ? { showcase: sanitizeShowcase(r.showcase) } : {}),
   };

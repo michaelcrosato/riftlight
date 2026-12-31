@@ -1,5 +1,5 @@
 import { type Mesh, RingGeometry, Vector3 } from 'three/webgpu';
-import { inc } from '../../core/mods';
+import { flat, inc } from '../../core/mods';
 import type { ActorLike } from '../../core/types';
 import type { LightHandle } from '../../../engine/render/lights';
 import { toonMaterial } from '../../../engine/render/toon';
@@ -140,7 +140,7 @@ export const BLOODMOON: LevelMechanicDef = {
             al.pool.visible = false;
             al.light?.update({ intensity: 0.8 });
             st.pactUntil = t + PACT;
-            level.buff(hero, 'mechanic:bloodmoon:pact', [inc('damage', 0.2), inc('life.onKill', 0.02)], PACT);
+            level.buff(hero, 'mechanic:bloodmoon:pact', [inc('damage', 0.2), flat('life.onKill', Math.max(1, hero.stats.get('life') * 0.02))], PACT);
             level.burst('blood', al.at, { count: 16 });
             level.sound('shrine');
             level.emit('bloodmoon', 'pact', al.at);
