@@ -179,7 +179,7 @@ export async function runSystems(h) {
     const replayed = await E(async () => {
       const e = window.__PIXEL_ENGINE__;
       e.input.playing = true;
-      e.input.playFrom('pad'); // what a pad recording's level began with
+      e.input.playFrom({ device: 'pad' }); // what a pad recording's level began with
       await window.__T.frames(2);
       const r = { device: e.controls.device, cursor: getComputedStyle(e.renderer.renderer.domElement).cursor };
       e.input.playing = false;

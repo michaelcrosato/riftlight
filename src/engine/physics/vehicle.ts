@@ -160,7 +160,7 @@ export class Vehicle {
       const next = w.y + push;
       if (Math.abs(next) <= this.o.driftYaw || Math.abs(next) < Math.abs(w.y)) this.body.setAngvel({ x: w.x, y: next, z: w.z }, true);
     }
-    c.updateVehicle(dt);
+    c.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS); // the wheels roll on what is solid, as every ray of the engine's sees it
     // sideways and forward speed of the chassis: how much it slides
     const lv = this.body.linvel();
     const r = this.body.rotation();
@@ -209,8 +209,8 @@ export class Vehicle {
     this.steering = this.slip = this.slipAngle = 0;
   }
 
+  /** Take the car out of the world (its controller goes with its body). */
   dispose(): void {
-    this.physics.world.removeVehicleController(this.controller);
     this.physics.remove(this.body);
   }
 }

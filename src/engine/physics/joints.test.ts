@@ -36,6 +36,24 @@ describe('joints', () => {
     expect(ctx.scene.children.length).toBe(0);
   });
 
+  it('a chain on a turned body hangs from where the body holds it (the tip of a crane arm), at rest from the start', async () => {
+    for (const turn of [0, Math.PI / 2, Math.PI]) {
+      const ctx = await setup(false);
+      const arm = ctx.physics.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(1, 6, 0).setRotation({ x: 0, y: Math.sin(turn / 2), z: 0, w: Math.cos(turn / 2) }));
+      const c = chain(ctx, [3, 0, 0], { links: 6, linkLength: 0.4, body: arm, end: { ball: 0.4, density: 4 } });
+      const tip = [1 + 3 * Math.cos(turn), -3 * Math.sin(turn)] as const;
+      const first = c.links[0]!.translation();
+      expect([first.x, first.y, first.z].map((v) => +v.toFixed(3))).toEqual([tip[0], 5.8, tip[1]].map((v) => +(v + 0).toFixed(3)));
+      let fastest = 0;
+      for (let k = 0; k < 60; k++) {
+        play(ctx.physics, 1);
+        const v = c.end!.linvel();
+        fastest = Math.max(fastest, Math.hypot(v.x, v.y, v.z));
+      }
+      expect(fastest, `turned ${turn}`).toBeLessThan(1);
+    }
+  });
+
   it('a rope bridge holds its sag, sinks where the hero stands, and the hero can cross it', async () => {
     const ctx = await setup(false);
     ctx.physics.addStaticBox({ position: [-6, -0.5, 0], halfExtents: [3, 0.5, 2] });

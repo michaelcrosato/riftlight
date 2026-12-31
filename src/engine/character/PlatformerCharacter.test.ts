@@ -154,6 +154,24 @@ describe('PlatformerCharacter', () => {
     expect(Math.abs(body.linvel().z)).toBeLessThan(0.5);
   });
 
+  it('lets go of a block that is removed while it is pushed or held (into lava, blown up)', async () => {
+    for (const grab of [false, true]) {
+      const p = await setup();
+      const body = p.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.5, -2).enabledRotations(false, false, false));
+      p.tag(p.world.createCollider(RAPIER.ColliderDesc.cuboid(0.49, 0.49, 0.49).setFriction(0.1).setDensity(8), body), 'pushable');
+      const h = new PlatformerCharacter(p, { position: [0, 0, -0.9] });
+      h.facing = Math.PI;
+      const move = inp({ move: new Vector3(0, 0, -1), grab });
+      run(p, h, move, 60);
+      expect(h.block, grab ? 'grab' : 'push').toBe(body);
+      p.remove(body);
+      if (grab) h.hurt(new Vector3(0, 0, -3)); // knocked back in the same moment
+      run(p, h, move, 30);
+      expect(h.block).toBeNull();
+      expect(['push', 'pull', 'grab']).not.toContain(h.state);
+    }
+  });
+
   it('brakes (skids) to a stop when the stick is let go at a run', async () => {
     const p = await setup();
     const h = new PlatformerCharacter(p, { position: [0, 0, 0] });

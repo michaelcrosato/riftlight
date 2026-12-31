@@ -14,7 +14,8 @@
 //            are a listbox whose aria-activedescendant follows the focus;
 //            every row changes the engine: look, pixel art, pixel size, quality, frame rate, debug
 //            info, sound, volume, button prompts, vibration; smooth 3D draws no look, so Look is
-//            off then; the legend shows the keys; Escape closes it and the game goes on
+//            off then; the legend shows the keys; Escape closes it and the game goes on, and so
+//            does a level loaded while it was open
 //   saved    the choices are saved per game and applied at the next start; a review flag in
 //            the URL (?look=) wins over the saved look; the volumes are saved under the game's
 //            own key (pixel-engine:audio:<key>), the key all games once shared read once and never
@@ -206,6 +207,17 @@ export async function runSettings(h) {
       .then(() => true, () => false);
     await page.keyboard.up('KeyD');
     check(!closed.panel && !closed.paused && walked, `Escape closes the panel and the game goes on (panel ${closed.panel}, paused ${closed.paused}, the hero walks ${walked})`);
+    // a level loaded under the open panel (a party's "play again"), from a game paused by its own menu
+    const under = await E(async () => {
+      const e = window.__PIXEL_ENGINE__;
+      e.paused = true;
+      e.settings.open();
+      await e.loadGame(new e.game.constructor());
+      const loaded = { open: e.settings.isOpen, paused: e.paused };
+      e.settings.close();
+      return { loaded, closed: { open: e.settings.isOpen, paused: e.paused } };
+    });
+    check(under.loaded.open && under.loaded.paused && !under.closed.open && !under.closed.paused, `a level loaded under the open panel waits for it, and runs once it closes (${JSON.stringify(under)})`);
 
     // ---------------------------------------------------------------- saved, and the URL wins
     const stored = await E(() => JSON.parse(localStorage.getItem('pixel-engine:settings:playground') ?? 'null'));

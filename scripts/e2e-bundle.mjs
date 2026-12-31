@@ -39,7 +39,8 @@
 //             on a broken def, a module with no defs or one that never loads, an unknown id.
 //   errors    a game that throws in update() keeps rendering, shows the error box and fills
 //             engine.errors; one whose setup() throws shows "Failed to start"; check.mjs exits 1
-//             for both, fast.
+//             for both, fast. A page that tries again after failed starts plays: they leave nothing
+//             but the message (no canvas, no listener), and the start that works takes it away.
 //   headless  the kit in Node from a copy of dist/engine/ alone: check.mjs --headless plays the
 //             starter and replays it to the same fingerprint, GUIDE.md's own test.mjs prints the
 //             same; a game that throws, one a replay can't repeat and one that touches `document`
@@ -1342,6 +1343,34 @@ await Engine.start({ name: 'Broken', frames: 0, ${body}, cameraTarget: () => v, 
   await writeFile(new URL('update.js', errDir), game(`setup() {}, update() { if (++this.frames === 10) throw new Error('boom at frame 10'); }`));
   await writeFile(new URL('setup.html', errDir), page('setup.js'));
   await writeFile(new URL('setup.js', errDir), game(`setup() { throw new Error('no level here'); }`));
+  await writeFile(new URL('retry.html', errDir), page('retry.js'));
+  await writeFile(
+    new URL('retry.js', errDir),
+    `import { Engine, THREE } from './pixel-engine.js';
+// the listeners the engine has on the page (Playwright adds some of its own)
+const listeners = new Set();
+for (const target of [window, document]) {
+  const { addEventListener: add, removeEventListener: remove } = target;
+  target.addEventListener = (type, f, o) => {
+    const it = { type, f };
+    if (new Error().stack.includes('pixel-engine.js')) listeners.add(it);
+    o?.signal?.addEventListener('abort', () => listeners.delete(it));
+    add.call(target, type, f, o);
+  };
+  target.removeEventListener = (type, f, o) => {
+    for (const it of listeners) if (it.type === type && it.f === f) listeners.delete(it);
+    remove.call(target, type, f, o);
+  };
+}
+const app = document.getElementById('app');
+const at = new THREE.Vector3();
+const start = (works) => Engine.start({ name: 'Retry', frames: 0, setup() { if (!works) throw new Error('no level here'); }, update() { this.frames++; }, cameraTarget: () => at }, { container: app });
+window.__TRIES__ = [];
+for (let i = 0; i < 2; i++) await start(false).catch((e) => __TRIES__.push({ said: e.message, left: [...app.children].map((el) => el.className || el.tagName).join(), listeners: [...listeners].map((l) => l.type).join() }));
+await start(true);
+window.__RUNNING__ = listeners.size;
+`,
+  );
   const server = await serve(fileURLToPath(errDir));
   let ctx;
   try {
@@ -1352,6 +1381,13 @@ await Engine.start({ name: 'Broken', frames: 0, ${body}, cameraTarget: () => v, 
     await ctx.page.waitForFunction(() => window.__PIXEL_ENGINE__.game.frames > 20, null, { timeout: 90000 });
     const r = await ctx.page.evaluate(() => ({ errors: window.__PIXEL_ENGINE__.errors, frames: window.__PIXEL_ENGINE__.game.frames, box: document.querySelector('[data-engine-error]')?.textContent ?? '' }));
     check(r.errors.join() === 'Error: boom at frame 10' && r.box.includes('GAME ERROR: Error: boom at frame 10'), `a throwing update() is caught, logged once, shown on screen and the game runs on (${r.frames} frames, box "${r.box.slice(0, 48)}…")`);
+    await ctx.page.goto(`http://127.0.0.1:${server.address().port}/retry.html`);
+    await ctx.page.waitForFunction(() => window.__PIXEL_ENGINE__?.game.frames > 5, null, { timeout: 90000 }); // (`ready` would stop at the first start, which fails)
+    const again = await ctx.page.evaluate(() => ({ tries: window.__TRIES__, message: document.querySelector('.fatal')?.textContent ?? null, canvases: document.querySelectorAll('canvas[data-engine-canvas]').length, listeners: window.__RUNNING__ }));
+    check(
+      JSON.stringify(again.tries) === JSON.stringify(Array(2).fill({ said: 'no level here', left: 'fatal', listeners: '' })) && again.message === null && again.canvases === 1 && again.listeners > 5,
+      `failed starts leave nothing but their message, and the next one that works plays without it (${JSON.stringify(again)})`,
+    );
     await ctx.browser.close();
     ctx = null;
     const t0 = Date.now();

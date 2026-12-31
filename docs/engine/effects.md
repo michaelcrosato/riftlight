@@ -163,9 +163,11 @@ ctx.tweens.value(0, 1, { duration: 2, ease: 'steps4' }, (v) => (fade = v));
 ctx.tweens.call(1.5, () => spawnWave());                       // a timer on game time
 ```
 
-`ctx.tweens` (`src/engine/tween.ts`, pure, unit-tested) runs on game time: tweens pause, slow
-down and freeze with the game, and are cleared when the level unloads (their `done` promises
-resolve `false`: completed tweens resolve `true`, so code awaiting one knows whether to carry on). A new tween of the same property takes over from the old one. Eases (`EASES`):
-`linear`, quad / cubic / sine / expo in, out and in-out, `inBack` `outBack` `inOutBack`,
-`outElastic`, `outBounce`, `smooth`, and `steps2` / `steps4` / `steps8` (motion that holds
-poses, like sprite animation), or any `(u) => number`.
+`ctx.tweens` (`src/engine/tween.ts`, pure, unit-tested) runs on game time: tweens pause, slow down
+and freeze with the game, and are cleared when the level unloads (their `done` promises resolve
+`false`: completed tweens resolve `true`, so code awaiting one knows whether to carry on). One whose
+callback throws (what it moved is gone) ends there and is reported once; the rest go on. A new tween
+of the same property takes over from the old one. Eases (`EASES`): `linear`, quad / cubic / sine /
+expo in, out and in-out, `inBack` `outBack` `inOutBack`, `outElastic`, `outBounce`, `smooth`, and
+`steps2` / `steps4` / `steps8` (motion that holds poses, like sprite animation), or any
+`(u) => number`.

@@ -4,28 +4,31 @@
 
 ```ts
 ctx.random.range(-7, 7); ctx.random.int(1, 6); ctx.random.chance(0.3); ctx.random.pick(list);
-const loot = ctx.random.fork('loot');   // its own stream: unaffected by how many numbers others drew
+const loot = ctx.random.fork('loot');   // its own stream: what is drawn elsewhere after this never moves it
 ```
 
-Everything random in a game comes from `ctx.random`, an `Rng` (`src/engine/random.ts`,
-mulberry32, `fork` by purpose) the engine reseeds before each level's `setup` from its seed and
-the game's name: the same seed (`EngineOptions.seed`, `?seed=`, default 1; `state().seed`) and
-inputs give the same game. Particle bursts draw from a fork of it too. Game time is `ctx.time`.
-Draw from `ctx.random` in `setup`, `fixedUpdate` and event handlers (triggers, input); randomness
-drawn per rendered frame in `update` (cosmetic) comes from a fork made in `setup`, so the frame
-rate never changes what gameplay draws.
-`Math` itself is the engine's, the same in every browser and in Node (`src/engine/math.ts`,
-docs/engine/headless.md *Node and the browser*); a power is `pow(x, y)`, `sq(x)` or `cube(x)`, not `**`.
-`npm run lint` refuses `Math.random` and `**`, and refuses `Date.now()` / `performance.now()` unless the
-line says why it needs real time (`// real time: <why>`: measurements, UI clocks, timestamps);
-interactive tools in `src/labs/` are exempt (docs/DOCTRINE.md, principle 1).
+Everything random in a game comes from `ctx.random`, an `Rng` (`src/engine/random.ts`, mulberry32,
+`fork` by purpose: a fork starts from where its parent is, so fork every stream before drawing from
+the parent, or one more number drawn there changes them all) the engine reseeds before each level's
+`setup` from its seed and the game's name: the same seed (`EngineOptions.seed`, `?seed=`, default 1;
+`state().seed`) and inputs give the same game. Particle bursts draw from a fork of it too. Game time
+is `ctx.time`. Draw from `ctx.random` in `setup`, `fixedUpdate` and event handlers (triggers,
+input); randomness drawn per rendered frame in `update` (cosmetic) comes from a fork made in
+`setup`, so the frame rate never changes what gameplay draws. `Math` itself is the engine's, the same
+in every browser and in Node (`src/engine/math.ts`, docs/engine/headless.md *Node and the browser*);
+a power is `pow(x, y)`, `sq(x)` or `cube(x)`, not `**`. `npm run lint` refuses `Math.random` and `**`,
+and `Date.now()` / `performance.now()` unless the line says why it needs real time
+(`// real time: <why>`: measurements, UI clocks, timestamps); interactive tools in `src/labs/` are
+exempt (docs/DOCTRINE.md, principle 1).
 
-**Recording and replay** (`src/engine/replay.ts`). The engine records every level it runs, from
-its start: the seed, the game's name, the game time it began at, the device in use then (`device`,
-left out for the keyboard: what the level's setup read) and each frame's input (held keys,
-with gamepad and mouse buttons as keys, presses, sticks, triggers, pointer, wheel, gamepad connected, the device used last, touch,
-button presses and releases with where the pointer was, commands, `dt`), only what changed, and
-whether promise callbacks ran before the frame.
+**Recording and replay** (`src/engine/replay.ts`). The engine records every level it runs, from its
+start: the seed, the game's name, the game time it began at, what the level before left it (the
+input its setup reads, `InputStart`: the device in use, a gamepad connected, the pointer, the pads
+that had joined; and the camera's zoom and turn, `camera`) and each frame's input (held keys, with
+gamepad and mouse buttons as keys, presses, sticks, triggers, pointer, wheel, gamepad connected, the
+device used last, touch, button presses and releases with where the pointer was, commands, `dt`),
+only what changed, whether a pause before the frame dropped the presses still waiting (`drop`), and
+whether promise callbacks ran before it.
 
 ```ts
 const rec = engine.recording()!;                                  // plain JSON: save it, attach it to a bug
@@ -65,22 +68,24 @@ it is as fast as the simulation). A replay that ends with the run's `fingerprint
 level is deterministic. A script that steps a level and awaits between steps should yield a
 task (a separate `page.evaluate`, `setTimeout`), not just a promise: a replay waits a whole task
 wherever promise callbacks ran, so a game's longer promise chains would get further than they did.
-A scripted run and a run replayed to a frame and played on are checked headless
+Random play, with couch pads that come and go, pauses and save-states, is replayed and compared read
+by read on every test run (`src/engine/replayFuzz.test.ts`: a new kind of input joins its player
+there). A scripted run and a run replayed to a frame and played on are checked headless
 (`src/world/replay.headless.test.ts`); live play at the browser's own pace with a pause and a
 tween's promise in the page (`scripts/e2e-world.mjs`); an edited recording shows the check can fail. Each level gets a fresh
 physics world (Rapier keeps internal state a cleared world would carry), so a level plays the
 same whatever ran before.
 
 What a replay can't reproduce: anything a game takes from outside `ctx.input` and its frames (DOM
-events it listens to itself, a model that finishes loading mid-play, the wall clock, camera state
-left by the level before, engine hotkeys pressed while recording, calls a test makes between
-frames). The pointer is recorded where it was on the canvas, so what it pointed at in the world
-replays only with the same camera: the same view size (`renderer.resolution`) and the game's
-own camera settings. A game that swaps stages inside one `Game` has one recording for all of
-them, from its `setup`. Without `Game.fingerprint`, `fingerprint()` leaves out the game's own
-state outside physics and forks of `ctx.random`. `EngineOptions.record` sets how
-many frames a level keeps (default `MAX_FRAMES`, an hour at 60 fps; 0 records nothing);
-`recordingProblem(v)` says why a value is not a recording.
+events it listens to itself, a model that finishes loading mid-play, the wall clock, engine hotkeys
+pressed while recording, calls a test makes between frames). The pointer is recorded where it was on
+the canvas, so what it pointed at in the world replays only with the same camera: the same view size
+(`renderer.resolution`) and the same preset (a level that uses one of its own passes it to
+`loadGame`). A game that swaps stages inside one `Game` has one recording for all of them, from its
+`setup`. Without `Game.fingerprint`, `fingerprint()` leaves out the game's own state outside physics
+and forks of `ctx.random`. `EngineOptions.record` sets how many frames a level keeps (default
+`MAX_FRAMES`, an hour at 60 fps; 0 records nothing); `recordingProblem(v)` says why a value is not a
+recording.
 
 ## Save-states
 
@@ -116,7 +121,8 @@ restore time, a body bound after the snapshot, a restore that fails). Particles 
 flicker are pictures, not state: they are not kept. `snapshot()` waits a task first, so the
 last frame's promise callbacks have run, and refuses with the reason while a tween runs (its
 callbacks are code), for a game without the hooks, or with physics that lives outside the
-Rapier world (character or vehicle controllers, movers, triggers, step listeners). A recording
+Rapier world (character or vehicle controllers, movers, triggers, step listeners); `restore()`
+refuses with one of those made since, which `beforeRestore` can take out. A recording
 made after a restore carries it (`from`), so a bug caught after a save-state is a snapshot and
 its frames: `replay(rec, start)` loads the game, restores the snapshot, plays the frames.
 

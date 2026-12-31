@@ -14,8 +14,8 @@ import { THEMES } from './themes/themes';
  * Gravewell"). Same seed + depth, same rift.
  */
 
-/** Each mechanic's home theme: a rift built around it starts from there half the time. */
-const HOME_THEME: Record<string, string> = {
+/** Each mechanic's home theme: a rift built around it starts from there half the time (one without takes any). */
+const HOME_THEME: Partial<Record<string, string>> = {
   embers: 'ember-forge',
   gloom: 'gloom-crypt',
   gale: 'gale-cliffs',
@@ -47,7 +47,7 @@ export function riftSpec(seed: number, depth: number): LevelSpec {
   const n = SCALING.riftMechanics(depth);
   const mechanics = pickCompatible(rng.fork('mechanics'), n);
   const tr = rng.fork('theme');
-  const base = tr.chance(0.5) ? HOME_THEME[mechanics[0]!]! : tr.pick(THEMES.all()).id;
+  const base = (tr.chance(0.5) ? HOME_THEME[mechanics[0]!] : null) ?? tr.pick(THEMES.all()).id;
   const s = riftShift(tr, depth);
   const theme = `${base}~h${s.hue}c${Math.round(s.contrast * 100)}s${Math.round(s.saturation * 100)}`;
   const style = rng.fork('style').weighted(STYLE_WEIGHTS, (w) => w[1])[0];

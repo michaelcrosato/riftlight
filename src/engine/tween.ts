@@ -13,6 +13,7 @@
  * Pure (no three.js): `Tweens.update(dt)` is all it needs, so it is unit-tested.
  */
 
+import { didYouMean, warnOnce } from './didYouMean';
 import { cube, pow, sq } from './math';
 
 export type EaseName =
@@ -152,7 +153,12 @@ export class Tweens {
    * property takes over (the old one stops where it is).
    */
   to<T extends object>(target: T, to: Partial<Record<keyof T, number>>, options: TweenOptions = {}): Tween {
-    const keys = Object.keys(to).filter((k) => typeof (to as Props)[k] === 'number');
+    const keys = Object.keys(to).filter((k) => {
+      const v = (to as Props)[k] as unknown;
+      if (typeof v !== 'number') warnOnce(`[tweens] to(target, { ${k}: ... }): a tween moves numbers, and ${k} is ${v && typeof v === 'object' ? `an object: tween target.${k} itself` : `${String(v)}: it stays as it is`}`);
+      else if (!(k in target)) warnOnce(`[tweens] to(target, { ${k} }): the target has no "${k}"${didYouMean(k, Object.keys(target))}: it is made, from 0`);
+      return typeof v === 'number';
+    });
     for (const r of this.items) {
       if (r.target !== target || !r.active || r.keys.length === 0) continue;
       for (let i = r.keys.length - 1; i >= 0; i--) {
@@ -187,31 +193,46 @@ export class Tweens {
     this.items = [];
   }
 
+  /**
+   * One frame of every tween. One whose callback throws (a lamp smashed, its tween forgotten) ends there,
+   * the rest run, and then the error is thrown: once, where it would stop everything on every frame.
+   */
   update(dt: number): void {
     if (this.items.length === 0) return;
+    let failed: { error: unknown } | null = null;
     for (const r of [...this.items]) {
       if (!r.active) continue;
-      let step = dt;
-      if (r.delay > 0) {
-        r.delay -= dt;
-        if (r.delay > 0) continue;
-        step = -r.delay; // the part of this frame after the delay
-        r.delay = 0;
+      try {
+        this.advance(r, dt);
+      } catch (error) {
+        failed ??= { error };
+        this.finish(r, false);
       }
-      if (!r.started) this.start(r);
-      r.t += step;
-      let u = r.duration > 0 ? r.t / r.duration : 1;
-      while (u >= 1 && r.repeat > 0) {
-        r.repeat--;
-        r.t -= r.duration;
-        if (r.yoyo) r.forward = !r.forward;
-        u = r.duration > 0 ? r.t / r.duration : 1;
-        if (r.duration <= 0) break;
-      }
-      this.write(r, Math.min(1, u));
-      if (u >= 1 && r.repeat <= 0) this.finish(r, true);
     }
     this.items = this.items.filter((r) => r.active);
+    if (failed) throw failed.error;
+  }
+
+  private advance(r: Running, dt: number): void {
+    let step = dt;
+    if (r.delay > 0) {
+      r.delay -= dt;
+      if (r.delay > 0) return;
+      step = -r.delay; // the part of this frame after the delay
+      r.delay = 0;
+    }
+    if (!r.started) this.start(r);
+    r.t += step;
+    let u = r.duration > 0 ? r.t / r.duration : 1;
+    while (u >= 1 && r.repeat > 0) {
+      r.repeat--;
+      r.t -= r.duration;
+      if (r.yoyo) r.forward = !r.forward;
+      u = r.duration > 0 ? r.t / r.duration : 1;
+      if (r.duration <= 0) break;
+    }
+    this.write(r, Math.min(1, u));
+    if (u >= 1 && r.repeat <= 0) this.finish(r, true);
   }
 
   private add(spec: Pick<Running, 'target' | 'keys' | 'to' | 'apply'> & { from?: number[] }, o: TweenOptions): Tween {
@@ -270,7 +291,10 @@ export class Tweens {
   private finish(r: Running, completed: boolean): void {
     if (!r.active) return;
     r.active = false;
-    if (completed) r.onComplete?.();
-    r.resolve(completed);
+    try {
+      if (completed) r.onComplete?.();
+    } finally {
+      r.resolve(completed);
+    }
   }
 }

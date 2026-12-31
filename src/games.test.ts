@@ -3,7 +3,7 @@
 // a time: each is disposed before the next boots.
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three/webgpu';
-import { Engine, type GameContext, optionsOpensSettings, type Recording } from './engine';
+import { Engine, type GameContext, MenuInput, optionsOpensSettings, type Recording } from './engine';
 import { nodeAssets } from './engine/node';
 import { GAMES, gameById, gameForRecording } from './games';
 import { ARENA_TOUCH_BUTTONS } from './riftlight/combat/arena';
@@ -128,6 +128,15 @@ describe('Options (Esc) opens the engine’s settings by default only where the 
       expect(engine.input.claimed('Escape'), 'a new game: none claimed').toBe(false);
       engine.step(2);
       expect(engine.input.claimed('PadStart'), 'read in fixedUpdate').toBe(true);
+      // a title whose menu reads Esc for Back (`MenuInput`), then play that reads neither, in one game
+      let title = true;
+      const menu = new MenuInput();
+      await engine.loadGame({ ...reads('none'), update: (ctx: GameContext, dt: number) => void (title && menu.events(ctx.input, dt)) });
+      engine.step(5);
+      expect(engine.input.claimed('Escape'), 'on the title').toBe(true);
+      title = false;
+      engine.step(20); // a third of a second later
+      expect(engine.input.claimed('Escape'), 'in play').toBe(false);
     } finally {
       engine.dispose();
     }

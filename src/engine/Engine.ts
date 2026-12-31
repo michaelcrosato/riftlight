@@ -7,6 +7,7 @@ import {
   type CameraConfig,
   type CameraPreset,
   type CameraRig,
+  type CameraRigState,
   type CameraUpdate,
   FreeRig,
   OrthoRig,
@@ -20,7 +21,7 @@ import { Hud } from './hud/Hud';
 import { DualSense } from './hub/dualsense';
 import { Microphone } from './hub/microphone';
 import { HubSettings, type HubSettingsSource, hubPadInput, hubSettingsSource } from './hub/settings';
-import { Input, type InputDevice, type InputFrame, SHOUT, type SnapshotMemory } from './input';
+import { Input, type InputFrame, type InputStart, SHOUT, type SnapshotMemory } from './input';
 import { clearScene } from './lifecycle';
 import { LoadingScreen } from './LoadingScreen';
 import { Particles } from './particles/Particles';
@@ -49,8 +50,8 @@ import type { ScreenFx } from './render/screenFx';
 
 /** A replayed frame polls no gamepads: their buttons and stick were recorded as keys and axes. */
 const NO_PADS: readonly null[] = [];
-/** Matches no frame: the next frame records held keys, pointer and gamepad in full. */
-const FULL_FRAME: SnapshotMemory = { held: '-', pointer: '-' };
+/** Matches no frame: the next frame records held keys, pointer, gamepad and each player's pad in full. */
+const FULL_FRAME: SnapshotMemory = { held: '-', pointer: '-', pads: '-' };
 
 /**
  * `window.__PIXEL_READY__`: the one readiness signal for tools and agents. A promise that exists
@@ -112,6 +113,17 @@ export interface GameContext {
    * (src/engine/tween.ts). Cleared when the level unloads.
    */
   readonly tweens: Tweens;
+  /**
+   * Aborted as this level unloads, so what it starts outside the engine ends with it:
+   * `addEventListener('paste', f, { signal: ctx.signal })`, `fetch(url, { signal: ctx.signal })`.
+   * Take it in `setup`: once a level is gone this is the next one's.
+   */
+  readonly signal: AbortSignal;
+  /**
+   * Run `fn` as this level unloads, the latest first: a timer to clear, an element to remove, beside
+   * the line that made it. Returns a function that takes it back. Call it from `setup` or a hook.
+   */
+  onUnload(fn: () => void): () => void;
 }
 
 /**
@@ -150,6 +162,14 @@ export interface Game {
   ready?(ctx: GameContext): void;
   /** Runs once per rendered frame after physics (animation, pickups, UI state). */
   update?(ctx: GameContext, dt: number): void;
+  /**
+   * Runs in `update`'s place while `engine.paused` is true, in the render loop (`dt`: real seconds,
+   * as game time stands still): the game's own pause menu, read from `ctx.input` (`MenuInput`,
+   * `wasPressed`), drawn on `ctx.hud`, and closed with `ctx.engine.paused = false`. Not while the
+   * engine's settings are open over it. These frames are not in the level's recording: what the menu
+   * changes in the game goes through `ctx.input.send`, which the first frame that runs delivers.
+   */
+  paused?(ctx: GameContext, dt: number): void;
   /** World position the camera follows. */
   cameraTarget(ctx: GameContext): Vector3;
   /** First-person eye position (defaults to cameraTarget + 0.7 up). */
@@ -190,7 +210,8 @@ export interface Game {
   /**
    * Called when the game is unloaded (`engine.loadGame(other)` or `engine.dispose()`),
    * before the engine removes its scene objects, physics bodies, triggers, particles, HUD
-   * and music. Free anything else the game owns: DOM, timers, listeners, HMR hooks.
+   * and music. Free anything else the game owns: DOM, timers, listeners, HMR hooks (or say so
+   * where each is made: `ctx.signal`, `ctx.onUnload`).
    */
   dispose?(ctx: GameContext): void;
 }
@@ -203,7 +224,7 @@ export type SettingsPadButton = boolean | 'auto';
  * false: never; `'auto'` (the default, `undefined`): unless the game claims the button itself, by
  * its `controls` binding `PadStart` (pad) or `Escape` (key) to an action of its own (any but
  * `settings`, the name a game gives the engine's panel so its legend can show the button) or by its
- * code having read them this level (`claimed`: `input.claimed`), or the page is a 52in1 game
+ * code reading them now (`claimed`: `input.claimed`), or the page is a 52in1 game
  * night's round (`roundPage`: a round never pauses). So a game with no pause menu of its own still
  * reaches the settings, the Xbox prompts among them, from a pad, and one with its own keeps it.
  */
@@ -271,7 +292,7 @@ export interface EngineOptions {
    * it shows while the pointer moves), or false for none: open the panel from your own menu
    * (`engine.settings.open()`). `padButton`: Options (Esc on the keyboard) opens and closes it:
    * true always, false never, `'auto'` (the default) unless the game claims Options or Esc itself
-   * (`optionsOpensSettings`: its `controls` bind `PadStart` or `Escape` to an action of its own) or
+   * (`optionsOpensSettings`: its code reads them now, or its `controls` bind them to an action of its own) or
    * the page is a 52in1 game night's round; Options acts as
    * it is let go, never when Create joined it (`HOST_CHORD`, 52in1's bar). `voice`: the
    * game has a voice feature, and the panel a Microphone row (`engine.voiceOn`) and Shout
@@ -432,9 +453,9 @@ export class Engine {
   /** The engine's version (package.json). */
   static readonly version = ENGINE_VERSION;
   /**
-   * Errors thrown by the game's hooks while the render loop ran, each message once, oldest
-   * first (at most 20). They are logged to the console and shown in a box on screen; the
-   * frame keeps rendering so the picture stays up. Fix the first one first. (`step()` throws
+   * Errors thrown by the game's hooks while the render loop ran, or by drawing what it made, each
+   * message once, oldest first (at most 20). They are logged to the console and shown in a box on
+   * screen; the frames go on so the picture stays up. Fix the first one first. (`step()` throws
    * a hook's error to its caller instead: it is for tools.)
    */
   readonly errors: string[] = [];
@@ -525,8 +546,10 @@ export class Engine {
   private loadToken = 0;
   /** The load in flight (loads run one at a time), if any. */
   private loading: Promise<void> | null = null;
+  /** What ends with the running level (`ctx.signal`, `ctx.onUnload`). */
+  private level = newLevel();
   /** What a level may change and the next level starts from again (see unloadGame). */
-  private defaults!: { background: Scene['background']; sun: [number, number]; ambient: [number, number] };
+  private defaults!: { background: number; sun: [number, number]; ambient: [number, number] };
   /**
    * Tooling: the render loop stops driving the game; advance it yourself with `step()`.
    * Frame-exact and independent of how fast the browser renders (filmstrips, replays).
@@ -545,8 +568,8 @@ export class Engine {
   private readonly limiter: FrameLimiter;
   private fpsFrames = 0;
   private fpsSince = -1;
-  /** `auto` quality: one measurement window after start-up (ms timestamps), then done. */
-  private autoQuality: { start: number; frames: number } | null = null;
+  /** `auto` quality: one measurement after start-up (the seconds of frames so far, and the frames counted), then done. */
+  private autoQuality: { seconds: number; frames: number } | null = null;
   /** The level `auto` gives: the device's, then what the measurement chose. */
   private autoLevel: QualityLevel;
   private autoMeasured = false;
@@ -581,6 +604,7 @@ export class Engine {
     const key = options.settings?.key;
     const settingsKey = key === false ? null : (key ?? (page ? game.name : null));
     this.input = new Input(page ? window : null);
+    this.input.know(...(options.touchButtons ?? []).map((b) => b.code)); // asked for on every device, there or not
     // the volumes are saved beside the settings, per game (52in1's games share one origin)
     this.audio = page ? new AudioManager(window, settingsKey) : new AudioManager(null);
     if (!page) this.audio.persist = false;
@@ -634,6 +658,7 @@ export class Engine {
     const random = () => this._random;
     const rig = () => this.camera;
     const lights = () => this.lights;
+    const level = () => this.level;
     this.particles = new Particles(() => ({ camera: this.camera.camera, focus: this.camera.focus, height: this.renderer.resolution.height }));
     this.hud = new Hud(renderer.container, () => renderer.resolution); // lays out on the view at every moment
     this.controls = new Controls(this.input, this.settings);
@@ -665,6 +690,15 @@ export class Engine {
         return lights();
       },
       tweens: this.tweens,
+      get signal() {
+        return level().signal;
+      },
+      onUnload: (fn) => {
+        const { last } = level();
+        const once = () => fn(); // the same function twice is two
+        last.push(once);
+        return () => void (last.includes(once) && last.splice(last.indexOf(once), 1));
+      },
     };
 
     this.cameraUpdate = {
@@ -681,7 +715,7 @@ export class Engine {
     this.qualityOption = options.quality ?? 'auto';
     this.autoLevel = defaultQuality({ coarsePointer: coarsePointer() });
     this._quality = this.qualityOption === 'auto' ? this.autoLevel : this.qualityOption;
-    if (this.qualityOption === 'auto') this.autoQuality = { start: -1, frames: 0 };
+    if (this.qualityOption === 'auto') this.autoQuality = { seconds: 0, frames: 0 };
 
     // One directional light (with hard shadow map) + modest ambient fill. The shadow box
     // follows the camera and scales with the view (see updateShadow).
@@ -721,14 +755,14 @@ export class Engine {
    * Freeze simulation, animation, particles and game time (rendering continues). For
    * tooling, capture and pause menus. Queued key presses are dropped while paused. It pauses
    * the render loop's frames: `step()` and `replay()` (manual time, the tool's own clock) advance
-   * either way.
+   * either way. A pause ends with its level: the next one runs (a pause menu's "Quit to title").
    */
   get paused(): boolean {
     return this._paused;
   }
 
   set paused(value: boolean) {
-    if (value) this.input.clearQueued();
+    if (value) this.input.dropQueued();
     this._paused = value;
     this.dualsense.hold(value); // no trigger pushes back in a pause menu
   }
@@ -814,7 +848,7 @@ export class Engine {
       return;
     }
     this.setQuality(this.autoLevel);
-    if (!this.autoMeasured && !this.autoQuality) this.autoQuality = { start: -1, frames: 0 };
+    if (!this.autoMeasured && !this.autoQuality) this.autoQuality = { seconds: 0, frames: 0 };
   }
 
   /** Whether the debug panel is showing. */
@@ -849,6 +883,7 @@ export class Engine {
 
   static async start(game: Game, options: EngineOptions = {}): Promise<Engine> {
     const container = options.container ?? document.body;
+    container.querySelector('.fatal')?.remove(); // a start that failed before ("Try again")
     // Downloads first: models, the renderer (GPU adapter/device) and Rapier's wasm all
     // load in parallel, behind a loading indicator.
     const loading = options.loadingScreen === false ? null : new LoadingScreen(container);
@@ -942,15 +977,20 @@ export class Engine {
     if (game.assets) preloadModels(game.assets);
     if (readiness.settled) readiness = nextReadiness();
     const signal = readiness;
+    /** What a start that fails takes down again. */
+    let undo = () => {};
     try {
       const camera = createCameraRig(options.camera);
       const scene = new Scene();
-      const [renderer, physics] = await Promise.all([steps.view(scene, camera), Physics.create().finally(() => steps.physicsReady?.())]);
+      const parts = [steps.view(scene, camera), Physics.create().finally(() => steps.physicsReady?.())] as const;
+      undo = () => parts.forEach((p) => void p.then((made) => made.dispose(), () => {})); // the one that did come up
+      const [renderer, physics] = await Promise.all(parts);
       const engine = new Engine(game, renderer, physics, camera, scene, options);
+      undo = () => engine.dispose();
       engine.startCamera = { ...options.camera, preset: camera.preset };
       scene.background = new Color(options.background ?? PALETTE.night);
       engine.defaults = {
-        background: scene.background,
+        background: scene.background.getHex(),
         sun: [engine.sun.color.getHex(), engine.sun.intensity],
         ambient: [engine.ambient.color.getHex(), engine.ambient.intensity],
       };
@@ -961,20 +1001,27 @@ export class Engine {
       engine.reseed(game);
       engine.controls.table = game.controls ?? {};
       engine.input.resetClaims();
-      await game.setup(engine.context);
+      // a load like any other: one its setup() asks for (no save: on to the title) waits for it to end
+      const first = Promise.resolve().then(() => game.setup(engine.context));
+      engine.loading = first;
+      await first;
       steps.setupDone?.();
-      camera.teleport(game.cameraTarget(engine.context));
-      engine.updateView(0); // place camera + shadow box before compiling and the first frame
-      await renderer.precompile();
-      engine.becomeReady();
+      if (engine.loading === first) {
+        engine.loading = null;
+        camera.teleport(engine.aimedAt());
+        engine.updateView(0); // place camera + shadow box before compiling and the first frame
+        await renderer.precompile();
+        engine.becomeReady();
+      } else while (engine.loading) await engine.loading; // and the start is over once that one runs
       steps.finish(engine);
       // The handle tests, tools and agents read: window.__PIXEL_ENGINE__.state()
       (globalThis as { __PIXEL_ENGINE__?: Engine }).__PIXEL_ENGINE__ = engine;
       engine.started = true;
-      engine.callReady(game);
+      engine.callReady(engine.game);
       signal.resolve(engine);
       return engine;
     } catch (e) {
+      undo();
       signal.reject(e);
       throw e;
     }
@@ -1049,7 +1096,7 @@ export class Engine {
     }
     const rig = createCameraRig(cfg);
     rig.setAspect(this.renderer.resolution.width / this.renderer.resolution.height);
-    rig.teleport(this.game.cameraTarget(this.context));
+    rig.teleport(this.aimedAt());
     rig.focus.copy(old.focus);
     this.renderer.setCamera(rig.camera);
     this.camera = rig;
@@ -1180,9 +1227,11 @@ export class Engine {
   /**
    * Tooling: switch to manual time and advance `n` frames of `dt` seconds (simulation,
    * animation, camera). Nothing is drawn; call `renderer.capture()` to see the result. The frames
-   * run whatever `paused` says: a tool steps a paused game, as a replay plays every frame.
+   * run whatever `paused` says: a tool steps a paused game, as a replay plays every frame. `dt` is a
+   * frame's, 0 to 1 second: a minute is `step(3600)`.
    */
   step(n = 1, dt = 1 / 60): void {
+    if (!(dt >= 0 && dt <= 1)) throw new RangeError(`Engine.step: a frame lasts 0 to 1 second, not ${dt}: step(n) runs n frames of 1/60 s`);
     // Before the first start finishes nothing can advance, and manual time would freeze the
     // game once it starts. During a later loadGame() it runs 0 frames, as a tool polling expects.
     if (!this.started) throw new Error('engine not ready: await window.__PIXEL_READY__');
@@ -1258,7 +1307,10 @@ export class Engine {
    * `fixedUpdate` or a trigger's `onEnter`): the swap waits for the current frame to end.
    * Loads run one at a time, and only the latest one wins: a newer `loadGame()` (or
    * `dispose()`) makes an older one stop after its `setup()`, and the newer one unloads
-   * whatever it built. The returned promise resolves when the level runs (or was superseded).
+   * whatever it built. The returned promise resolves when the level runs (or was superseded), and
+   * rejects when its `setup()` throws, which `errors` and the screen say too: a door may `void` it.
+   * A `setup()` that sends the player elsewhere (no save: back to the title) must not await it: the
+   * newer load waits for that very `setup()` to end (`void engine.loadGame(new Title()); return;`).
    *
    * Unloading calls the old game's `dispose(ctx)`, removes every scene object that is not
    * engine-owned and frees its GPU resources, clears physics (bodies, colliders, joints,
@@ -1277,7 +1329,7 @@ export class Engine {
     const live = () => token === this.loadToken && !this.disposed;
     const previous = this.loading;
     const run = (async () => {
-      if (previous) await previous.catch(() => {}); // one load at a time
+      if (previous) await this.loaded(previous, game); // one load at a time
       await Promise.resolve(); // never swap in the middle of a frame (called from a game hook)
       if (!live()) return;
       if (game.assets) preloadModels(game.assets);
@@ -1291,7 +1343,7 @@ export class Engine {
       await game.setup(this.context);
       if (!live()) return; // superseded: the newer load (or dispose) unloads what setup built
       this.settings.levelStarted(); // a look the player chose wins over the level's
-      this.camera.teleport(game.cameraTarget(this.context));
+      this.camera.teleport(this.aimedAt());
       this.updateView(0);
       // Compile the new level's pipelines with the loop stopped: precompile renders into the
       // pixel pass's MRT target, and a frame drawn meanwhile would build the output pipeline
@@ -1305,14 +1357,24 @@ export class Engine {
       }
       if (!live()) return;
       this.becomeReady();
-      this.callReady(game);
+      if (this.started) this.callReady(game); // else the start does, once its handles are there
     })();
     this.loading = run;
     try {
       await run;
+    } catch (e) {
+      if (live()) this.reportError(e, `loading "${game.name}"`); // a newer load has the screen otherwise
+      throw e;
     } finally {
       if (this.loading === run) this.loading = null;
     }
+  }
+
+  /** The load before `next` has ended, however it did; a slow one is named (a `setup()` that awaits `next` never ends). */
+  private async loaded(previous: Promise<void>, next: Game): Promise<void> {
+    const slow = setTimeout(() => console.warn(`[engine] loadGame("${next.name}") still waits for the setup() of "${this.game.name}" after 10 s. If that setup() awaits this loadGame(), neither ends: call it with \`void\` there, and return`), 10_000);
+    await previous.catch(() => {});
+    clearTimeout(slow);
   }
 
   /**
@@ -1336,6 +1398,7 @@ export class Engine {
     this.touch?.root.remove();
     this.cursor.follow(null, false); // the canvas's own pointer back
     this.settingsPanel?.dispose();
+    this.renderer.container?.querySelector('[data-engine-error]')?.remove();
     this.input.dispose();
     setActiveControls(null, this.controls);
     const free = () => {
@@ -1347,6 +1410,13 @@ export class Engine {
     };
     if (this.loading) void this.loading.then(free, free);
     else free();
+  }
+
+  /** Put the camera rig back to a state of it, at this screen's aspect (not the one it was taken on). */
+  private setCameraState(s: CameraRigState): void {
+    const aspect = this.camera.aspect;
+    this.camera.setState(s);
+    this.camera.setAspect(aspect);
   }
 
   /** Switch the camera preset for a level that is loading (no game hooks, no URL sync). */
@@ -1371,9 +1441,7 @@ export class Engine {
 
   /** Start running the game: nothing pressed or timed while loading carries over. */
   private becomeReady(): void {
-    this.input.clearQueued();
-    this.input.endFrame();
-    this.input.now = this.time; // a press before the first frame queues at the level's start
+    this.input.start(this.time); // a press before the first frame queues at the level's start
     this.lastTime = -1; // the first frame is 1/60 s, not a 0.1 s catch-up
     this.ready = true;
   }
@@ -1387,7 +1455,7 @@ export class Engine {
   private _seed: number;
   private _random = new Rng(1);
   /** The running level's recording (from its start), and whether a replay is driving the frames. */
-  private rec: { game: string; args?: unknown; seed: number; time: number; view: Viewport; density: number; touch: boolean; device: InputDevice; frames: InputFrame[]; last: SnapshotMemory; truncated: boolean; from?: Snapshot } | null = null;
+  private rec: { game: string; args?: unknown; seed: number; time: number; view: Viewport; density: number; touch: boolean; camera: CameraRigState; input: InputStart; frames: InputFrame[]; last: SnapshotMemory; truncated: boolean; from?: Snapshot } | null = null;
   private replaying = false;
   /** The hub's volumes and speaker onto the AudioManager (the speaker not while a replay plays). */
   private readonly syncHubAudio: () => void;
@@ -1407,7 +1475,7 @@ export class Engine {
   private reseed(game: Game): void {
     this._random = new Rng(hashString(`${this._seed}:${game.name}`));
     this.particles.reseed(this._random.fork('particles'));
-    this.rec = { game: game.name, ...gameArgs(game), seed: this._seed, time: this.time, view: { ...this.renderer.viewport }, density: this.renderer.touchDensity, touch: this.controls.touch, device: this.input.device, frames: [], last: { ...FULL_FRAME }, truncated: false };
+    this.rec = { game: game.name, ...gameArgs(game), seed: this._seed, time: this.time, view: { ...this.renderer.viewport }, density: this.renderer.touchDensity, touch: this.controls.touch, camera: this.camera.state(), input: this.input.begun(), frames: [], last: { ...FULL_FRAME }, truncated: false };
   }
 
   /** Keep this frame's input in the level's recording (live play and `step()`, not replays). */
@@ -1430,7 +1498,7 @@ export class Engine {
   recording(): Recording | null {
     const r = this.rec;
     if (!r) return null;
-    return { format: 1, engine: ENGINE_VERSION, game: r.game, ...(r.args !== undefined ? { args: r.args } : {}), seed: r.seed, time: r.time, view: { ...r.view }, ...(r.density > 0 ? { density: r.density } : {}), ...(r.touch ? { touch: true } : {}), ...(r.device !== 'keyboard' ? { device: r.device } : {}), frames: [...r.frames], ...(r.truncated ? { truncated: true } : {}), ...(r.from ? { from: r.from } : {}) };
+    return { format: 1, engine: ENGINE_VERSION, game: r.game, ...(r.args !== undefined ? { args: r.args } : {}), seed: r.seed, time: r.time, view: { ...r.view }, ...(r.density > 0 ? { density: r.density } : {}), ...(r.touch ? { touch: true } : {}), camera: r.camera, ...r.input, frames: [...r.frames], ...(r.truncated ? { truncated: true } : {}), ...(r.from ? { from: r.from } : {}) };
   }
 
   /**
@@ -1471,7 +1539,7 @@ export class Engine {
     const persist = { audio: this.audio.persist, settings: this.settings.persist }; // headless never stores them
     this.input.playing = true;
     this.syncHubAudio(); // the controller's speaker is an output: the speaker bus plays with the rest
-    this.input.playFrom(rec.device); // what the level's setup read: the device the recorded level began with
+    this.input.playFrom(rec); // what the level's setup read: the device, the pads that had joined... as the recorded level began
     this.audio.persist = false;
     this.settings.persist = false;
     const live = () => {
@@ -1486,6 +1554,7 @@ export class Engine {
     };
     const slow = setTimeout(() => console.warn('[engine] replay: start() has not finished after 10 s; nothing advances during a replay, so it must not wait on frames (load without a transition)'), 10_000);
     try {
+      if (rec.camera && rec.camera.preset === this.camera.preset) this.setCameraState(rec.camera); // which a level loaded without a camera of its own plays on with
       await start();
     } catch (e) {
       live();
@@ -1598,14 +1667,12 @@ export class Engine {
       // engine's own part goes back as it was (the game's is its restore's to keep whole)
       const physics = this.physics.restoreState(snap.physics);
       const before = { seed: this._seed, time: this.time, clock: this.clock.state(), random: this._random.state, camera: this.camera.state(), shake: this.shake.state(), input: this.input.state(), now: this.time };
-      const aspect = this.camera.aspect; // the screen is this one's, not the snapshot's
       try {
         this._seed = snap.seed;
         this.time = snap.time;
         this.clock.setState(snap.clock);
         this._random.state = snap.random;
-        this.camera.setState(snap.camera);
-        this.camera.setAspect(aspect);
+        this.setCameraState(snap.camera);
         this.shake.setState(snap.shake);
         this.input.setState(snap.input, snap.time);
         await game.restore(this.context, snap.state);
@@ -1626,7 +1693,7 @@ export class Engine {
     } finally {
       this.manual = manual;
     }
-    this.rec = { game: game.name, ...gameArgs(game), seed: snap.seed, time: snap.time, view: { ...this.renderer.viewport }, density: this.renderer.touchDensity, touch: this.controls.touch, device: this.input.device, frames: [], last: { ...FULL_FRAME }, truncated: false, from: saved };
+    this.rec = { game: game.name, ...gameArgs(game), seed: snap.seed, time: snap.time, view: { ...this.renderer.viewport }, density: this.renderer.touchDensity, touch: this.controls.touch, camera: snap.camera, input: this.input.begun(), frames: [], last: { ...FULL_FRAME }, truncated: false, from: saved };
   }
 
   /** A task boundary: promise callbacks queued so far (and chains of them) have run when it resolves. */
@@ -1654,7 +1721,24 @@ export class Engine {
   }
 
   private unloadGame(): void {
-    this.game.dispose?.(this.context);
+    try {
+      this.game.dispose?.(this.context);
+    } catch (e) {
+      this.reportError(e, `${this.game.name}.dispose()`); // the engine's part goes all the same, and the next level loads
+    }
+    const { last, end } = this.level;
+    for (let fn = last.pop(); fn; fn = last.pop()) {
+      try {
+        fn();
+      } catch (e) {
+        this.reportError(e, `${this.game.name}, ctx.onUnload`);
+      }
+    }
+    end();
+    this.level = newLevel();
+    // the next level runs, whatever menu led to it (once the settings close, if they are open over it)
+    if (this.settings.isOpen) this.pausedBeforeSettings = false;
+    else this.paused = false;
     this.audio.stopMusic();
     this.audio.stopLoops();
     this.dualsense.release(); // the next level (a title) starts with the hub's light bar, triggers let go
@@ -1663,6 +1747,7 @@ export class Engine {
     this.clock.reset();
     this.particles.clear();
     this.hud.clear();
+    this.hud.visible = true;
     this._lights?.clear();
     this.renderer.clearBeforeRender(); // views and mirrors the level attached
     clearScene(this.scene);
@@ -1671,9 +1756,15 @@ export class Engine {
     // What levels commonly tweak goes back to the engine defaults.
     const d = this.defaults;
     if (d) {
-      this.scene.background = d.background;
-      this.scene.fog = null;
-      (this.scene as Scene & { fogNode: Node | null }).fogNode = null; // TSL fog (Riftlight's levels)
+      const { scene } = this;
+      scene.background = new Color(d.background); // a new one: a level may have changed the other in place
+      scene.fog = scene.environment = scene.overrideMaterial = null;
+      Object.assign(scene, { fogNode: null, backgroundNode: null, environmentNode: null }); // the same in TSL (Riftlight's fog)
+      scene.backgroundBlurriness = 0;
+      scene.backgroundIntensity = scene.environmentIntensity = 1;
+      scene.backgroundRotation.set(0, 0, 0);
+      scene.environmentRotation.set(0, 0, 0);
+      this.sun.visible = this.sun.castShadow = this.ambient.visible = true;
       this.setSunDirection(DEFAULT_SUN);
       this.sun.color.setHex(d.sun[0]);
       this.sun.intensity = d.sun[1];
@@ -1689,7 +1780,13 @@ export class Engine {
   readonly everyFrame = new Set<() => void>();
 
   private tick(timeMs: number): void {
-    for (const fn of this.everyFrame) fn();
+    for (const fn of this.everyFrame) {
+      try {
+        fn();
+      } catch (e) {
+        this.reportError(e);
+      }
+    }
     // Frame cap: skip whole display frames (the next run sees the full elapsed dt, and the
     // fixed-step physics accumulator catches up exactly).
     if (!this.limiter.shouldRun(timeMs)) return;
@@ -1697,13 +1794,24 @@ export class Engine {
     const dt = this.lastTime < 0 ? 1 / 60 : Math.min(t - this.lastTime, 0.1);
     this.lastTime = t;
     if (this.manual) return;
+    try {
+      this.liveFrame(timeMs, dt);
+    } catch (e) {
+      this.reportError(e); // drawing it (a mesh without a geometry), its status line...
+    } finally {
+      // whatever threw, the frame ends: a press stays one press
+      if (!this.disposed) this.endFrame();
+    }
+  }
+
+  /** One frame of the render loop, up to its end (`tick`). */
+  private liveFrame(timeMs: number, dt: number): void {
     const running = this.ready && !this.paused;
-    this.measure(timeMs);
+    this.measure(timeMs, dt);
     let gameDt = 0; // game time stops while paused or loading
     if (running) gameDt = this.startFrame(dt);
     else {
       this.input.beginFrame(this.time, dt, undefined, false); // no pad joins on a frame the game never sees (nor records)
-      this.input.clearQueued(); // presses made during a pause never fire later
       this.touch?.follow(this.input.device);
     }
 
@@ -1714,34 +1822,37 @@ export class Engine {
     this.input.wantsPointerLock = this.camera.preset === 'first' || (this.camera instanceof FreeRig && !this.camera.fixed);
     this.audio.update();
 
-    if (running) {
-      try {
-        this.advance(gameDt, dt);
-      } catch (e) {
-        this.reportError(e);
-      }
+    try {
+      if (running) this.advance(gameDt, dt);
+      else if (this.ready && !settingsOpen && !this.settings.isOpen) this.pauseMenu(dt); // not on the frame the settings close (the Esc that closed them)
+    } catch (e) {
+      this.reportError(e);
     }
+    if (!running) this.input.dropQueued(); // presses made during a pause, its menu's too, never fire later
     if (this.disposed) return; // a game hook disposed the engine during this frame
     // Options (Esc) opens the panel once this frame has run as it was recorded (Esc still held;
     // Options presses as it is let go, `HOST_CHORD`): a replay never opens it, so the frame must not
     // run with them let go. Not on the frame the panel closed (the Esc that closed it).
     if (this.ready && !settingsOpen) this.openSettingsOnKey();
     this.renderer.screen.update(dt, this.camera.camera); // transitions run on real time, loads included
+    this.fitView();
     this.renderer.render();
     this.hud.sync(this.renderer.resolution, this.renderer.framing);
     // The status line is only built while the panel is on screen.
     if (running && this.debug?.visible) this.debug.update(this.game.status?.(this.context) ?? '');
-    this.endFrame();
   }
 
-  /** A game hook threw in the render loop: log it (once per message) and show it on screen. */
-  private reportError(e: unknown): void {
-    const message = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+  /**
+   * The game threw in the render loop (a hook, or what it gave to draw), or as a level came or went
+   * (`where`): log it (once per message) and show it on screen.
+   */
+  private reportError(e: unknown, where = ''): void {
+    const message = `${where && `${where}: `}${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`;
     if (this.errors.includes(message) || this.errors.length >= 20) return; // a new message every frame stays bounded
     this.errors.push(message);
-    console.error('[engine] game error (the frame keeps rendering):', e);
+    console.error(`[engine] game error${where && ` in ${where}`} (the frames go on):`, e);
     const container = this.renderer.container;
-    if (!container) return; // headless: engine.errors and the console
+    if (!container || this.disposed) return; // headless: engine.errors and the console; disposed: the page is no longer its own
     let box = container.querySelector<HTMLElement>('[data-engine-error]');
     if (!box) {
       box = document.createElement('div');
@@ -1786,8 +1897,12 @@ export class Engine {
     if (hit(k.mute)) this.audio.toggleMute();
   }
 
-  /** Rendered-fps counter, and the one-shot `auto` quality check a few seconds in. */
-  private measure(now: number): void {
+  /**
+   * Rendered-fps counter, and the one-shot `auto` quality check a few seconds in. That one counts the
+   * frames' own seconds (`dt`, 0.1 s at most each), not the clock's: while a tab is hidden or a
+   * level's pipelines compile no frame can run, and that says nothing about how fast they do.
+   */
+  private measure(now: number, dt: number): void {
     if (this.fpsSince < 0) this.fpsSince = now;
     this.fpsFrames++;
     if (now - this.fpsSince >= 500) {
@@ -1797,11 +1912,11 @@ export class Engine {
     }
     const a = this.autoQuality;
     if (!a) return;
-    if (a.start < 0) a.start = now + 1500; // skip start-up hitches (first compiles, uploads)
-    if (now < a.start) return;
+    a.seconds += dt;
+    if (a.seconds < AUTO_QUALITY.skip) return; // start-up hitches (first compiles, uploads)
     a.frames++;
-    if (now - a.start < 3000) return;
-    const fps = (a.frames * 1000) / (now - a.start);
+    if (a.seconds < AUTO_QUALITY.skip + AUTO_QUALITY.over) return;
+    const fps = a.frames / (a.seconds - AUTO_QUALITY.skip);
     const next = qualityForFps(this._quality, fps, this.maxFps > 0 ? this.maxFps : 60);
     if (next !== this._quality) {
       console.info(`[engine] ${fps.toFixed(1)} fps at start-up: quality ${this._quality} → ${next}`);
@@ -1834,6 +1949,25 @@ export class Engine {
     this._lights?.update(dt, this.camera.focus, this.lightRange());
   }
 
+  /** The window may be resized, or the phone turned, while nothing moves the camera (a pause, a load): what is drawn keeps its shape. */
+  private fitView(): void {
+    const { width, height } = this.renderer.resolution;
+    if (this.camera.aspect === width / height) return;
+    this.camera.setAspect(width / height);
+    this.updateShadow();
+  }
+
+  /** A frame of the game's own pause menu (`Game.paused`; a game may well have a flag by that name instead). */
+  private pauseMenu(dt: number): void {
+    if (typeof this.game.paused !== 'function') return;
+    this.input.claiming = true; // Options and Esc are the menu's while it reads them, as in `update`
+    try {
+      this.game.paused(this.context, dt);
+    } finally {
+      this.input.claiming = false;
+    }
+  }
+
   /** How far from the camera focus a light can matter: half the view diagonal. */
   private lightRange(): number {
     const cam = this.camera.camera;
@@ -1841,11 +1975,23 @@ export class Engine {
     return 24;
   }
 
+  /**
+   * What the camera follows (`Game.cameraTarget`). A target that is not a number (a look-ahead over a
+   * `dt` of 0) keeps the last one, and says so: a camera eased toward it would be lost for good.
+   */
+  private aimedAt(): Vector3 {
+    const { target } = this.cameraUpdate;
+    const next = this.game.cameraTarget(this.context);
+    if (Number.isFinite(next.x + next.y + next.z)) target.copy(next);
+    else this.reportError(new Error(`${this.game.name}: cameraTarget() gave (${next.x}, ${next.y}, ${next.z}): the camera stays where it was (a division by dt? it is 0 in a hitstop)`));
+    return target;
+  }
+
   /** Camera follow + shadow box for the current game state. */
   private updateView(dt: number): void {
     const ctx = this.context;
     const u = this.cameraUpdate;
-    u.target.copy(this.game.cameraTarget(ctx));
+    this.aimedAt();
     if (this.game.eyePosition) this.eye.copy(this.game.eyePosition(ctx));
     else this.eye.copy(u.target).setY(u.target.y + 0.7);
     u.dt = dt;
@@ -1915,6 +2061,15 @@ const CAMERA_IGNORE = ['character', 'noCamera'];
 const UP = new Vector3(0, 1, 0);
 /** Where sunlight comes from unless a level points it elsewhere (`setSunDirection`). */
 const DEFAULT_SUN = new Vector3(-0.55, 1, 0.35).normalize();
+
+/** What ends with a level: its signal, and what to run as it goes (`ctx.onUnload`). */
+function newLevel(): { signal: AbortSignal; end: () => void; last: (() => void)[] } {
+  const controller = new AbortController();
+  return { signal: controller.signal, end: () => controller.abort(), last: [] };
+}
+
+/** `auto` quality's measurement: how many seconds of frames it skips at start-up, and how many it counts after them. */
+const AUTO_QUALITY = { skip: 1.5, over: 3 } as const;
 
 /** `Game.args` as plain JSON (a copy, taken when the level starts), for its recording. */
 function gameArgs(game: Game): { args?: unknown } {

@@ -135,6 +135,24 @@ describe('recording and replaying input', () => {
     expect(run(14)[0]).toBe(false); // gone after the press window
   });
 
+  it('a pause is in the frame after it alone: what a replay or a restore puts in the queue is not dropped by one before', () => {
+    const i = new Input(null);
+    const next = () => (i.beginFrame(1, 1 / 60, []), i.snapshot(1 / 60));
+    i.dropQueued();
+    expect([next().drop, next().drop]).toEqual([[], undefined]);
+    i.dropQueued();
+    i.start(1); // a level begins
+    expect(next().drop).toBeUndefined();
+    i.dropQueued();
+    i.setState({ ...i.state(), queued: [['Space', 0]] }, 1); // a restore
+    expect([next().drop, i.consumePress('Space')]).toEqual([undefined, true]);
+    i.playing = true;
+    i.dropQueued(); // the game pauses itself in a replay, whose last frame then presses
+    i.playBefore({ dt: 1 / 60, pressed: ['Space'] });
+    i.playing = false;
+    expect([next().drop, i.consumePress('Space')]).toEqual([undefined, true]);
+  });
+
   it('a different recording reads differently (so a replay that matches means something)', () => {
     const play = (frames: InputFrame[]) => {
       const i = new Input(target());
@@ -293,6 +311,13 @@ describe('recording and replaying input', () => {
     expect(recordingProblem({ ...ok, frames: [{ dt: 0.01, device: 'mouse' as never }] })).toMatch(/frame 0: device/);
     expect(recordingProblem({ ...ok, device: 'pad' })).toBeNull(); // the device the level began with
     expect(recordingProblem({ ...ok, device: 'mouse' as never })).toMatch(/^device/);
+    expect(recordingProblem({ ...ok, gamepad: true, pointer: [0.5, 0, 1, 0], joined: [1, 3] })).toBeNull(); // and the rest of its input then
+    expect(recordingProblem({ ...ok, gamepad: 'yes' as never })).toMatch(/^gamepad/);
+    expect(recordingProblem({ ...ok, pointer: [0.5, 0] as never })).toMatch(/^pointer/);
+    expect(recordingProblem({ ...ok, joined: [4] })).toMatch(/^joined/);
+    expect(recordingProblem({ ...ok, camera: 'iso' as never })).toMatch(/^camera/);
+    expect(recordingProblem({ ...ok, frames: [{ dt: 0.01, drop: [] }, { dt: 0.01, pressed: ['Space'], drop: ['Space'] }] })).toBeNull();
+    expect(recordingProblem({ ...ok, frames: [{ dt: 0.01, drop: true as never }] })).toMatch(/frame 0: drop/);
     expect(recordingProblem({ ...ok, frames: [{ dt: 0.01, trig: [0.5] as never }] })).toMatch(/frame 0: trig/);
     expect(recordingProblem({ ...ok, frames: [{ dt: 0.01, look: [0, Number.NaN] }] })).toMatch(/frame 0: look/);
     expect(recordingProblem({ ...ok, frames: [{ dt: 0.01, sync: false }] })).toMatch(/sync/);
@@ -368,13 +393,48 @@ describe('couch co-op in a recording: each pad on its own', () => {
     expect(recordingProblem({ format: 1, game: 'g', seed: 1, time: 0, frames })).toBeNull();
   });
 
+  it('a recording that goes on from a moment (a save-state, a replay played on) says where every pad is: one unplugged since lets go', () => {
+    const before = new Input(null);
+    before.padPlayers = true;
+    before.joined.add(1);
+    before.beginFrame(1, 1 / 60, [tpad(0, [0, 0, 0, 0]), tpad(1, [0, 0, 0, 0], [1, 2])]);
+    const moment = JSON.parse(JSON.stringify(before.state())) as ReturnType<Input['state']>;
+    // live from there, pad 1 is gone, and pad 2, which pressed Circle before, joins
+    const live = new Input(null);
+    live.padPlayers = true;
+    live.setState({ ...moment, pads: [...moment.pads!, [2, [], [['PadB', 0]]]] }, 1);
+    live.joinWith = ['PadA'];
+    live.beginFrame(1.01, 1 / 60, [null, null, tpad(2, [0, 0, 0, 0], [0])]);
+    const frame = JSON.parse(JSON.stringify(live.snapshot(1 / 60, { held: '-', pointer: '-', pads: '-' }))) as InputFrame;
+    const again = new Input(null);
+    again.playing = true;
+    again.setState({ ...moment, pads: [...moment.pads!, [2, [], [['PadB', 0]]]] }, 1);
+    again.playBefore(frame);
+    again.beginFrame(1.01, 1 / 60, []);
+    again.playAfter(frame);
+    for (const i of [live, again]) expect([i.player(1).connected, i.player(1).isDown('PadB'), [...i.joined], i.player(2).consumePress('PadB')], i === live ? 'live' : 'replayed').toEqual([false, false, [1, 2], false]);
+  });
+
   it('a recording without pads (an older one) has one player: nothing reads on its own, and nobody joins', () => {
     const again = new Input(target());
+    again.playing = true;
+    again.playAfter({ dt: 1 / 60, join: [1], pads: [[1, ['PadA'], 0, 0, 0, 0, 0, 0]] }); // a replay before it had a guest
+    expect(again.player(1).isDown('PadA')).toBe(true);
+    again.playing = false;
     again.playing = true;
     again.playBefore({ dt: 1 / 60, held: ['PadA'], pressed: ['PadA'] });
     again.beginFrame(1 / 60, 1 / 60, []);
     again.playAfter({ dt: 1 / 60, held: ['PadA'], pressed: ['PadA'] });
     expect([again.isDown('PadA'), again.player(0).connected, again.player(1).isDown('PadA'), [...again.joined]]).toEqual([true, false, false, []]);
+  });
+
+  it('once a replay of a level a lobby had seated is over, its pads go on being read on their own', () => {
+    const i = new Input(target());
+    i.playing = true;
+    i.playFrom({ joined: [1] });
+    i.playing = false;
+    i.beginFrame(1 / 60, 1 / 60, [null, tpad(1, [0, 0, 0, 0], [0])]);
+    expect([i.player(1).isDown('PadA'), i.isDown('PadA')]).toEqual([true, false]);
   });
 
   it('a replay starts with no pad on its own and nobody joined, whatever was live before', () => {

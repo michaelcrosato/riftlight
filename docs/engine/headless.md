@@ -121,7 +121,9 @@ what else a runtime may do its own way (sorting with an inconsistent comparison,
   needs the page guards on `engine.renderer.container` (null headless) or uses `engine.gpu`; code
   that reads the page's URL outside the engine (a room's `?asset=`) guards on `typeof location`.
 - `stepUntil(engine, done, { max, every, what })` and `settle()` (`src/engine/node.ts`) step and let
-  promise callbacks run between frames, as a page's `waitForFunction` waits. Riftlight's tests add
+  promise callbacks run between frames, as a page's `waitForFunction` waits. `liveLoop(engine)` gives
+  the page's own render loop to run by hand, for what `step()` leaves out: a pause (`Game.paused`),
+  the frame cap, a hook's error reported instead of thrown (`src/engine/liveLoop.test.ts`). Riftlight's tests add
   `headlessRiftlight`, `headlessTrial`, `headlessGame`, `pointAtArt`, `hudTexts` (where each HUD line lands, to
   check it fits `engine.hud.width`) and `hudOverlap(a, b)` (whether two of those boxes overlap) (`src/riftlight/headless.ts`); Engine World's
   `headlessWorld`, `expectNoLeak` (`src/world/testWorld.ts`); the Playground's `bootPlayground`

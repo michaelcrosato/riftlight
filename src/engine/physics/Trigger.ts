@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier3d';
 import { Vector3 } from 'three/webgpu';
+import { isAlive } from './alive';
 
 /** Trigger volume shape (half extents / radius in world units). */
 export type TriggerShape =
@@ -90,7 +91,7 @@ export class Trigger {
       if (this.removed) return;
     }
     for (const [h, c] of now) {
-      if (this.inside.has(h)) continue;
+      if (this.inside.has(h) || !isAlive(c)) continue; // removed by a callback above: it never enters
       this.inside.set(h, c);
       o.onEnter?.(c, this);
       if (o.once) this.remove();
