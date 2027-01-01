@@ -93,6 +93,13 @@ export function normalizeSockets(saved: readonly unknown[] | null | undefined): 
   return out;
 }
 
+/** A save's sockets as a run has them, and the gems in them that go in no such socket (they are the hero's all the same). */
+export function unpackSockets(saved: readonly SkillSocket[]): { skills: SkillSocket[]; loose: Item[] } {
+  const skills = normalizeSockets(saved);
+  const kept = new Set(socketedGems(skills).map((g) => g.uid));
+  return { skills, loose: saved.flatMap((s) => [s.gem, ...s.supports]).filter((g): g is Item => !!g && !kept.has(g.uid)) };
+}
+
 /** A gem item (level 1 unless given) for a skill or support id. */
 export function gemItem(rng: Rng, id: string, level = 1): Item {
   const g = GEMS.get(id);

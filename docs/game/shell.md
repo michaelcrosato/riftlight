@@ -153,11 +153,12 @@ which are input.
 | `step(n, intent?)`, `moveTo(x, z)`, `steer(x, z)`, `talkTo('vex')`, `interact()`, `press('Escape')`, `realtime()` | drive the hero and the menus (`steer` only returns one frame's intent; `realtime` hands time back to the render loop after `step`) |
 | `fight({skills})`, `collectGold()`, `pickupAll()`, `killAll()` | level helpers |
 | `spawn({archetype, plan, elite, rank, seed, x, z})`, `attack(id, 'slam')` | a monster of your choice, attacking when you say (docs/game/monsters.md *Test and look at an attack*) |
-| `give({xp, gold, items, levels})`, `setDifficulty({...})`, `dev` (god, ai, hitboxes), `setTimeOfDay(t)` (0 to 1; the town's clock stops there) | dev tools |
+| `give({xp, gold, items, levels, way})`, `setDifficulty({...})`, `dev` (god, ai, hitboxes), `setTimeOfDay(t)` (0 to 1; the town's clock stops there) | dev tools |
 | `hero(stat?, tags?)`, `actors()`, `loot()`, `log()` | inspect (`hero('damage')` returns `explain` sources) |
 | `ui.stack()`, `ui.open(id)`, `ui.close()`, `ui.widgets()`, `ui.click(id)`, `ui.hud()` | menus as data (every window by name: `PANEL_IDS`); the fixed HUD's rects and the touch controls |
 | `save(slot)`, `load(slot)`, `exportSave(slot)`, `importSave(slot, json)`, `slots()` | saves |
 | `bot.run({maxFrames})`, `bot.start()`, `bot.advance(n)`, `bot.report()`, `bot.decide()`, `bot.town()` | the playtest bot (`town()`: its town visit) |
+| `swapSets()`, `ways()`, `takeWay(id)` | the hero's two sets and the ways to fight (docs/game/sets.md) |
 | `gems()`, `gearScore()` | socketed gems with level and XP; item power of what the hero wears |
 | `arcade.*`, `bestiary.*`, `photo.*` | the showcase: the arcade cabinet, the Hall of Beasts, photo mode (docs/game/showcase.md *Agent API*) |
 
@@ -219,7 +220,7 @@ tree functions the windows use, judging every choice on a clone of the hero's St
 (`loot/worth.ts` `evaluate`: log DPS of the bar, weighted by slot, with pack reach and mana sustain, plus log
 effective life against the depth's hits). It sockets better skill gems of the same role and the
 best fitting supports, equips upgrades slot by slot (level requirements, two hands, a melee main
-skill keeps a melee weapon), sells everything left in the bag, buys gems (honed ones too) and gear
+skill keeps a melee weapon, one that needs a bow its bow), sells everything left in the bag, buys gems (honed ones too) and gear
 the vendors have that beat what it wears, gambles surplus gold on its weakest slots (`GAMBLING`:
 at most 6 a visit, never below two gambles' worth of gold; it wears what beats its gear and sells
 the rest), and spends its passive points with the greedy `TreePlanner` (`tree/planner.ts`,

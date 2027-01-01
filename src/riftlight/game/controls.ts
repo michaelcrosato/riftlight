@@ -9,6 +9,8 @@
  *   skills    RMB or 1 Q · 2 E · 3 R · 4 T / pad Square Triangle L1 R1 (X Y LB RB) / touch 1-4; a shout
  *             into the microphone uses War Cry from the bar (52in1, its Voice setting on: `KEYS.shout`)
  *   flask     5 or X / pad L2 (LT) / touch's flask button
+ *   sets      B / pad L3, the left stick let go / the set's badge by the bar (a click or a tap): the hero's
+ *             two sets of skills and weapons change about, in the item windows too
  *   interact  F / pad R2 (RT) / touch TALK…                pause   Esc / pad Options (Menu) / touch ≡
  *   panels    I inventory · G skills · P passive tree · C character · K codex (pad Create = inventory;
  *             the rest in the pause menu: Options opens it from any screen, and Options or Circle resume);
@@ -42,6 +44,8 @@ export const KEYS = {
   ],
   /** A draught from the flask: 5 or X, L2 (in a window they are its own). */
   flask: ['Digit5', 'KeyX', 'PadLT'],
+  /** The hero's two sets changed about (`Riftlight.swapSets`), in play and in the item windows: B, or a click of the left stick while it isn't pushed (`SWAP.tilt`). */
+  swap: ['KeyB', 'PadL3'],
   interact: ['KeyF', 'PadRT'],
   /** Couch co-op: Cross on another pad joins (`input.joinWith`, `game/coop.ts`). */
   join: ['PadA'],
@@ -119,7 +123,7 @@ export const SHELL_MENU_BINDINGS: Partial<MenuKeys> = {
   ...MENU_BINDINGS,
   tabNext: KEYS.tabNext,
   tabPrev: KEYS.tabPrev,
-  keys: [...KEYS.secondary, ...KEYS.quick, ...KEYS.hide, ...KEYS.pagePrev, ...KEYS.pageNext],
+  keys: [...KEYS.secondary, ...KEYS.quick, ...KEYS.hide, ...KEYS.pagePrev, ...KEYS.pageNext, ...KEYS.swap],
 };
 
 /** The hero's actions (`HeroIntent`), as the shell fills them each fixed step. */
@@ -220,6 +224,8 @@ export const CONTROLS = {
   /** A draught from the flask: an icon on a phone too (`key.touch.flask`). */
   flask: { key: 'Digit5', pad: 'PadLT', touch: 'TouchFlask' },
   interact: { key: 'KeyF', pad: 'PadRT', touch: 'TouchInteract' },
+  /** The other set of skills and weapons; on a phone the badge that says which is on (`key.touch.set`). */
+  swap: { key: 'KeyB', pad: 'PadL3', touch: 'TouchSet' },
   pause: { key: 'Escape', pad: 'PadStart', touch: '≡' },
   inventory: { key: 'KeyI', pad: 'PadBack', touch: '≡' },
   skills: { key: 'KeyG', pad: 'PadStart', touch: '≡' },

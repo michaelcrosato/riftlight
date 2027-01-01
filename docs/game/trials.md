@@ -46,6 +46,8 @@ corridor before its floor falls, hold out against a pylon storm, raise an army o
   every copy and every try. `trialSave` makes a save of its own for it: the player's slots are never
   touched. Three of them are what a couch guest may play in any run (docs/game/coop.md *Roles*), so a
   change to one shows there too.
+- **Its medal teaches the hero's way**: the player may take its skills and a weapon of its kind into their own
+  run (`ways.ts`, docs/game/sets.md). A new hero needs a row in `WAYS`.
 - **`tuning`** is the player's own difficulty sliders, set for this trial.
 - Its name and goal are lines (`lang/trials.ts`: `trial.<words or id>.name` and `.goal`, the goal at most
   60 characters in English). Trials of one sort share theirs through `words` (every duel is "Defeat

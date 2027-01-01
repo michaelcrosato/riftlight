@@ -7,6 +7,7 @@ import { rollItem } from '../loot/generate';
 import { requiredLevel } from '../loot/itemMods';
 import { gemItem, starterSockets } from '../loot/sockets';
 import { defaultTree, pointBudget } from '../tree/tree';
+import { wayGift } from '../trials/ways';
 import { HERO_BASE_STATS, levelMods, starterWeapon } from '../wire/progression';
 import { evaluate, rig } from '../loot/worth';
 import { GAMBLING, gearScore, townVisit } from './botTown';
@@ -75,6 +76,22 @@ describe('the bot in town', () => {
       }
     }
     for (const id of save.hero.allocated) expect(seen.has(id)).toBe(true);
+  });
+
+  it('an archer keeps a bow, whatever better there is for the other hands; of bows it takes the best', () => {
+    const save = newSave(5);
+    save.hero.level = 12;
+    const gift = wayGift('archer', 12, 5);
+    save.hero.skills = gift.skills.map((s) => ({ ...s, supports: [...s.supports] }));
+    save.hero.equipment = { weapon: gift.weapon! };
+    save.hero.inventory.push(rollItem(new Rng(3), { itemLevel: 14, base: 'maul', rarity: 'rare' }), rollItem(new Rng(4), { itemLevel: 14, base: 'gnarled-staff', rarity: 'rare' }), rollItem(new Rng(5), { itemLevel: 14, base: 'kite-shield', rarity: 'rare' }));
+    const visit = () => townVisit(save, { sheet: heroSheet(12), points: 0, depth: 6, visit: 3, buy: false, gems: false });
+    expect(visit().equipped).toEqual([]);
+    expect(save.hero.equipment.weapon).toBe(gift.weapon);
+    const better = { ...rollItem(new Rng(6), { itemLevel: 14, base: 'short-bow', rarity: 'normal' }), affixes: [{ id: 'local-phys-inc', tier: 1, mods: [{ stat: 'local.physical', kind: 'inc' as const, value: 9 }] }] };
+    save.hero.inventory.push(better);
+    visit();
+    expect(save.hero.equipment.weapon?.uid).toBe(better.uid);
   });
 
   it('buys from the vendors with the gold it has, and only what it can pay', () => {

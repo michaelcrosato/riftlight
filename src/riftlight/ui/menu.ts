@@ -9,7 +9,7 @@
 import { type HudColor, textWidthPx, wrapText } from '../../engine';
 import type { Panel } from '../game/ports';
 import { t } from '../lang';
-import { BUTTON_TWO_ROWS, clip, inside, miniCovers, miniWidth, type Rect, scrollBar, UI, type UiCanvas, type UiEvent, wrapBeside, wrapTo } from './kit';
+import { BUTTON_TWO_ROWS, buttonIcon, clip, type Icon, inside, miniCovers, miniWidth, type Rect, scrollBar, UI, type UiCanvas, type UiEvent, wrapBeside, wrapTo } from './kit';
 
 export type Widget =
   | {
@@ -18,6 +18,8 @@ export type Widget =
       label: string;
       /** A second word in a column of its own at the right (a level's best time). */
       value?: string;
+      /** A small picture at the left. */
+      icon?: Icon;
       onClick: () => void;
       disabled?: boolean;
       hint?: string;
@@ -65,10 +67,14 @@ export type Widget =
     }
   | { kind: 'choice'; id: string; label: string; options: readonly string[]; get: () => number; set: (i: number) => void; hint?: string; name?: string; indent?: boolean }
   | { kind: 'label'; id: string; label: string; color?: HudColor }
+  /** Pictures side by side, each in a frame as on the skill bar. */
+  | { kind: 'icons'; id: string; icons: readonly Icon[] }
   | { kind: 'gap'; id: string; h?: number };
 
 const ROW = 15;
 const BUTTON_H = 13;
+/** An icon's frame (`icons`): a skill bar's slot, its 8 × 6 picture twice its size. */
+const ICON = 20;
 
 export interface MenuOptions {
   id: string;
@@ -161,7 +167,8 @@ export class Menu implements Panel {
   private rowH(w: Widget, width: number, tap: number): number {
     const base = rowHeight(w, width);
     if (w.kind === 'button') {
-      const rows = this.labelRows(w.label, width - 6, w.value ? textWidthPx(w.value) + 8 : 0, this.narrow ? 4 : 2);
+      const icon = w.icon ? buttonIcon(w.icon, Math.max(BUTTON_H, tap)).w + 4 : 0;
+      const rows = this.labelRows(w.label, width - 6 - icon, w.value ? textWidthPx(w.value) + 8 : 0, this.narrow ? 4 : 2);
       return Math.max(rows > 1 ? BUTTON_TWO_ROWS + 3 + (rows - 2) * LABEL_LINE : base, tap + 2);
     }
     if (isControl(w)) return Math.max(base, tap + 2) + (this.narrow ? NARROW_EXTRA : 0);
@@ -358,7 +365,7 @@ export class Menu implements Panel {
   /** The focused control and its value ("Game Boy dither 0.9"), for when the menu is hidden. */
   focusLine(): string {
     const w = this.widgets[this.focus];
-    if (!w || w.kind === 'gap') return '';
+    if (!w || w.kind === 'gap' || w.kind === 'icons') return '';
     const name = ('name' in w && w.name) || w.label.trim();
     if (w.kind === 'slider') return t('menu.focus_line', { control: name, value: w.format() });
     if (w.kind === 'toggle') return t('menu.focus_line', { control: name, value: t(w.get() ? 'menu.on' : 'menu.off') });
@@ -403,9 +410,17 @@ export class Menu implements Panel {
       }
       const row: Rect = { x: r.x, y, w: r.w, h: h - 2 };
       if (w.kind === 'button') {
-        this.rects.set(w.id, ui.button(row, w.label, { focus, disabled: w.disabled, accent: w.accent, value: w.value }));
+        this.rects.set(w.id, ui.button(row, w.label, { focus, disabled: w.disabled, accent: w.accent, value: w.value, icon: w.icon }));
       } else if (w.kind === 'label') {
         labelLines(w.label, r.w).forEach((line, k) => ui.text(r.x + r.w / 2, y + 2 + k * LABEL_LINE, clip(line, r.w - 4, (s) => ui.measure(s)), { align: 'center', color: w.color ?? UI.accent }));
+      } else if (w.kind === 'icons') {
+        const x0 = r.x + Math.round((r.w - w.icons.length * (ICON + 4) + 4) / 2);
+        w.icons.forEach((icon, k) => {
+          const x = x0 + k * (ICON + 4);
+          ui.rect(x, y + 1, ICON, ICON, 'slate');
+          ui.rect(x + 1, y + 2, ICON - 2, ICON - 2, 'navy');
+          ui.sprite(x + 2, y + 5, icon.rows, icon.colors, 2);
+        });
       } else if (w.kind === 'gap') {
         /* spacing */
       } else {
@@ -675,7 +690,7 @@ export class Menu implements Panel {
 
 const NARROW_EXTRA = 10;
 const isControl = (w: Widget) => w.kind === 'slider' || w.kind === 'toggle' || w.kind === 'choice';
-const focusable = (w: Widget) => w.kind !== 'label' && w.kind !== 'gap' && !(w.kind === 'button' && w.disabled);
+const focusable = (w: Widget) => w.kind !== 'label' && w.kind !== 'icons' && w.kind !== 'gap' && !(w.kind === 'button' && w.disabled);
 /** A label's rows: wrapped to the menu's width (a long notice, a longer language). */
 const LABEL_LINE = 9;
 /** A footer's one row, its rows in the mini font (a phone's), and how many rows a footer takes at most. */
@@ -683,4 +698,4 @@ const FOOT_H = 14;
 const MINI_LINE = 7;
 const FOOT_ROWS = 3;
 const labelLines = (label: string, width: number): string[] => wrapText(label, width - 4);
-const rowHeight = (w: Widget, width: number) => (w.kind === 'gap' ? (w.h ?? 6) : w.kind === 'button' ? BUTTON_H + 3 : w.kind === 'label' ? 12 + (labelLines(w.label, width).length - 1) * LABEL_LINE : ROW);
+const rowHeight = (w: Widget, width: number) => (w.kind === 'gap' ? (w.h ?? 6) : w.kind === 'button' ? BUTTON_H + 3 : w.kind === 'icons' ? ICON + 5 : w.kind === 'label' ? 12 + (labelLines(w.label, width).length - 1) * LABEL_LINE : ROW);

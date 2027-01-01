@@ -16,6 +16,9 @@
 //   --jobs n     how many runs at once (default: the cores, os.availableParallelism())
 //   --seed s     first run seed (the same seed plays the same level); default 1
 //   --level N    hero level at the start (default 2 × depth − 1, so deep runs are fair)
+//   --way id     the hero takes a way to fight at the start (blade, ember, frost, storm, archer, warden,
+//                summoner: src/riftlight/trials/ways.ts) and plays with that second set; the campaign too,
+//                with --resume at the level of that save: how a way holds up against the save's own skills
 //   --record     also write the run's recording and its trail: <depth>-<seed>.rec.json, .trail. Then
 //                `npm run replay -- <the .rec.json> --against <the .trail>` says whether the run replays
 //                the same, and else the first frame and values that differ
@@ -68,7 +71,7 @@ const args: string[] = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i]!;
   if (a.startsWith('--')) {
-    const valued = ['runs', 'jobs', 'seed', 'level', 'max', 'every', 'out', 'to', 'tries', 'difficulty', 'resume'].includes(a.slice(2));
+    const valued = ['runs', 'jobs', 'seed', 'level', 'max', 'every', 'out', 'to', 'tries', 'difficulty', 'resume', 'way'].includes(a.slice(2));
     flags.set(a.slice(2), valued ? (argv[++i] ?? '') : true);
   } else args.push(a);
 }
@@ -80,6 +83,7 @@ if (!(depth >= 1)) {
   process.exit(2);
 }
 const difficulty = parseDifficulty(flags.get('difficulty'));
+const way = typeof flags.get('way') === 'string' ? String(flags.get('way')) : '';
 const runs = num('runs', 1);
 const seed0 = num('seed', 1);
 const heroLevel = num('level', Math.max(1, depth * 2 - 1));
@@ -180,7 +184,7 @@ type Report = BotReport & { seed: number; level: number };
 /** One run: a new game on `seed`, the bot through the level; its report (and film) written. */
 async function playRun(drv: Driver, seed: number, r: number): Promise<Report> {
   await drv.run(
-    async (w, [seed, depth, level, difficulty]) => {
+    async (w, [seed, depth, level, difficulty, way]) => {
       const g = w as { __RIFTLIGHT__: Api; __PIXEL_ENGINE__: { manual: boolean } };
       const rl = g.__RIFTLIGHT__;
       // manual time from here on: the render loop must not advance the level between calls,
@@ -189,10 +193,14 @@ async function playRun(drv: Driver, seed: number, r: number): Promise<Report> {
       rl.newRun({ seed });
       rl.setDifficulty(difficulty);
       if (level > 1) rl.give({ levels: level - 1 });
+      if (way) {
+        rl.give({ way });
+        rl.swapSets();
+      }
       await rl.enterDepth(depth);
       rl.bot.start();
     },
-    [seed, depth, heroLevel, difficulty] as const,
+    [seed, depth, heroLevel, difficulty, way] as const,
   );
   const frames: Shot[] = [];
   const base = join(out, `${depth}-${seed}`);
@@ -244,6 +252,7 @@ async function forkRuns(): Promise<Report[]> {
       const r = next++;
       const words = [String(depth), '--seed', String(seeds[r]), '--runs', '1', '--level', String(heroLevel), '--max', String(maxFrames), '--out', out];
       if (typeof flags.get('difficulty') === 'string') words.push('--difficulty', String(flags.get('difficulty')));
+      if (way) words.push('--way', way);
       if (record) words.push('--record');
       try {
         reports[r] = await new Promise<Report>((done, fail) => {
@@ -295,7 +304,8 @@ async function main(): Promise<void> {
 
 type Api = {
   newRun(o: { seed: number }): unknown;
-  give(o: { levels: number }): unknown;
+  give(o: { levels?: number; way?: string }): unknown;
+  swapSets(): unknown;
   enterDepth(d: number): Promise<unknown>;
   setDifficulty(t: Partial<DifficultyTuning>): DifficultyTuning;
   bot: { start(): unknown; advance(n: number): unknown };
@@ -411,7 +421,7 @@ async function campaign(drv: Driver): Promise<void> {
   // --resume <save.json>: carry on from a campaign save (written after every depth)
   const resume = typeof flags.get('resume') === 'string' ? readFileSync(resolve(String(flags.get('resume'))), 'utf8') : '';
   const first = (await drv.run(
-    (w, [seed, difficulty, resume]) => {
+    (w, [seed, difficulty, resume, way]) => {
       const rl = (w as { __RIFTLIGHT__: CampaignApi & { importSave(s: number, t: string): unknown; load(s: number): unknown } }).__RIFTLIGHT__;
       (w as { __PIXEL_ENGINE__: { manual: boolean } }).__PIXEL_ENGINE__.manual = true;
       rl.newRun({ seed });
@@ -420,9 +430,13 @@ async function campaign(drv: Driver): Promise<void> {
         rl.load(0);
       }
       rl.setDifficulty(difficulty);
+      if (way) {
+        rl.give({ way });
+        rl.swapSets();
+      }
       return rl.state().deepest + 1;
     },
-    [seed, difficulty, resume] as const,
+    [seed, difficulty, resume, way] as const,
   )) as number;
   const tag = Object.entries(difficulty).filter(([, v]) => v !== 1).map(([k, v]) => `${k} ${v}`).join(', ') || 'normal';
   console.log(`Riftlight campaign · seed ${seed} · to depth ${to} · ${tries} tries per depth · difficulty ${tag}`);

@@ -80,6 +80,8 @@ export interface MenuHost {
   lookStudio?(): void;
   /** Open the Trials board (trials/board.ts): optional, so other hosts can leave it out. */
   trials?(): void;
+  /** What its entry says while the board has something new for the player (`Riftlight.trialsCall`), or null. Optional. */
+  trialsCall?(): string | null;
   /** Open Engine World (the engine's tech demo), at one of its rooms: optional, so other hosts can leave it out. */
   engineWorld?(room?: string): unknown;
   /**
@@ -552,16 +554,20 @@ export function riftMenu(h: MenuHost): Menu {
     const done = list.filter((d) => !d.next).reverse(); // every one of them: the list scrolls
     const w: Widget[] = [];
     if (next) w.push({ kind: 'button', id: `depth${next.depth}`, label: next.title, value: t('menu.rift.new'), onClick: () => h.enterDepth(next.depth), accent: 'teal', hint: t('menu.rift.next.hint') });
-    if (h.trials) w.push({ kind: 'button', id: 'trials', label: t('menu.rift.trials'), onClick: () => h.trials!(), hint: t('menu.rift.trials.hint') });
+    const call = h.trialsCall?.();
+    if (h.trials) w.push({ kind: 'button', id: 'trials', label: t('menu.rift.trials'), ...(call ? { value: t('way.rift') } : {}), onClick: () => h.trials!(), hint: call ?? t('menu.rift.trials.hint') });
     if (done.length) w.push({ kind: 'label', id: 'cleared', label: t('menu.rift.cleared'), color: 'mist' });
     for (const d of done) w.push({ kind: 'button', id: `depth${d.depth}`, label: d.title, value: d.best ? formatTime(d.best) : undefined, onClick: () => h.enterDepth(d.depth), hint: t('menu.rift.done.hint') });
     return w;
   };
-  // a deep run unlocks hundreds: nothing in the list changes while it is open but the language it is in
+  // a deep run unlocks hundreds: nothing in the list changes while it is open but the language it is in and
+  // what the Trials have for the player
   let said = lang();
+  let call = h.trialsCall?.();
   let rows = make();
   const now = () => {
-    if (said !== lang()) [said, rows] = [lang(), make()];
+    const calls = h.trialsCall?.();
+    if (said !== lang() || call !== calls) [said, call, rows] = [lang(), calls, make()];
     return rows;
   };
   return new Menu(now, { id: 'rift', title: t('menu.rift.title'), width: 280, onSound: sound(h) });

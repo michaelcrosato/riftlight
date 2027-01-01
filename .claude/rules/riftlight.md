@@ -28,5 +28,6 @@ combat.md · `actors/` → actors.md · `monsters/` → monsters.md, monster-par
 levels.md; `levels/themes/`, `levels/mechanics/` → mechanics.md · `tree/` → tree.md · `loot/`,
 `ui/items/` → loot.md · `balance/` → balance.md · `game/` → shell.md (`save.ts`, `settings.ts`: saves.md; snapshots: save-states.md; `touch.ts`: touch.md; `guide.ts`, `ending.ts`: guide.md) ·
 `ui/` → ui.md · `wire/` → wire.md · `town/` → town.md · `showcase/` → showcase.md · `session/` →
-session.md · `trials/` → trials.md · `game/coop.ts` → coop.md · `lang/` → lang.md · the 52in1 package
+session.md · `trials/` → trials.md · the two sets of skills and the ways
+that fill the second (`trials/ways.ts`, `loot/`) → sets.md · `game/coop.ts` → coop.md · `lang/` → lang.md · the 52in1 package
 (`scripts/hub/package.mjs`) → hub.md.

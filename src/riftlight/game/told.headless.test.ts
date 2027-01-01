@@ -304,7 +304,8 @@ describe('what the town has to say about it', () => {
       game.returnToTown();
       rl.moveTo(at('vex').x, at('vex').z, { radius: 0.8 });
       expect(said().join(' ')).not.toMatch(/next door|came back/);
-      // a death, with a bag that holds no more
+      // a death, with a bag that holds no more (of a player who knows of the ways: the first one brings Vex's word of them, ways.headless.test.ts)
+      (game.save.taught ??= []).push('ways');
       await rl.enterDepth(1);
       seconds(0.5);
       const loot = game.ports.loot as RealLoot;

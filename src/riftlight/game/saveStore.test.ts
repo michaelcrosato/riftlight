@@ -8,7 +8,7 @@ import type { Item, SaveData } from '../core/types';
 import { allItems, emptyLoot, lootFromSave } from '../loot/inventory';
 import { socketedGems } from '../loot/sockets';
 import { ownedFromSave } from '../loot/stored';
-import { counted, misplaced } from '../loot/testOwned';
+import { counted, inSecondSet, misplaced } from '../loot/testOwned';
 import { DELETED, ELSEWHERE, exportSave, type KeyValueStore, newProfile, newSave, parseSave, type Profile, SaveStore, type SavesView, SLOT_COUNT, viewSaved } from './save';
 
 /** The code that makes a run's things from a save, unable to when told. */
@@ -278,20 +278,22 @@ describe('the ways it went wrong', () => {
 });
 
 describe('a save of an older build', () => {
-  const text = readFileSync(new URL('./fixtures/save-v1.json', import.meta.url), 'utf8');
+  // (a run as the build of v1 stored it, and the same one as the build of v2 did)
+  const [text, packed] = ['v1', 'v2'].map((v) => readFileSync(new URL(`./fixtures/save-${v}.json`, import.meta.url), 'utf8')) as [string, string];
   type Stored = { uid: string; name: string };
   const was = (JSON.parse(text) as { data: Omit<SaveData, 'hero' | 'stash'> & { hero: Omit<SaveData['hero'], 'equipment'> & { equipment: Record<string, Stored> }; stash: Stored[] } }).data;
 
-  it('opens with every thing as it was and where it was, and again once this build has saved it, at a third of the size', () => {
+  it.each([['v1', text], ['v2', packed]])('%s opens with every thing as it was and where it was, and again once this build has saved it, at a third of the size', (_v, stored) => {
     const disk = new Disk();
-    disk.items.set('riftlight:slot:1', text);
+    disk.items.set('riftlight:slot:1', stored);
     const store = new SaveStore(disk);
     expect(store.view()).toMatchObject({ last: 1, slots: [{ empty: true }, { level: 6, gold: 240, deepest: 2 }, { empty: true }] });
-    expect(disk.slot(1), 'looked at, and left').toBe(text);
+    expect(disk.slot(1), 'looked at, and left').toBe(stored);
     for (const again of [false, true]) {
       const data = store.load(1)!;
-      if (again) expect(JSON.parse(disk.slot(1)!)).toMatchObject({ version: 2, slot: 1 });
+      if (again) expect(JSON.parse(disk.slot(1)!)).toMatchObject({ version: 3, slot: 1 });
       expect({ ...data, version: 1 }).toEqual(was);
+      expect([data.hero.away, data.hero.second, data.way], 'one set, as it had').toEqual([undefined, undefined, undefined]);
       const owned = ownedFromSave(data);
       expect(misplaced(owned, data.hero.level)).toEqual([]);
       expect(counted(owned).length).toBeGreaterThan(25);
@@ -321,13 +323,13 @@ describe('a save of an older build', () => {
 describe('a damaged file', () => {
   it('is refused, and the slot keeps its run; or it is let in, and the next page reads what this one did, every thing in its place', () => {
     const v1 = readFileSync(new URL('./fixtures/save-v1.json', import.meta.url), 'utf8');
-    const whole = [v1, exportSave(parseSave(v1), 0)];
+    const whole = [v1, exportSave(parseSave(v1), 0), exportSave(inSecondSet(parseSave(v1)), 0)];
     const junk: unknown[] = [null, -1, 0, 1, 7, 1e15, 1e308, 0.5, '', 'x', 'iron-ring', 'maul', 'cleave', 'unique', 'ring1', '__proto__', 'constructor', [], {}, true, false, [null], [[]], { a: 1 }];
     const disk = new Disk();
     const store = new SaveStore(disk);
     const good = run(777);
     let [refused, letIn] = [0, 0];
-    for (let n = 0; n < 1500; n++) {
+    for (let n = 0; n < 2200; n++) {
       const rng = new Rng(n).fork('damage');
       const file = JSON.parse(rng.pick(whole)) as { data: Record<string, unknown> };
       // the hero's things, now and then their cells: what is lost, doubled, swapped, or no such thing
@@ -360,8 +362,8 @@ describe('a damaged file', () => {
       expect(next, what).toEqual(data);
       const owned = ownedFromSave(data);
       expect(misplaced(owned, 100), what).toEqual([]);
-      const { equipment, inventory, skills } = data.hero;
-      const things = [...Object.values(equipment), ...inventory, ...data.stash, ...skills.flatMap((s) => [s.gem, ...s.supports])].filter((it): it is Item => !!it);
+      const { equipment, inventory, skills, away } = data.hero;
+      const things = [...Object.values(equipment), ...inventory, ...data.stash, away?.weapon, away?.offhand, ...[...skills, ...(away?.skills ?? [])].flatMap((s) => [s.gem, ...s.supports])].filter((it): it is Item => !!it);
       if (skills.length) expect(counted(owned, owned.rest), what).toEqual(counted({ state: emptyLoot(), skills: [] }, things)); // (none at all: a new run's gems)
       const ids = [...allItems(owned.state), ...socketedGems(owned.skills), ...owned.rest].map((it) => it.uid);
       expect(ids.filter((id, i) => ids.indexOf(id) < i), `${what}: an id of two things`).toEqual([]);

@@ -27,6 +27,7 @@ import type { Mod } from '../core/mods';
 import type { Rng } from '../core/rng';
 import type { Rank } from '../core/scaling';
 import type { ActorLike, DifficultyTuning, GameEventBus, Genome, Item, LayoutLike, LevelSpec, SaveData } from '../core/types';
+import type { SkillSet } from '../loot/inventory';
 import type { UiCanvas, UiEvent } from '../ui/kit';
 import type { LegendItem } from '../ui/legend';
 
@@ -393,6 +394,8 @@ export interface MonsterHandle {
   readonly pack?: number;
   /** The attack it is winding up, if any. */
   telegraph(): Telegraph | null;
+  /** It is after someone: it noticed them, and has not given up. Optional: left out, whoever is near is. */
+  readonly hunting?: boolean;
   /** Dev / agent API: attack `target` now with a skill (or a boss attack) by id. False when it can't yet. */
   attack?(skill: string, target: ActorLike): boolean;
   fixedUpdate(dt: number, ai: { hero: ActorLike; enabled: boolean }): void;
@@ -464,6 +467,14 @@ export interface LootPort {
   peek?(): unknown;
   /** The shell changed the skill sockets (gems earned XP or levelled): take them as they are (optional). */
   setSockets?(skills: SaveData['hero']['skills']): void;
+  /** The hero's two sets of skills and hands (loot/sets.ts): which is on, and whether the other holds anything. Optional, with the three below: a port without them has one set. */
+  sets?(): { readonly on: 1 | 2; readonly other: boolean };
+  /** Change the two about; the sockets that are on now (the shell tells the hero: `Riftlight.swapSets`). */
+  swapSets?(): SaveData['hero']['skills'];
+  /** The second set holds `set` from now on, and what was in it goes into the bag or the stash; the sockets that are on then, or null where there is no room (nothing changes). */
+  fillSecond?(set: SkillSet): SaveData['hero']['skills'] | null;
+  /** The gems of the set put away earn what the hero earns too: it never falls behind the one that is played. */
+  learn?(xp: number, level: number): void;
   /** The hero wears something (`worn`); the bag holds gear they could put on now (`spare`). Optional. */
   gear?(): { readonly worn: boolean; readonly spare: boolean };
   /** The bag has no room for a helm any more, however it is packed. Optional. */
@@ -612,6 +623,8 @@ export interface PanelHost {
   changed(what: 'tree' | 'gear' | 'items' | 'gold' | 'skills'): void;
   sound(name: 'click' | 'open' | 'close' | 'equip' | 'error' | 'buy' | 'sell'): void;
   close(): void;
+  /** Change the hero's two sets about (`Riftlight.swapSets`): true: done; why not, as a line's id; false: not here. Optional: a host without it has one set. */
+  swapSets?(): boolean | string;
   /** Controller glyphs instead of keys. */
   glyphs(): boolean;
   /**

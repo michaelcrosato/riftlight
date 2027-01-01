@@ -88,7 +88,8 @@ export function tooltipLines(item: Item, opts: TooltipOptions = {}): TipLine[] {
     for (const [id, v] of told) add(t(id, { change: change(v) }), v > 0 ? UI.better : UI.worse, true);
     if (!told.length) add(t('item.tip.no_change'), UI.dim, true);
   }
-  if (opts.price) add(t(opts.price.kind === 'buy' ? 'item.tip.buy' : 'item.tip.sell', { count: opts.price.gold }), opts.price.affordable === false ? UI.bad : UI.gold, true);
+  if (opts.price?.kind === 'sell' && item.gift) add(t('item.tip.gift'), UI.dim, true);
+  else if (opts.price) add(t(opts.price.kind === 'buy' ? 'item.tip.buy' : 'item.tip.sell', { count: opts.price.gold }), opts.price.affordable === false ? UI.bad : UI.gold, true);
   sep();
 
   // --- currency / gem bodies

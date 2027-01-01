@@ -29,10 +29,12 @@ import { Rng } from '../core/rng';
 import type { GameEvents, Item, Rarity, SaveData } from '../core/types';
 import { filterTier, itemClass, LOOT_FILTERS } from '../loot/filter';
 import { rollDrops, rollItem } from '../loot/generate';
-import { allItems, findItem, INVENTORY_SIZE, isFull, type LootState, lootToSave, pickUp, removeItem, stow, tidy } from '../loot/inventory';
+import { allItems, findItem, INVENTORY_SIZE, isFull, type LootState, lootToSave, pickUp, removeItem, type SkillSet, stow, tidy } from '../loot/inventory';
 import { EQUIP_SLOTS, equipmentMods, isEquipment, requiredLevel, sourceKey } from '../loot/itemMods';
 import { goldLabel, itemLabel } from '../loot/names';
-import { normalizeSockets, type SkillSocket, socketedGems } from '../loot/sockets';
+import type { Owned } from '../loot/move';
+import { fillSecond, swapSets } from '../loot/sets';
+import { addGemXp, normalizeSockets, type SkillSocket, socketedGems } from '../loot/sockets';
 import { ownedFromSave } from '../loot/stored';
 import { vendorStock, type VendorKind } from '../loot/vendor';
 import { type GroundDrop, WorldLoot as WorldLootSystem, type WorldLootState } from '../loot/world';
@@ -315,8 +317,7 @@ export class RealLoot implements LootPort {
   write(save: SaveData): void {
     const { state, skills } = this.store;
     const l = lootToSave(state);
-    save.hero.equipment = l.hero.equipment;
-    save.hero.inventory = l.hero.inventory;
+    Object.assign(save.hero, { ...l.hero, gold: save.hero.gold }); // (the shell's wallet is the one that counts)
     save.stash = l.stash;
     save.positions = l.positions;
     save.hero.skills = skills.map((x) => ({ ...x, supports: [...x.supports] }));
@@ -412,6 +413,37 @@ export class RealLoot implements LootPort {
     } finally {
       this.quiet--;
     }
+  }
+
+  sets(): { on: 1 | 2; other: boolean } {
+    const { second, away } = this.store.state;
+    return { on: second ? 2 : 1, other: !!away };
+  }
+
+  swapSets(): SaveData['hero']['skills'] {
+    return this.rearrange(swapSets(this.store));
+  }
+
+  fillSecond(set: SkillSet): SaveData['hero']['skills'] | null {
+    const r = fillSecond(this.store, set);
+    return r.ok ? this.rearrange(r.value) : null;
+  }
+
+  learn(xp: number, level: number): void {
+    const { state, skills } = this.store;
+    if (state.away) this.rearrange({ state: { ...state, away: { ...state.away, skills: addGemXp(state.away.skills, xp, level).sockets } }, skills });
+  }
+
+  /** The hero's things as the shell has them changed: it tells the hero itself. */
+  private rearrange({ state, skills }: Owned): SaveData['hero']['skills'] {
+    this.quiet++;
+    try {
+      this.store.setSkills(skills, state);
+      this.lastEquipment = state.equipment;
+    } finally {
+      this.quiet--;
+    }
+    return skills.map((x) => ({ ...x, supports: [...x.supports] }));
   }
 
   give(rng: Rng, level: number, rarity: Rarity = 'rare'): Item | null {
@@ -522,7 +554,7 @@ export class RealLoot implements LootPort {
     }
     if (!this.ui) {
       const ctx = this.ctx;
-      this.ui = new ItemsUi(ctx, this.store, { hosted: true, sheet: () => this.heroStats(), depth: () => (this.host?.save().deepest ?? 0) + 1, onClose: () => this.active?.host.close(), titles: titles() });
+      this.ui = new ItemsUi(ctx, this.store, { hosted: true, sheet: () => this.heroStats(), depth: () => (this.host?.save().deepest ?? 0) + 1, onClose: () => this.active?.host.close(), swap: () => this.active?.host.swapSets?.() ?? false, titles: titles() });
     }
     return this.ui;
   }
@@ -628,10 +660,11 @@ export class ItemsPanel implements Panel {
     if (this.loot.active === this) this.loot.itemsUi().talkOver(talk);
   }
 
-  /** Under the windows: select and back, and the controls that switch the stash's or the vendor's tabs (L1 R1, Q E, and a DualSense's swipes while they page: `touchpadSwipes`). */
+  /** Under the windows: select and back, the hero's other set, and the controls that switch the stash's or the vendor's tabs (L1 R1, Q E, and a DualSense's swipes while they page: `touchpadSwipes`). */
   legend(): LegendItem[] {
     const tabs = this.loot.active === this && this.loot.itemsUi().tabbed();
-    return [...menuLegend(), ...(tabs ? [{ actions: ['page_prev', 'page_next'] as const, touchpad: ['page_swipe_prev', 'page_swipe_next'] as const, label: t('legend.tabs') }] : [])];
+    const sets = this.view === 'inventory' || this.view === 'skills';
+    return [...menuLegend(), ...(sets ? [{ actions: ['swap'] as const, label: t('legend.sets') }] : []), ...(tabs ? [{ actions: ['page_prev', 'page_next'] as const, touchpad: ['page_swipe_prev', 'page_swipe_next'] as const, label: t('legend.tabs') }] : [])];
   }
 
   legendAt(w: number, avoid: readonly LegendAvoid[]): { x: number; y: number } | null {

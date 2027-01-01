@@ -11,6 +11,7 @@ import type { ReasonId } from '../lang/items';
 import { CURRENCY } from './content';
 import { baseOf, EQUIP_SLOTS, type EquipSlot, type Equipment, isEquipment, isEitherHanded, isTwoHanded, requiredLevel } from './itemMods';
 import type { Reason } from './names';
+import { type SkillSocket, socketedGems, unpackSockets } from './sockets';
 
 export const INVENTORY_SIZE = { w: 12, h: 5 } as const;
 export const STASH_SIZE = { w: 12, h: 12 } as const;
@@ -33,7 +34,24 @@ export interface LootState {
   readonly equipment: Equipment;
   readonly stash: readonly Grid[];
   readonly gold: number;
+  /** The other of the hero's two sets (loot/sets.ts), put away: what is on are the sockets and the hands of `equipment`. Left out: nothing in it. */
+  readonly away?: SkillSet;
+  /** The second set is on, and the first `away`. */
+  readonly second?: boolean;
 }
+
+/** A set of skills and what both hands hold, put away. */
+export interface SkillSet {
+  readonly skills: readonly SkillSocket[];
+  readonly weapon?: Item;
+  readonly offhand?: Item;
+}
+
+/** What the hands hold, in a set and worn. */
+export const HANDS = ['weapon', 'offhand'] as const;
+
+/** Everything in a set put away. */
+export const setThings = (set: SkillSet | undefined): Item[] => (set ? [...HANDS.flatMap((h) => set[h] ?? []), ...socketedGems(set.skills)] : []);
 
 /** A new value, or why not (a `Reason`: a line id the item windows show, loot/names.ts `reasonText`). */
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Reason };
@@ -366,24 +384,32 @@ export function spendGold(state: LootState, amount: number): Result<LootState> {
   return okr({ ...state, gold: state.gold - amount });
 }
 
-/** Every item the hero owns (inventory, equipment, stash). */
+/** Every item the hero owns (inventory, equipment, stash, the set put away) but the gems on the bar. */
 export function allItems(state: LootState): Item[] {
-  return [...state.inventory.items.map((p) => p.item), ...EQUIP_SLOTS.flatMap((s) => (state.equipment[s] ? [state.equipment[s]!] : [])), ...state.stash.flatMap((g) => g.items.map((p) => p.item))];
+  return [...state.inventory.items.map((p) => p.item), ...EQUIP_SLOTS.flatMap((s) => (state.equipment[s] ? [state.equipment[s]!] : [])), ...state.stash.flatMap((g) => g.items.map((p) => p.item)), ...setThings(state.away)];
 }
 
 // ---------------------------------------------------------------- save
 
-export type LootSave = Pick<SaveData, 'stash' | 'positions'> & { hero: Pick<SaveData['hero'], 'gold' | 'equipment' | 'inventory'> };
+export type LootSave = Pick<SaveData, 'stash' | 'positions'> & { hero: Pick<SaveData['hero'], 'gold' | 'equipment' | 'inventory' | 'away' | 'second'> };
 
-/** The loot part of a save: items, equipment, stash, gold and every grid position. */
+/** The loot part of a save: items, equipment, the set put away, stash, gold and every grid position. */
 export function lootToSave(state: LootState): LootSave {
+  const { away, second } = state;
   const positions: Record<string, { tab?: number; x: number; y: number }> = {};
   for (const p of state.inventory.items) positions[p.item.uid] = { x: p.x, y: p.y };
   state.stash.forEach((g, tab) => g.items.forEach((p) => (positions[p.item.uid] = { tab, x: p.x, y: p.y })));
   const equipment: Partial<Record<string, Item>> = {};
   for (const s of EQUIP_SLOTS) if (state.equipment[s]) equipment[s] = state.equipment[s];
   return {
-    hero: { gold: state.gold, equipment, inventory: state.inventory.items.map((p) => p.item) },
+    hero: {
+      gold: state.gold,
+      equipment,
+      inventory: state.inventory.items.map((p) => p.item),
+      // (said even when there is none: written over a save that had one)
+      away: away && { ...away, skills: away.skills.map((x) => ({ ...x, supports: [...x.supports] })) },
+      second: second ? true : undefined,
+    },
     stash: state.stash.flatMap((g) => g.items.map((p) => p.item)),
     positions,
   };
@@ -398,10 +424,17 @@ export function writeSave(save: SaveData, state: LootState): SaveData {
 /** Rebuild the loot state from a save. */
 export const lootFromSave = (save: LootSave): LootState => unpackSave(save).state;
 
+/** What a save has in `slots`, where it goes there, and what of it doesn't (a helm in a hand, a shield beside a two-hander). */
+function wornWhereItGoes(worn: Readonly<Partial<Record<string, Item>>>, slots: readonly EquipSlot[] = EQUIP_SLOTS): { equipment: Equipment; others: Item[] } {
+  const all = Object.entries(worn).filter((e): e is [string, Item] => !!e[1]);
+  const fits = ([slot, item]: [string, Item]) => slotsFor(item).some((s) => s === slot && slots.includes(s)) && (slot !== 'offhand' || compatibleHands(worn.weapon, item));
+  return { equipment: Object.fromEntries(all.filter(fits)), others: all.filter((e) => !fits(e)).map(([, item]) => item) };
+}
+
 /**
  * The loot state a save's things make: what has no position, or a clashing one, is packed into the
- * first free cells of where it was, else of anywhere; so is what is worn where it doesn't go. `rest`:
- * what finds no room even so (more than the bags hold, or a base bigger than it was).
+ * first free cells of where it was, else of anywhere; so is what is worn, or in the set put away, where
+ * it doesn't go. `rest`: what finds no room even so (more than the bags hold, or a base bigger than it was).
  */
 export function unpackSave(save: LootSave): { state: LootState; rest: Item[] } {
   let state = emptyLoot();
@@ -422,14 +455,19 @@ export function unpackSave(save: LootSave): { state: LootState; rest: Item[] } {
     }
   };
   const tabs = state.stash.map((_, i) => i);
-  const worn = Object.entries(save.hero.equipment).filter((e): e is [string, Item] => !!e[1]);
-  const fits = ([slot, item]: [string, Item]) => slotsFor(item).includes(slot as EquipSlot) && (slot !== 'offhand' || compatibleHands(save.hero.equipment.weapon, item));
-  const equipment: Equipment = Object.fromEntries(worn.filter(fits));
+  const { equipment, others } = wornWhereItGoes(save.hero.equipment);
+  const { skills: stored, ...held } = save.hero.away ?? { skills: [] };
+  const hands = wornWhereItGoes(held, HANDS);
+  const { skills, loose } = unpackSockets(stored);
   for (const item of save.hero.inventory) put(['inventory', ...tabs], item);
   for (const item of save.stash) {
     const tab = Math.min(STASH_TABS - 1, Math.max(0, pos[item.uid]?.tab ?? 0));
     put([tab, ...tabs, 'inventory'], item);
   }
-  for (const [, item] of worn.filter((e) => !fits(e))) put(['inventory', ...tabs], item);
-  return { state: { ...state, equipment, gold: Math.max(0, Math.round(save.hero.gold ?? 0)) }, rest };
+  for (const item of [...others, ...hands.others, ...loose]) put(['inventory', ...tabs], item);
+  const away: SkillSet = { skills, ...hands.equipment };
+  return {
+    state: { ...state, equipment, gold: Math.max(0, Math.round(save.hero.gold ?? 0)), ...(setThings(away).length ? { away } : {}), ...(save.hero.second ? { second: true } : {}) },
+    rest,
+  };
 }

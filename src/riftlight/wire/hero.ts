@@ -419,6 +419,7 @@ export class RealHero implements HeroPort {
     this.hc.drop();
     this.actor.endMotion(true);
     this.world?.combat.endAll(this.actor);
+    this.actor.charges.clear();
     for (const s of this.hc.slots) for (const key of s ? [s.id, `aura:${s.id}`] : []) this.actor.removeBuff(key);
   }
 

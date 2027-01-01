@@ -39,8 +39,9 @@ export const SELL_RARITY: Readonly<Record<Rarity, number>> = { normal: 1, magic:
 /** Vendors charge this many times what they pay. */
 export const BUY_MARKUP = 4;
 
-/** Gold a vendor pays for `item`. */
+/** Gold a vendor pays for `item` (nothing for a gift: a way's things are to play with). */
 export function sellPrice(item: Item): number {
+  if (item.gift) return 0;
   const qty = item.quantity ?? 1;
   if (CURRENCY.has(item.base)) return CURRENCY.get(item.base).value * qty;
   // gems: by gem level, and dearer deeper (a gem's item level is where it dropped or was sold)

@@ -19,9 +19,11 @@ export type NpcAction = 'craft' | 'vendor' | 'tree' | 'rift' | null;
 
 /**
  * What the town has heard when the hero comes home (`Town.tell`): a bag with no room left, the
- * twelfth level cleared, the first level cleared, the boss of a new level dead (`{boss}`), a death.
+ * twelfth level cleared, the first level cleared, the boss of a new level dead (`{boss}`), a death; that it is
+ * time the player heard of the ways (docs/game/sets.md), a new run of one who has learnt some (`ready`); and in
+ * town, one taken (`way`: `Town.whisper`).
  */
-export type NewsId = 'full' | 'twelve' | 'first_clear' | 'boss' | 'died';
+export type NewsId = 'full' | 'twelve' | 'first_clear' | 'boss' | 'died' | 'ways' | 'ready' | 'way';
 
 /**
  * A townsperson as data. Their words are English here and lines in the game's line list
@@ -104,6 +106,7 @@ export const NPCS: Record<string, NpcDef> = {
       first_clear: 'The first knot is tied.',
       boss: '{boss} has left the pattern.',
       died: 'You fell. The thread held.',
+      way: 'A new way? Then I unpick your threads for nothing, until the next rift.',
     },
     head: 2.25,
   },
@@ -122,6 +125,8 @@ export const NPCS: Record<string, NpcDef> = {
       first_clear: 'You came back. Few do. The next door is open.',
       boss: '{boss} is gone. The next door is open.',
       died: 'The rift gave you back. This time.',
+      ways: 'There are other ways to fight. Win a medal in my trials, and one is yours.',
+      ready: 'A new start. Will you fight one of the ways you have learnt?',
     },
     turns: true,
     head: 2.1,

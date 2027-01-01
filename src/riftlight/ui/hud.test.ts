@@ -449,9 +449,11 @@ function hudModel(controls: Box[], o: { boss?: string | null; label?: string; di
 }
 
 describe('what the HUD draws: rects, sprites and texts in order', () => {
+  afterEach(() => void installLanguage(new Lang(riftlightLines())));
+
   type Op = Box & { op: 'rect' | 'sprite' | 'text'; color?: HudColor; s?: string };
   /** The HUD drawn on a stand-in Hud, the mouse at `at`. */
-  function draw(W: number, H: number, m: HudModel, at: { x: number; y: number } | null = null): { ops: Op[]; points: Box | null } {
+  function draw(W: number, H: number, m: HudModel, at: { x: number; y: number } | null = null, layout?: HudLayout): { ops: Op[]; points: Box | null; sets: Box | null } {
     const ops: Op[] = [];
     const hud = {
       width: W,
@@ -463,8 +465,8 @@ describe('what the HUD draws: rects, sprites and texts in order', () => {
     };
     const ui = new UiCanvas(hud as never);
     if (at) Object.assign(ui.pointer, at, { used: true });
-    const { points } = drawHud(ui, m);
-    return { ops, points };
+    const { points, sets } = drawHud(ui, m, layout);
+    return { ops, points, sets };
   }
   const holds = (a: Box, b: Box) => b.x >= a.x && b.y >= a.y && b.x + b.w <= a.x + a.w && b.y + b.h <= a.y + a.h;
 
@@ -507,6 +509,61 @@ describe('what the HUD draws: rects, sprites and texts in order', () => {
       for (const z of hudBoxes(W, H, m)) if (z.id !== 'points' && z.id !== 'xp') expect(overlaps(points!, z, 0), `${where} over the ${z.id} ${JSON.stringify(z)}`).toBe(false);
       expect(draw(W, H, { ...m, points: 0 }).points).toBeNull();
     }
+  });
+
+  it('the hero’s two sets: a badge with the one that is on, clear of everything on every screen beside any number of points to spend, its place given for a click; its name over the bar as it comes on', () => {
+    const SCREENS = [[1920, 1080, 1, false], [1600, 900, 1, false], [1280, 720, 1, false], [1024, 768, 1, false], [700, 500, 1, false], [390, 844, 1, false], [390, 844, 3, true], [360, 800, 3, true], [412, 839, 2.625, true], [320, 568, 2, true], [844, 390, 3, true], [740, 360, 2, true], [734, 343, 3, true], [667, 375, 2, true], [568, 320, 2, true], [802, 294, 2.75, true]] as const;
+    const translations = riftlightTranslations();
+    for (const [code, [vw, vh, dpr, touch]] of ['en', 'de', 'ja', 'ru', 'en-XA'].flatMap((l) => SCREENS.map((s) => [l, s] as const)))
+      for (const hub of touch ? [false, true] : [false]) {
+        installLanguage(new Lang(riftlightLines(), translations, { code }));
+        const { W, H, boxes, wake } = controlsFor(vw, vh, dpr, 'fill', RIFTLIGHT_OPTIONS.touchDensity ?? 0, hub ? RIFTLIGHT_HUB_TOUCH_BUTTONS : RIFTLIGHT_TOUCH_BUTTONS);
+        for (const points of [0, 4, 120])
+          for (const level of [1, 100])
+            for (const device of touch ? (['touch'] as const) : (['keyboard', 'pad'] as const)) {
+              const m: HudModel = { ...hudModel(touch ? [...boxes] : []), ...(hub ? { wake } : {}), points, level, device, sets: { on: 2, age: 1, free: true } };
+              const layout = new HudLayout();
+              layout.clear(W, H);
+              const zones = hudBoxes(W, H, m);
+              for (const z of zones) layout.reserve(z);
+              // (the bar's zone and the XP bar's take in the level's row, where the badges are: what is drawn there)
+              const g = hudGeometry(W, H, m.controls, m.wake);
+              const drawn = [...zones.filter((z) => z.id !== 'bar' && z.id !== 'xp'), { id: 'XP bar', x: g.xp.x, y: g.xp.y, w: g.xp.w, h: 3 }, ...(touch ? [] : [{ id: 'skill bar', x: g.bx - 5, y: g.by - 4, w: g.barW + 4, h: g.slot + 10 }])];
+              const { ops, points: spend, sets } = draw(W, H, m, null, layout);
+              const where = `${code}, ${vw}×${vh} (${W}×${H})${hub ? ' in 52in1' : ''}, ${device}, level ${level}, ${points} points: ${JSON.stringify(sets)}`;
+              const name = t('sets.on', { set: t('sets.2') });
+              expect(sets, where).not.toBeNull();
+              expect(sets!.x >= 0 && sets!.x + sets!.w <= W && sets!.y >= (hub ? wake : 0) && sets!.y + sets!.h <= H, where).toBe(true);
+              for (const z of drawn) if (z.id !== 'sets') expect(overlaps(sets!, z, 0), `${where} over the ${z.id} ${JSON.stringify(z)}`).toBe(false);
+              if (spend) expect(overlaps(sets!, spend, 0), `${where} over the points ${JSON.stringify(spend)}`).toBe(false);
+              // the level as it is written: "8" on a desk, "LV 8" on a plate on a phone
+              const wide = g.levelAt.mini ? miniWidth(t('hud.level', { level })) + 4 : textWidthPx(String(level));
+              const number = { x: g.levelAt.mini ? g.levelAt.x - Math.floor(wide / 2) : g.levelAt.x - wide, y: g.levelAt.y - 1, w: wide, h: 7 };
+              expect(overlaps(sets!, number, 0), `${where} over the level ${JSON.stringify(number)}`).toBe(false);
+              // as it comes on, its name: on screen, over no orb, badge or button
+              const said = ops.find((o) => o.s === name);
+              expect(said, where).toBeDefined();
+              for (const z of drawn) expect(overlaps(said!, z, 0), `${where}: ${JSON.stringify(said)} over the ${z.id}`).toBe(false);
+              expect(said!.x >= 0 && said!.x + said!.w <= W && said!.y >= 0, where).toBe(true);
+              expect(draw(W, H, { ...m, sets: { on: 2, age: 9, free: true } }).ops.some((o) => o.s === name), 'for a moment').toBe(false);
+              expect(draw(W, H, { ...m, sets: null }).sets).toBeNull();
+            }
+      }
+  });
+
+  it('every skill on the bar shows its icon, as another set comes on too: nothing is drawn over it but its own button', () => {
+    const icon = (i: number) => [`${'.'.repeat(i)}w${'.'.repeat(5 - i)}`];
+    const skills = (['attack', 'dodge', 0, 1, 2, 3] as const).map((slot, i) => ({ slot, id: `skill-${i}`, name: `Skill ${i}`, icon: icon(i), colors: { w: 'white' as const }, cooldown: 0, remaining: 0, cost: 0, usable: true }));
+    for (const sets of [null, { on: 2, age: 0.1, free: true }, { on: 1, age: 1, free: true }] as const)
+      for (const [W, H] of [[480, 270], [130, 282]] as const) {
+        const { ops } = draw(W, H, { ...hudModel([]), skills, sets });
+        for (let i = 0; i < 6; i++) {
+          const at = ops.findIndex((o) => o.op === 'sprite' && o.s === icon(i)[0]);
+          expect(at, `slot ${i}`).toBeGreaterThan(-1);
+          const over = ops.slice(at + 1).filter((o) => o.op === 'rect' && holds(o, ops[at]!));
+          expect(over, `slot ${i} at ${W}×${H}, ${JSON.stringify(sets)}`).toEqual([]);
+        }
+      }
   });
 
   it('the top-left block keeps to its room: off the gold in town, off the corner map whatever the difficulty is called', () => {

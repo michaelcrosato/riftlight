@@ -7,7 +7,7 @@
  *   after the first, one per designed level cleared, one per five rift depths.
  * - `view(host, { respec })` is the full-screen `TreeView` as an overlay Panel. P (or the
  *   pause menu) allocates; only the mystic (Oru, `respec: true`) refunds, for
- *   `respecCost(1, level)` gold a point. Every change writes `save.hero.allocated` and
+ *   `respecCost(1, level)` gold a point, or nothing (`SaveData.freeRefunds`: a way was just taken). Every change writes `save.hero.allocated` and
  *   tells the shell (`changed('tree')`, which re-applies the Mod source).
  *
  * Input: while open the TreeView owns the keyboard (it captures keys, so Escape / P close
@@ -106,7 +106,7 @@ export class TreePanel implements Panel {
     }
     const rules: TreeRules = {
       audio: ctx.audio,
-      refundCost: this.respec ? (n) => respecCost(n, host.level()) : undefined,
+      refundCost: this.respec ? (n) => (host.save().freeRefunds ? 0 : respecCost(n, host.level())) : undefined,
       spendGold: this.respec ? (g) => host.addGold(-g) : undefined,
       refundBlocked: this.respec ? undefined : () => t('tree.deny.refund_oru'),
       onChange: (_change, s) => {

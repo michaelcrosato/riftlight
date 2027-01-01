@@ -189,11 +189,13 @@ export function planGems(sockets: readonly SkillSocket[], pool: readonly Item[],
  */
 export function planGear(eq: Equipment, pool: readonly Item[], base: StatSheet, sockets: readonly SkillSocket[], level: number, depth: number, tree?: readonly Mod[]): { equipment: Equipment; picks: { item: Item; slot: EquipSlot }[] } {
   let cur: Equipment = { ...eq };
-  // a melee main skill wants a melee weapon (no bow or wand), as a player would
+  // a melee main skill wants a melee weapon (no bow or wand), as a player would; one that needs a bow keeps
+  // it in both hands (a quiver may join it, a shield would take its place)
   const main = sockets[0]?.gem?.gem;
-  const melee = !!main && SKILLS.has(main.id) && (SKILLS.get(main.id).tags ?? []).includes('melee');
+  const tags = main && SKILLS.has(main.id) ? (SKILLS.get(main.id).tags ?? []) : [];
   const ranged = (it: Item) => ['bow', 'wand'].includes(baseOf(it).look ?? '') || baseOf(it).look === 'quiver';
-  const left = pool.filter((it) => slotsFor(it).length && requiredLevel(it) <= level && !(melee && ranged(it)));
+  const other = (it: Item) => ['weapon', 'offhand'].includes(baseOf(it).slot) && !['bow', 'quiver'].includes(baseOf(it).look ?? '');
+  const left = pool.filter((it) => slotsFor(it).length && requiredLevel(it) <= level && !(tags.includes('melee') && ranged(it)) && !(tags.includes('bow') && other(it)));
   const picks: { item: Item; slot: EquipSlot }[] = [];
   const score = (e: Equipment) => evaluate(rig(base, e, tree), sockets, depth).score;
   let now = score(cur);

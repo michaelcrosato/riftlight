@@ -18,6 +18,7 @@ import type { Rank } from '../core/scaling';
 import type { DifficultyTuning } from '../core/types';
 import type { Menu } from '../ui/menu';
 import { showcaseApi } from '../showcase/api';
+import { teaches, WAYS } from '../trials/ways';
 import { gemProgress, normalizeSockets } from '../loot/sockets';
 import { type BotIntent, type BotReport, PlaytestBot } from './bot';
 import { gearScore, type TownReport, type TownVisitOptions, townVisit } from './botTown';
@@ -384,11 +385,16 @@ export function createApi(game: Riftlight) {
     attack(id: number, skill: string): boolean {
       return game.level?.monsters().find((m) => m.actor.id === id)?.attack?.(skill, game.hero.actor) ?? false;
     },
-    give(o: { xp?: number; gold?: number; items?: number; levels?: number }) {
+    /** `way`: a way to fight (docs/game/sets.md), as if a trial had taught it: the second set holds it. */
+    give(o: { xp?: number; gold?: number; items?: number; levels?: number; way?: string }) {
       if (o.xp) game.gainXp(o.xp);
       if (o.gold) game.addGold(o.gold);
       for (let i = 0; i < (o.items ?? 0); i++) game.devGive('item');
       for (let i = 0; i < (o.levels ?? 0); i++) game.devGive('level');
+      if (o.way) {
+        (game.save.trials ??= {})[teaches(WAYS.get(o.way).id)[0]!.id] ??= { score: 1, seconds: 1, medal: 1 };
+        game.takeWay(o.way);
+      }
       return state();
     },
     /** Hero stats: every stat on the sheet, or one with its sources (`explain`). */
@@ -449,6 +455,11 @@ export function createApi(game: Riftlight) {
         return !!top?.activate?.(id);
       },
     },
+    /** The hero's other set of skills and hands on (`Riftlight.swapSets`): true, or why not. */
+    swapSets: (fill = false) => game.swapSets(fill),
+    /** The ways (docs/game/sets.md): which are learnt, and the one taken in this run; `takeWay(id)` takes one. */
+    ways: () => ({ learnt: [...game.waysEarned()], taken: game.save.way ?? null }),
+    takeWay: (id: string) => game.takeWay(id),
     /** Save the run, into another slot too: it goes on there, over what that slot holds. */
     save(slot = game.slot) {
       const over = slot === game.slot ? undefined : game.store.rev(slot);

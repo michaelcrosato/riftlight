@@ -80,6 +80,10 @@ except bow + quiver; a one-handed melee weapon fits either hand, a right-click t
 **Sold** tab has the `BUY_BACK` things sold last, for what they brought (`askingPrice`), while
 the run is played on: another run, a trial from the board or a new page empties it.
 
+**Two sets** (`sets.ts`, docs/game/sets.md): the gems in the sockets and what both hands hold exist twice, and
+one is put away (`LootState.away`). Whatever lists, moves, sells or saves a player's things knows both. What a
+way gives is a gift (`Item.gift`): it sells for nothing.
+
 **Moving things by hand** (`move.ts`): `lift` what lies at a `Place` (cells of the bag or a stash tab, an
 equipment slot, a socket), `lay` it at another; what it takes the place of is in hand then. Until nothing
 is, the hero's things stay as they were and the windows alone show the exchange (`Move.rest`): a save, or

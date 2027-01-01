@@ -10,6 +10,7 @@ import { drawFlask } from './flask';
 import type { ControlAction } from '../game/controls';
 import type { BossView, BuffView, FlaskView, SkillSlotView, Vitals } from '../game/ports';
 import { formatTime } from '../game/progress';
+import { type SetsView, SWAP } from '../game/sets';
 import { lang, t } from '../lang';
 import { bossShortName } from '../lang/monsters';
 import { buffIcon, buffName } from './buffs';
@@ -73,6 +74,8 @@ export interface HudModel {
   progress: { killed: number; total: number } | null;
   /** Passive points to spend: a "+4" by the level number, which opens the tree (`pointsPlace`). */
   points?: number;
+  /** The hero's two sets, once the other holds something (or has just been changed to): a badge by the bar with the one that is on, which changes them about (`setsPlace`), and its name over the bar as it comes on. */
+  sets?: SetsView | null;
   /** Touch controls on screen, in art pixels: the HUD drops its skill bar and lays out around them. */
   controls?: readonly Box[];
   /**
@@ -347,13 +350,13 @@ export function hudZones(W: number, H: number, m: HudModel): Box[] {
 }
 
 /** A zone of the fixed HUD and what it is (`hudBoxes`). */
-export type HudBox = Box & { readonly id: 'control' | 'bar' | 'flask' | 'xp' | 'life' | 'mana' | 'minimap' | 'gold' | 'where' | 'points' | 'boss' | 'time' | 'banner' | 'guests' };
+export type HudBox = Box & { readonly id: 'control' | 'bar' | 'flask' | 'xp' | 'life' | 'mana' | 'minimap' | 'gold' | 'where' | 'points' | 'sets' | 'boss' | 'time' | 'banner' | 'guests' };
 
 /**
  * Every zone the fixed HUD covers for this model, named (`hudZones` without the names; the phone
  * checks read them): the touch controls or the skill bar, the XP bar and level, the orbs, the
- * minimap, the gold, the top-left block, the points to spend, a boss's name and bar, a moment's
- * seconds left, the centre banner and the couch guests' strips.
+ * minimap, the gold, the top-left block, the points to spend, the sets' badge, a boss's name and bar,
+ * a moment's seconds left, the centre banner and the couch guests' strips.
  */
 export function hudBoxes(W: number, H: number, m: HudModel): HudBox[] {
   const g = hudGeometry(W, H, m.controls, m.wake);
@@ -384,6 +387,8 @@ function fixedBoxes(W: number, H: number, m: HudModel, g: ReturnType<typeof hudG
   z.push({ id: 'where', ...whereZone(W, m, g) });
   const points = pointsPlace(m, g);
   if (points) z.push({ id: 'points', x: points.x, y: points.y, w: points.w, h: points.h });
+  const sets = setsPlace(m, g);
+  if (sets) z.push({ id: 'sets', x: sets.x, y: sets.y, w: sets.w, h: sets.h });
   const boss = bossZone(W, m, g);
   if (boss) z.push({ id: 'boss', ...boss });
   const left = timeLeftRect(W, m, g);
@@ -432,6 +437,75 @@ function drawPoints(ui: UiCanvas, m: HudModel, g: ReturnType<typeof hudGeometry>
     if (p.key) ui.glyph(p.x + 3 + textWidthPx(pointsText(m)) + 2, p.y + 2, 'tree');
   }
   return { x: p.x, y: p.y, w: p.w, h: p.h };
+}
+
+/** What changes places, on the sets' badge: an arrow either way. */
+const ABOUT = ['..o....', '.oooooo', '..o....', '....o..', 'oooooo.', '....o..'] as const;
+
+/** The hero's level as the HUD writes it: a number by the bar, or on a phone's layout "LV 8" on a plate. */
+function levelBox(m: HudModel, { levelAt: lv }: ReturnType<typeof hudGeometry>): Box & { readonly text: string } {
+  const text = lv.mini ? t('hud.level', { level: m.level }) : lang().formatNumber(m.level);
+  const w = lv.mini ? miniWidth(text) + 4 : textWidthPx(text);
+  return { text, x: lv.x - (lv.mini ? Math.floor(w / 2) : w), y: lv.y - 1, w, h: lv.mini ? 7 : 9 };
+}
+
+/**
+ * The sets' badge (`HudModel.sets`), or null where the hero has one set: at the other end of the skill bar
+ * from the points to spend, with the button that changes the sets about; on a phone's layout, a button itself,
+ * on a side of the level the points, the orbs and the controls leave free, else over it.
+ */
+function setsPlace(m: HudModel, g: ReturnType<typeof hudGeometry>): (Box & { readonly key: boolean }) | null {
+  if (!m.sets) return null;
+  const points = pointsPlace(m, g);
+  const level = levelBox(m, g);
+  const taken = [orbZone(g.life, g.orbR), orbZone(g.mana, g.orbR), level, ...(points ? [points] : []), ...(m.controls ?? [])];
+  const clear = (b: Box) => b.x >= 1 && !taken.some((z) => overlaps(b, z, 0));
+  const text = t(`sets.${m.sets.on}`);
+  if (!g.levelAt.mini) {
+    const w = textWidthPx(text) + 15;
+    const at = (wide: number, key: boolean) => ({ x: g.bx + g.barW + 1, y: g.by - 15, w: wide, h: 11, key });
+    const whole = at(w + controlGlyphWidth('swap', m.device, m.padStyle) + 3, true);
+    return clear(whole) ? whole : at(w, false);
+  }
+  const w = miniWidth(text) + 13;
+  const at = (x: number, y = level.y - 1) => ({ x: Math.round(x), y, w, h: 9, key: false });
+  const right = level.x + level.w;
+  const beside = [at(level.x - 3 - w), at(right + 2), ...(g.xp.w < 60 ? [at(Math.max(right, g.xp.x + g.xp.w) + 3)] : []), ...(points ? [at(points.x + points.w + 3), at(points.x - 3 - w)] : [])];
+  const over = Array.from({ length: 12 }, (_, i) => at(g.levelAt.x - w / 2, level.y - 11 - i * 3));
+  return [...beside, ...over].find(clear) ?? over[0]!;
+}
+
+/** The sets' badge on its plate: dim in a fight, when it changes nothing; white as it comes on, and under the mouse. */
+function drawSets(ui: UiCanvas, m: HudModel, g: ReturnType<typeof hudGeometry>): Box | null {
+  const p = setsPlace(m, g);
+  if (!p || !m.sets) return null;
+  const { on, age, free } = m.sets;
+  const color: PaletteColor = !free ? 'slate' : age < 0.25 || ui.hover(p) ? 'white' : 'sand';
+  const text = t(`sets.${on}`);
+  ui.rect(p.x, p.y, p.w, p.h, 'ink');
+  ui.outline(p.x, p.y, p.w, p.h, color);
+  ui.sprite(p.x + (g.levelAt.mini ? 2 : 3), p.y + (g.levelAt.mini ? 2 : 3), ABOUT, { o: free ? 'cyan' : 'slate' });
+  if (g.levelAt.mini) ui.mini(p.x + 11, p.y + 2, text, color);
+  else {
+    ui.text(p.x + 12, p.y + 2, text, { color, shadow: false });
+    if (p.key) ui.glyph(p.x + 12 + textWidthPx(text) + 3, p.y + 2, 'swap');
+  }
+  return { x: p.x, y: p.y, w: p.w, h: p.h };
+}
+
+/** "Set II" over the bar for a moment, as it comes on: over what else lies there. */
+function sayingSet(ui: UiCanvas, m: HudModel, g: ReturnType<typeof hudGeometry>, layout?: HudLayout): void {
+  if (!m.sets || m.sets.age >= SWAP.shown) return;
+  const text = t('sets.on', { set: t(`sets.${m.sets.on}`) });
+  const w = ui.measure(text) + 12;
+  const foot = g.levelAt.mini ? Math.min(g.levelAt.y, setsPlace(m, g)!.y, pointsPlace(m, g)?.y ?? Infinity) - 3 : g.by - 10;
+  const want = { x: Math.round((g.levelAt.mini ? g.levelAt.x : g.bx + g.barW / 2 - 3) - w / 2), y: foot - 13, w, h: 13 };
+  const at = layout ? layout.place(want, { step: 2, tries: 40 }) : want;
+  if (!at) return;
+  const fresh = m.sets.age < 0.15;
+  ui.rect(at.x, at.y, at.w, at.h, fresh ? 'white' : 'ink');
+  ui.outline(at.x, at.y, at.w, at.h, 'sand');
+  ui.text(at.x + 6, at.y + 3, text, { color: fresh ? 'ink' : 'sand', shadow: false });
 }
 
 /** An orb and its frame. */
@@ -1059,11 +1133,13 @@ function skillSlot(ui: UiCanvas, x: number, y: number, s: SkillSlotView, action:
   if (action) ui.glyph(x + 1, y + SLOT - (SLOT < 20 ? 2 : 4), action);
 }
 
-/** What `drawHud` drew that a pointer can use, in art pixels: the loot feed's lines (a finger may swipe them away), the points badge. */
+/** What `drawHud` drew that a pointer can use, in art pixels: the loot feed's lines (a finger may swipe them away), the badges. */
 export interface HudDrawn {
   readonly feed: Box[];
   /** The points badge: a click or a tap on it opens the tree. */
   readonly points: Box | null;
+  /** The sets' badge: a click or a tap on it changes them about. */
+  readonly sets: Box | null;
 }
 
 export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn {
@@ -1116,8 +1192,10 @@ export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn
     slots.forEach((s, i) => {
       const x = bx + i * (SLOT + g.gap) + (i >= 2 ? g.split : 0);
       // a phone's tight bar names a slot's button where its glyph fits the slot (a pad's all do)
-      if (s) skillSlot(ui, x, by, s, !g.compact || ui.glyphWidth(order[i]!) < SLOT ? order[i]! : null, time, SLOT);
-      else {
+      if (s) {
+        skillSlot(ui, x, by, s, !g.compact || ui.glyphWidth(order[i]!) < SLOT ? order[i]! : null, time, SLOT);
+        if (i >= 2 && m.sets && m.sets.age < 0.3) ui.outline(x, by, SLOT, SLOT, 'white'); // (another set's: they change under the player's eyes)
+      } else {
         ui.rect(x, by, SLOT, SLOT, 'ink');
         ui.rect(x + 1, by + 1, SLOT - 2, SLOT - 2, 'night');
       }
@@ -1130,16 +1208,16 @@ export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn
   ui.bar(xx, xy, xw, 3, m.xp, flash ? 'white' : UI.xp, 'night');
   for (let i = 1; i < 10; i++) ui.rect(xx + Math.round((xw * i) / 10), xy, 1, 3, 'ink');
   const lv = g.levelAt;
+  const level = levelBox(m, g);
   if (lv.mini) {
-    const level = t('hud.level', { level: m.level });
-    const w = miniWidth(level) + 4;
-    ui.rect(lv.x - Math.floor(w / 2), lv.y - 1, w, 7, 'ink');
-    ui.mini(lv.x, lv.y, level, flash ? 'white' : 'sand', lv.align);
-  }
-  else ui.text(lv.x, lv.y, lang().formatNumber(m.level), { align: lv.align, color: flash ? 'white' : 'sand' });
+    ui.rect(level.x, level.y, level.w, level.h, 'ink');
+    ui.mini(lv.x, lv.y, level.text, flash ? 'white' : 'sand', lv.align);
+  } else ui.text(lv.x, lv.y, level.text, { align: lv.align, color: flash ? 'white' : 'sand' });
 
   drawBuffs(ui, m.buffs, g.buffs);
   const points = drawPoints(ui, m, g);
+  const sets = drawSets(ui, m, g);
+  sayingSet(ui, m, g, layout);
 
   // minimap, gold under it (top-right; or beside it: `goldY`); the counter glows while it rolls up
   const mw = g.map.w;
@@ -1239,7 +1317,7 @@ export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn
   }
 
   drawBanner(ui, m, g);
-  return { feed: feedRects, points };
+  return { feed: feedRects, points, sets };
 }
 
 /** What is on the hero, a square each from (`at`): its icon, a debuff's on plum, the time it has left under it, its stacks; its name over the row under the mouse. */

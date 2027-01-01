@@ -26,6 +26,7 @@ const PLAY: readonly ControlRow[] = [
   { actions: ['attack'], line: 'controls.attack', icon: 'strike' },
   { actions: ['dodge'], line: 'controls.dodge', icon: 'dodge' },
   { actions: ['skill1', 'skill2', 'skill3', 'skill4'], line: 'controls.skills', icon: 'nova' },
+  { actions: ['swap'], line: 'controls.swap' },
   { actions: ['flask'], line: 'controls.flask', icon: 'flask' },
   { actions: ['interact'], line: 'controls.interact' },
   { actions: ['map'], line: 'controls.map' },
@@ -106,7 +107,8 @@ export class ControlsPage implements Panel {
     });
     const note = cols.length > 1 ? [] : wrap(t('controls.screens'), w - 8);
     const all = h + (note.length ? note.length * LINE + 2 : 0);
-    return all > this.room.h && air > 0 ? this.layout(air - 1) : { rows, note, w, h: Math.min(this.room.h, all) }; // (a small window: closer rows)
+    if (all > this.room.h && air > 0) return this.layout(air - 1); // (a small window: closer rows)
+    return all > this.room.h ? { rows, note: [], w, h: Math.min(this.room.h, h) } : { rows, note, w, h: all }; // (a tiny one: the buttons, and no word on what has none)
   }
 
   get size(): { w: number; h: number } {

@@ -6,8 +6,9 @@
  *   riftlight:profile    { format: 'riftlight-profile', version, data: Profile, its bestiary packed }
  *
  * Versioning: `SAVE_VERSION` is the shape this build writes (`packSave`). `migrate()` reads that and
- * upgrades anything older (v1 = every item whole, v0 = pre-release saves without a version), fills
- * fields a save lacks with defaults, and refuses saves from a newer build instead of mangling them.
+ * upgrades anything older (v2 = one set of skills and hands, v1 = every item whole, v0 = pre-release saves
+ * without a version), fills fields a save lacks with defaults, and refuses saves from a newer build instead
+ * of mangling them.
  * `parseSave` then makes the hero's things from it as a run does (`ownedFromSave`): what it can't
  * make is never offered, nor let in. Export / import use the same envelope as JSON text, so a save
  * can move between machines.
@@ -25,7 +26,7 @@ import { mergeShowcase, packShowcase, sanitizeShowcase } from '../showcase/save'
 import { emptyLoot, stow } from '../loot/inventory';
 import { ItemPacker, itemReader, known, ownedFromSave, readPlace, type StoredPlace } from '../loot/stored';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const SAVE_FORMAT = 'riftlight-save';
 export const SLOT_COUNT = 3;
 const KEY = (slot: number) => `riftlight:slot:${slot}`;
@@ -241,19 +242,31 @@ export function migrate(raw: unknown): SaveData {
     return v as T;
   };
   const things = (v: unknown, where: string): Item[] => held<unknown[]>(v, [], where).flatMap((x, i) => thing(x, `${where} ${i + 1}`) ?? []);
+  const worn = (v: object): Record<string, Item> => Object.fromEntries(Object.entries(v).map(([slot, x]) => [slot, x ? thing(x, slot) : null] as const).filter((e): e is [string, Item] => !!e[1]));
+  const sockets = (v: unknown, name: string): SaveData['hero']['skills'] =>
+    held<unknown[]>(v, [], name).map((x, i) => {
+      const where = `${name} ${i + 1}`;
+      const s = held<{ slot?: unknown; gem?: unknown; supports?: unknown }>(x, {}, where);
+      const gem = (g: unknown) => (g ? thing(g, where) : null);
+      return { slot: typeof s.slot === 'number' ? s.slot : i, gem: gem(s.gem), supports: held<unknown[]>(s.supports, [], where).map(gem) };
+    });
   const hero: SaveData['hero'] = {
     level: Math.min(100, Math.floor(num(heroIn.level, 1, 1))),
     xp: Math.floor(num(heroIn.xp, 0)),
     gold: Math.floor(num(heroIn.gold, num(r.gold, 0))),
     allocated: texts(heroIn.allocated),
-    equipment: Object.fromEntries(Object.entries(held(heroIn.equipment, {}, 'gear')).map(([slot, v]) => [slot, v ? thing(v, slot) : null] as const).filter((e): e is [string, Item] => !!e[1])),
+    equipment: worn(held(heroIn.equipment, {}, 'gear')),
     inventory: things(heroIn.inventory, 'bag'),
-    skills: held<unknown[]>(heroIn.skills, [], 'skills').map((v, i) => {
-      const s = held<{ slot?: unknown; gem?: unknown; supports?: unknown }>(v, {}, `skill ${i + 1}`);
-      const gem = (g: unknown) => (g ? thing(g, `skill ${i + 1}`) : null);
-      return { slot: typeof s.slot === 'number' ? s.slot : i, gem: gem(s.gem), supports: held<unknown[]>(s.supports, [], `skill ${i + 1}`).map(gem) };
-    }),
+    skills: sockets(heroIn.skills, 'skills'),
   };
+  // v2 → v3: one set of skills and hands; now another may be put away (what is in it beside them is the bag's)
+  if (heroIn.away) {
+    const { skills, ...hands } = held<{ skills?: unknown }>(heroIn.away, {}, 'other set');
+    const { weapon, offhand, ...others } = worn(hands);
+    hero.away = { skills: sockets(skills, 'other set'), ...(weapon ? { weapon } : {}), ...(offhand ? { offhand } : {}) };
+    hero.inventory.push(...Object.values(others));
+  }
+  if (heroIn.second === true) hero.second = true;
   const stash = things(r.stash, 'stash');
   // what waits aside and is known now: into the stash, while it has room
   const waiting = things(r.aside, 'aside');
@@ -276,6 +289,8 @@ export function migrate(raw: unknown): SaveData {
     ...(aside.length ? { aside } : {}),
     deepest,
     ...(r.ended === true || (r.taught === undefined && deepest > DESIGNED_LEVELS) ? { ended: true } : {}), // a save from before the ending, past the twelfth: it is no news
+    ...(typeof r.way === 'string' ? { way: r.way } : {}),
+    ...(r.freeRefunds === true ? { freeRefunds: true } : {}),
     difficulty: sanitizeTuning(r.difficulty),
     settings: r.settings && typeof r.settings === 'object' ? (r.settings as Record<string, unknown>) : {},
     codex: texts(r.codex),
@@ -295,13 +310,17 @@ function packSave({ positions = {}, hero, stash, aside, showcase, ...rest }: Sav
   const packer = new ItemPacker();
   const pack = (it: Item) => packer.pack(it, positions[it.uid]);
   const gem = (g: Item | null) => g && packer.pack(g);
+  const worn = (of: Readonly<Partial<Record<string, Item>>>) => Object.fromEntries(Object.entries(of).flatMap(([slot, it]) => (it ? [[slot, packer.pack(it)]] : [])));
+  const sockets = (of: SaveData['hero']['skills']) => of.map((s) => ({ slot: s.slot, gem: gem(s.gem), supports: s.supports.map(gem) }));
+  const { away, ...on } = hero;
   return {
     ...rest,
     hero: {
-      ...hero,
-      equipment: Object.fromEntries(Object.entries(hero.equipment).flatMap(([slot, it]) => (it ? [[slot, packer.pack(it)]] : []))),
-      inventory: hero.inventory.map(pack),
-      skills: hero.skills.map((s) => ({ slot: s.slot, gem: gem(s.gem), supports: s.supports.map(gem) })),
+      ...on,
+      equipment: worn(on.equipment),
+      inventory: on.inventory.map(pack),
+      skills: sockets(on.skills),
+      ...(away ? { away: { skills: sockets(away.skills), ...worn({ weapon: away.weapon, offhand: away.offhand }) } } : {}),
     },
     stash: stash.map(pack),
     ...(aside?.length ? { aside: aside.map(pack) } : {}),

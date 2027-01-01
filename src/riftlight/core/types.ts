@@ -284,6 +284,8 @@ export interface Item {
   readonly implicits?: readonly RolledAffix[];
   /** A gamble vendor's unrevealed item: its price; buying it rolls the real item (loot/vendor.ts). */
   readonly gamble?: { readonly price: number };
+  /** Given by a way (trials/ways.ts): whatever becomes of it, no vendor pays for it. */
+  readonly gift?: boolean;
 }
 
 export interface UniqueDef extends Entry {
@@ -488,6 +490,10 @@ export interface SaveData {
     equipment: Partial<Record<string, Item>>;
     inventory: Item[];
     skills: { slot: number; gem: Item | null; supports: (Item | null)[] }[];
+    /** The other of the hero's two sets (loot/sets.ts), put away: `skills` and the hands of `equipment` are the one that is on. Left out: nothing in it. */
+    away?: { skills: SaveData['hero']['skills']; weapon?: Item; offhand?: Item };
+    /** The second set is on, and the first is `away`. */
+    second?: boolean;
   };
   stash: Item[];
   /**
@@ -501,6 +507,10 @@ export interface SaveData {
   deepest: number;
   /** The run has had its ending (game/ending.ts: home from the twelfth level). Optional: older saves lack it. */
   ended?: boolean;
+  /** The way taken in this run (trials/ways.ts): a run has one. */
+  way?: string;
+  /** Passives are taken back for nothing until the next level is entered (a way was just taken). */
+  freeRefunds?: boolean;
   difficulty: DifficultyTuning;
   seed: number;
   settings: Record<string, unknown>;

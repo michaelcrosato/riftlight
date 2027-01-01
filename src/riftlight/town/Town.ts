@@ -814,6 +814,11 @@ export class Town implements StageWorld {
     for (const n of this.npcs) n.hear(news, boss);
   }
 
+  /** Something happened in town: whoever has words for it says them next; what the others have to say stays. */
+  whisper(news: NewsId): void {
+    for (const n of this.npcs) if (n.def.news[news]) n.hear([news], null);
+  }
+
   /** How near `p` is to `it`, by its spot or all round it (`Interactable.around`): 0 there, in reach under 1, `slack` metres added to its reach. */
   reach(it: Interactable, p: Vector3, slack = 0): number {
     const from = (at: Vector3, radius: number) => Math.hypot(p.x - at.x, p.z - at.z) / (radius + slack);

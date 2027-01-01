@@ -481,6 +481,10 @@ export class MonsterUnit implements MonsterHandle {
   /** `dispose` ran (its corpse left the level). */
   disposed = false;
 
+  get hunting(): boolean {
+    return this.brain.state === 'combat';
+  }
+
   get height(): number {
     return this.built.height;
   }

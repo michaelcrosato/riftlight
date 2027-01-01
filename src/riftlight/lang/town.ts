@@ -23,6 +23,9 @@ const WHEN: Readonly<Record<NewsId, string>> = {
   first_clear: 'home from clearing a level for the first time',
   boss: 'who killed the boss of a new level: {boss} is its name ("Vorgath")',
   died: 'back in town after dying in a rift',
+  ways: 'who has cleared a few levels, or died, and doesn’t know yet that trials (short challenges Vex offers) teach other ways to fight, with other skills and weapons',
+  ready: 'who begins a new run and has learnt ways to fight in Vex’s trials before: one of them can be taken into this run',
+  way: 'who has just taken up a new way to fight: until the next level, passive points are given back for free ("threads" are the passives)',
 };
 
 /** The town's own labels: the stash, the obelisk, the prompts, the cat. */

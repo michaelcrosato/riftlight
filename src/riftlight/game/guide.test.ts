@@ -4,7 +4,7 @@ import { ENOUGH, Guide, GUIDE, type GuideId, type GuideView, TAUGHT } from './gu
 import { keepForGood, migrate, newProfile, newSave, withProfile } from './save';
 
 const DT = 1 / 60;
-const QUIET: GuideView = { town: false, foe: Infinity, hurt: false, loot: false, wearable: false, worn: false, points: 0, spent: false, open: false };
+const QUIET: GuideView = { town: false, foe: Infinity, hurt: false, loot: false, wearable: false, worn: false, points: 0, spent: false, open: false, ways: false, other: false };
 const IDLE = { attack: false, skill: -1, dodge: false };
 
 function guide(taught: string[] = []) {
@@ -47,6 +47,19 @@ describe('the guide', () => {
     expect([...taught].sort()).toEqual([...TAUGHT].sort());
   });
 
+  it('tells of the ways and of the other set when they come up, to whoever knows the first steps too', () => {
+    const { g, taught, see } = guide([...TAUGHT]);
+    expect(['ways', 'swap'].filter((id) => (TAUGHT as readonly string[]).includes(id))).toEqual([]);
+    expect(see(1, { town: true }), 'not before').toBeNull();
+    expect(see(0.1, { town: true, ways: true })).toBe('ways');
+    g.did('ways');
+    expect(see(1, { town: true, ways: true })).toBeNull();
+    expect(see(0.1, { other: true, foe: 4 }), 'no time for that in a fight').toBeNull();
+    expect(see(0.1, { other: true })).toBe('swap');
+    expect(see(ENOUGH + 1, { other: true }), 'said for long enough').toBeNull();
+    expect(taught.slice(-2)).toEqual(['ways', 'swap']);
+  });
+
   it('never teaches what was done before it came up, nor the same thing twice', () => {
     const { g, taught, see, learnt } = guide();
     g.step(new Vector3(), { attack: true, skill: 0, dodge: true });
@@ -69,7 +82,7 @@ describe('the guide', () => {
   });
 
   it('looks at nothing once everything is taught', () => {
-    const { g, taught } = guide([...TAUGHT]);
+    const { g, taught } = guide(GUIDE.map((s) => s.id));
     let looks = 0;
     g.update(DT, () => (looks++, QUIET));
     expect([looks, g.shown]).toEqual([0, null]);
@@ -93,7 +106,7 @@ describe('the guide', () => {
 });
 
 describe('what a player was taught', () => {
-  it('is kept for good: a new run by the same player starts with it; a save or a profile from before the guide, with a level cleared, knows it all', () => {
+  it('is kept for good: a new run by the same player starts with it; a save or a profile from before the guide, with a level cleared, knows all the first steps', () => {
     const p = newProfile();
     const save = newSave(1);
     expect(save.taught).toEqual([]);
@@ -103,7 +116,7 @@ describe('what a player was taught', () => {
     const old = JSON.parse(JSON.stringify(newSave(3))) as Record<string, unknown>;
     delete old.taught;
     expect(migrate(old).taught, 'nothing cleared: a beginner').toEqual([]);
-    expect(migrate({ ...old, deepest: 4 }).taught).toEqual(GUIDE.map((s) => s.id));
+    expect(migrate({ ...old, deepest: 4 }).taught).toEqual(TAUGHT);
     expect(migrate({ ...old, deepest: 4, taught: ['move'] }).taught).toEqual(['move']);
     // a recording's profile from before it
     const before = { codex: [], trials: {}, best: {} } as unknown as ReturnType<typeof newProfile>;

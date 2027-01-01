@@ -39,7 +39,8 @@ gap between the first two skills, the dodge and the flask, so that the cluster s
 over it is the map's (`TOUCH_LAYOUT.interact`, `lower`); the flask left of the first skill, or
 over the joystick on a phone held upright (`TOUCH_LAYOUT.flask`, its `sideways`), as full as it is, its
 draughts in the corner; ≡ (the pause menu, where the
-inventory, skills, tree and settings are) top-left. In 52in1 (the page's `window.AIHubSettings`,
+inventory, skills, tree and settings are) top-left. The HUD's badges by the level (points to spend, the set of
+skills that is on) take a tap a thumb across, and the stick's zone gives way to them (`Riftlight.badges`). In 52in1 (the page's `window.AIHubSettings`,
 which the hub's companion script sets before the game's first script: `RIFTLIGHT_OPTIONS` reads it,
 and `TouchPad.buttons` by `TouchPad.hub`, from `engine.hubSettings.present`, recorded) ≡ sits lower, its top on the hub's wake band
 (`HUB_WAKE`, 90 CSS px; the engine's rule, `hubTouchButtons`: docs/engine/touch.md), its centre 112 CSS px

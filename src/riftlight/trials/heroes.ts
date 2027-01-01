@@ -19,7 +19,7 @@ export const TRIAL_HEROES = new Registry<TrialHero>('trial hero', [
   { id: 'blade', gems: [['cleave', 'multistrike', 'melee-physical'], ['whirlwind', 'increased-area'], ['leap-slam', 'stun'], ['war-cry']], weapon: 'greatsword' },
   { id: 'ember', gems: [['fireball', 'lmp', 'added-fire'], ['flame-wall', 'burning-damage'], ['meteor', 'increased-area'], ['blink']], weapon: 'driftwood-wand', offhand: 'twig-focus' },
   { id: 'frost', gems: [['ice-spear', 'pierce', 'added-cold'], ['frost-nova', 'increased-area'], ['frost-mine'], ['blink']], weapon: 'gnarled-staff' },
-  { id: 'storm', gems: [['arc', 'chain', 'added-lightning'], ['storm-call', 'increased-area'], ['searing-beam'], ['blink']], weapon: 'driftwood-wand', offhand: 'twig-focus' },
+  { id: 'storm', gems: [['arc', 'lightning-penetration', 'added-lightning'], ['storm-call', 'increased-area'], ['searing-beam'], ['blink']], weapon: 'driftwood-wand', offhand: 'twig-focus' },
   { id: 'archer', gems: [['split-arrow', 'pierce', 'faster-attacks'], ['rain-of-arrows', 'increased-area'], ['explosive-arrow'], ['dash']], weapon: 'short-bow', offhand: 'hide-quiver' },
   { id: 'warden', gems: [['ground-slam', 'melee-physical', 'increased-area'], ['shield-charge', 'knockback'], ['molten-shell'], ['enduring-cry']], weapon: 'club', offhand: 'kite-shield', mods: [inc('armour', 0.5)] },
   { id: 'summoner', gems: [['summon-skeletons', 'minion-damage', 'minion-speed'], ['chaos-bolt', 'faster-casting'], ['vulnerability'], ['blink']], weapon: 'stone-sceptre', offhand: 'buckler', mods: [inc('minion.life', 0.5)] },

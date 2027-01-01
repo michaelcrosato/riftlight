@@ -43,6 +43,7 @@ export const REASONS = {
   gems_only: 'Only gems go in skill sockets',
   support_in_link: 'Support gems go in the small link sockets',
   skill_in_socket: 'Skill gems go in the big socket',
+  no_room_for_set: 'No room in the bag and the stash for what your second set holds',
 } as const;
 
 export type ReasonId = keyof typeof REASONS;
@@ -133,6 +134,7 @@ const FIXED: LineArea = {
     'item.tip.corrupted': 'Corrupted',
     'item.tip.buy': { one: 'Buy: {count} gold', other: 'Buy: {count} gold' },
     'item.tip.sell': { one: 'Sells for: {count} gold', other: 'Sells for: {count} gold' },
+    'item.tip.gift': 'Learnt in a trial: brings no gold',
     'item.tip.damage_change': '{change} damage',
     'item.tip.toughness_change': '{change} toughness',
     'item.tip.no_change': 'Damage and toughness as now',
@@ -223,6 +225,7 @@ const FIXED: LineArea = {
     'item.say.apply_orb_pad': 'Apply {orb}: {button} on an item',
     'item.say.orb_used': '{orb} used',
     'item.say.take_off_first': 'Take it off first: it may need a higher level after',
+    'item.say.hand_full': 'Put down what you hold first',
     'item.say.not_supported': "{support} doesn't support {skill}",
     'item.say.not_supported_here': "{support} doesn't support this skill",
     // ---- the Loot Lab (a developer page)
@@ -250,6 +253,7 @@ const FIXED: LineArea = {
     'item.filter.all': 'Settings, the loot filter: show every item on the ground, each with its name label.',
     'item.tip.stack': 'An orb’s tooltip title with how many are stacked.',
     'item.tip.use_orb': 'An orb’s tooltip: how to use it on an item.',
+    'item.tip.gift': 'At the merchant, in place of a price, for a weapon or a gem that came with a way to fight learnt in a trial (way.board): the merchant pays nothing for it.',
     'item.tip.use_orb_pad': 'An orb’s tooltip, with a game controller or the keys moving the focus: press {button} (the button’s name, Square or X; or the key, X) on the orb, then {button2} (Cross or A; or Enter) on an item to use it there.',
     'item.tip.requires_level_item': 'The hero level an item needs, and the level it dropped at (it decides which affixes it can roll).',
     'item.tip.gem_xp': 'A gem’s XP toward its next level: "Experience 1.2K/4K (30%)".',
@@ -319,6 +323,7 @@ const FIXED: LineArea = {
     'item.say.open_skills': 'A message under the windows when a gem is right-clicked with the skill panel closed.',
     'item.say.no_orb': '{orb} is an orb’s name (item.currency.*).',
     'item.say.take_off_first': 'When an orb is used on an item the hero wears: what the orb adds may ask for a higher level than the hero has.',
+    'item.say.hand_full': 'In the item windows, when the player changes to the hero’s other set of skills and weapons while an item is on the cursor: it has to lie somewhere first.',
     'item.say.apply_orb': 'After right-clicking an orb: the next item clicked gets it.',
     'item.say.apply_orb_pad': 'With a game controller or the keys moving the focus, after picking an orb: the next item {button} (the button’s name, Cross or A; or the key, Enter) is pressed on gets it. {orb} is the orb’s name.',
     'item.say.not_supported': 'A support gem was linked to a skill it doesn’t work with; {support} and {skill} are gem names.',

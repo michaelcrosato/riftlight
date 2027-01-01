@@ -46,6 +46,8 @@ export interface TrialOutcome {
   readonly improved: boolean;
   /** Gold paid for a better medal than before. */
   readonly gold: number;
+  /** The way its medal taught the player, who did not know it (`trials/ways.ts`: the shell says). */
+  readonly learnt?: string;
 }
 
 /** A save's trial records as they can be used: whole ones, whatever wrote them (a trial this build doesn't have is kept for one that does). */

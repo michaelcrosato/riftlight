@@ -66,7 +66,7 @@ describe('things moved by hand in the item windows', () => {
         const gone: Item[] = [];
         /** What the vendor has, every tab, and had. */
         const shelves = () => [...Object.values({ ...store.stocks, [store.vendor.kind]: store.vendor.stock }).flat(), ...gone];
-        const count = { swaps: 0, held: 0, sales: 0, closed: 0, meanwhile: 0 };
+        const count = { swaps: 0, held: 0, sales: 0, closed: 0, meanwhile: 0, sets: 0 };
         let all: string[] = [];
         for (let step = 0; step < 700; step++) {
           const was = sold();
@@ -88,10 +88,23 @@ describe('things moved by hand in the item windows', () => {
               return { x: rng.int(r.x, r.x + r.w - 1), y: rng.int(r.y, r.y + r.h - 1) };
             };
             const before = ui().held;
+            const on = loot().sets().on;
             const r = rng.next();
             const at = spot();
             const press = (type: 'down' | 'move' | 'up', p: { x: number; y: number }, button = 0, touch = false) => ui().handle({ kind: 'pointer', type, x: p.x, y: p.y, button, touch });
-            if (r < 0.45) {
+            if (!before && rng.chance(0.06)) {
+              // the hero's other set, by its tab or by the key
+              const tab = rng.pick(['left', 'right'] as const);
+              const box = ui().setTab(on === 1 ? 2 : 1, tab);
+              did = box ? `the tab on the ${tab}` : 'the sets’ key';
+              if (!box) ui().handle({ kind: 'key', code: 'KeyB' });
+              else {
+                const mid = { x: box.x + Math.floor(box.w / 2), y: box.y + Math.floor(box.h / 2) };
+                press('down', mid, 0, viewport === PHONE);
+                press('up', mid, 0, viewport === PHONE);
+              }
+              expect(loot().sets().on, did).toBe(on === 1 ? 2 : 1);
+            } else if (r < 0.45) {
               did = 'click';
               press('down', at);
               press('up', at);
@@ -110,7 +123,7 @@ describe('things moved by hand in the item windows', () => {
               press('down', at, 0, true);
               press('up', at, 0, true);
             } else if (r < 0.9) {
-              const e = rng.pick([{ kind: 'nav', dir: 'left' }, { kind: 'nav', dir: 'down' }, { kind: 'confirm' }, { kind: 'key', code: 'KeyX' }, { kind: 'key', code: 'KeyV' }, { kind: 'tab', dir: 1 }] as const);
+              const e = rng.pick([{ kind: 'nav', dir: 'left' }, { kind: 'nav', dir: 'down' }, { kind: 'confirm' }, { kind: 'key', code: 'KeyX' }, { kind: 'key', code: 'KeyV' }, { kind: 'key', code: 'KeyB' }, { kind: 'tab', dir: 1 }] as const);
               did = `key ${JSON.stringify(e)}`;
               ui().handle(e);
             } else if (r < 0.93) {
@@ -131,6 +144,8 @@ describe('things moved by hand in the item windows', () => {
               rl.ui.close();
             }
             if (ui().applying) ui().handle({ kind: 'back' }); // (an orb's use is the crafting tests')
+            if (loot().sets().on !== on) count.sets++;
+            if (loot().sets().on !== on) expect([before, ui().held], 'the other set is taken with empty hands').toEqual([null, null]);
             if (ui().held) count.held++;
             if (ui().held && ui().held!.steps.length > 1) count.swaps++;
           }

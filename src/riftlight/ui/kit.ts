@@ -144,6 +144,18 @@ export function controlGlyphWidth(action: ControlAction, device: InputDevice, st
 /** A button's height, art pixels, that holds its label on two rows (`UiCanvas.button` wraps a long label there). */
 export const BUTTON_TWO_ROWS = 22;
 
+/** A small picture as the HUD draws it: rows of colour letters (`skills/icons.ts` has every gem's). */
+export interface Icon {
+  readonly rows: readonly string[];
+  readonly colors: Readonly<Record<string, HudColor>>;
+}
+
+/** An icon on a button `h` tall: twice its size where that has the room (a phone's thumb-tall rows). */
+export function buttonIcon(icon: Icon, h: number): { readonly scale: 1 | 2; readonly w: number; readonly h: number } {
+  const scale = h >= 2 * icon.rows.length + 6 ? 2 : 1;
+  return { scale, w: scale * Math.max(...icon.rows.map((r) => r.length)), h: scale * icon.rows.length };
+}
+
 /**
  * Drawing helpers over `Hud` in absolute art pixels, plus the pointer in art pixels.
  * One instance per frame of drawing; it does not own the Hud's lifecycle.
@@ -236,11 +248,11 @@ export class UiCanvas {
    * A button, highlighted while `focus` (one that says no focus: under the mouse; one that has a
    * focus elsewhere never is, so the lit one is what Enter presses). With `glyph`, the focused button
    * shows the glyph of what presses it before its label while a pad is in use (✕ Return to town).
-   * `value`: a second word at its right end, its label then from the left. A label wider than the
-   * button wraps where the button is tall enough for more rows (`BUTTON_TWO_ROWS`: a phone's
+   * `value`: a second word at its right end, `icon`: a small picture at its left (`buttonIcon`); its
+   * label then from the left. A label wider than the button wraps where the button is tall enough for more rows (`BUTTON_TWO_ROWS`: a phone's
    * thumb-tall rows), else it is cut. Returns its rect.
    */
-  button(r: Rect, label: string, state: { focus?: boolean; disabled?: boolean; accent?: HudColor; glyph?: ControlAction; value?: string } = {}): Rect {
+  button(r: Rect, label: string, state: { focus?: boolean; disabled?: boolean; accent?: HudColor; glyph?: ControlAction; value?: string; icon?: Icon } = {}): Rect {
     const hot = state.focus ?? this.hover(r);
     const fill: HudColor = state.disabled ? 'ink' : hot ? (state.accent ?? 'slate') : 'night';
     this.rect(r.x + 1, r.y, r.w - 2, r.h, 'ink');
@@ -251,12 +263,15 @@ export class UiCanvas {
     const glyph = state.glyph && state.focus && !state.disabled && this.pad ? state.glyph : null;
     const gw = glyph ? this.glyphWidth(glyph) + 3 : 0;
     const measure = (t: string) => this.measure(t);
-    const room = r.w - 6 - gw - (state.value ? measure(state.value) + 8 : 0);
-    const lines = r.h >= BUTTON_TWO_ROWS && measure(label) > room ? wrapBeside(label, room, r.w - 6 - gw, Math.floor((r.h - 4) / 9), measure) : [clip(label, room, measure)];
+    const icon = state.icon ? buttonIcon(state.icon, r.h) : null;
+    const iw = icon ? icon.w + 4 : 0;
+    const room = r.w - 6 - gw - iw - (state.value ? measure(state.value) + 8 : 0);
+    const lines = r.h >= BUTTON_TWO_ROWS && measure(label) > room ? wrapBeside(label, room, r.w - 6 - gw - iw, Math.floor((r.h - 4) / 9), measure) : [clip(label, room, measure)];
     const ty = r.y + Math.floor((r.h - 7 - (lines.length - 1) * 9) / 2);
-    if (state.value) {
-      lines.forEach((l, i) => this.text(r.x + 5, ty + i * 9, l, { color }));
-      this.text(r.x + r.w - 5, ty, state.value, { align: 'right', color: hot && !state.accent ? 'sand' : color });
+    if (state.value || icon) {
+      if (icon) this.sprite(r.x + 5, r.y + Math.floor((r.h - icon.h) / 2), state.icon!.rows, state.icon!.colors, icon.scale);
+      lines.forEach((l, i) => this.text(r.x + 5 + iw, ty + i * 9, l, { color }));
+      if (state.value) this.text(r.x + r.w - 5, ty, state.value, { align: 'right', color: hot && !state.accent ? 'sand' : color });
       return r;
     }
     if (!glyph) {
