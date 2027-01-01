@@ -229,6 +229,10 @@ export interface HeroPort {
   setMods(source: string, mods: readonly Mod[]): void;
   /** It is about to become another hero where it stands (a couch guest's role): what this one cast and raised goes, and the blow it was at. */
   shed?(): void;
+  /** Every mesh it puts on from now on, and all it has whenever that changes, goes through `f` (another player's hero is drawn see-through). */
+  wears?(f: (o: Object3D) => void): void;
+  /** Its scarf in a player's colour (a couch guest's, another player's), to tell the heroes apart; null: its own again. */
+  scarf?(color: string | null): void;
   /** What the best on its bar deals one foe a second, on paper: with what it is and wears, not what the moment has put on it. */
   power?(): number;
   /** The bar's slots whose aura is on: they are on again once it is restored, in another stage, risen or loaded (`SaveData.hero.auras`). Optional. */

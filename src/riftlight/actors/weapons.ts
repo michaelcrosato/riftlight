@@ -218,6 +218,15 @@ function offhandModel(look: OffhandLook): { joint: 'HandL' | 'Torso'; object: Ob
   return { joint: 'HandL', object: w };
 }
 
+/** `o`, put on `model` now, is drawn as the rest of it is: in its place in the order (after its silhouette: `silhouette.ts`), with a shadow if it has one. */
+export function like(o: Object3D, model: Object3D): void {
+  const body = model.getObjectByProperty('isMesh', true);
+  o.traverse((x) => {
+    x.renderOrder = body?.renderOrder ?? 0;
+    x.castShadow = body?.castShadow ?? true;
+  });
+}
+
 /**
  * Every weapon in the hero's hands, one shown at a time. Two-handers are drawn larger.
  *
@@ -232,6 +241,8 @@ export class HeroWeapons {
   twoHand = false;
   /** What the off hand shows now. */
   offhand: OffhandLook | null = null;
+  /** What the off hand takes for the first time goes through here (another player's hero is drawn see-through: `ghostly`). */
+  made: ((o: Object3D) => void) | null = null;
   private readonly offhands = new Map<OffhandLook, Object3D>();
   private readonly handR: Object3D;
   private readonly hand = new Vector3();
@@ -279,8 +290,9 @@ export class HeroWeapons {
       const at = this.model.getObjectByName(joint);
       if (!at) return; // a model without that joint carries nothing there
       object.name = `offhand:${shown}`;
-      object.traverse((o) => void (o.castShadow = true));
+      like(object, this.model);
       at.add(object);
+      this.made?.(object);
       this.offhands.set(shown, object);
     }
     for (const [k, o] of this.offhands) o.visible = k === shown;

@@ -59,6 +59,7 @@ export const CANONICAL_STATS: Readonly<Record<string, string>> = {
   'aura.effect': 'inc/more: strength of the buffs your auras grant',
   'weapon.<class>': 'flag set by the equipped weapon (weapon.bow, weapon.wand...): skills tagged with that class need it; `weapon.twohand`, `weapon.dual` say how it is held',
   'offhand.<look>': 'flag set by what the off hand holds (offhand.shield, offhand.axe...): the hero carries its model',
+  'look.<slot>': 'flat: how the helm, body, gloves and boots worn look (`loot/finish.ts`): the hero shows them (`actors/outfit.ts`)',
   'minion.<stat>': "an owner's stat that applies to its minions as <stat> (minion.damage, minion.life, minion.attack.speed...)",
   'dodge.chance': 'flat fraction: ignore a hit outright (max 75%)',
   'added.fire.ratio': 'flat: monsters add this share of their hit as fire (elite Fire Enchanted)',

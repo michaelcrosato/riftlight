@@ -399,6 +399,14 @@ export class RealHero implements HeroPort {
     if (usesDefaultGems(this.sockets)) this.setSkills(this.sockets); // the default gems grow with the hero
   }
 
+  wears(f: (o: Object3D) => void): void {
+    this.hc.outfit.made = this.hc.weapons.made = f;
+  }
+
+  scarf(color: string | null): void {
+    this.hc.outfit.scarf(color);
+  }
+
   get auras(): readonly number[] {
     return this.on;
   }

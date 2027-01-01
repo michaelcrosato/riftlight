@@ -17,6 +17,7 @@ A second outside audit's repairs, a smaller public surface, and levels that open
 - 571 names are exported instead of 702: what was plumbing is gone from the kit's `API.md`, which files every name by topic now. Nothing a guide or a recipe uses is among them; the list is at the end of this section.
 - `RenderView.texture` is the right way up on a surface with plain UVs: take out a turn of your own.
 - `camera.rayAt` starts on the near plane on every renderer; an orthographic camera's ray started far behind it on WebGPU, and a page and a headless run differed.
+- The bundled hero (`assets/hero.glb`) has a look of their own: silver hair, a teal coat, a red scarf. Joints, sizes, clips and the names the rig needs are the same; `Overalls`, `Shirt`, `ButtonR/L`, `Moustache` and `Eyes` are gone for `Tunic`, `Chest`, `Trim`, `Belt`, `Buckle`, `Scarf`, `EyeR/L` and the hair.
 - A key held through `engine.loadGame()` is held in the next level from its first frame, and presses nothing: a player who walks through a door walks on.
 - `CharacterController` carries the tags `character` and `noCamera`, so triggers see it and a third-person camera looks past it. A `crumble` tile with `regrow: 0` leaves the level once it has fallen.
 
@@ -24,6 +25,7 @@ A second outside audit's repairs, a smaller public surface, and levels that open
 
 - `dispose()` on `PlatformerCharacter` and `CharacterController`.
 - `check.mjs --keys KeyD+Space*10` holds keys together.
+- `renderSheet` with a view there isn't names the ones there are.
 
 **Repaired**
 

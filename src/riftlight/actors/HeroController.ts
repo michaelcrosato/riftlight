@@ -22,6 +22,7 @@ import { HERO_KEYS } from './controls';
 import { HeroAnimator, type HeroAnimatorState } from './heroAnimator';
 import { ControllerMover, type Mover } from './movers';
 import { MouseAim, type PointerSource } from './mouseAim';
+import { Outfit } from './outfit';
 import { HeroWeapons, offhandOf, weaponClassOf } from './weapons';
 
 /** Every timing and speed of the controller, documented and tunable in one place. */
@@ -225,6 +226,8 @@ export class HeroController {
   readonly model: Object3D;
   /** The weapons in the hero's hands (the equipped class shows). */
   readonly weapons: HeroWeapons;
+  /** The armour on its body. */
+  readonly outfit: Outfit;
   readonly animator: HeroAnimator;
   readonly mouse: MouseAim;
   /** Ray down onto the ground (foot placement; is the hero in the air?). */
@@ -318,6 +321,7 @@ export class HeroController {
           });
     this.probe = probe;
     this.animator = new HeroAnimator(o.model, compileHeroClips(o.model, o.clips), { rig: HERO_RIG, probe, feet: HERO_TUNING.feet });
+    this.outfit = new Outfit(o.model, { change: (f) => this.actor.fx.renew(f) }); // (of the body alone)
     this.weapons = new HeroWeapons(o.model);
     this.mouse = new MouseAim(null);
     this.specs = { basic: o.basic ?? { skill: 'slash' }, slots: [...(o.slots ?? [])] };
@@ -368,6 +372,7 @@ export class HeroController {
     const has = (flag: string) => s.has(flag);
     this.weapons.equip(weaponClassOf(has), s.has('weapon.twohand'));
     this.weapons.hold(offhandOf(has));
+    this.outfit.wear((slot) => s.get(`look.${slot}`));
   }
 
   /**

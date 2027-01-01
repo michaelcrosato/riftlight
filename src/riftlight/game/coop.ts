@@ -349,6 +349,7 @@ export class LocalCoop {
     else {
       disposeRing(this.ring);
       this.ring = null;
+      this.host.hero().scarf?.(null);
     }
   }
 

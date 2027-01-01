@@ -14,7 +14,7 @@
  *
  * Dual wielding: a one-handed melee weapon also fits the off hand. Two of them strike as their
  * average, a little faster (`DUAL_WIELD`), with everything else on both; `weapon.dual` says so.
- * What the off hand holds is flagged for the model: `offhand.<look>`.
+ * What the off hand holds is flagged for the model: `offhand.<look>`; how the armour looks is a number: `look.<slot>`.
  *
  * Armour pieces and shields give flat `armour`, `evasion`, `energy.shield`, `block.chance`.
  */
@@ -22,6 +22,7 @@ import { flag, flat, type Mod, more, type StatSheet } from '../core/mods';
 import { SCALING } from '../core/scaling';
 import { DAMAGE_TYPES, type DamageType, type Item, type ItemBase } from '../core/types';
 import { AFFIXES, BASES, UNIQUES } from './content';
+import { lookOf } from './finish';
 
 export type EquipSlot = 'weapon' | 'offhand' | 'helm' | 'body' | 'gloves' | 'boots' | 'amulet' | 'ring1' | 'ring2' | 'belt';
 export const EQUIP_SLOTS: readonly EquipSlot[] = ['weapon', 'offhand', 'helm', 'body', 'gloves', 'boots', 'amulet', 'ring1', 'ring2', 'belt'];
@@ -192,6 +193,10 @@ export function equipmentMods(equipment: Equipment): Record<string, Mod[]> {
   for (const slot of EQUIP_SLOTS) {
     const item = equipment[slot];
     if (item) out[sourceKey(slot)] = itemMods(item, dual && (slot === 'weapon' || slot === 'offhand') ? 0.5 : 1);
+  }
+  for (const slot of ['helm', 'body', 'gloves', 'boots'] as const) {
+    const item = equipment[slot];
+    if (item) out[sourceKey(slot)]!.push(flat(`look.${slot}`, lookOf(baseOf(item))));
   }
   if (off) out[sourceKey('offhand')]!.push(flag(`offhand.${modelOf(off)}`));
   if (dual) out[sourceKey('offhand')]!.push(flag('weapon.dual'), more('attack.speed', DUAL_WIELD.attackSpeed));

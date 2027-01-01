@@ -10,51 +10,7 @@
  */
 import { PALETTE, type PaletteColor } from '../../../engine/palette';
 import type { ItemBase } from '../../core/types';
-import { itemTier } from '../../loot/generate';
-
-type Ramp = readonly [light: PaletteColor, main: PaletteColor, dark: PaletteColor];
-interface Finish {
-  readonly m: Ramp;
-  readonly t: Ramp;
-}
-
-/** What each tier is made of, first to last. */
-const METAL: readonly Finish[] = [
-  { m: ['mist', 'slate', 'night'], t: ['orange', 'red', 'plum'] },
-  { m: ['white', 'mist', 'slate'], t: ['mist', 'slate', 'night'] },
-  { m: ['white', 'mist', 'slate'], t: ['sand', 'orange', 'red'] },
-  { m: ['mist', 'slate', 'night'], t: ['white', 'sand', 'orange'] },
-  { m: ['orange', 'red', 'plum'], t: ['white', 'sand', 'orange'] },
-  { m: ['white', 'cyan', 'sky'], t: ['white', 'sand', 'orange'] },
-];
-const LEATHER: readonly Finish[] = [
-  { m: ['sand', 'orange', 'red'], t: ['orange', 'red', 'plum'] },
-  { m: ['orange', 'red', 'plum'], t: ['white', 'sand', 'orange'] },
-  { m: ['mist', 'slate', 'night'], t: ['white', 'mist', 'slate'] },
-  { m: ['lime', 'green', 'teal'], t: ['sand', 'orange', 'red'] },
-  { m: ['blue', 'navy', 'night'], t: ['cyan', 'sky', 'blue'] },
-  { m: ['cyan', 'sky', 'blue'], t: ['white', 'white', 'mist'] },
-];
-const CLOTH: readonly Finish[] = [
-  { m: ['white', 'mist', 'slate'], t: ['slate', 'night', 'night'] },
-  { m: ['sky', 'blue', 'navy'], t: ['white', 'mist', 'slate'] },
-  { m: ['red', 'plum', 'night'], t: ['white', 'sand', 'orange'] },
-  { m: ['green', 'teal', 'navy'], t: ['white', 'cyan', 'sky'] },
-  { m: ['white', 'lime', 'green'], t: ['white', 'cyan', 'sky'] },
-  { m: ['blue', 'navy', 'night'], t: ['white', 'sand', 'orange'] },
-];
-/** Wood and its like, for bows, staves and wands. */
-const WOOD: readonly Finish[] = [
-  { m: ['sand', 'orange', 'red'], t: ['orange', 'red', 'plum'] },
-  { m: ['orange', 'red', 'plum'], t: ['white', 'mist', 'slate'] },
-  { m: ['orange', 'red', 'plum'], t: ['white', 'sand', 'orange'] },
-  { m: ['green', 'teal', 'navy'], t: ['lime', 'green', 'teal'] },
-  { m: ['mist', 'slate', 'night'], t: ['white', 'cyan', 'sky'] },
-  { m: ['white', 'mist', 'slate'], t: ['white', 'sand', 'orange'] },
-];
-
-/** Bases drawn as another tier than their own: they are named after its material. */
-const AS_TIER: Readonly<Record<string, number>> = { 'ember-sabre': 4, 'ember-gauntlets': 4, 'pylon-grips': 3, 'cinder-cleaver': 4 };
+import { CLOTH, type Finish, finishOf, LEATHER, METAL, type Ramp, WOOD } from '../../loot/finish';
 
 /** The stones of rings and amulets (any other: the rarity's colour), and the bands that aren't steel. */
 const STONES: Readonly<Record<string, PaletteColor>> = {
@@ -488,9 +444,8 @@ export function itemArt(base: ItemBase): ItemArt | null {
   const has = (t: string) => base.tags?.includes(t) ?? false;
   const shape = ITEM_SHAPES[base.id] ?? ITEM_SHAPES[`${look}:${['ar', 'ev', 'es'].filter(has).join()}`] ?? (has('twohand') ? ITEM_SHAPES[`${look}:2`] : undefined) ?? ITEM_SHAPES[look];
   if (!shape) return null;
-  const { tier, tiers } = itemTier(base);
   const top = shape.of.length - 1;
-  const n = AS_TIER[base.id] ?? (tiers > 1 ? Math.round((tier * top) / (tiers - 1)) : 0);
+  const n = finishOf(base, shape.of.length);
   const jewel = look === 'ring' || look === 'amulet';
   const finish = shape.of[jewel ? (GOLDEN.has(base.id) ? 0 : 1) : n]!;
   const stone = STONES[base.id];

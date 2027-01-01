@@ -136,7 +136,10 @@ export class RemoteHero {
   /** The hero to drive, with a ring in its player's colour at its feet; `see`: drawn see-through (a ghost). */
   attach(hero: HeroPort, o: { see?: boolean } = {}): void {
     this.hero = hero;
-    if (o.see !== false) ghostly(hero.object);
+    if (o.see !== false) {
+      ghostly(hero.object);
+      hero.wears?.((x) => ghostly(x));
+    }
     this.ring = seatRing(hero, this.color);
     this.stand();
   }
@@ -318,12 +321,13 @@ export class OtherHeroes implements RoundMode {
   }
 }
 
-/** A ring at a hero's feet in its player's colour (`color`, '#rrggbb': the hub's seat colours), kept under its feet (`update`: place it). */
+/** A ring at a hero's feet in its player's colour (`color`, '#rrggbb': the hub's seat colours), kept under its feet (`update`: place it), and its scarf in the same. */
 export function seatRing(hero: HeroPort, color: string): Mesh {
   const ring = new Mesh(new RingGeometry(0.42, 0.56, 28), new MeshBasicNodeMaterial({ color, transparent: true, opacity: 0.85, side: DoubleSide, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2;
   ring.renderOrder = 2;
   hero.object.add(ring);
+  hero.scarf?.(color);
   return ring;
 }
 

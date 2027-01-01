@@ -45,15 +45,16 @@ function buildRig() {
   const side = (S) => {
     const x = S === 'R' ? -1 : 1; // character's right side is -X
     const arm = joint(`Arm${S}`, [0.36 * x, 0.5, 0],
-      box(`Sleeve${S}`, [0.16, 0.28, 0.17], C.red, [0, -0.11, 0]),
+      box(`Sleeve${S}`, [0.16, 0.28, 0.17], C.white, [0, -0.11, 0]),
       joint(`Forearm${S}`, [0, -0.25, 0],
-        box(`Forearm${S}_Mesh`, [0.13, 0.17, 0.14], C.red, [0, -0.07, 0]),
+        box(`Forearm${S}_Mesh`, [0.13, 0.17, 0.14], C.white, [0, -0.07, 0]),
         joint(`Hand${S}`, [0, -0.16, 0],
-          box(`Glove${S}`, [0.18, 0.17, 0.18], C.white, [0, -0.06, 0.01]))));
+          box(`Glove${S}`, [0.18, 0.17, 0.18], C.orange, [0, -0.06, 0.01]))));
     const leg = joint(`Leg${S}`, [0.14 * x, 0, 0],
-      box(`Thigh${S}`, [0.2, 0.32, 0.22], C.blue, [0, -0.14, 0]),
+      box(`Thigh${S}`, [0.2, 0.32, 0.22], C.night, [0, -0.14, 0]),
       joint(`Shin${S}`, [0, -0.3, 0],
-        box(`Shin${S}_Mesh`, [0.17, 0.22, 0.19], C.blue, [0, -0.1, 0]),
+        box(`Shin${S}_Mesh`, [0.17, 0.22, 0.19], C.plum, [0, -0.1, 0]),
+        box(`Cuff${S}`, [0.2, 0.06, 0.22], C.orange, [0, -0.02, 0]),
         joint(`Foot${S}`, [0, -0.22, 0],
           box(`Shoe${S}`, [0.21, 0.12, 0.32], C.plum, [0, -0.04, 0.05]))));
     return { arm, leg };
@@ -62,18 +63,26 @@ function buildRig() {
   const l = side('L');
   const head = joint('Head', [0, 0.6, 0],
     box('Face', [0.46, 0.42, 0.42], C.sand, [0, 0.21, 0]),
-    // the cap sits on its band (where it would tip from), so it can lag and wobble
+    box('HairBack', [0.5, 0.32, 0.12], C.mist, [0, 0.24, -0.19]),
+    box('LockR', [0.04, 0.2, 0.16], C.mist, [-0.235, 0.29, 0.03]),
+    box('LockL', [0.04, 0.2, 0.16], C.mist, [0.235, 0.29, 0.03]),
+    // the top of the hair and its tail sit on a springy joint (where a cap would tip from), so they lag and wobble
     joint('Cap', [0, 0.375, 0],
-      box('Hat', [0.52, 0.15, 0.48], C.red, [0, 0.075, -0.01]),
-      box('Brim', [0.4, 0.05, 0.16], C.red, [0, 0.015, 0.27])),
-    box('Eyes', [0.3, 0.08, 0.04], C.ink, [0, 0.27, 0.215]),
-    box('Nose', [0.12, 0.1, 0.1], C.orange, [0, 0.18, 0.25]),
-    box('Moustache', [0.28, 0.06, 0.05], C.ink, [0, 0.11, 0.225]));
+      box('Hat', [0.5, 0.13, 0.46], C.mist, [0, 0.065, -0.01]),
+      box('Brim', [0.3, 0.1, 0.07], C.mist, [-0.1, -0.01, 0.205]),
+      box('Tie', [0.17, 0.07, 0.05], C.red, [0, 0.0, -0.265]),
+      box('Tail', [0.14, 0.26, 0.04], C.mist, [0, -0.16, -0.265])),
+    box('EyeR', [0.07, 0.1, 0.03], C.ink, [-0.1, 0.22, 0.205]),
+    box('EyeL', [0.07, 0.1, 0.03], C.ink, [0.1, 0.22, 0.205]),
+    box('Nose', [0.07, 0.06, 0.05], C.orange, [0, 0.14, 0.22]));
   const torso = joint('Torso', [0, 0, 0],
-    box('Overalls', [0.54, 0.4, 0.34], C.blue, [0, 0.2, 0]),
-    box('Shirt', [0.56, 0.2, 0.36], C.red, [0, 0.5, 0]),
-    box('ButtonR', [0.07, 0.07, 0.03], C.sand, [-0.14, 0.36, 0.175]),
-    box('ButtonL', [0.07, 0.07, 0.03], C.sand, [0.14, 0.36, 0.175]),
+    box('Tunic', [0.54, 0.4, 0.34], C.teal, [0, 0.2, 0]),
+    box('Chest', [0.56, 0.2, 0.36], C.teal, [0, 0.5, 0]),
+    box('Trim', [0.08, 0.42, 0.02], C.sand, [0, 0.38, 0.178]),
+    box('Belt', [0.57, 0.08, 0.37], C.plum, [0, 0.13, 0]),
+    box('Buckle', [0.11, 0.09, 0.03], C.sand, [0, 0.13, 0.185]),
+    box('Scarf', [0.46, 0.13, 0.42], C.red, [0, 0.585, 0]),
+    box('ScarfTail', [0.13, 0.34, 0.03], C.red, [0.12, 0.4, -0.19]),
     head, r.arm, l.arm);
   const pelvis = joint('Pelvis', [0, HIP, 0], torso, r.leg, l.leg);
   const root = new THREE.Object3D();
