@@ -263,8 +263,7 @@ class MarketCorner {
     // the title beside the icon, clear of the ⚙; under it where its longest word wouldn't fit
     const beside = hud.measure('MARKET').width <= hud.width - 62;
     wrapText('MARKET CORNER', hud.width - (beside ? 62 : 12)).forEach((line, i) => hud.text(beside ? 26 : 6, (beside ? 10 : 26) + i * 10, line, { color: 'sand' }));
-    const legend = [['settings', 'SETTINGS']]; // touch: the ⚙
-    if (ctx.input.device !== 'touch' && hud.legendWidth(legend) <= hud.width - 12) hud.legend(6, hud.height - 12, legend);
+    if (ctx.input.device !== 'touch') hud.legend(6, hud.height - 12, [['settings', 'SETTINGS']]); // touch: the ⚙
   }
 
   cameraTarget() {

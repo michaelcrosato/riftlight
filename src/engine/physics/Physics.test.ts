@@ -635,6 +635,45 @@ describe('Physics triggers', () => {
     expect(p.steps).toBe(4);
   });
 
+  it('one that throws keeps nobody else from hearing: every trigger, every listener, and the step counts', async () => {
+    const p = await Physics.create();
+    const heard: string[] = [];
+    const says = (name: string, typo = false) => (c?: RAPIER.Collider) => {
+      heard.push(`${name}${c && !p.isAlive(c) ? ' of one that is gone' : ''}`);
+      if (typo) throw new Error(`a typo in ${name}`);
+    };
+    const zone = (name: string, typo = false) => p.trigger({ sphere: 2 }, [0, 1, 0], { onEnter: says(`${name} in`, typo), onExit: says(`${name} out`, typo) });
+    zone('a', true);
+    zone('b');
+    const box = p.addDynamicBox({ position: [0, 1, 0], halfExtents: [0.5, 0.5, 0.5] });
+    expect(() => p.update(FIXED_DT)).toThrow('a typo in a in');
+    expect(heard.splice(0)).toEqual(['a in', 'b in']);
+    expect(() => p.remove(box)).toThrow('a typo in a out');
+    expect(heard.splice(0)).toEqual(['a out', 'b out']);
+    p.update(FIXED_DT);
+    expect([heard, p.steps], 'nothing left to hear of it').toEqual([[], 2]);
+    // step listeners: all of them hear of the step, which is not taken again for it
+    const off = p.onStep(says('first', true));
+    p.onStep(says('second'));
+    expect(() => p.update(FIXED_DT * 2)).toThrow('a typo in first');
+    off();
+    p.update(FIXED_DT);
+    expect([heard, p.steps]).toEqual([['first', 'second', 'first', 'second', 'second'], 5]);
+  });
+
+  it('a once trigger whose callback throws has fired: it goes', async () => {
+    const p = await Physics.create();
+    p.addDynamicBox({ position: [0, 1, 0], halfExtents: [0.5, 0.5, 0.5] });
+    const coin = p.trigger({ sphere: 2 }, [0, 1, 0], {
+      once: true,
+      onEnter: () => {
+        throw new Error('a typo in collect');
+      },
+    });
+    expect(() => p.update(FIXED_DT)).toThrow('a typo in collect');
+    expect([coin.removed, p.counts().triggers]).toEqual([true, 0]);
+  });
+
   it('detects the PlatformerCharacter walking into it', async () => {
     const p = await Physics.create();
     p.addStaticBox({ position: [0, -0.5, 0], halfExtents: [20, 0.5, 20] });
@@ -773,6 +812,20 @@ describe('Physics state (save-states)', () => {
     p.fields.add({ box: [1, 1, 1], at: [0, 0, 0], drag: 1 });
     expect(() => p.setState(s)).toThrow(/force field/);
     expect(p.counts().bodies).toBe(1);
+  });
+
+  it('one that is not whole changes nothing, whatever it lacks', async () => {
+    const p = await Physics.create();
+    p.addDynamicBox({ position: [0, 2, 0], halfExtents: [0.5, 0.5, 0.5] });
+    const s = p.state();
+    p.update(FIXED_DT * 5);
+    const { world } = p;
+    const print = p.fingerprint();
+    const broken: Record<string, unknown>[] = [{ tags: undefined }, { tags: [3] }, { belts: undefined }, { belts: [[1]] }, { fields: undefined }, { world: undefined }, { world: 'not base64' }, { world: '' }, { world: s.world.slice(0, 400) }];
+    for (const part of broken) expect(() => p.setState({ ...s, ...part }), JSON.stringify(part)?.slice(0, 40)).toThrow();
+    expect([p.world === world, p.fingerprint()]).toEqual([true, print]);
+    p.setState(s);
+    expect(p.fingerprint()).not.toBe(print);
   });
 });
 

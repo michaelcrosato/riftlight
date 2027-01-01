@@ -13,6 +13,9 @@ export type HudAnchor = 'top-left' | 'top' | 'top-right' | 'left' | 'center' | '
 /** One button of a legend (`hud.legend`): what does it (an action of `Game.controls`, or a code: `PadB`) and its words. */
 export type LegendItem = readonly [action: string, label: string];
 
+/** The art pixels a legend keeps clear at the HUD's edges. */
+const LEGEND_EDGE = 6;
+
 export type HudColor = PaletteColor | number;
 
 export interface HudOptions {
@@ -167,12 +170,17 @@ export class Hud {
    * row `gap` art pixels apart (default 8): ✕ SELECT ○ BACK on a DualSense (A B on Xbox's), ENTER
    * SELECT ESC BACK on the keyboard, TAP SELECT SWIPE BACK on a touch screen. An item whose control
    * the device has none of (no touch gesture for it) shows its words alone, a button the game can
-   * place a tap on. `align` places the row around x. Returns its width (`legendWidth`).
+   * place a tap on. `align` places the row around x. Items that would come nearer than 6 art pixels to
+   * the HUD's edge are left out, the last first: put the most wanted first. Returns the row's width
+   * (`legendWidth` of those drawn).
    *
    *   ctx.hud.legend(ctx.hud.width / 2, ctx.hud.height - 10, [['confirm', 'SELECT'], ['back', 'BACK']], { align: 'center' });
    */
   legend(x: number, y: number, items: readonly LegendItem[], options: Omit<HudOptions, 'anchor'> & { align?: 'left' | 'center' | 'right'; gap?: number } = {}): number {
     const k = Math.max(1, Math.round(options.scale ?? 1));
+    const [before, after] = [x - LEGEND_EDGE, this.width - LEGEND_EDGE - x]; // the room on each side of x
+    const room = options.align === 'center' ? 2 * Math.min(before, after) : options.align === 'right' ? before : after;
+    while (items.length && this.legendWidth(items, options) > room) items = items.slice(0, -1);
     const total = this.legendWidth(items, options);
     let left = options.align === 'center' ? x - Math.floor(total / 2) : options.align === 'right' ? x - total : x;
     const text = { color: options.color, shadow: options.shadow, scale: k };

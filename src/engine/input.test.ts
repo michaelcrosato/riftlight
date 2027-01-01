@@ -223,10 +223,12 @@ describe('Gamepad', () => {
       const both = (s: string) => [s, s];
       expect(poll(cross)).toEqual(both('down, pressed, queued')); // "Start" on the title, "Load" in a pause menu
       if (through === 'reset') input.reset();
-      else input.setState(before, t);
+      else input.setState(before, t, true); // the player's hands are where they are
       expect(input.isDown('PadA')).toBe(false);
       expect([poll(cross), poll(cross)], through).toEqual([both('down'), both('down')]);
       expect([poll(rest), poll(cross)], through).toEqual([both('up'), both('down, pressed, queued')]);
+      input.setState(before, t); // a tool's: the moment itself, before it went down
+      expect(poll(cross), through).toEqual(both('down, pressed, queued'));
     }
   });
 
@@ -272,6 +274,7 @@ describe('Gamepad', () => {
     a.setKey('KeyW', true);
     a.setKey('ArrowRight', true);
     a.beginFrame(1, 1 / 60, [pad([0, 0, 0, 0], [7, 15])]); // R2, and the d-pad on what a key holds too
+    a.endFrame();
     const s = JSON.parse(JSON.stringify(a.state())) as ReturnType<Input['state']>;
     expect([s.held, s.padHeld]).toEqual([['ArrowRight', 'KeyW', 'PadRT'], ['PadRT']]);
     const b = new Input(null);
@@ -281,7 +284,11 @@ describe('Gamepad', () => {
     expect([b.isDown('PadRT'), b.wasPressed('PadRT')]).toEqual([true, false]);
     b.beginFrame(1.2, 1 / 60, [pad()]);
     expect([b.isDown('PadRT'), b.isDown('KeyW'), b.moveAxis().x > 0]).toEqual([false, true, true]);
-    b.setState({ ...s, padHeld: undefined }, 1); // one from before it was kept: keys, all of them
+    b.setState(s, 1); // what both hold is the pad's too: let go of now, it reads as up until the pad lets go
+    b.release();
+    b.beginFrame(1.1, 1 / 60, [pad([0, 0, 0, 0], [7, 15])]);
+    expect([b.isDown('ArrowRight'), b.isDown('PadRT')]).toEqual([false, false]);
+    b.setState({ ...s, padHeld: undefined, polls: undefined }, 1); // one from before it was kept: keys, all of them
     b.beginFrame(1.1, 1 / 60, [pad()]);
     expect(b.isDown('PadRT')).toBe(true);
   });

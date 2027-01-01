@@ -89,6 +89,8 @@ collect the four coins.
 import { compileClips, ContactShadow, Engine, HERO_CLIPS, HERO_MODEL, HERO_RIG, mergeStaticMeshes, PlatformerCharacter, readMoveInput, setLookLayer, THREE, toonMaterial, withUrlOptions } from './pixel-engine.js';
 
 const { BoxGeometry, Mesh, Vector3 } = THREE;
+/** Where the hero begins (feet), and comes back to after a fall off the edge. */
+const START = [2, 0, 2];
 
 /** A box you can see (toon material, palette colour) and stand on (a static collider). */
 function block(ctx, [x, y, z], [w, h, d], color) {
@@ -138,7 +140,7 @@ class CoinGarden {
     setLookLayer(this.model, 'actors');
     this.shadow = new ContactShadow(0.42);
     scene.add(this.model, this.shadow);
-    this.hero = new PlatformerCharacter(physics, { position: [2, 0, 2], lockDepth: ctx.camera.lockDepth });
+    this.hero = new PlatformerCharacter(physics, { position: START, lockDepth: ctx.camera.lockDepth });
     this.hero.attachModel(this.model, compileClips(HERO_CLIPS, HERO_RIG, this.model), HERO_RIG);
   }
 
@@ -153,6 +155,7 @@ class CoinGarden {
   fixedUpdate(ctx, dt) {
     this.input = readMoveInput(ctx, this.hero, this.input); // filled in place after the first step
     this.hero.fixedUpdate(dt, this.input); // movement and forces: fixed 60 Hz step
+    if (this.hero.feetInto(this.ground).y < -8) this.hero.teleport(START);
   }
 
   update(ctx, dt) {
@@ -169,15 +172,13 @@ class CoinGarden {
     }
     ctx.hud.clear();
     ctx.hud.text(6, 6, `COINS ${this.collected}/${this.coins.length}`, { color: 'sand' });
-    // the controls in use, what fits (touch has its stick and button)
-    const legend = [['move', 'WALK'], ['jump', 'JUMP'], ['settings', 'SETTINGS']];
-    while (ctx.hud.legendWidth(legend) > ctx.hud.width - 12) legend.pop();
-    if (!ctx.engine.touch?.visible) ctx.hud.legend(6, ctx.hud.height - 12, legend);
+    // the controls in use, as many as fit (touch has its stick and button)
+    if (!ctx.engine.touch?.visible) ctx.hud.legend(6, ctx.hud.height - 12, [['move', 'WALK'], ['jump', 'JUMP'], ['settings', 'SETTINGS']]);
     if (this.won) ctx.hud.text(0, 0, 'YOU WIN!', { anchor: 'center', scale: 2, shadow: 'navy' });
   }
 
   cameraTarget() {
-    const p = this.model?.position ?? this.target.set(2, 0, 2);
+    const p = this.model?.position ?? this.target.set(...START);
     return this.target.set(p.x, p.y + 0.9, p.z);
   }
 
@@ -730,10 +731,8 @@ class CliffRun {
     hud.text(6, 6, `LEVEL ${this.level + 1}`, { color: 'sand' });
     hud.text(6, 16, `TIME ${time.toFixed(1)}`);
     hud.text(6, 26, `STOMPS ${this.stomps}`);
-    // the controls in use, what fits (touch has its stick and button)
-    const legend = [['move', 'RUN'], ['jump', 'JUMP'], ['settings', 'SETTINGS']];
-    while (hud.legendWidth(legend) > hud.width - 12) legend.pop();
-    if (!ctx.engine.touch?.visible) hud.legend(6, hud.height - 12, legend);
+    // the controls in use, as many as fit (touch has its stick and button)
+    if (!ctx.engine.touch?.visible) hud.legend(6, hud.height - 12, [['move', 'RUN'], ['jump', 'JUMP'], ['settings', 'SETTINGS']]);
     if (this.clearedAt !== null) hud.text(0, 0, 'LEVEL CLEAR!', { anchor: 'center', scale: hud.width < 160 ? 1 : 2, shadow: 'navy' });
   }
 
@@ -869,8 +868,9 @@ WebGPU, bad arguments, no page, no browser; `--help` lists the options). It need
 
 **Play it in Node.** `Engine.headless(game, { assets })` runs a game as `Engine.start` does, minus
 the GPU and DOM, on manual time, from the kit alone; `assets` reads the game's files.
-`node check.mjs --headless game.js` plays its `createGame()` (the starter's) for the `--keys`,
-replays it in a fresh game and fails on an error or a replay that ends elsewhere. By hand:
+`node check.mjs --headless game.js` plays its `createGame()` (the starter's) with the options the
+module gives `Engine.start`, for the `--keys`, then again in a fresh game, and fails on an error or a
+second run that ends elsewhere. By hand:
 
 ```js
 // test.mjs, beside game.js

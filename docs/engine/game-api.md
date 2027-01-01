@@ -272,7 +272,8 @@ passive tree's canvas do).
 lays out each button's glyph and words for the device in use, one way for every game (✕ SELECT
 ○ BACK on a DualSense, ENTER SELECT ESC BACK on the keyboard, TAP SELECT SWIPE BACK on a touch
 screen); an item whose control the device has none of (`engine.controls.onDevice(action)` false:
-no touch gesture for it) shows its words alone. `hud.legendWidth(items)` measures it.
+no touch gesture for it) shows its words alone. It draws as many as fit the HUD, clear of its edges,
+from the first. `hud.legendWidth(items)` measures a row.
 
 Names are lines: `CONTROL_LINES` lists every id the engine names a control by, with its English
 (`key.space`, `key.esc`, `key.mouse_left`, `pad.ps.cross`, `pad.ps.options`, `pad.lb`,

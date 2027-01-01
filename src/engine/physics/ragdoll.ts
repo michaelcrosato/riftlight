@@ -408,6 +408,7 @@ export class Ragdoll {
       const av = body.angvel();
       t.set(av.x, av.y, av.z).applyQuaternion(turn);
       body.setAngvel({ x: t.x, y: t.y, z: t.z }, true);
+      this.physics.moved(body);
     }
   }
 }

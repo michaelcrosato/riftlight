@@ -18,6 +18,10 @@ await engine.replay(rec, () => engine.loadGame(new Playground()));
 engine.fingerprint();                         // the same as the page's for the same input
 ```
 
+A script of your own runs outside vitest with `node --import tsx --import ./scripts/trace/register.ts
+<script.ts>`: the second import gives Node the `?url` files and Rapier that Vite gives a page. (The
+`tsx` command does the same through a socket, which a sandbox may refuse.)
+
 ## What a headless engine is
 
 "Headless" means no renderer and no page. three.js's scene graph (objects, skinning,
@@ -140,5 +144,5 @@ The kit's `pixel-engine.js` runs in Node too, from its folder alone: in Node, Ra
 from the data URL the kit inlines (`physics/rapierWasm.ts`), a reader still finds the built-in
 models the kit embeds (`__PIXEL_ASSETS__` first, `assets.ts`), and the CSS goes in only where there
 is a `document` (`src/bundle.ts`). `check.mjs --headless game.js` plays a game module's
-`createGame()` there and replays it (docs/GUIDE.md section 8; the `bundle` e2e suite checks it
+`createGame()` there, twice (docs/GUIDE.md section 8; the `bundle` e2e suite checks it
 from a copy of `dist/engine/`).

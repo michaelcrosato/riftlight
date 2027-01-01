@@ -1,5 +1,5 @@
-// Engine World headless, for tests: one engine per test file (the World shell is one per process),
-// rooms loaded one after another with `__WORLD__.goto`, as a page does. Node only: imports node.ts.
+// Engine World headless, for tests: one engine at a time (its shell is the running engine's), rooms
+// loaded one after another with `__WORLD__.goto`, as a page does. Node only: imports node.ts.
 import { expect } from 'vitest';
 import { type Engine, type HeadlessOptions, hudPlace } from '../engine';
 import { headlessGame } from '../riftlight/headless';

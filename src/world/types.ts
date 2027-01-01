@@ -90,7 +90,7 @@ export interface Guide {
 export interface PadDef {
   readonly label: string;
   readonly color?: PaletteColor;
-  /** What it changed and why (a toast when stepped on, listed in the guide). */
+  /** What it changes and why: a toast when stepped on, unless `apply` toasts what came of it; listed in the guide. */
   readonly note: string;
   /** Pads in one group are exclusive: the last one stepped on lights up. */
   readonly group?: string;
@@ -100,7 +100,7 @@ export interface PadDef {
   readonly apply: (room: RoomRuntime, pad: import('./kit/RoomKit').Pad) => void;
   /** While this says false, stepping on the pad does nothing at all: no apply, no note, no sound. */
   readonly enabled?: () => boolean;
-  /** No toast of its note when stepped on: the pad starts something that owns the screen (a cutscene), or toasts what it did itself. */
+  /** No toast when stepped on: the pad starts something that owns the screen (a cutscene). */
   readonly quiet?: boolean;
 }
 

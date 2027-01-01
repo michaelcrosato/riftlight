@@ -68,9 +68,9 @@ it is as fast as the simulation). A replay that ends with the run's `fingerprint
 level is deterministic. A script that steps a level and awaits between steps should yield a
 task (a separate `page.evaluate`, `setTimeout`), not just a promise: a replay waits a whole task
 wherever promise callbacks ran, so a game's longer promise chains would get further than they did.
-Random play, with couch pads that come and go, pauses and save-states, is replayed and compared read
-by read on every test run (`src/engine/replayFuzz.test.ts`: a new kind of input joins its player
-there). A scripted run and a run replayed to a frame and played on are checked headless
+Random play, with couch pads that come and go, taps shorter than a frame, pauses and save-states, is
+replayed, or put back to a moment in it and played on, and compared read by read on every test run
+(`src/engine/replayFuzz.test.ts`: a new kind of input joins its player there). A scripted run and a run replayed to a frame and played on are checked headless
 (`src/world/replay.headless.test.ts`); live play at the browser's own pace with a pause and a
 tween's promise in the page (`scripts/e2e-world.mjs`); an edited recording shows the check can fail. Each level gets a fresh
 physics world (Rapier keeps internal state a cleared world would carry), so a level plays the
@@ -90,9 +90,18 @@ the canvas, so what it pointed at in the world replays only with the same camera
 (`renderer.resolution`) and the same preset (a level that uses one of its own passes it to
 `loadGame`). A game that swaps stages inside one `Game` has one recording for all of them, from its
 `setup`. Without `Game.fingerprint`, `fingerprint()` leaves out the game's own state outside physics
-and forks of `ctx.random`. `EngineOptions.record` sets how many frames a level keeps (default
-`MAX_FRAMES`, an hour at 60 fps; 0 records nothing); `recordingProblem(v)` says why a value is not a
-recording.
+and forks of `ctx.random`. `recordingProblem(v)` says why a value is not a recording.
+
+**How much it keeps** (`src/engine/recorder.ts`). A recording is always on, and its last minutes are
+what a bug report needs. Its frames are packed (`Tape`: what an hour of play holds is 4 to 13 MB, 34 with
+four pads' sticks never still), and in live play it **rolls on** from a save-state: after five minutes
+(`ROLL_FRAMES`) as the game runs on from a standstill (a load, a long work, a pause), where the
+milliseconds it takes are not seen, or after ten whatever the game does. The stretch before stays, so
+the last five minutes always replay, with `from`, and seldom more than twenty are kept. A game
+without save-states, or one that refuses them just then (asked again a second later), keeps its level
+from the start, up to `EngineOptions.record` frames (default `MAX_FRAMES`, an hour; 0 records nothing;
+`truncated` says it was cut short). `step()` is a tool's time and never rolls: a tool's recording starts
+where its level does.
 
 ## Save-states
 
@@ -106,9 +115,10 @@ engine.recording()!.from === snap;       // the recording starts again from it: 
 A snapshot (`src/engine/snapshot.ts`) is the engine's part of a running level (game time, the
 clock's speed and hitstop, `ctx.random`, the fixed step's accumulator, the whole Rapier world as
 Rapier's own snapshot with the collider tags, conveyor belts and force fields' `enabled` beside
-it, the camera rig, the shake, the mood, held keys, presses still queued with their age, the pointer, the device used last, data
-sent and not yet delivered) and the game's own, from `Game.snapshot(ctx)`: plain data, which
-the game returns as it is (never through JSON). Numbers JSON can't hold exactly (`-0`,
+it, the camera rig, the shake, the mood, and the input as the next frame would have read it: what is held,
+presses still queued with their age, what was pressed, clicked and moved since the last frame, the touch
+stick, the pointer, the device used last, data sent and not yet delivered) and the game's own, from
+`Game.snapshot(ctx)`: plain data, which the game returns as it is (never through JSON). Numbers JSON can't hold exactly (`-0`,
 `Infinity`, `NaN`) are marked as strings (and a game's own string starting with `@` gets one
 more), so a snapshot survives `JSON.stringify` bit for bit (`encodeState` / `decodeState`).
 
@@ -116,10 +126,13 @@ more), so a snapshot survives `JSON.stringify` bit for bit (`encodeState` / `dec
 `Game.beforeRestore(ctx)` (leave a mode with a camera of its own, close dialogs), lets the
 running timeline's tweens finish there (their continuations run on the state about to be
 replaced, never on the restored one), checks the camera preset, builds the saved physics world,
-puts the engine's part back (the camera keeps this screen's aspect; in live play held keys are
-let go, the keyboard's own come back) and calls `Game.restore(ctx, state)`, which may be async.
-All or nothing: if anything throws, the engine's own part goes back as it was (the game's
-restore keeps its own whole, e.g. by checking before it changes anything). Bodies keep their
+puts the engine's part back (the camera keeps this screen's aspect; a player's hands are where they
+are now: in live play held keys are let go, the keyboard's own come back, and a pad's button held on
+through it is no new press; in manual time everything held stays held, and the pads are read on from
+where the moment had them) and calls `Game.restore(ctx, state)`, which may be async.
+All or nothing: a snapshot with something missing is refused before the game hears of it
+(`snapshotProblem`), and if anything throws later, the engine's own part goes back as it was (the
+game's restore keeps its own whole, e.g. by checking before it changes anything). Bodies keep their
 handles, so a game finds its own again with `ctx.physics.world.getRigidBody(h)`; a mesh bound
 to a body the snapshot doesn't have (a newer body in an old one's slot included) is let go. Playing on from a restored snapshot plays the
 same as playing on from the moment it was taken: every state a later frame reads (the World
@@ -153,4 +166,7 @@ as the Time Lab does).
 Step listeners (`physics.onStep(f)`) run after each step in the order they were added, and all
 of them before bound meshes (`bind`) read their bodies, so a body a listener moves is drawn
 where it put it. `onStep(f, { first: true })` runs ahead of the others: `Rewind` puts bodies
-back there, so instanced bodies and ragdolls (listeners themselves) see the rewound pose too.
+back there, so instanced bodies and ragdolls (listeners themselves) see the rewound pose too. Triggers
+look last: a listener that moves a body says so, `physics.moved(body)`, or Rapier would look for it
+where the step left it. So a body rewound through a trigger enters and leaves it again on the way
+back; a trigger that should not hear that asks `rewind.rewinding` (the Time Lab's pads do).

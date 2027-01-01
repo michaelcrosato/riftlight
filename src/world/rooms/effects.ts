@@ -108,7 +108,7 @@ const u = snapToGrid(center.dot(this.sunUp), texel);`,
         color: 'teal',
         group: 'quality',
         initial: q === e.quality,
-        note: `engine.setQuality('${q}'): a ${q === 'low' ? 256 : q === 'medium' ? 512 : 1024} square shadow map and a pool of ${q === 'low' ? 4 : q === 'medium' ? 8 : 16} real lights.`,
+        note: `engine.useQuality('${q}'): a ${q === 'low' ? 256 : q === 'medium' ? 512 : 1024} square shadow map and a pool of ${q === 'low' ? 4 : q === 'medium' ? 8 : 16} real lights.`,
         apply: () => e.useQuality(q),
       }),
     );

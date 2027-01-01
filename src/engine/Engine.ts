@@ -21,7 +21,7 @@ import { Hud } from './hud/Hud';
 import { DualSense } from './hub/dualsense';
 import { Microphone } from './hub/microphone';
 import { HubSettings, type HubSettingsSource, hubPadInput, hubSettingsSource } from './hub/settings';
-import { Input, type InputFrame, type InputStart, SHOUT, type SnapshotMemory } from './input';
+import { Input, type InputFrame, SHOUT } from './input';
 import { clearScene } from './lifecycle';
 import { type Impact, impact, type ImpactName, type ImpactOptions } from './impact';
 import { LoadingScreen } from './LoadingScreen';
@@ -45,17 +45,16 @@ import type { View } from './render/view';
 import { ENGINE_VERSION } from './version';
 import { GameClock } from './clock';
 import { hashString, Rng } from './random';
+import { type Head, Recorder } from './recorder';
 import { MAX_FRAMES, type Recording, recordingProblem } from './replay';
 import { CameraShake } from './shake';
-import { decodeState, encodeState, type Snapshot, snapshotProblem } from './snapshot';
+import { decodeState, type Snapshot, snapshotProblem, stateText } from './snapshot';
 import { Tweens } from './tween';
 import type { ScreenFx } from './render/screenFx';
 import { sunShadow } from './render/sunShadow';
 
 /** A replayed frame polls no gamepads: their buttons and stick were recorded as keys and axes. */
 const NO_PADS: readonly null[] = [];
-/** Matches no frame: the next frame records held keys, pointer, gamepad and each player's pad in full. */
-const FULL_FRAME: SnapshotMemory = { held: '-', pointer: '-', pads: '-' };
 
 /**
  * `window.__PIXEL_READY__`: the one readiness signal for tools and agents. A promise that exists
@@ -255,7 +254,7 @@ export interface EngineOptions {
    * 120 Hz phones don't run the whole pipeline twice per game frame. 0 = display rate.
    */
   maxFps?: number;
-  /** Shadow map quality, or `auto` (default: low on touch devices, else medium; lowered once on a slow start). */
+  /** Shadow map and light pool: a level, or `auto` (default): low on touch devices, else medium, judged by the frames of play (`useQuality`). */
   quality?: QualityOption;
   /** Pixel-styled loading indicator while the renderer, physics and assets load. Default true. */
   loadingScreen?: boolean;
@@ -277,8 +276,10 @@ export interface EngineOptions {
    */
   seed?: number;
   /**
-   * Frames of input the engine keeps for each level (`recording()`). Default `MAX_FRAMES`, an
-   * hour at 60 fps (up to some 20 MB of JSON with the mouse moving all the time); 0 records nothing.
+   * The most frames of input a level's recording keeps (`recording()`). Default `MAX_FRAMES`, an hour
+   * at 60 fps (4 to 13 MB); 0 records nothing. In live play a game with save-states (`Game.snapshot`)
+   * keeps its level's last minutes instead, five to twenty of them, from a save-state taken as it ran
+   * (src/engine/recorder.ts); one without keeps its first.
    */
   record?: number;
   /** Debug panel. Default: on in dev (`vite`) or with ?debug=1, off in production builds. */
@@ -857,13 +858,20 @@ export class Engine {
   }
 
   /**
-   * Quality by option: a level, or `auto`: the device's level (low on phones and tablets, else
-   * medium), judged by the frames of play (`judge`).
+   * Quality by option: a level, which stays, or `auto`: the device's level (low on phones and
+   * tablets, else medium), judged by the frames of play (`judge`).
    */
   useQuality(option: QualityOption): void {
-    this.autoQuality = option === 'auto';
-    this.played.clear();
-    this.setQuality(option === 'auto' ? this.autoLevel : option);
+    const auto = option === 'auto';
+    if (!auto && !QUALITY[option]) throw new Error(unknownName('quality', option, QUALITY_LEVELS));
+    if (auto !== this.autoQuality) this.played.clear();
+    this.autoQuality = auto;
+    this.applyQuality(auto ? this.autoLevel : option);
+  }
+
+  /** `useQuality(level)`. */
+  setQuality(level: QualityLevel): void {
+    this.useQuality(level);
   }
 
   /**
@@ -878,7 +886,7 @@ export class Engine {
     if (next !== was) {
       console.info(`[engine] three frames in four within ${played.typical} ms, ${Math.round(played.busy * 100)}% of it the page's work: quality ${was} → ${next}`);
       if (QUALITY_LEVELS.indexOf(next) > QUALITY_LEVELS.indexOf(was)) this.autoRaised = true;
-      this.setQuality(next);
+      this.applyQuality(next);
     }
     this.autoLevel = next;
     this.autoMeasured = true;
@@ -904,8 +912,7 @@ export class Engine {
     } else if (this.debug && this.debug.visible !== on) this.debug.toggle();
   }
 
-  setQuality(level: QualityLevel): void {
-    if (!QUALITY[level]) throw new Error(unknownName('quality', level, QUALITY_LEVELS));
+  private applyQuality(level: QualityLevel): void {
     this._quality = level;
     this.sun.shadow.mapSize.setScalar(QUALITY[level].shadowMapSize); // the shadow map resizes itself
     this.shadowRadius = 0; // re-fit (texel snapping depends on the map size)
@@ -1088,7 +1095,7 @@ export class Engine {
       if (this.debug?.visible) this.debug.toggle(); // small screens: panel behind the ⓘ button
     }
     this.controls.touch = this.touch !== null;
-    if (this.rec) this.rec.touch = this.controls.touch; // the first level's recording began before the page made them
+    if (this.rec && this.controls.touch) this.rec.head.touch = true; // the first level's recording began before the page made them
     const o = options.settings ?? {};
     const corner = o.button;
     const panel = (this.settingsPanel = new SettingsPanel(this, container, corner === undefined || corner === true ? 'top-right' : corner, { voice: o.voice, motion: o.motion }));
@@ -1580,9 +1587,11 @@ export class Engine {
   }
   private _seed: number;
   private _random = new Rng(1);
-  /** The running level's recording (from its start), and whether a replay is driving the frames. */
-  private rec: { game: string; args?: unknown; seed: number; time: number; view: Viewport; density: number; touch: boolean; camera: CameraRigState; input: InputStart; frames: InputFrame[]; last: SnapshotMemory; truncated: boolean; from?: Snapshot } | null = null;
+  /** The running level's recording, and whether a replay is driving the frames. */
+  private rec: Recorder | null = null;
   private replaying = false;
+  /** The game stood still before this frame (a pause, a load, a long work). */
+  private stood = false;
   /** The hub's volumes and speaker onto the AudioManager (the speaker not while a replay plays). */
   private readonly syncHubAudio: () => void;
   private readonly recordLimit: number;
@@ -1601,30 +1610,47 @@ export class Engine {
   private reseed(game: Game): void {
     this._random = new Rng(hashString(`${this._seed}:${game.name}`));
     this.particles.reseed(this._random.fork('particles'));
-    this.rec = { game: game.name, ...gameArgs(game), seed: this._seed, time: this.time, view: { ...this.renderer.viewport }, density: this.renderer.touchDensity, touch: this.controls.touch, camera: this.camera.state(), input: this.input.begun(), frames: [], last: { ...FULL_FRAME }, truncated: false };
+    this.rec = new Recorder(this.head(), this.recordLimit);
+  }
+
+  /** What a recording that begins now says besides its frames; `from`: the save-state of this moment. */
+  private head(from?: () => Snapshot): Head {
+    const density = this.renderer.touchDensity;
+    return { engine: ENGINE_VERSION, game: this.game.name, ...gameArgs(this.game), seed: this._seed, time: this.time, view: { ...this.renderer.viewport }, ...(density > 0 ? { density } : {}), ...(this.controls.touch ? { touch: true } : {}), camera: this.camera.state(), ...this.input.begun(), ...(from ? { from } : {}) };
   }
 
   /** Keep this frame's input in the level's recording (live play and `step()`, not replays). */
   private record(dt: number): void {
-    const r = this.rec;
-    if (!r || this.replaying) return;
-    if (r.frames.length >= this.recordLimit) {
-      r.truncated = true;
-      return;
+    const { rec, stood } = this;
+    this.stood = false;
+    if (!rec || this.replaying) return;
+    if (rec.room()) {
+      const f = this.input.snapshot(dt, rec.last);
+      if (!this.drained) f.sync = true;
+      rec.add(f);
     }
-    const f = this.input.snapshot(dt, r.last);
-    if (!this.drained) f.sync = true;
-    r.frames.push(f);
+    if (!this.manual && rec.due(stood)) void this.rollOn(rec);
+  }
+
+  /** The recording goes on from a save-state of the moment after this frame (`Recorder`), if the game can be saved then. */
+  private async rollOn(rec: Recorder): Promise<void> {
+    await this.task(); // what the frame left to do has run
+    if (rec !== this.rec || !this.ready || this.manual || this.holds.size) return;
+    try {
+      const saved = stateText(this.capture());
+      rec.roll(this.head(() => JSON.parse(saved) as Snapshot));
+    } catch {
+      /* not at this moment (a menu is open, a tween runs), or never (a game without save-states): it goes on as it is */
+    }
   }
 
   /**
-   * The running level's recording: its seed, when it began and every frame's input since
+   * The running level's recording: its seed, when it began and every frame's input since, or since a
+   * save-state in it (`from`: a long level's last minutes, `EngineOptions.record`)
    * (src/engine/replay.ts). Plain JSON: save it, attach it to a bug, replay it with `replay()`.
    */
   recording(): Recording | null {
-    const r = this.rec;
-    if (!r) return null;
-    return { format: 1, engine: ENGINE_VERSION, game: r.game, ...(r.args !== undefined ? { args: r.args } : {}), seed: r.seed, time: r.time, view: { ...r.view }, ...(r.density > 0 ? { density: r.density } : {}), ...(r.touch ? { touch: true } : {}), camera: r.camera, ...r.input, frames: [...r.frames], ...(r.truncated ? { truncated: true } : {}), ...(r.from ? { from: r.from } : {}) };
+    return this.rec?.recording() ?? null;
   }
 
   /**
@@ -1726,11 +1752,7 @@ export class Engine {
       live();
       this.input.release(); // input is live again: nothing the recording held stays held (queued presses do)
       // from here on the level's recording is the replayed one, carried on by whatever comes next
-      if (level && level === this.rec) {
-        level.frames = rec.frames.slice(0, played);
-        level.truncated = !!rec.truncated && played === rec.frames.length;
-        level.last = { ...FULL_FRAME };
-      }
+      if (level && level === this.rec) level.played(rec.frames.slice(0, played), !!rec.truncated && played === rec.frames.length);
     }
     this.hud.sync(this.renderer.resolution, this.renderer.framing);
   }
@@ -1745,12 +1767,16 @@ export class Engine {
    */
   async snapshot(): Promise<Snapshot> {
     await this.task();
+    return JSON.parse(stateText(this.capture())) as Snapshot; // (numbers JSON can't keep, -0 and Infinity, are marked, so it survives JSON exactly)
+  }
+
+  /** The moment as it is, its parts not copied. */
+  private capture(): Snapshot {
     if (!this.ready) throw new Error('Engine.snapshot: no level is running');
     const game = this.game;
     if (!game.snapshot || !game.restore) throw new Error(`Engine.snapshot: "${game.name}" has no snapshot() and restore() (Game hooks)`);
     if (this.tweens.count) throw new Error(`Engine.snapshot: ${this.tweens.count} tween(s) running (their callbacks are code): take it when none is`);
-    // numbers JSON can't keep (-0, Infinity) are marked, so the snapshot survives JSON exactly
-    return encodeState({
+    return {
       format: 1,
       engine: ENGINE_VERSION,
       game: game.name,
@@ -1764,7 +1790,7 @@ export class Engine {
       input: this.input.state(),
       mood: this.moods.state(),
       state: game.snapshot(this.context) ?? null,
-    }) as Snapshot;
+    };
   }
 
   /**
@@ -1805,7 +1831,7 @@ export class Engine {
         this._random.state = snap.random;
         this.setCameraState(snap.camera);
         this.shake.setState(snap.shake);
-        this.input.setState(snap.input, snap.time);
+        this.input.setState(snap.input, snap.time, !manual);
         if (snap.mood !== undefined) this.moods.setState(snap.mood);
         await game.restore(this.context, snap.state);
       } catch (e) {
@@ -1826,7 +1852,7 @@ export class Engine {
     } finally {
       this.manual = manual;
     }
-    this.rec = { game: game.name, ...gameArgs(game), seed: snap.seed, time: snap.time, view: { ...this.renderer.viewport }, density: this.renderer.touchDensity, touch: this.controls.touch, camera: snap.camera, input: this.input.begun(), frames: [], last: { ...FULL_FRAME }, truncated: false, from: saved };
+    this.rec = new Recorder(this.head(() => saved), this.recordLimit);
   }
 
   /** A task boundary: promise callbacks queued so far (and chains of them) have run when it resolves. */
@@ -1952,6 +1978,7 @@ export class Engine {
     let gameDt = 0; // game time stops while paused, loading or held
     if (running) gameDt = this.startFrame(dt);
     else {
+      this.stood = true;
       this.input.beginFrame(this.time, dt, undefined, false); // no pad joins on a frame the game never sees (nor records)
       this.touch?.follow(this.input.device);
     }

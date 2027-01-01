@@ -211,6 +211,33 @@ describe('hud.legend', () => {
     expect(items(hud).filter((i) => i.kind === 'text').map((i) => i.text)).toEqual(['Tap', 'SELECT', 'Swipe', 'BACK', 'RESET']);
     expect(hud.legend(0, 0, [])).toBe(0);
   });
+
+  it('draws what fits, the first items first, clear of the edges, on a HUD of any width: on the narrowest none', () => {
+    const { input } = make();
+    const all = ['SELECT', 'BACK', 'RESET'];
+    /** The words drawn on a HUD `width` wide, and how near the row comes to its edges. */
+    const drawn = (width: number, align: 'left' | 'center' | 'right') => {
+      const hud = new Hud(null, () => ({ width, height: 100 }));
+      hud.controls = new Controls(input, { values: {} });
+      hud.controls.table = TABLE;
+      const x = align === 'left' ? 6 : align === 'right' ? width - 6 : Math.floor(width / 2);
+      const w = hud.legend(x, 50, legend, { align });
+      const left = align === 'left' ? x : align === 'right' ? x - w : x - Math.floor(w / 2);
+      const words = items(hud).filter((i) => i.kind === 'text' && all.includes(i.text!)).map((i) => i.text);
+      expect(w, 'the width of what it drew').toBe(hud.legendWidth(legend.slice(0, words.length)));
+      if (w) expect(Math.min(left, width - left - w)).toBeGreaterThanOrEqual(6);
+      return words;
+    };
+    const whole = new Hud(null);
+    whole.controls = new Controls(input, { values: {} });
+    whole.controls.table = TABLE;
+    const need = whole.legendWidth(legend) + 12;
+    for (const align of ['left', 'center', 'right'] as const) {
+      expect(drawn(need + 1, align)).toEqual(all);
+      expect(drawn(need - 2, align)).toEqual(all.slice(0, 2));
+      for (const width of [22, 11, 1, 0]) expect(drawn(width, align), `${width} wide`).toEqual([]);
+    }
+  });
 });
 
 describe('a button’s place (touchButtonAt)', () => {

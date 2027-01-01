@@ -46,13 +46,11 @@ export const worldApi = {
       status: r?.logic.status?.() ?? '',
     };
   },
-  /** Step on the first pad with this label. */
+  /** Step on the first pad with this label: false if there is none, or it does nothing now. */
   pad(label: string): boolean {
     const r = shell.room;
     const pad = r?.kit.pads.find((p) => p.def.label.toUpperCase() === label.toUpperCase());
-    if (!r || !pad) return false;
-    (r as unknown as { padStepped(p: typeof pad): void }).padStepped(pad);
-    return true;
+    return !!r && !!pad && r.padStepped(pad);
   },
   knobs: () =>
     allKnobs().map((k) => (k.kind === 'choice' ? { id: k.id, label: k.label, options: k.options, value: k.get() } : k.kind === 'toggle' ? { id: k.id, label: k.label, value: k.get() } : { id: k.id, label: k.label, min: k.min, max: k.max, value: k.get() })),
