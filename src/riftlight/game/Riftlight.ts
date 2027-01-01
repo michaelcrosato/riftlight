@@ -884,6 +884,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.town.deactivate();
     this.ctx.scene.background = new Color(PALETTE.ink);
     const spec = { ...this.ports.levels.spec(d, this.save.seed), ...(only ? { only } : {}) };
+    const rule = spec.mechanics.find((m) => !this.save.codex?.includes(m)); // (asked before it is built: some speak up as they are laid out, and are in the codex from then on)
     this.rng = new Rng(this.save.seed).fork(`level:${d}:${this.save.stats?.runs ?? 0}`);
     this.fx = this.rng.fork('presentation');
     // it may be left meanwhile, by a tool or with the whole game (a page draws, and so takes orders, while it
@@ -927,7 +928,6 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     stats.runs++;
     if (!this.round) this.guide.did('vex');
     // the card: a rule met for the first time says what it does (its sentence in the codex), then the goal
-    const rule = spec.mechanics.find((m) => !this.save.codex?.includes(m));
     for (const m of spec.mechanics) this.unlockCodex(m);
     this.banners.clear();
     this.banners.push('card', levelTitle(spec), [rule && mechanicText(rule).description, this.goal()?.text].filter(Boolean).join('\n'), rule ? { duration: RULE_CARD } : {});

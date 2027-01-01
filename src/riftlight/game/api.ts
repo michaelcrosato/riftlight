@@ -434,7 +434,7 @@ export function createApi(game: Riftlight) {
       /** Widgets of the top menu: id, kind, rect (art pixels), focus. */
       widgets: () => {
         const top = game.layer.top?.panel as Menu | undefined;
-        if (!top || !('items' in top)) return [];
+        if (typeof top?.items !== 'function') return []; // (the loot window's are what lies there)
         return top.items().map((w, i) => ({ id: w.id, kind: w.kind, focus: i === top.focus, rect: top.rects.get(w.id) ?? null }));
       },
       /**
