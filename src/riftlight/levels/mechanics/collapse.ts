@@ -38,6 +38,7 @@ export const COLLAPSE: LevelMechanicDef = {
   tags: ['earth', 'surface', 'speed'],
   excludes: ['riftgates'],
   color: 0xd06a30,
+  element: 'crumble',
   description: 'Floors crumble behind you and drop into the void (they rise back a while later).',
   bypass: 'Keep moving on the solid main road.',
   exploit: 'Fastest clears earn collapse bonus loot; grab the caches on crumbling islands before they fall.',

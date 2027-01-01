@@ -111,8 +111,6 @@ export class RealLoot implements LootPort {
   /** The gold the store had from the shell (`sync`, a load): a store change hands back only its own difference. */
   private lastGold = this.store.state.gold;
   private stockKey = '';
-  /** The run being played (its save, as the shell keeps it). */
-  private run: SaveData | null = null;
   /** What this visit's vendors had to sell at first, by uid. */
   private stocked: string[] = [];
   /** Has the crafting stream been forked from the run's (the first time the windows open)? */
@@ -150,7 +148,7 @@ export class RealLoot implements LootPort {
     // 1 (0.3 = 30% increased); read the sheet the same way when it doesn't
     const sheet = this.heroStats();
     const frac = (given: number | undefined, stat: string) => given ?? (sheet ? Math.max(-0.9, sheet.get(stat) - 1) : 0);
-    const d = rollDrops(rng, { depth: kill.depth, rank: kill.rank, itemRarity: frac(kill.itemRarity, 'item.rarity'), itemQuantity: frac(kill.itemQuantity, 'item.quantity'), goldFind: frac(kill.goldFind, 'gold.find'), ...(kill.boss ? { boss: kill.boss, first: (this.run?.deepest ?? 0) < kill.depth } : {}) });
+    const d = rollDrops(rng, { depth: kill.depth, rank: kill.rank, itemRarity: frac(kill.itemRarity, 'item.rarity'), itemQuantity: frac(kill.itemQuantity, 'item.quantity'), goldFind: frac(kill.goldFind, 'gold.find'), ...(kill.boss ? { boss: kill.boss, first: (this.services?.deepest() ?? 0) < kill.depth } : {}) });
     const out: Drop[] = d.items.map((item) => ({ kind: 'item', item }));
     if (d.gold > 0) out.push({ kind: 'gold', amount: d.gold });
     return out;
@@ -294,7 +292,6 @@ export class RealLoot implements LootPort {
   }
 
   load(save: SaveData): void {
-    this.run = save;
     this.quiet++;
     try {
       this.ui?.closeAll();

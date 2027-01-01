@@ -138,6 +138,11 @@ on top. `bossName(rng, tags)` → "Vorgath, the Emberhide".
 | 11 | Vexithas, the Hollow Star | floating orb caster | singularity (gravewell + frostglass) |
 | 12 | Korrak, the Ruin Titan | brute tank | cave-in (collapse + gloom) |
 
+Each has a hint (`BossDef.flavour`), which a first meeting and the death recap show (docs/game/ui.md): at
+most 70 letters, what it is and then, in a last sentence that stands alone, what to do about it. A hint is
+true: `bosses/hints.headless.test.ts` fights each boss the way its hint says, in its own room, and it
+pays. A boss whose kit changes takes its hint and that test along.
+
 `designedBoss(level)`, `buildBoss(boss)` (builds every clip its script needs) and
 `generateBoss(rng, depth, mechanics)` for rifts: a themed boss genome, attacks drawn from
 the modules tagged with those mechanics plus generic ones, three escalating phases.

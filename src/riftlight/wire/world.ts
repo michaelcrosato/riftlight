@@ -38,6 +38,8 @@ export interface CombatWorldOptions {
   readonly wall?: WallQuery;
   /** The stage it is in: its floor is what minions walk on. */
   readonly stage?: StageWorld;
+  /** A hero is out of this world: on to another stage, home, or the world is gone. */
+  readonly left?: (hero: Actor) => void;
 }
 
 /** A stage's combat world as data (`CombatWorld.save`). */
@@ -60,6 +62,7 @@ export class CombatWorld {
   private readonly offs: (() => void)[] = [];
   private readonly tmp = new Vector3();
   private disposed = false;
+  private readonly left: CombatWorldOptions['left'];
 
   /**
    * Its actors' clock, order and hash, and its combat (save-states: `CombatState`, with the
@@ -101,6 +104,7 @@ export class CombatWorld {
 
   constructor(o: CombatWorldOptions) {
     this.services = o.services;
+    this.left = o.left;
     const ctx = o.services.ctx;
     this.actors = new ActorManager(o.services.events, o.root);
     this.actors.depth = o.depth;
@@ -146,6 +150,7 @@ export class CombatWorld {
     this.combat.dismiss(h);
     this.bars.delete(h);
     h.endMotion(true);
+    this.left?.(h);
   }
 
   /** The skills a hero here casts by hand: its basic attack and its bar (none for anyone else). */

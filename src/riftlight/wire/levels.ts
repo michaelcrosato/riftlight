@@ -185,7 +185,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     this.root.name = `level:${spec.depth}:${spec.name}`;
     this.tags = [...new Set(spec.mechanics.flatMap((m) => MECHANIC_TAGS[m] ?? []))].slice(0, 2);
     // the combat world first, so the level can hand it hits from the start
-    this.world = new CombatWorld({ services: this.services, root: this.root, depth: spec.depth, wall: (from, to) => this.wall(from, to), stage: this });
+    this.world = new CombatWorld({ services: this.services, root: this.root, depth: spec.depth, wall: (from, to) => this.wall(from, to), stage: this, left: (hero) => this.level.release(hero) });
     // a monster's target, an attack's, a hazard's: one that leaves the world is kept as a ghost (save-states)
     this.world.combat.holdRefs(() => [...this.list, ...(this.bossUnit ? [this.bossUnit] : [])].flatMap((u) => u.refsHeld()).concat(this.hazards?.held() ?? []));
     this.world.host = this;
@@ -247,6 +247,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     await this.makeBodies(breathe);
     this.preHero = { id: -1, faction: 'hero', stats: new StatSheet({ 'light.radius': 1 }), position: this.level.start.clone(), radius: 0.35, life: 1, mana: 0, alive: true, level: 1, takeHit: () => ({ total: 0, byType: {}, crit: false, killed: false, ailments: [] }), push: () => {} };
     this.level.update(0);
+    this.level.release(this.preHero);
     this.preHero = null;
     this.makePacks();
     const adds = this.preloadAdds();

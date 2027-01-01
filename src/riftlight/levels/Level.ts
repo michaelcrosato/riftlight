@@ -16,6 +16,7 @@ import type { ActorLike, DamageType, GameEventBus, Hit, HitResult, LevelSpec } f
 import { LEVEL_PARTICLES, LEVEL_SOUNDS } from './fx';
 import { buildGeometry, type LevelGeometry } from './layout/geometry';
 import { FLOOR, type Layout, VOID } from './layout/grid';
+import { Marks, type MarksState } from './marks';
 import { MECHANICS } from './mechanics';
 import { box, OctaGeo, mesh, PropTarget, type PropTargetState } from './mechanics/common';
 import type { LevelEnv, LevelHooks, LevelMechanicDef, LevelMechanicRuntime, MechanicElement, MechanicLevel, MechanicState, MonsterSpawn } from './mechanics/types';
@@ -87,8 +88,8 @@ export interface LevelState {
   readonly encounters: readonly { readonly spawned: boolean; readonly actors: readonly ActorRef[] }[];
   /** Rank of each spawned monster (`kill` events of mechanic deaths carry it). */
   readonly ranks: readonly (readonly [number, Rank])[];
-  /** Timed stat sources: [actor, source, until] in the order they were set (the sources themselves are on the actor's sheet). */
-  readonly buffs: readonly (readonly [ActorRef, string, number])[];
+  /** What the level has on its actors' sheets (the sheets themselves are the actors'). */
+  readonly marks: MarksState;
   /** Chests and shrines opened, by index in `features`, in the order they opened. */
   readonly opened: readonly number[];
   readonly lastSafe: Vec;
@@ -132,6 +133,10 @@ export interface Level {
   targets(): readonly ActorLike[];
   /** Timed stat sources (shrines, mechanic rewards) on an actor, with seconds left (buff bars). */
   timedBuffs(actor: ActorLike): { source: string; remaining: number }[];
+  /** A condition on an actor that is the level's doing (a boss puts the lights out: `inDark`): it comes off as all the level puts on one does. */
+  condition(actor: ActorLike, name: string, on: boolean): void;
+  /** An actor left the level while it goes on (a couch guest went home): what the level had on its sheet comes off. */
+  release(actor: ActorLike): void;
   /** Spawned monsters still alive. */
   monsters(): ActorLike[];
   isWalkable(x: number, z: number): boolean;
@@ -212,7 +217,8 @@ class LevelRuntime implements Level {
   private readonly everTargets = new Map<number, ActorLike>();
   /** Spawned monsters' ranks, by actor id. */
   private readonly ranks = new Map<number, Rank>();
-  private readonly buffs = new Map<string, { actor: ActorLike; source: string; until: number }>();
+  /** All that the level and its mechanics put on their actors' sheets. */
+  private readonly marks = new Marks();
   private readonly offs: (() => void)[] = [];
   private readonly dynamicColliders = new Map<number, RAPIER.Collider>();
   private body: RAPIER.RigidBody | null = null;
@@ -269,8 +275,10 @@ class LevelRuntime implements Level {
     }
     this.applyTheme();
 
-    // Kills: boss → portal; rank bookkeeping.
     this.offs.push(
+      // who falls, hero or monster, lies there without the level's rules on it, and rises without them
+      ctx.events.on('death', ({ actor }) => this.marks.release(actor)),
+      // the boss's death opens the portal
       ctx.events.on('kill', ({ target }) => {
         if (target === this.boss && !this.cleared) this.clear();
       }),
@@ -284,9 +292,15 @@ class LevelRuntime implements Level {
   }
 
   timedBuffs(actor: ActorLike): { source: string; remaining: number }[] {
-    const out: { source: string; remaining: number }[] = [];
-    for (const b of this.buffs.values()) if (b.actor === actor) out.push({ source: b.source, remaining: Math.max(0, b.until - this.time) });
-    return out;
+    return [...this.marks.timed(actor)].map((m) => ({ source: m.name, remaining: Math.max(0, m.until - this.time) }));
+  }
+
+  condition(actor: ActorLike, name: string, on: boolean): void {
+    this.marks.condition(actor, name, on);
+  }
+
+  release(actor: ActorLike): void {
+    this.marks.release(actor);
   }
 
   monsters(): ActorLike[] {
@@ -338,7 +352,7 @@ class LevelRuntime implements Level {
       for (const h of heroes.length ? heroes : [hero]) {
         this.activateEncounters(h);
         this.touchFeatures(h);
-        if (this.shadowy) h.stats.setCondition('inDark', this.darkAt(h.position));
+        if (this.shadowy) this.marks.condition(h, 'inDark', this.darkAt(h.position));
       }
       this.touchPortal(hero);
       this.revealTimer -= dt;
@@ -348,20 +362,9 @@ class LevelRuntime implements Level {
       }
     }
     for (const m of this.mechanics) m.runtime.update?.(dt);
-    this.expireBuffs();
+    this.marks.expire(this.time);
     this.animate();
     this.applyEnv();
-  }
-
-  /** Timed buffs end: their time is up, or who had one has left (a couch guest gone home). */
-  private expireBuffs(): void {
-    if (!this.buffs.size) return;
-    const here = this.ctx.actors();
-    for (const [k, b] of this.buffs) {
-      if (b.until > this.time && here.includes(b.actor)) continue;
-      b.actor.stats.remove(b.source);
-      this.buffs.delete(k);
-    }
   }
 
   save(): LevelState {
@@ -371,7 +374,6 @@ class LevelRuntime implements Level {
       if (!(t instanceof PropTarget)) throw new Error(`Level.save: target ${t.id} is not a PropTarget, and only props are kept`);
       return t.save();
     });
-    const here = this.ctx.actors();
     return {
       time: this.time,
       cleared: this.cleared,
@@ -380,7 +382,7 @@ class LevelRuntime implements Level {
       boss: refOf(this.boss),
       encounters: this.encounters.map((e) => ({ spawned: e.spawned, actors: e.actors.map(refOf) })),
       ranks: [...this.ranks],
-      buffs: [...this.buffs.values()].filter((b) => here.includes(b.actor)).map((b) => [refOf(b.actor), b.source, b.until] as const),
+      marks: this.marks.save(),
       opened: [...this.openedFeatures].map((f) => this.features.indexOf(f)),
       lastSafe: this.lastSafe.toArray(),
       revealTimer: this.revealTimer,
@@ -411,7 +413,7 @@ class LevelRuntime implements Level {
     };
     const packs = s.encounters.map((x) => x.actors.map((ref) => actor(ref, 'monster')));
     const boss = s.boss === null ? null : actor(s.boss, 'boss');
-    const buffs = s.buffs.map(([ref, source, until]) => ({ actor: actor(ref, 'buffed actor'), source, until }));
+    const marks = s.marks.map(([ref, on]) => [actor(ref, 'marked actor'), on] as const);
     const opened = s.opened.map((i) => this.features[i]!);
     if (opened.some((f) => !f)) throw notSame(`features ${s.opened.join(', ')} opened, ${this.features.length} built`);
     const targets = s.targets.map((t) => {
@@ -431,8 +433,7 @@ class LevelRuntime implements Level {
     this.boss = boss;
     this.ranks.clear();
     for (const [id, rank] of s.ranks) this.ranks.set(id, rank);
-    this.buffs.clear();
-    for (const b of buffs) this.buffs.set(`${b.actor.id}:${b.source}`, b);
+    this.marks.load(marks);
     // chests and shrines: open what was open, close what wasn't
     for (const f of this.features) this.showFeature(f, opened.includes(f));
     this.openedFeatures.clear();
@@ -471,8 +472,7 @@ class LevelRuntime implements Level {
     for (const h of this.lightHandles) h.release();
     for (const f of this.featureMeshes.values()) f.light?.release();
     this.portal?.light?.release();
-    for (const b of this.buffs.values()) b.actor.stats.remove(b.source);
-    this.buffs.clear();
+    this.marks.clear();
     const physics = this.ctx.physics;
     if (physics && this.body) physics.world.removeRigidBody(this.body);
     // The engine resets scene.fog on unload, not a fog node: ours goes with the level.
@@ -566,16 +566,16 @@ class LevelRuntime implements Level {
       isWalkable: (x, z) => this.isWalkable(x, z),
       wall: (from, to) => this.nav.wall(from, to, true),
       damage: (t, a, m, e) => this.damage(t, a, m, e),
+      mark: (actor, source, mods) => this.marks.source(actor, source, mods),
+      condition: (actor, name, on, seconds = Infinity) => this.marks.condition(actor, name, on, this.time + seconds),
       buff: (actor, source, mods, seconds) => this.buff(actor, source, mods, seconds),
     };
   }
 
+  /** A timed source on an actor; on a hero, on the whole party: what a level gives is theirs together. */
   private buff(actor: ActorLike, source: string, mods: readonly Mod[], seconds: number): void {
     const party = this.party();
-    for (const a of party.includes(actor) ? party : [actor]) {
-      a.stats.set(source, mods);
-      this.buffs.set(`${a.id}:${source}`, { actor: a, source, until: this.time + seconds });
-    }
+    for (const a of party.includes(actor) ? party : [actor]) this.marks.buff(a, source, mods, this.time + seconds);
   }
 
   /** Runtime grid change (Collapse): nav follows via layout.version; colliders too. */

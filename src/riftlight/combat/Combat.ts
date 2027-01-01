@@ -633,7 +633,7 @@ export class Combat {
     };
     const follow = (a: Actor) => {
       add(a.owner);
-      for (const x of a.ailments) add(x.source);
+      for (const x of a.afflictedBy) add(x);
       for (const c of a.curses.list) add(c.source);
     };
     for (const e of this.effects) add(e.caster);

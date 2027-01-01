@@ -35,7 +35,8 @@ hint names the voice there. Without a microphone, or War Cry, the game plays as 
 
 **Aim, one rule** (`actors/aim.ts`, the shell's `readIntent` and `HeroController.updateAim` alike):
 the mouse aims at the ground under the cursor (while it is in use: moved, clicked, or a button
-held); a pad's right stick (`input.lookAxis`, past `AIM.stick`) aims along itself, snapped to the
+held), a click at where it was made (`Pointer.pressedAt`), however far the mouse has gone by the step
+that reads it; a pad's right stick (`input.lookAxis`, past `AIM.stick`) aims along itself, snapped to the
 nearest monster within `AIM.assist` (18°) of it and `AIM.range` m (aim assist), else `AIM.reach` m
 along it. **Motion aim** (a DualSense through 52in1: `RIFTLIGHT_OPTIONS.settings.motion`, so the
 engine reads the gyro while the player has it on, `engine.motionOn`, and 52in1's own Motion aim

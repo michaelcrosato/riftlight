@@ -45,6 +45,12 @@ const RULES = [
     re: /\bnavigator\s*\.\s*hid\b|\bgetUserMedia\b/,
     why: '52in1 holds the DualSense and the microphone: use ctx.dualsense and engine.hubSettings.openMicrophone()',
   },
+  // A Riftlight level's rules last as long as the level (docs/game/mechanics.md *Mechanics*).
+  {
+    re: /\bstats\s*\.\s*(set|remove|setBase|setCondition)\s*\(/,
+    why: 'what a level puts on an actor goes through the level (`mark`, `condition`, `buff`), which takes it all off again (levels/marks.ts)',
+    where: /^src\/riftlight\/(levels\/(Level|mechanics\/\w+)|wire\/hazards)\.ts$/,
+  },
 ];
 
 /** Interactive tools (not games) may use real randomness and time (paths from the repo root). */
@@ -84,7 +90,8 @@ for await (const file of walk(join(ROOT, 'src'))) {
   const rel = file.slice(ROOT.length);
   lines.forEach((line, i) => {
     const { code, comment } = split(line);
-    for (const { re, why, allow, tools, only } of RULES) {
+    for (const { re, why, allow, tools, only, where } of RULES) {
+      if (where && !where.test(rel)) continue;
       if (tools && TOOLS.test(rel)) continue;
       if (only?.test(rel)) continue; // the one file that may
       if (allow?.test(comment)) continue;

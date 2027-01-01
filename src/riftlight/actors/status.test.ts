@@ -89,6 +89,10 @@ describe('ailments on an actor', () => {
     expect([Math.round(eb.es), Math.round(10_000 - eb.life)]).toEqual([500, 100]);
     const mom = burn(actor({ mana: 500 }, { mods: { k: [flat('damage.toMana', 0.3)] } }));
     expect([Math.round(500 - mom.mana), Math.round(10_000 - mom.life)]).toEqual([30, 70]);
+    // a blow as well, and it says what of it mana took
+    const struck = actor({ mana: 500 }, { mods: { k: [flat('damage.toMana', 0.3)] } });
+    const { total, mana = 0 } = struck.takeHit(hit({ damage: { fire: 100 } }));
+    expect([mana, 10_000 - struck.life, 500 - struck.mana]).toEqual([total * 0.3, total - mana, mana].map((x) => expect.closeTo(x, 6)));
   });
 });
 

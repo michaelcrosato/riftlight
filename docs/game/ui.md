@@ -9,12 +9,16 @@ bar, a moment's seconds left, banner, couch guests' strips) reserves its rects e
 `HudLayout.place`: a couch guest's card (`choiceCard`: by their hero, off every hero), the prompt, the guide's line (docs/game/guide.md), a moment's way-out mark (`beacon`), the focused loot label, the
 other labels (loud first, then near), then damage numbers (which merge quick hits on one target
 and stack per target). Whatever finds no room is skipped for that frame. The centre banner is a
-`BannerQueue`: the level card, LEVEL CLEAR, level-ups and a shrine's name and effect show one at a
+`BannerQueue`: the level card, LEVEL CLEAR, level-ups, a shrine's name and effect and a boss met for the
+first time show one at a
 time, a second level-up merges into the one showing, a clear cuts a level-up short. The level card
 has the codex's sentence for a rule met for the first time (six seconds then), then the goal; with
-no place for all of it off the heroes, the goal alone. Its plate keeps beside the minimap
-on a narrow wide screen, and its line under the title wraps (`bannerSub`: the normal font, else
-the mini font, at most four rows) with the plate growing to hold it. A 52in1 moment's seconds
+no place for all of it off the heroes, the goal alone. A designed boss's name and hint come as its bar
+does, once for good (`Riftlight.meetBoss`: `boss:<id>` in `SaveData.taught`; not in a round or a trial),
+with no place for both sentences the last alone, which says what to do. Its plate keeps beside the minimap
+on a narrow wide screen, its title breaks between words where it is wider than the widest plate there
+(a rift's between its mechanics' names), and its line under the title wraps (`bannerSub`: the normal font, else
+the mini font, at most five rows) with the plate growing to hold both. A 52in1 moment's seconds
 left (`HudModel.timeLeft`) go at the top centre, moved down under whatever they'd touch (the
 label, the minimap and gold, a boss's bar, a touch control), and the banner goes under them.
 Under 300 art pixels wide the HUD is compact (`hudGeometry`): small orbs over a tight bar (each
@@ -84,8 +88,15 @@ from the weapon's base) on pages (Offence, Defence, Resistances: L2 / R2, ← �
 short list with its sources in the normal font; a narrow sheet whose page names don't fit as tabs
 turns them with a pager (‹ the page's name whole, a dot per page ›; a tap on either half). Oru's
 respec tree is a tree view but no screen of the ring (`Panel.ring: false`): L1 R1 don't page away
-from it and its bar names no screens. The **death recap** opens with what matters (who,
-where, the killing blow, the damage taken and its biggest type, the tip, the cost); its tables
+from it and its bar names no screens. The **death recap** (`game/recap.ts`) opens with one glance:
+who, where, the killing blow; what the last five seconds cost and the causes of it, the worst first,
+each who and how it came ("Vexithas: blast", "Void Stalker: Poison", "Thorns"); what would have helped;
+the cost. A tip (`tipsOf`) is told only where the numbers bear it out (`RECAP` holds what each asks: one
+blow of half the life, ground stood on, four attackers in three seconds, draughts left with time to
+drink, a resistance or armour with room to grow, a hero well under the level) and carries them, so a
+new one comes with the case that leaves it out (`game/recap.test.ts`); the hero who fell to a designed
+boss, or fighting it, reads its hint (`bossHint`). Advice shows whole or not at all, the most telling
+before the lesser causes. The level's tables
 (damage by type, the worst enemies) are behind Details (△ / Tab, or the button). The HUD's clock,
 kills and difficulty, the loot window's counts, the codex's headings and the item windows' hints are in
 the normal font, as are the skill panel's rows (names and costs: `ItemsUi.tenFoot`, the panel wider

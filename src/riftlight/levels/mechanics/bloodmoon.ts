@@ -31,6 +31,7 @@ export const BLOODMOON: LevelMechanicDef = {
   tags: ['blood', 'explosive', 'on-kill'],
   excludes: ['gloom'],
   color: 0xff4060,
+  element: 'altar',
   description: 'Monsters explode on death, hurting everything nearby.',
   bypass: 'Fight carefully: step out of the red rings.',
   exploit: 'Chain explosions across a room; make a blood pact at an altar to be spared and healed.',

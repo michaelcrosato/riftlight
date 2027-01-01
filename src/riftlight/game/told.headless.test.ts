@@ -3,10 +3,11 @@
 // (the badge opens the tree), and what stays behind on the way home.
 import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { type HeadlessRiftlight, headlessRiftlight, hudTexts, pointAtArt } from '../headless';
+import { type HeadlessRiftlight, headlessRiftlight, headlessTrial, hudTexts, pointAtArt } from '../headless';
 import type { Actor } from '../actors/Actor';
 import { mechanicText } from '../lang/levels';
 import { eliteName } from '../lang/monsters';
+import { TRIALS } from '../trials/table';
 import type { UiCanvas } from '../ui/kit';
 import type { BannerQueue, Box } from '../ui/layout';
 import type { RealLoot } from '../wire/loot';
@@ -122,6 +123,59 @@ describe('what a level tells the player', () => {
       }
       expect(away()).toBeGreaterThan(11.5);
       expect(says(far), 'further off').toBe(false);
+    },
+    T,
+  );
+
+  it(
+    'a boss’s first meeting: as its bar comes up, its name and how to beat it, once for good; not one beaten before, nor a rift’s',
+    async () => {
+      const { rl, game } = h;
+      rl.dev.ai = false;
+      /** Into `depth`, then beside its boss: the banner there once the card is out of the way. */
+      const meet = async (depth: number) => {
+        await rl.enterDepth(depth);
+        banners().clear();
+        h.engine.step(5);
+        expect([banners().current, rl.state().boss], `${depth}: nobody near yet`).toEqual([null, null]);
+        game.hero.snap!(game.level!.bossAt!()!.clone().add(new Vector3(6, 0, 0)), 0);
+        h.engine.step(5);
+        expect(rl.state().boss, `${depth}: its bar`).not.toBeNull();
+        return banners().current;
+      };
+      const was = structuredClone(game.save.stats!.best);
+      const first = await meet(4);
+      expect(first).toMatchObject({ kind: 'boss', title: 'Kryssa' });
+      expect(first!.subtitle.split('\n'), 'what it is, then what to do').toEqual(['Ice shatters what dies on it.', 'Kill her brood on the ice beside her.']);
+      h.engine.step(30);
+      expect(texts().join(' ')).toContain('Kill her brood on the ice beside her.');
+      expect(await meet(4), 'the same boss again').toBeNull();
+      expect(game.save.taught).toContain('boss:kryssa');
+      rl.toTown(); // (saved)
+      rl.newRun({ slot: 1, seed: 12 });
+      expect(await meet(4), 'in another run of this player’s').toBeNull();
+      // a player from before the hints, who has beaten it
+      game.save.stats!.best = { ...game.save.stats!.best, 5: 61 };
+      expect(await meet(5), 'beaten before').toBeNull();
+      expect(await meet(14), 'a rift’s boss').toBeNull();
+      game.save.stats!.best = was;
+      rl.dev.ai = true;
+    },
+    T,
+  );
+
+  it(
+    'a trial against a boss says its own goal, no hint, and teaches nobody for good',
+    async () => {
+      const duel = TRIALS.all().find((x) => 'boss' in x.stages[0]!.target && x.stages[0]!.depth <= 12)!;
+      const r = await headlessTrial(duel, { seed: 1 });
+      r.hub.start();
+      for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
+      for (let f = 0; f < 120; f++) await r.frame();
+      expect(r.game.level!.boss(), `${duel.id}: its bar is up`).not.toBeNull();
+      expect((r.game as unknown as { banners: BannerQueue }).banners.current?.kind).not.toBe('boss');
+      expect((r.game.save.taught ?? []).filter((x) => x.startsWith('boss:'))).toEqual([]);
+      r.engine.dispose();
     },
     T,
   );

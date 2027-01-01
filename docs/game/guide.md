@@ -17,7 +17,8 @@ has been done.
 | `pickup`, `wear`, `point` | an item near, gear in the bag to wear, a point to spend; no monster within 9 m | picked up, worn, spent |
 | `portal` | the way home is open | taken |
 
-- **Never twice.** What a player has done goes into `SaveData.taught` and from there into the profile
+- **Never twice.** What a player has done goes into `SaveData.taught` (beside the bosses whose hint
+  they have had, docs/game/ui.md) and from there into the profile
   (`game/save.ts`: docs/game/saves.md), so a new run by the same player starts with it, and an older
   one loaded has it too. A thing done
   before its line came up counts, so whoever knows the genre sees next to nothing. A save or a profile

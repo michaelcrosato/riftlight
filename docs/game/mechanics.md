@@ -58,12 +58,16 @@ of `update(dt)`, `affect(actor, dt)` (every fixed step, each living actor) and `
 `asMechanicLevel(raw)` types what `install` receives, a `MechanicLevel`: the core
 `LevelRuntimeContext` plus the theme, its elements, `light`, `burst`, `sound`, `emit`, `damage`
 (through `hooks.applyHit`), `wall` (what stands between two points: `inBlast` in `common.ts` asks it for
-a blast), `buff` (timed stat sources), `addTarget` (hittable objects), `setCell`
+a blast), `mark`, `condition` and `buff` (an actor's sheet), `addTarget` (hittable objects), `setCell`
 (runtime grid changes) and the `env` lighting multipliers. What hurts by itself shows on the floor first,
-with the monsters' telegraphs (`createTelegraph`; docs/game/combat.md *Fair fights*). Effects on actors go through
-`ActorLike.push` and the `StatSheet`: what holds while an actor stands in something is a source
-`mechanic:<id>` whose mods use a condition (`when`) toggled with `stats.setCondition`. Every
-mechanic emits `mechanic { id, event, at }`.
+with the monsters' telegraphs (`createTelegraph`; docs/game/combat.md *Fair fights*). Effects on actors go
+through `ActorLike.push` and the `StatSheet`: what holds while an actor stands in something is a source
+`mechanic:<id>` (`level.mark`) whose mods use a condition (`when`) the mechanic turns on and off
+(`level.condition`, for some seconds if it says how many); a reward is a timed source (`level.buff`), on a
+hero for the whole party. **A mechanic never writes to a sheet itself** (lint refuses it): through the
+level, all it puts on an actor comes off as that actor falls or leaves, or the level goes
+(`levels/marks.ts`; `marks.test.ts` plays every mechanic and leaves every way: give a new one its entry
+there). Every mechanic emits `mechanic { id, event, at }`.
 
 | mechanic | elements | affects actors | events | speedrun / power-level reward |
 | --- | --- | --- | --- | --- |
@@ -103,8 +107,11 @@ mechanic emits `mechanic { id, event, at }`.
 surfaces), riftgates ↔ collapse (gates over vanishing floor).
 
 **Add a mechanic:** write a `LevelMechanicDef` in `mechanics/`, from a copy of `thornweave.ts`, the
-smallest, with `excludes` for combinations that make no sense. Add it to `MECHANICS` and `MECHANIC_ORDER`
+smallest, with `excludes` for combinations that make no sense and the `element` its rule is played by
+(no level is planned without one). Add it to `MECHANICS` and `MECHANIC_ORDER`
 (`mechanics/index.ts`: its lines and codex entry come from the order), and its home theme to
-`HOME_THEME` (`rift.ts`: without one, a rift it leads throws `theme: no entry "undefined"`). Then
-`npm run level -- validate` and `npm run level -- map <depth>`; rifts pick it by its `weight`.
+`HOME_THEME` (`rift.ts`: typecheck asks for it). Then
+`npm run level -- validate` and `npm run level -- map <depth>`; rifts deal it as often as the others.
+One whose hazard hurts the hero goes into `LEVEL_CAUSES` (`game/recap.ts`) with its `death.cause.<id>`
+and `death.tip.<id>` lines, or the death recap calls it "The level".
 `levels.test.ts` and `saveState.test.ts` count on the twelve: teach them the new one.

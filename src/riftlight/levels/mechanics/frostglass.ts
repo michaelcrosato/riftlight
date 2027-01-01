@@ -17,6 +17,7 @@ import type { LevelMechanicDef } from './types';
  * off the ice too: every kill can start a chain.
  */
 const SHATTER_RADIUS = 3;
+const SLIDING = [inc('move.speed', 0.25, undefined, 'onIce'), inc('damage.taken', 0.2, ['cold'], 'onIce')];
 const shardGeo = new OctahedronGeometry(0.5, 0);
 shardGeo.userData.shared = true;
 
@@ -26,6 +27,7 @@ export const FROSTGLASS: LevelMechanicDef = {
   tags: ['ice', 'surface', 'cold'],
   excludes: ['mire'],
   color: 0x41a6f6,
+  element: 'ice',
   description: 'Ice floors: actors slide and keep momentum; monsters that die on ice shatter and chain.',
   bypass: 'Stay on the stone paths: the main road is never iced.',
   exploit: 'Slide-dash across sheets for speed; kill packs on ice for chained shatters.',
@@ -49,8 +51,6 @@ export const FROSTGLASS: LevelMechanicDef = {
     const sheets = level.elementsOf('frostglass');
     const ice = cellSet(sheets);
     const vel = new VelocityTracker();
-    /** Actors (by id) that got the `mechanic:frostglass` source. */
-    const tracked = new Set<number>();
     const depth = level.depth;
     const iceMat = toonMaterial(tint(level.theme.palette.accent, 0.35));
     const rim = toonMaterial(tint(level.theme.palette.accent, -0.1));
@@ -122,25 +122,21 @@ export const FROSTGLASS: LevelMechanicDef = {
     const slide = new Vector3();
     return {
       affect(actor, dt) {
-        if (!tracked.has(actor.id)) {
-          tracked.add(actor.id);
-          actor.stats.set('mechanic:frostglass', [inc('move.speed', 0.25, undefined, 'onIce'), inc('damage.taken', 0.2, ['cold'], 'onIce')]);
-        }
+        level.mark(actor, 'mechanic:frostglass', SLIDING);
         const v = vel.velocity(actor, dt);
         const on = onIce(actor);
-        actor.stats.setCondition('onIce', on);
+        level.condition(actor, 'onIce', on);
         // Momentum: keep pushing along the current velocity (hard to stop, easy to carry speed).
         if (on && v.lengthSq() > 0.25) actor.push(slide.copy(v).multiplyScalar(2.2 * dt));
       },
       save() {
-        return { chain: st.chain, chainUntil: st.chainUntil, shattered: [...shattered], tracked: [...tracked], velocity: vel.save(), affix: affixRng.state };
+        return { chain: st.chain, chainUntil: st.chainUntil, shattered: [...shattered], velocity: vel.save(), affix: affixRng.state };
       },
       load(raw) {
-        const s = raw as { chain: number; chainUntil: number; shattered: number[]; tracked: number[]; velocity: VelocityState; affix: number };
+        const s = raw as { chain: number; chainUntil: number; shattered: number[]; velocity: VelocityState; affix: number };
         st.chain = s.chain;
         st.chainUntil = s.chainUntil;
         refill(shattered, s.shattered);
-        refill(tracked, s.tracked);
         vel.load(s.velocity);
         affixRng.state = s.affix;
       },
@@ -148,10 +144,6 @@ export const FROSTGLASS: LevelMechanicDef = {
         offKill();
         offHit();
         for (const l of lights) l?.release();
-        for (const a of level.actors()) {
-          a.stats.remove('mechanic:frostglass');
-          a.stats.setCondition('onIce', false);
-        }
       },
     };
   },

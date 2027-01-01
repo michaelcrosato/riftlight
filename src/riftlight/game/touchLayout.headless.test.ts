@@ -384,7 +384,7 @@ describe('the interact prompt on a touch screen', () => {
       expect(wrong('the portal', () => t('prompt.return')), 'the portal').toEqual([]);
       const loot = game.ports.loot as RealLoot;
       loot.spawn([{ kind: 'item', item: { ...loot.give(game.services.rng, 1)!, rarity: 'rare', name: 'Sparking Shiv of Precision' } }], game.hero.actor.position.clone(), game.level!, game.services.rng);
-      engine.step(60);
+      engine.step(60 * 5); // (and no banner in its way any more)
       expect([inner.touchable.prompt, game.interactOffer()?.verb], 'a thing at the hero’s feet').toEqual([null, t('touch.verb.take')]);
       expect(inner.touchable.loot.map((l) => l.id), 'its label shows').toContain(loot.ground().at(-1)!.id);
       expect(engine.errors).toEqual([]);

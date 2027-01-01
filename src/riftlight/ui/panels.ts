@@ -24,6 +24,15 @@ import { type LegendItem, menuLegend } from './legend';
 const num = (v: number, digits = 0): string => lang().formatNumber(v, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 /** A mini-font row's height: `step`, or a full text row when the mini font can't draw it (accents, other writing systems). */
 const miniStep = (text: string, step: number): number => (miniCovers(text) ? step : 9);
+/** A font rows are written in: the normal one, or a phone's mini one (which draws in the normal one what it can't: `UiCanvas.mini`). */
+interface Face {
+  measure(s: string): number;
+  /** From one row to the next. */
+  step(s: string): number;
+  draw(ui: UiCanvas, x: number, y: number, s: string, color: PaletteColor, align?: 'left' | 'right'): void;
+}
+const NORMAL: Face = { measure: (s) => textWidthPx(s), step: () => 9, draw: (ui, x, y, s, color, align = 'left') => void ui.text(x, y, s, { color, align }) };
+const MINI: Face = { measure: miniWidth, step: (s) => miniStep(s, 7), draw: (ui, x, y, s, color, align = 'left') => void ui.mini(x, y + (miniCovers(s) ? 0 : 1), s, color, align) };
 /** A fraction as a percentage in the player's language (0.12 → 12%, 12 %, %12). */
 const percent = (v: number): string => lang().formatNumber(v, { style: 'percent', maximumFractionDigits: 0 });
 
@@ -639,7 +648,7 @@ export class DeathRecap implements Panel {
     const bh = this.buttonH;
     const bottom = r.y + r.h - bh - 15; // the penalty line and the buttons
     if (this.details) this.drawTables(ui, r, y, bottom);
-    else this.drawSummary(ui, r, y, bottom);
+    else this.drawSummary(ui, r.x + 6, y, r.w - 12, bottom, NORMAL, [NORMAL]);
     ui.text(r.x + r.w / 2, r.y + r.h - bh - 13, clip(this.lost(), r.w - 8, measure), { align: 'center', color: 'orange' });
     // Details (or Summary) and Return to town: a pad's Cross presses the focused one, △ toggles the tables
     const bw = Math.floor((r.w - 18) / 2);
@@ -651,34 +660,63 @@ export class DeathRecap implements Panel {
     ui.button(this.buttons[1]!.rect, t('panel.button.return_to_town'), { focus: this.focus === 'continue', glyph: 'confirm' });
   }
 
-  /** What matters first: the damage taken, its biggest type as one bar, and the tip. */
-  private drawSummary(ui: UiCanvas, r: Rect, y: number, bottom: number): void {
-    const rc = this.recap;
-    const x = r.x + 6;
-    const w = r.w - 12;
-    const total = num(Math.round(rc.total));
-    ui.text(x + w, y, total, { align: 'right', color: 'white' });
-    for (const l of wrap(t('panel.death.damage_taken'), w - ui.measure(total) - 8)) {
+  /**
+   * One glance, in a column `w` wide down to `bottom`: what the last seconds cost and what did it
+   * (in `face`), then what would have helped: the most telling tip, a boss's hint, the other tips,
+   * each whole or not at all, in the first of `faces` with room for all of them. The first has its
+   * room before the lesser causes.
+   */
+  private drawSummary(ui: UiCanvas, x: number, y: number, w: number, bottom: number, face: Face, faces: readonly Face[]): void {
+    const { hint } = this.recap;
+    const [first, ...rest] = this.recap.tips.map((tip) => ({ text: recapTip(tip), color: 'lime' as PaletteColor }));
+    const advice = [...(first ? [first] : []), ...(hint ? [{ text: t('panel.death.hint', hint), color: 'sand' as PaletteColor }] : []), ...rest];
+    const set = (f: Face) => advice.map((l) => ({ ...l, rows: wrapText(l.text, w - 5, f.measure) })).map((l) => ({ ...l, h: l.rows.reduce((h, row) => h + f.step(row), 2) }));
+    const least = faces.at(-1)!;
+    y = this.drawLast(ui, x, y, w, face, bottom - 3 - (set(least)[0]?.h ?? 0)) + 3;
+    const used = faces.find((f) => y + set(f).reduce((h, l) => h + l.h, 0) <= bottom + 2) ?? least;
+    for (const { rows, h, color } of set(used)) {
+      if (y + h > bottom + 2) continue;
+      ui.rect(x, y, 2, h - 4, color);
+      for (const row of rows) {
+        used.draw(ui, x + 5, y, row, color);
+        y += used.step(row);
+      }
+      y += 2;
+    }
+  }
+
+  /** The last seconds: what they cost, and each cause with its bar against the worst, the worst first, the lesser ones while there is room over `bottom`. Returns the row under them. */
+  private drawLast(ui: UiCanvas, x: number, y: number, w: number, face: Face, bottom: number): number {
+    const { causes, seconds, total } = this.recap.last;
+    if (!causes.length) return y;
+    const value = (v: number) => num(Math.round(v));
+    ui.text(x + w, y, value(total), { align: 'right', color: 'white' });
+    for (const l of wrap(t('panel.death.last', { count: seconds }), w - ui.measure(value(total)) - 4)) {
       ui.text(x, y, l, { color: 'sand' });
       y += 9;
     }
-    y += 2;
-    const worst = [...DAMAGE_TYPES].sort((a, b) => rc.byType[b] - rc.byType[a])[0]!;
-    const v = rc.byType[worst];
-    if (v > 0) {
-      const label = damageType(worst);
-      const share = percent(v / Math.max(1, rc.total));
-      const lw = Math.min(Math.floor(w / 3), ui.measure(label) + 6);
-      ui.text(x, y, clip(label, lw - 4, (s) => ui.measure(s)), { color: DAMAGE_COLORS[worst] });
-      ui.bar(x + lw, y + 1, w - lw - ui.measure(share) - 8, 5, v / Math.max(1, rc.total), DAMAGE_COLORS[worst], 'night');
-      ui.text(x + w, y, share, { align: 'right', color: 'white' });
-      y += 13;
+    y += 1;
+    const values = Math.max(...causes.map((c) => face.measure(value(c.total)))) + 4;
+    // a wide panel has the bars beside the names, a phone under them
+    const beside = !this.narrow;
+    const names = beside ? Math.min(Math.floor(w * 0.6), Math.max(...causes.map((c) => face.measure(c.label))) + 6) : w - values;
+    for (const c of causes) {
+      const rows = wrapTo(c.label, names - (beside ? 6 : 0), beside ? 1 : 2, face.measure);
+      const h = rows.reduce((n, l) => n + face.step(l), beside ? 0 : 3);
+      if (c !== causes[0] && y + h > bottom) break;
+      const color = DAMAGE_COLORS[c.type];
+      const share = c.total / causes[0]!.total;
+      face.draw(ui, x + w, y, value(c.total), 'white', 'right');
+      let row = y;
+      for (const l of rows) {
+        face.draw(ui, x, row, l, color);
+        row += face.step(l);
+      }
+      if (beside) ui.rect(x + names, y + 2, Math.max(1, Math.round((w - names - values) * share)), 4, color);
+      else ui.rect(x, row, Math.max(1, Math.round(w * share)), 1, color);
+      y += h;
     }
-    for (const l of wrap(t('panel.death.tip', { tip: recapTip(rc.tip) }), w)) {
-      if (y + 8 > bottom) break;
-      ui.text(x, y, l, { color: 'lime' });
-      y += 9;
-    }
+    return y;
   }
 
   /** The tables: damage taken by type on the left, the worst enemies on the right, in the normal font. */
@@ -730,13 +768,10 @@ export class DeathRecap implements Panel {
     return t('panel.death.lost', { xp: this.penalty.xp, gold: this.penalty.gold });
   }
 
-  /** A phone in portrait: one column (killer, damage by type, worst enemies, tip), a full-width button. */
+  /** A phone in portrait: one column (who, where, the last seconds, what would have helped), a full-width button. */
   private drawNarrow(ui: UiCanvas, r: Rect): void {
-    const rc = this.recap;
     const x = r.x + 3;
     const w = r.w - 6;
-    const bottom = r.y + r.h - 28; // the penalty line and the button
-    const measure = (s: string) => ui.measure(s);
     let y = r.y + 2;
     for (const l of wrap(this.slainBy(), w).slice(0, 2)) {
       ui.text(r.x + r.w / 2, y, l, { align: 'center', color: 'red' });
@@ -751,47 +786,7 @@ export class DeathRecap implements Panel {
         y += miniStep(l, 7);
       }
     }
-    y += 3;
-    const total = num(Math.round(rc.total));
-    ui.text(x + w, y, total, { align: 'right', color: 'white' });
-    for (const l of wrap(t('panel.death.damage_taken'), w - measure(total) - 4)) {
-      ui.text(x, y, l, { color: 'sand' });
-      y += 9;
-    }
-    y += 1;
-    const max = Math.max(1, ...DAMAGE_TYPES.map((d) => rc.byType[d]));
-    // the labels' column as wide as its widest label, up to half the row (then labels are cut)
-    const labelW = Math.min(Math.floor(w / 2), Math.max(...DAMAGE_TYPES.map((d) => miniWidth(damageType(d)))) + 3);
-    const rowH = Math.max(...DAMAGE_TYPES.map((d) => miniStep(damageType(d), 7)));
-    const valueW = Math.max(...DAMAGE_TYPES.map((d) => miniWidth(num(Math.round(rc.byType[d]))))) + 3;
-    for (const d of DAMAGE_TYPES) {
-      const v = rc.byType[d];
-      ui.mini(x, y, clip(damageType(d), labelW - 3, miniWidth), v > 0 ? DAMAGE_COLORS[d] : 'slate');
-      ui.bar(x + labelW, y, w - labelW - valueW, 4, v / max, DAMAGE_COLORS[d], 'night');
-      ui.mini(x + w, y, num(Math.round(v)), v > 0 ? 'white' : 'slate', 'right');
-      y += rowH;
-    }
-    if (rc.sources.length) {
-      y += 3;
-      for (const l of wrap(t('panel.death.worst_enemies'), w)) {
-        ui.text(x, y, l, { color: 'sand' });
-        y += 9;
-      }
-      y += 1;
-      for (const s of rc.sources.slice(0, 3)) {
-        const v = num(Math.round(s.total));
-        ui.mini(x, y, clip(s.name, w - miniWidth(v) - 4, miniWidth), 'mist');
-        ui.mini(x + w, y, v, 'white', 'right');
-        y += miniStep(s.name, 7);
-      }
-    }
-    y += 4;
-    ui.rect(r.x + 2, y - 3, r.w - 4, 1, 'slate');
-    for (const l of wrap(t('panel.death.tip', { tip: recapTip(rc.tip) }), w)) {
-      if (y + 8 > bottom) break;
-      ui.text(x, y, l, { color: 'lime' });
-      y += 9;
-    }
+    this.drawSummary(ui, x, y + 3, w, r.y + r.h - 29, MINI, [NORMAL, MINI]); // over the penalty line and the button
     ui.mini(r.x + r.w / 2, r.y + r.h - 26, clip(this.lost(), w, miniWidth), 'orange', 'center');
     this.buttons = [{ id: 'continue', rect: { x: r.x, y: r.y + r.h - 17, w: r.w, h: 16 } }];
     ui.button(this.buttons[0]!.rect, t('panel.button.return_to_town'), { focus: true, glyph: 'confirm' });

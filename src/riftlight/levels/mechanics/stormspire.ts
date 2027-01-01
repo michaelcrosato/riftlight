@@ -34,6 +34,7 @@ export const STORMSPIRE: LevelMechanicDef = {
   name: 'Stormspire',
   tags: ['lightning', 'hazard', 'destructible'],
   color: 0xffe066,
+  element: 'arc',
   description: 'Lightning pylons chain arcs between conductors on a cycle.',
   bypass: 'Ignore the pylons: their arcs never cross the main road.',
   exploit: 'Hit a pylon to overcharge it: fast arcs that only hurt monsters and leap down the corridor.',
@@ -232,7 +233,7 @@ export const STORMSPIRE: LevelMechanicDef = {
         if (hero) {
           let near = false;
           for (const p of pylons.values()) if (Math.hypot(hero.position.x - p.at.x, hero.position.z - p.at.z) < NEAR_PYLON) near = true;
-          hero.stats.setCondition('nearPylon', near);
+          level.condition(hero, 'nearPylon', near);
         }
         for (let i = leaps.length - 1; i >= 0; i--)
           if (leaps[i]!.until <= t) {
@@ -301,7 +302,6 @@ export const STORMSPIRE: LevelMechanicDef = {
         for (const l of s.leaps) addLeap(l.name, [...l.points], l.until);
       },
       dispose() {
-        level.hero()?.stats.setCondition('nearPylon', false);
         for (const p of pylons.values()) {
           level.removeTarget(p.target);
           p.light?.release();

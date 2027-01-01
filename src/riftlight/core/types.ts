@@ -107,6 +107,8 @@ export interface HitResult {
   readonly total: number;
   /** As much of `total` as took nothing, for it stopped at a boss's next phase (`Actor.floor`). */
   readonly spared?: number;
+  /** Of `total`, what mana took in life's place (`damage.toMana`). */
+  readonly mana?: number;
   readonly byType: Partial<Record<DamageType, number>>;
   readonly crit: boolean;
   readonly killed: boolean;
@@ -506,7 +508,7 @@ export interface SaveData {
   codex?: string[];
   /** What was bought on this visit to town (its vendors' key), by uid: gone from their stock however often the save is opened. */
   bought?: { visit: string; uids: string[] };
-  /** Steps of the first rift's guide the player has done (game/guide.ts). Optional: older saves lack it. */
+  /** Steps of the first rift's guide the player has done (game/guide.ts), and bosses whose hint they have had (`boss:<id>`). Optional: older saves lack it. */
   taught?: string[];
   /** Lifetime counters for the save slot (game shell). Optional: older saves lack it. */
   stats?: SaveStats;

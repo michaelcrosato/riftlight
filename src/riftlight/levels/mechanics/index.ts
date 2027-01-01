@@ -1,5 +1,4 @@
 import { Registry } from '../../core/registry';
-import type { Rng } from '../../core/rng';
 import { BLOODMOON } from './bloodmoon';
 import { COLLAPSE } from './collapse';
 import { ECHOES } from './echoes';
@@ -12,7 +11,7 @@ import { MIRE } from './mire';
 import { RIFTGATES } from './riftgates';
 import { STORMSPIRE } from './stormspire';
 import { THORNWEAVE } from './thornweave';
-import type { LevelMechanicDef } from './types';
+import type { LevelMechanicDef, MechanicElement } from './types';
 
 /**
  * The 12 level mechanics, in designed-level order (level N introduces MECHANIC_ORDER[N-1]).
@@ -36,18 +35,10 @@ export function compatibleSet(ids: readonly string[]): boolean {
   return true;
 }
 
-/** Pick `n` mutually compatible mechanics by weight (rifts). */
-export function pickCompatible(rng: Rng, n: number, required: readonly string[] = []): string[] {
-  const out = [...required];
-  const pool = MECHANICS.all().filter((m) => !out.includes(m.id));
-  while (out.length < n) {
-    const ok = pool.filter((m) => out.every((o) => compatible(o, m.id)));
-    if (!ok.length) break;
-    const m = rng.weighted(ok, (e) => e.weight ?? 1);
-    out.push(m.id);
-    pool.splice(pool.indexOf(m), 1);
-  }
-  return out;
+/** Is there anything among these elements to play mechanic `id` by? */
+export function playable(id: string, elements: readonly MechanicElement[]): boolean {
+  const { element } = MECHANICS.get(id);
+  return elements.some((e) => e.mechanic === id && e.kind === element);
 }
 
 export { BLOODMOON, COLLAPSE, ECHOES, EMBERS, FROSTGLASS, GALE, GLOOM, GRAVEWELL, MIRE, RIFTGATES, STORMSPIRE, THORNWEAVE };

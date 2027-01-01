@@ -1,6 +1,7 @@
 import { type Mesh, Vector3 } from 'three/webgpu';
 import type { Actor } from '../../actors/Actor';
 import type { Mod } from '../../core/mods';
+import type { ResolvedSkill } from '../../skills/types';
 import { StatQuery } from '../stats';
 import { ringDecal } from '../visuals';
 import { EffectBase, type CastContext, type CombatEffect, type EffectState } from './types';
@@ -18,20 +19,28 @@ interface AuraState extends EffectState {
 class Aura extends EffectBase {
   readonly kind = 'aura';
   private readonly ring: Mesh;
-  private readonly radius: number;
   private next = 0;
   private readonly near: Actor[] = [];
 
   constructor(c: CastContext, from?: AuraState) {
     super(c);
-    const d = c.skill.delivery;
-    if (d.kind !== 'aura') throw new Error('aura delivery on a non-aura skill');
-    this.radius = d.radius;
+    if (c.skill.delivery.kind !== 'aura') throw new Error('aura delivery on a non-aura skill');
     this.ring = this.show(ringDecal(c.skill.def.look.color, 0.95, 40));
     if (from) {
       this.age = from.age;
       this.next = from.next;
     } else c.combat.burst(c.skill.def.look.burst, new Vector3(c.caster.position.x, c.caster.position.y + 0.5, c.caster.position.z));
+  }
+
+  private get radius(): number {
+    const d = this.c.skill.delivery;
+    return d.kind === 'aura' ? d.radius : 0;
+  }
+
+  /** It goes on as its gem, its links and the caster's sheet make it now; false: the pool has no room for what it reserves now. */
+  refit(skill: ResolvedSkill): boolean {
+    this.c = { ...this.c, skill };
+    return this.caster.reserve(skill.id, skill.reservation);
   }
 
   save(): AuraState {
@@ -65,8 +74,9 @@ class Aura extends EffectBase {
 
   override dispose(): void {
     super.dispose();
-    // toggled off, or its caster left the stage: the reservation comes back
-    this.c.caster.unreserve(this.c.skill.id);
+    // toggled off, its gem out of the bar, its caster fallen or gone: the reservation comes back, the buff goes
+    this.caster.unreserve(this.skill);
+    this.caster.removeBuff(`aura:${this.skill}`);
   }
 
   render(): void {
@@ -86,10 +96,7 @@ class Aura extends EffectBase {
 export const restoreAura = (c: CastContext, s: EffectState): CombatEffect => new Aura(c, s as AuraState);
 
 export const aura = (c: CastContext): CombatEffect | null => {
-  if (c.combat.stop(c.caster, c.skill.id) > 0) {
-    c.caster.removeBuff(`aura:${c.skill.id}`);
-    return null;
-  }
+  if (c.combat.stop(c.caster, c.skill.id) > 0) return null;
   if (!c.caster.reserve(c.skill.id, c.skill.reservation)) return null;
   return new Aura(c);
 };

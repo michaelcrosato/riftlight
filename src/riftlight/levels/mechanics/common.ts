@@ -5,7 +5,7 @@ import type { Rng } from '../../core/rng';
 import { SCALING } from '../../core/scaling';
 import type { Vec } from '../../core/saved';
 import type { ActorLike, Faction, Hit, HitResult, LevelRuntimeContext } from '../../core/types';
-import { type Cell, FLOOR, flood, type Layout, WALL } from '../layout/grid';
+import { type Cell, FLOOR, flood, type Layout, type Room, WALL } from '../layout/grid';
 import { pathCorridor } from '../layout/generate';
 import type { ElementInit, MechanicElement, MechanicLevel, PlaceContext } from './types';
 
@@ -141,6 +141,16 @@ export function bypassReachable(layout: Layout, blocked: Uint8Array): boolean {
   const W = layout.width;
   const seen = flood(W, layout.height, layout.start, (i) => layout.cells[i] === FLOOR && !blocked[i]);
   return seen[layout.exit.z * W + layout.exit.x] === 1;
+}
+
+/** The rooms no way leads to from the start, over `walkable` cells. */
+export function roomsShut(layout: Layout, walkable: (cell: number) => boolean): readonly Room[] {
+  const W = layout.width;
+  const seen = flood(W, layout.height, layout.start, walkable);
+  return layout.rooms.filter((r) => {
+    for (let z = r.z; z < r.z + r.h; z++) for (let x = r.x; x < r.x + r.w; x++) if (seen[z * W + x] && layout.roomOf[z * W + x] === r.id) return false;
+    return true;
+  });
 }
 
 /** Solid elements turn their cells into walls (pylons, braziers, altars): call after placement. */

@@ -89,7 +89,7 @@ export class Floaters {
 
   add(at: Vector3, text: string, color: PaletteColor, crit: boolean, dx: number, o: { key?: number; value?: number } = {}): void {
     if (o.key !== undefined && o.value !== undefined && !crit) {
-      const same = this.list.find((f) => f.key === o.key && !f.crit && f.t < Floaters.MERGE && f.color === color);
+      const same = this.list.find((f) => f.key === o.key && f.value !== undefined && !f.crit && f.t < Floaters.MERGE && f.color === color);
       if (same) {
         same.value = (same.value ?? 0) + o.value;
         same.text = String(Math.round(same.value));
@@ -102,6 +102,12 @@ export class Floaters {
     if (o.key !== undefined) for (const f of this.list) if (f.key === o.key && f.t < 0.45) row = Math.max(row, f.row + 1);
     if (this.list.length > 40) this.list.shift();
     this.list.push({ at: at.clone(), text, color, t: 0, crit, dx, key: o.key, value: o.value, row: row % 4 });
+  }
+
+  /** A word over a target ("Evaded"): once while it shows, however many blows it answers. */
+  say(at: Vector3, text: string, color: PaletteColor, key: number): void {
+    if (this.list.some((f) => f.key === key && f.text === text && f.t < 0.6)) return;
+    this.list.push({ at: at.clone(), text, color, t: 0, crit: false, dx: 0, key, row: 0 });
   }
 
   update(dt: number): void {

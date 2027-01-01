@@ -30,6 +30,7 @@ export const ECHOES: LevelMechanicDef = {
   name: 'Echoes',
   tags: ['arcane', 'replay'],
   color: 0xc890ff,
+  element: 'resonator',
   description: 'An echo replays your attacks 2 s later from where you cast them.',
   bypass: 'Ignore it: echoes only add damage.',
   exploit: 'Fight next to resonance crystals: echoes hit at full damage and you deal more, double-dipping burst windows.',

@@ -114,7 +114,7 @@ What the deep end of the tree and the build-defining loot plug into. Each is a s
 | curses | `combat/curses.ts` (`Actor.curses`), `combat/deliveries/curse.ts` | `curse.count` (+ base 1 per target), `curse.effect`, `curse.duration`, `curse.immune` | a curse gem hexes an area at the aim point; each enemy inside gets the curse as a `curse:<id>` source. The oldest of a caster's curses makes way past its limit. Cursed actors stand on a turning rune circle in the curse's colour, with a shard over the head and a tint. `curse.immune` (Hexproof and Juggernaut elites, a corruption) shrugs them off; a Hexer elite curses the hero (Enfeeble) |
 | totems | `combat/totems.ts` | `totem.count` (+ base 1), `totem.life` (60% of yours), `totem.speed` (planting) | a totem support makes the skill plant a carved pole that casts it at the nearest enemy in reach, for 12 s × duration, with a snapshot of your stats; monsters can break it. Its hits carry `totem` (Ancestral Bond's `cannotDealDamage.self` spares them); its kills count for you |
 | traps | `combat/deliveries/trap.ts` | `trap.count` (+ base 3 armed), `trap.speed` (throwing), `trap.arm` | trap and mine skills, and any skill with the Trap support: thrown at the aim, armed, sprung by the first enemy that comes near. A supported skill is released from the trap at that enemy (a stand-in caster with your live sheet, `proxyOf`) |
-| auras | `combat/deliveries/aura.ts`, `Actor.reserve` | `mana.reservation`, `aura.effect`, `aura.radius`, `auras.selfOnly` | an aura gem's `reserve` (Haste 25%, Wrath 35%, Determination 40%) × the supports' cost multipliers (Enlighten) × `mana.reservation` is held while it is on, instead of a cost per toggle; it won't turn on without room. Blood Magic reserves life. The mana globe seals the reserved share off |
+| auras | `combat/deliveries/aura.ts`, `Actor.reserve` | `mana.reservation`, `aura.effect`, `aura.radius`, `auras.selfOnly` | an aura gem's `reserve` (Haste 25%, Wrath 35%, Determination 40%) × the supports' cost multipliers (Enlighten) × `mana.reservation` is held while it is on, instead of a cost per toggle; it won't turn on without room. Blood Magic reserves life. The mana globe seals the reserved share off. One that is on is the bar's (`Aura.refit`, each time the hero's skills are resolved): its gem taken out it goes off, with other links, a gem level or other gear it goes on with those, and it goes off where the pool has no room for it any more |
 
 Gems that use them: **Vulnerability**, **Elemental Weakness**, **Enfeeble**, **Temporal Chains**
 (curses), **Discharge** (spends every charge: 60% more damage per charge), **Enduring Cry**
@@ -189,12 +189,12 @@ s({
 
 1. Add it to `DAMAGE_TYPES` in `core/types.ts` (e.g. `'holy'`); `DamageType` is that list.
 2. Run `npm run typecheck`. Every table keyed by damage type is a `Record<DamageType, …>`, so it
-   names each place still missing the new type. Today that is 9 entries in 4 files: in
+   names each place still missing the new type. Today that is 8 entries in 4 files: in
    `core/types.ts` its HUD colour (`DAMAGE_COLORS`: damage numbers, the death recap's damage by
    type, gem icons), its world colours (`DAMAGE_WORLD_COLORS`: telegraph rim and sweep, hazard
    rings and lights) and its hit burst (`DAMAGE_BURSTS`); in `wire/hazards.ts` a hazard's bolt,
    sound and zone motes; in `wire/monsters.ts` a monster skill's look (`ELEMENT_LOOK`); in
-   `game/recap.ts` the death recap's tip and its per-type tally. One table is optional on purpose:
+   `game/recap.ts` the death recap's per-type tally. One table is optional on purpose:
    `AILMENT` in `wire/hazards.ts`, the ailment a hazard of the type applies (none if it has no entry).
 3. Place it in `CONVERSION_ORDER` (`combat/damage.ts`; a test fails until it is there), and add it
    to `ELEMENTAL` if it should count as elemental.

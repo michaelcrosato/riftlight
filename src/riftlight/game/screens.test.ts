@@ -16,6 +16,7 @@ import type { Interactable } from '../town/Town';
 import { type HeadlessRiftlight, headlessRiftlight, hudTexts, pointAtArt } from '../headless';
 import { t } from '../lang';
 import { CELL, FOCUS, HEADER } from '../ui/items/ItemsUi';
+import { DESIGNED_BOSSES } from '../monsters/bosses/designed';
 import { type Painter, textWidth } from '../ui/items/paint';
 import { RARITY_COLOURS } from '../loot/filter';
 import { SKILLS } from '../skills/actives';
@@ -787,6 +788,7 @@ describe('Riftlight at ten feet', () => {
       engine.step(10);
       expect(texts().some((s) => /^\d+:\d\d · 0\/\d+ slain$/.test(s)), 'the clock and the kills in the normal font').toBe(true);
       const foe = game.level!.monsters()[0]!.actor;
+      game.stageNow()!.monsters().find((m) => m.rank === 'boss')!.actor.life--; // the boss fight is on; another monster's blow ends it
       for (let k = 0; k < 20 && !game.dead; k++) {
         (game.hero.actor as unknown as { iframes: number }).iframes = 0;
         game.hero.actor.takeHit({ source: foe, tags: ['test'], damage: { physical: 1e6 }, crit: false });
@@ -797,6 +799,7 @@ describe('Riftlight at ten feet', () => {
       const recap = game.layer.top!.panel as DeathRecap;
       expect(recap.details).toBe(false);
       expect(texts(), 'the summary: no tables').not.toContain(t('panel.death.worst_enemies'));
+      expect(texts().join(' '), 'fallen in a boss fight: its hint').toContain(`Vorgath: ${DESIGNED_BOSSES[0]!.flavour}`);
       expect(texts(), 'what △ does').toContain(t('legend.details'));
       rl.press('Tab');
       expect(texts(), 'Tab: the tables').toContain(t('panel.death.worst_enemies'));

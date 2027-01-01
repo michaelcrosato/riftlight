@@ -75,10 +75,7 @@ describe('Actor', () => {
     m.events.on('hit', (e) => void hits.push(e.result));
     a.takeHit(hit({ source: killer, damage: { fire: 40 }, ailments: { ignite: 1 } }));
     a.applyAilment({ id: 'bleed', magnitude: 30, duration: 5 }, killer);
-    steps(m, 90);
-    const back = JSON.parse(JSON.stringify(a.save())) as ReturnType<Actor['save']>;
-    expect(back.since.dotTypes, 'a save-state keeps what the next number is made of').toBeDefined();
-    steps(m, 120);
+    steps(m, 210);
     expect(a.alive).toBe(false);
     const sum = (type: 'fire' | 'physical') => hits.reduce((n, r) => n + (r.byType[type] ?? 0), 0);
     expect(sum('fire')).toBeGreaterThan(50);
@@ -107,6 +104,50 @@ describe('Actor', () => {
     expect(a.takeHit(hit({ damage: { chaos: 10 }, cull: 0.1 })).killed).toBe(true);
     expect(died).toBe(1);
   });
+
+  it('damage over time is told as whose it is and what it was, to its last tick: nothing of a monster’s poison is left to the level', () => {
+    const m = new ActorManager();
+    const [wisp, hound] = [m.add(monster([5, 0, 0])), m.add(monster([6, 0, 0]))];
+    const hero = m.add(new Actor({ faction: 'hero', base: { life: 1000, 'life.regen': 0 } }));
+    const told: [who: number | undefined, what: string | undefined, total: number][] = [];
+    m.events.on('hit', ({ hit: h, result }) => void told.push([h.source?.id, h.skill, result.total]));
+    hero.applyAilment({ id: 'poison', magnitude: 5, duration: 1.2 }, wisp); // over between two tellings
+    hero.applyAilment({ id: 'bleed', magnitude: 20, duration: 2 }, hound);
+    steps(m, 100);
+    const sum = (who: Actor, what: string) => told.filter(([w, x]) => w === who.id && x === what).reduce((n, [, , total]) => n + total, 0);
+    // a save-state in the middle of a telling goes on as the game does
+    const at = told.length;
+    const saved = hero.save();
+    steps(m, 60);
+    const after = told.slice(at);
+    hero.load(saved, (id) => (id === null ? null : (m.get(id) ?? null)));
+    told.length = at;
+    steps(m, 60);
+    expect(told.slice(at)).toEqual(after);
+    expect(sum(wisp, 'poison')).toBeCloseTo(6, 1);
+    expect(sum(hound, 'bleed')).toBeCloseTo(40, 0);
+    expect(told.every(([who]) => who !== undefined)).toBe(true);
+    expect(told.reduce((n, [, , total]) => n + total, 0)).toBeCloseTo(1000 - hero.life, 5);
+  });
+  it('dying of several ailments: slain by whoever’s did the most of it, and that is the killing blow', () => {
+    for (const first of ['bleed', 'poison'] as const) {
+      const m = new ActorManager();
+      const [wisp, hound] = [m.add(monster([5, 0, 0])), m.add(monster([6, 0, 0]))];
+      const hero = m.add(new Actor({ faction: 'hero', base: { life: 12, 'life.regen': 0 } }));
+      const killers: unknown[] = [];
+      const blows: [number | undefined, boolean][] = [];
+      m.events.on('kill', (e) => void killers.push(e.killer));
+      m.events.on('hit', ({ hit: h, result }) => void blows.push([h.source?.id, result.killed]));
+      const ill = [() => hero.applyAilment({ id: 'bleed', magnitude: 20, duration: 5 }, hound), () => hero.applyAilment({ id: 'poison', magnitude: 5, duration: 5 }, wisp)];
+      for (const fall of first === 'bleed' ? ill : ill.reverse()) fall();
+      steps(m, 60);
+      expect(hero.alive).toBe(false);
+      expect(killers, `${first} first`).toEqual([hound]);
+      expect(blows.filter(([, killed]) => killed)).toEqual([[hound.id, true]]);
+      expect(blows.at(-1)).toEqual([hound.id, true]);
+    }
+  });
+
   it('chill slows movement and actions, freeze stops them', () => {
     const a = monster([0, 0, 0], { life: 1000 });
     a.takeHit(hit({ damage: { cold: 400 } }));
