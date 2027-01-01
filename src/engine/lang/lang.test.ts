@@ -103,6 +103,16 @@ describe('choosing the language', () => {
     expect(langFor(SOURCE, { asked: 'ar-XB' }, null).dir).toBe('rtl');
   });
 
+  it('what is no language in the block is not offered, nor chosen: a note, an entry without lines', () => {
+    const block = { _comment: { by: 'x', lines: {} }, fr: 'nonsense', de: { by: 'x' }, ...TRANSLATIONS } as unknown as Translations;
+    for (const asked of ['!!!', '_comment', 'fr', 'de']) {
+      const lang = langFor(SOURCE, { asked }, block);
+      expect([lang.code, lang.upper('hi'), lang.available], asked).toEqual(['en', 'HI', ['en', 'es-419', 'ru', 'ar']]);
+      expect(lang.available.map(languageName)).toHaveLength(4);
+    }
+    expect(pickLanguage(['_comment', 'ar'], ['!!!', 'ar'], 'en')).toBe('ar');
+  });
+
   it('names each language in itself', () => {
     expect(languageName('es-419')).toMatch(/^Español/);
     expect(languageName('zh-Hant')).toBe('繁體中文');

@@ -83,8 +83,6 @@ export const EASES: Readonly<Record<EaseName, (u: number) => number>> = {
   steps8: (u) => (u >= 1 ? 1 : Math.floor(u * 8) / 8),
 };
 
-export const EASE_NAMES = Object.keys(EASES) as EaseName[];
-
 export function ease(e: Ease, u: number): number {
   const t = Math.min(1, Math.max(0, u));
   return typeof e === 'function' ? e(t) : EASES[e](t);

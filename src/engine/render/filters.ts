@@ -658,17 +658,6 @@ export const FILTER_PRESETS: Record<string, readonly string[]> = {
 };
 
 /**
- * Split a stack into the part that runs at art resolution (its leading `art` filters) and
- * the part that runs per device pixel (from the first `display` filter on, in order).
- * Unknown ids are dropped.
- */
-export function splitFilters(ids: readonly string[]): { art: string[]; display: string[] } {
-  const known = ids.filter((id) => getFilter(id));
-  const cut = known.findIndex((id) => getFilter(id)!.space === 'display');
-  return cut < 0 ? { art: known, display: [] } : { art: known.slice(0, cut), display: known.slice(cut) };
-}
-
-/**
  * Apply one filter: its parameters come from `fx.param` (defaults without it), and the
  * result is mixed over the input by its `amount`. Unknown ids return the input.
  */
@@ -686,7 +675,3 @@ export function applyFilter(color: N, id: string, fx: FilterContext): N {
   return mix(input ?? color, out, p('amount'));
 }
 
-/** Apply filters in order. Unknown ids are skipped. */
-export function applyFilters(color: N, ids: readonly string[], fx: FilterContext): N {
-  return ids.reduce((c, id) => applyFilter(c, id, fx), color);
-}

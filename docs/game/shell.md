@@ -46,8 +46,8 @@ title (town at dusk behind the logo) ─ Continue / New Run (slot) / Load·Impor
 - **Camera**: the iso preset at 42° pitch (`RIFTLIGHT_OPTIONS`), zoom 1.08 in levels and 1.22
   in town (times the settings zoom; the wheel adjusts it), smooth follow with a lead of 22% of
   the way to the aim point (max 1.6 m), screen shake from `services.shake`. A screen taller
-  than wide zooms out (`CAMERA.portrait`, 0.8×) so the fight around the hero fits 124 art
-  pixels, and with touch controls on screen the target slides toward the camera so the hero
+  than wide zooms out (`CAMERA.portrait`, 0.8×) so the fight around the hero fits a phone's 120 to
+  130 art pixels, and with touch controls on screen the target slides toward the camera so the hero
   stands in the middle of the room left above them.
 - **On a controller** (`game/controls.ts`): Options pauses from any screen of play (closing an item
   window, the sheet, the codex or a townsperson's menu first) and resumes from the pause menu, as
@@ -118,7 +118,7 @@ unlocks. Views are `Panel`s drawn on the pixel HUD (`ui/kit.ts` `UiCanvas`) that
 pads alike; `PanelHost` gives them the save, gold, sounds and
 `changed('tree' | 'gear' | 'gold' | 'stash' | 'skills')`. `ShellServices.hero()` is the hero's
 actor (loot and the skill panel read its StatSheet). A panel may implement `fit(w, h)`: the
-layer tells it the room there is before reading `size` (a phone in portrait is 124 art pixels
+layer tells it the room there is before reading `size` (a phone in portrait is 120 to 130 art pixels
 wide) and clamps every panel to the screen; menus then put labels above their controls and the
 character sheet moves its explain column under the list. On a phone the codex is a list of
 tall rows that opens one entry at a time (with a back row), the death recap stacks its columns

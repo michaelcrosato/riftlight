@@ -293,7 +293,7 @@ describe('trace sources and export-glb', () => {
 
   it('exports a Kit build (gate-a:) and reads it back: same triangles, colours and bounds, its provenance carried', async () => {
     const src = await resolveSource('gate-a:hand-cart-a', { root: ROOT });
-    expect(src.provenance).toEqual({ url: 'src/engine/model/fixtures/gate-a/hand-cart-a.ts', licence: OWN_LICENCE, author: 'riftlight' });
+    expect(src.provenance).toEqual({ url: 'scripts/trace/gate-a/hand-cart-a.ts', licence: OWN_LICENCE, author: 'riftlight' });
     const bytes = await sourceGlb(src);
     const back = await read(bytes);
     const [a, b] = [summary(src.mesh), summary(back)];
@@ -302,7 +302,7 @@ describe('trace sources and export-glb', () => {
     close(b.min, a.min, 1e-5);
     close(b.max, a.max, 1e-5);
     expect(new Set(back.groups.map((g) => g.material))).toEqual(new Set(['orange', 'red', 'slate', 'sand', 'night'])); // named after the PALETTE colours
-    expect(glbProvenance(bytes)).toMatchObject({ spec: 'gate-a:hand-cart-a', url: 'src/engine/model/fixtures/gate-a/hand-cart-a.ts', licence: OWN_LICENCE });
+    expect(glbProvenance(bytes)).toMatchObject({ spec: 'gate-a:hand-cart-a', url: 'scripts/trace/gate-a/hand-cart-a.ts', licence: OWN_LICENCE });
     // where export-glb writes (a trace-src/ folder in a root's .scratch/), the file traces as its code, pinned by its hash
     mkdirSync(join(dir, '.scratch', 'trace-src'), { recursive: true });
     const file = join(dir, '.scratch', 'trace-src', 'cart.glb');
@@ -403,6 +403,6 @@ describe('trace sources and export-glb', () => {
     const packed = await resolveSource('pack:kit/crate', { root: ROOT, packs: dir });
     expect(packed.provenance).toEqual({ ...own, pack: 'kit' });
     expect(summary(packed.mesh).tris).toBe(modelTriangles('crate').colours.length);
-    await expect(resolveSource('gate-a:../../etc', { root: ROOT })).rejects.toThrow(/name a file in src\/engine\/model\/fixtures\/gate-a/);
+    await expect(resolveSource('gate-a:../../etc', { root: ROOT })).rejects.toThrow(/name a file in scripts\/trace\/gate-a/);
   });
 });

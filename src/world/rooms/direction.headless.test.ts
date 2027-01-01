@@ -4,7 +4,8 @@
 // and leaving it stops every loop. One engine for the file (the World shell is one per process).
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { Vector3 } from 'three/webgpu';
-import type { Engine, HeadlessView } from '../../engine';
+import type { Engine } from '../../engine';
+import type { HeadlessView } from '../../engine/render/headlessView';
 import type { worldApi } from '../index';
 import { type AtriumBase, atriumBase, expectNoLeak, headlessWorld, hudTexts, roomApi, teleport, WORLD_T } from '../testWorld';
 

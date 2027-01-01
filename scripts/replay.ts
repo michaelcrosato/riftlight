@@ -72,7 +72,8 @@ if (frames !== undefined && !(Number.isInteger(frames) && frames >= 0)) {
 }
 const json = args.includes('--json');
 
-const { recordingProblem, Engine } = await import('../src/engine');
+const { Engine } = await import('../src/engine');
+const { recordingProblem } = await import('../src/engine/replay');
 const { nodeAssets } = await import('../src/engine/node');
 const { gameForRecording } = await import('../src/games');
 const { currentRiftlightApi, headlessRiftlight, makeRiftlight, PUBLIC_DIR } = await import('../src/riftlight/headless');

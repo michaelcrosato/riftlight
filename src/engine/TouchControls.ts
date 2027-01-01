@@ -166,7 +166,18 @@ export class TouchControls {
   private readonly views: ButtonView[] = [];
   /** Places the buttons that have a place of their own sideways (`at.sideways`), as the screen turns. */
   private readonly onTurn: (() => void)[] = [];
-  private readonly turned = (): void => this.onTurn.forEach((place) => place());
+  private wide = window.innerWidth > window.innerHeight;
+  private readonly turned = (): void => {
+    for (const place of this.onTurn) place();
+    const wide = window.innerWidth > window.innerHeight;
+    if (wide !== this.wide) this.releaseStick(); // where it was held, and the thumb on it, were places on the other screen
+    this.wide = wide;
+  };
+  /** Nothing is held any more: as the controls hide, and as the page loses the focus (a touch may then end unheard). */
+  private readonly letGo = (): void => {
+    for (const v of this.views) this.release(v);
+    this.releaseStick();
+  };
   private readonly stick: HTMLDivElement;
   private readonly zone: HTMLDivElement | null;
   private readonly bar: HTMLDivElement;
@@ -207,7 +218,8 @@ export class TouchControls {
       this.bindButton(view.el, b.code, view);
     });
     if (!pad.childElementCount) pad.remove();
-    if (this.onTurn.length) window.addEventListener('resize', this.turned);
+    window.addEventListener('resize', this.turned);
+    window.addEventListener('blur', this.letGo);
     this.bar = this.root.querySelector<HTMLDivElement>('.bar')!;
     this.bar.querySelectorAll<HTMLButtonElement>('button').forEach((el) => {
       const b = topBar[Number(el.dataset.top)]!;
@@ -264,10 +276,7 @@ export class TouchControls {
     const on = this.visible;
     if (on !== this.root.classList.contains('hidden')) return; // already so
     this.root.classList.toggle('hidden', !on);
-    if (!on) {
-      for (const v of this.views) this.release(v);
-      this.releaseStick();
-    }
+    if (!on) this.letGo();
   }
 
   /**
@@ -313,9 +322,10 @@ export class TouchControls {
     zone.style.clipPath = gaps.length ? `path('${zonePath(r2(z.width), r2(z.height), gaps)}')` : '';
   }
 
-  /** Off the page, its listener with it. */
+  /** Off the page, its listeners with it. */
   dispose(): void {
     window.removeEventListener('resize', this.turned);
+    window.removeEventListener('blur', this.letGo);
     this.root.remove();
   }
 

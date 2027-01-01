@@ -252,6 +252,12 @@ export class PlatformerCharacter {
     this.peakY = y;
   }
 
+  /** Out of the physics world while the level goes on (an unload empties it anyway): the body, its collider and Rapier's controller. The model stays the game's. */
+  dispose(): void {
+    this.physics.world.removeCharacterController(this.kcc);
+    this.physics.remove(this.body);
+  }
+
   // ------------------------------------------------------------------ queries
 
   /** Feet position (bottom of the capsule). Allocates: hot paths use `feetInto`. */

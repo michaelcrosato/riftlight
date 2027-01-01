@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Camera, Object3D, OrthographicCamera, PerspectiveCamera, Plane, RenderTarget, Scene, Vector3, Vector4, WebGLCoordinateSystem, WebGPUCoordinateSystem, type WebGPURenderer } from 'three/webgpu';
+import { type Camera, Object3D, OrthographicCamera, PerspectiveCamera, Plane, RenderTarget, Scene, type Texture, Vector2, Vector3, Vector4, WebGLCoordinateSystem, WebGPUCoordinateSystem, type WebGPURenderer } from 'three/webgpu';
 import { Mirror, mirrorCamera } from './mirror';
 import { RenderView } from './renderView';
 
@@ -80,11 +80,58 @@ describe('mirrorCamera', () => {
   });
 });
 
+describe('Mirror', () => {
+  it('cuts away what is behind the glass from the first frame of a new camera on, on either back end', () => {
+    for (const system of [WebGLCoordinateSystem, WebGPUCoordinateSystem]) {
+      let seen: Camera | null = null;
+      const renderer = {
+        coordinateSystem: system,
+        getRenderTarget: () => null,
+        setRenderTarget() {},
+        // as three draws: a camera with another range of depth than its own has its projection made anew
+        render(_scene: Scene, c: PerspectiveCamera) {
+          if (c.coordinateSystem !== system) {
+            c.coordinateSystem = system;
+            c.updateProjectionMatrix();
+          }
+          seen = c;
+        },
+      } as unknown as WebGPURenderer;
+      for (const other of [WebGLCoordinateSystem, WebGPUCoordinateSystem]) {
+        const cam = new PerspectiveCamera(60, 16 / 9, 0.1, 100);
+        cam.coordinateSystem = other; // (never drawn through)
+        cam.updateProjectionMatrix();
+        cam.position.set(0, 1, 5);
+        expect(new Mirror().render(renderer, new Scene(), cam, 32, 18)).toBe(true); // it faces +z at the origin
+        const [before, behind] = [new Vector3(0, 1, 2), new Vector3(0, 1, -2)].map((p) => inDepth(seen!, clip(seen!, p)));
+        expect([before, behind], `${other} drawn by ${system}`).toEqual([true, false]);
+      }
+    }
+  });
+});
+
+describe('RenderView', () => {
+  it('shows what it saw the right way up: the top of a surface has the picture’s first row', () => {
+    const view = new RenderView();
+    const at = (u: number, v: number) => {
+      view.texture.updateMatrix();
+      return new Vector2(u, v).applyMatrix3(view.texture.matrix).toArray();
+    };
+    expect([at(0.25, 1), at(0.25, 0)]).toEqual([[0.25, 0], [0.25, 1]]);
+    view.setSize(64, 36);
+    expect(at(0.25, 1)).toEqual([0.25, 0]);
+    // by the texture's own matrix, which three applies to plain UVs (none given)
+    const shown = view.screenMaterial().colorNode as unknown as { value: Texture; uvNode: unknown; updateMatrix: boolean };
+    expect([shown.value === view.texture, shown.uvNode, shown.updateMatrix]).toEqual([true, null, true]);
+  });
+});
+
 /** A renderer stand-in whose render throws, to see the target put back. */
 const throwing = () => {
   const previous = new RenderTarget(4, 4);
   let current: RenderTarget | null = previous;
   const r = {
+    coordinateSystem: WebGPUCoordinateSystem,
     getRenderTarget: () => current,
     setRenderTarget: (t: RenderTarget | null) => (current = t),
     render: () => {

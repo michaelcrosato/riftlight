@@ -35,13 +35,16 @@ ${start}
 `;
 const START = `await Engine.start(createGame(), withUrlOptions({ container: document.getElementById('app'), camera: { preset: 'side' } }));`;
 
+/** check.mjs run on game.js, `keys` held. */
+const check = (keys: string) =>
+  spawnSync(process.execPath, ['--import', installed('tsx'), '--import', here('../scripts/trace/register.ts').href, fileURLToPath(here('../scripts/bundle/check.mjs')), '--headless', 'game.js', '--keys', keys], { cwd: kit, encoding: 'utf8' });
+
 /** What check.mjs reports of the game module `code`, played with `keys`. */
 function checked(code: string, keys: string) {
   writeFileSync(join(kit, 'package.json'), '{ "type": "module" }');
   writeFileSync(join(kit, 'pixel-engine.js'), `export * from '${here('./engine/index.ts').href}';\nexport * as THREE from '${installed('three/webgpu')}';\n`);
   writeFileSync(join(kit, 'game.js'), code);
-  const hooks = ['--import', installed('tsx'), '--import', here('../scripts/trace/register.ts').href];
-  const run = spawnSync(process.execPath, [...hooks, fileURLToPath(here('../scripts/bundle/check.mjs')), '--headless', 'game.js', '--keys', keys], { cwd: kit, encoding: 'utf8' });
+  const run = check(keys);
   const { ok, status, device, fingerprint, replayed, errors, state } = JSON.parse(readFileSync(join(kit, 'check/report.json'), 'utf8'));
   return { exit: run.status, warned: /warning/.test(run.stdout), ok, status, device, same: fingerprint !== null && replayed === fingerprint, errors, camera: state?.cameraRig.preset };
 }
@@ -56,6 +59,33 @@ describe('check.mjs --headless', () => {
 
   it('a module that does more with its page, where there is one, plays all the same: with the engine’s own options, and says so', () => {
     expect(checked(floors(`if (typeof document !== 'undefined') { document.body.append('hello'); ${START} }`), KEYS)).toEqual({ ...PLAYED, warned: true, camera: 'iso' });
+  }, 60_000);
+
+  it('codes joined by + are held together: two keys, a stick and a button of one pad, a key and the mouse', () => {
+    const game = `import { Engine, THREE } from './pixel-engine.js';
+const at = new THREE.Vector3();
+export const createGame = () => ({
+  name: 'Both',
+  seen: [],
+  setup() {},
+  update({ input, engine }) {
+    const x = input.moveAxis().x.toFixed(0);
+    for (const code of ['Space', 'PadA', 'MouseLeft']) if (input.wasPressed(code)) this.seen.push(code + ' ' + x + ' ' + input.device + (code === 'MouseLeft' ? ' ' + Math.floor(((input.pointer.x + 1) / 2) * engine.renderer.resolution.width) : ''));
+  },
+  cameraTarget: () => at,
+  status() { return this.seen.join(', '); },
+  fingerprint() { return this.status(); },
+});
+if (typeof document !== 'undefined') await Engine.start(createGame(), {});
+`;
+    expect(checked(game, 'KeyD+Space*3, PadLStick:-1,0+PadA*3,KeyD+MouseLeft@40,20*2')).toMatchObject({ exit: 0, same: true, status: 'Space 1 keyboard, PadA -1 pad, MouseLeft 1 keyboard 40' });
+  }, 60_000);
+
+  it('refuses a + that joins nothing, frames before the last code, and two mouse buttons', () => {
+    for (const keys of ['KeyD+', '+KeyD', 'KeyD+,Space', 'KeyD*3+Space*3', 'MouseLeft@1,1+MouseRight*3']) {
+      const { status, stderr } = check(keys);
+      expect([status, /^check\.mjs: --keys: .*(joins what is held together|one place)/.test(stderr)], keys).toEqual([2, true]);
+    }
   }, 60_000);
 
   it('a level that fails to load fails the check, and its error is in the report', () => {

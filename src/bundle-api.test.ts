@@ -4,13 +4,14 @@
 // example), no code table in a doc loses its rows, and no type reads `... 4 more ...` (KEYMAP's
 // pad buttons were cut off both ways), no constructor loses its doc (AudioManager's `key`) and no
 // @param, @returns or @remarks tag is dropped. A small program of long docs and long types, run
-// through the same generator the bundle uses.
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+// through the same generator the bundle uses. A name in a signature is the one to look up, and every
+// name is filed under what it is for.
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ts from 'typescript';
 import { afterAll, describe, expect, it } from 'vitest';
-import { generateApi } from '../scripts/bundle/api.mjs';
+import { generateApi, SECTIONS } from '../scripts/bundle/api.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'bundle-api-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -103,7 +104,19 @@ export function mix(a: number, b: number): number {
 }
 `,
   );
-  writeFileSync(join(src, 'bundle.ts'), "export { KEYS, make, mix, mixInternal, Thing, type Choice, type Opts } from './engine/thing';\n");
+  writeFileSync(join(src, 'engine/sound.ts'), 'export type Wave = "sine" | "square";\nexport interface Voice { wave: Wave }\n');
+  writeFileSync(
+    join(src, 'engine/water.ts'),
+    `export interface Wave { length: number }
+export type Sea = { waves: readonly Wave[]; Wave: number };
+export class Water {
+  calm: Wave | null = null;
+  constructor(readonly first: Wave) {}
+  height(waves: readonly Wave[], t = 0): Wave['length'] { return t; }
+}
+`,
+  );
+  writeFileSync(join(src, 'bundle.ts'), "export { KEYS, make, mix, mixInternal, Thing, type Choice, type Opts } from './engine/thing';\nexport type { Voice, Wave } from './engine/sound';\nexport { Water, type Sea, type Wave as WaterWave } from './engine/water';\n");
   const program = ts.createProgram([join(src, 'bundle.ts')], { strict: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, noEmit: true });
   return generateApi(program, join(src, 'bundle.ts'), src, { version: '0.0.0', build: 'test' }).markdown;
 }
@@ -134,6 +147,18 @@ describe("the kit's API.md", () => {
     expect(fn).toContain("Mix two numbers.\n\n- `a`: THE FUNCTION PARAMETER'S DOC.\n- `b`: the other.\n- returns: THE FUNCTION'S RESULT.\n- remarks: THE REMARK.");
     expect(fn, 'tags that are not the API’s').not.toMatch(/internal|see:|nothing here/);
     expect(md, 'an @internal function stays out').not.toContain('mixInternal');
+  });
+
+  it('calls a type what the kit exports it as, also where another has its own name there', () => {
+    expect(md).toContain('### interface WaterWave');
+    for (const line of ['- `new Water(first: WaterWave)`', '- `calm: WaterWave | null`', "- `height(waves: readonly WaterWave[], t = 0): WaterWave['length']`", 'type Sea = { waves: readonly WaterWave[]; Wave: number }', '- `wave: Wave`']) expect(md).toContain(line);
+  });
+
+  it('files every name of the engine under what it is for, none under More', () => {
+    const at = (path: string) => new URL(path, import.meta.url);
+    const from = [...readFileSync(at('./engine/index.ts'), 'utf8').matchAll(/from '\.\/([^']+)'/g)].map((m) => (existsSync(at(`./engine/${m[1]}.ts`)) ? `engine/${m[1]}.ts` : `engine/${m[1]}/index.ts`));
+    expect(from.length).toBeGreaterThan(80);
+    expect(from.filter((file) => !SECTIONS.some(([, files]) => files.test(file)))).toEqual([]);
   });
 
   it('writes every type and signature whole (no "... 4 more ...")', () => {

@@ -1,7 +1,7 @@
 // 52in1's startup timing (`hub:play-start`, scripts/hub/riftlight.mjs): the page says when the player
 // first has the hero in hand, not on the title, behind a menu, or in a 52in1 round.
 import { afterEach, describe, expect, it } from 'vitest';
-import { playHasBegun } from '../../engine';
+import { playHasBegun } from '../../engine/hub/play';
 import { type HeadlessRiftlight, headlessRiftlight, headlessTrial, settle } from '../headless';
 import { TRIALS } from '../trials/table';
 

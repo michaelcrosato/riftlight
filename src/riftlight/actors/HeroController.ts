@@ -292,8 +292,7 @@ export class HeroController {
       if (!o.physics) throw new Error('HeroController: needs `physics` (or a `mover`)');
       // speed 1: the controller's wish is the velocity (see ControllerMover)
       this.cc = new CharacterController(o.physics, { position: o.at, radius: 0.32, halfHeight: 0.5, speed: 1, jumpSpeed: 0 });
-      o.physics.tag(this.cc.collider, 'character');
-      mover = new ControllerMover(this.cc, o.physics);
+      mover = new ControllerMover(this.cc);
     }
     this.actor = new Actor({
       faction: 'hero',

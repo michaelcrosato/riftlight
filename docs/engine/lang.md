@@ -41,7 +41,8 @@ lang.t('hud.lives', { count: 3 });  // "3 lives left"
 The page carries two blocks, written into the HTML (not by a script), in `<head>`:
 `<script type="application/json" id="game-lines">` (the `LineList`) and, from the translation step,
 `id="game-translations"` (`{ "<code>": { by, names?, lines } }`). Write both with `blockJson(data)`
-(every `<` as `\u003c`). `pageBlock(id)` reads one; a broken block reads as null.
+(every `<` as `\u003c`). `pageBlock(id)` reads one; a broken block reads as null, and what is no
+language in the translations (a `_comment`, an entry without `lines`) is not offered.
 
 ## Choosing the language
 

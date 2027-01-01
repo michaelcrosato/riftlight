@@ -237,11 +237,6 @@ export function pixelsEqual(a: PixelLook | null, b: PixelLook | null): boolean {
   return a.size === b.size && a.outline === b.outline && a.crease === b.crease && a.contact === b.contact;
 }
 
-/** The layers' pixel settings when they are the same (what "whole scene" pixel art means), else undefined. */
-export function scenePixel(look: Look): PixelLook | null | undefined {
-  return pixelsEqual(look.actors.pixel, look.environment.pixel) ? look.actors.pixel : undefined;
-}
-
 /** One scene render the renderer needs: the whole scene, or one layer. */
 export interface LookSource {
   layer: 'all' | LookLayer;

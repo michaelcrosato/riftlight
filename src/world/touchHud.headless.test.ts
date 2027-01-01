@@ -10,7 +10,8 @@
 // the words before its colon) and its tries whole, one at least. The frames stay in the e2e suite
 // `world`. One engine for the file (the shell is one per process).
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { type Engine, HeadlessView, hudPlace, type Recording } from '../engine';
+import { type Engine, hudPlace, type Recording } from '../engine';
+import { HeadlessView } from '../engine/render/headlessView';
 import { touchStates, worldTouchLayout } from './controls';
 import { type worldApi, worldGame } from './index';
 import { shell } from './shell';

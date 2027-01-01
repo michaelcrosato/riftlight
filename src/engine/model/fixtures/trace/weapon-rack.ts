@@ -1,7 +1,7 @@
 import { model } from '../..';
 
 /**
- * A Kit weapon rack (src/engine/model/fixtures/gate-a/weapon-rack-a.ts) traced in primitives, in the
+ * A Kit weapon rack (scripts/trace/gate-a/weapon-rack-a.ts) traced in primitives, in the
  * trace's frame (footprint centred). Every weapon leans back 7° about one pivot, so they share
  * one turned group; the axe's blades mirror about its haft.
  *
@@ -68,5 +68,5 @@ export default model({
       ],
     },
   ],
-  source: { url: 'src/engine/model/fixtures/gate-a/weapon-rack-a.ts', licence: 'LicenseRef-own', author: 'riftlight', tool: 'trace', fidelity: { iou: 0.9821, iouClose: 0.9788, colour: 0.0048, bounds: [0, -0.003, 0] } },
+  source: { url: 'scripts/trace/gate-a/weapon-rack-a.ts', licence: 'LicenseRef-own', author: 'riftlight', tool: 'trace', fidelity: { iou: 0.9821, iouClose: 0.9788, colour: 0.0048, bounds: [0, -0.003, 0] } },
 });

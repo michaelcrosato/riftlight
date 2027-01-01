@@ -10,7 +10,7 @@ Every `FilterDef` declares its `space`. `art` filters produce one value per art 
 in the art-resolution stage; `display` filters need sub-art-pixel detail and run per device
 pixel after the upscale. A stack runs its leading `art` filters at art resolution and
 everything from its first `display` filter on at device resolution, so the order is kept
-exactly (`splitFilters`). Put `art` filters first in your own stacks. A filter that needs its
+exactly. Put `art` filters first in your own stacks. A filter that needs its
 input as a texture calls `fx.texture(node)`, which gives an art-sized target in the art stage.
 
 | Space | Filters |

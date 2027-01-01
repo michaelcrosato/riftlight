@@ -677,6 +677,11 @@ export class Input {
   /** Keys held when `release()` let go of everything: their auto-repeat holds nothing until they are let go. */
   private readonly keyLatched = new Set<string>();
   /**
+   * Keys down as a level unloaded (`reset`), those of the touch buttons too: held again from the next one's
+   * first frame on and no press, for they went down before, as a pad's button does.
+   */
+  private readonly carried = new Set<string>();
+  /**
    * The sticks (left, right) since `release()`: each reads centred until it goes back inside its
    * deadzone, so a stick still leaning from a run never steps a menu opened over it (nor turns on
    * behind it).
@@ -875,6 +880,7 @@ export class Input {
     const over = this._playing && !on;
     this._playing = on;
     if (on) this.closed = false; // a run of its own, whatever became of the live one
+    this.carried.clear();
     this.dropped = false;
     this.played = NOTHING_KEPT;
     // the level's setup runs before the first played frame: it reads the recording's device, never
@@ -948,10 +954,14 @@ export class Input {
       'keyup',
       (e) => {
         this.keyLatched.delete(e.code);
+        this.carried.delete(e.code);
         if (!this.live) return;
         this.held.delete(e.code);
         // a Mac sends no keyup for a key let go while Cmd is down: it holds nothing after it (one still held repeats)
-        if (e.code === 'MetaLeft' || e.code === 'MetaRight') for (const code of this.held) if (!POINTER_KEYS.has(code)) this.held.delete(code);
+        if (e.code === 'MetaLeft' || e.code === 'MetaRight') {
+          for (const code of this.held) if (!POINTER_KEYS.has(code)) this.held.delete(code);
+          this.carried.clear();
+        }
       },
       { signal },
     );
@@ -963,6 +973,7 @@ export class Input {
         for (const code of POINTER_KEYS) this.button(code, false);
         this.held.clear();
         this.keyLatched.clear();
+        this.carried.clear();
       },
       { signal },
     );
@@ -990,6 +1001,8 @@ export class Input {
       const [a, b] = [...active.values()];
       return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
     };
+    // the focus lost: a finger or button may now come up unheard, and the next touch would be a pinch's second
+    (this.target ?? window).addEventListener('blur', () => (active.clear(), (pinching = false), (flick = null)), { signal });
     el.style.touchAction = 'none';
     el.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
     const place = (e: PointerEvent) => {
@@ -1233,8 +1246,9 @@ export class Input {
    * from a run never steps its rows.
    */
   release(): void {
-    for (const code of this.held) this.keyLatched.add(code);
+    for (const code of [...this.held, ...this.carried]) this.keyLatched.add(code);
     this.held.clear();
+    this.carried.clear();
     for (const code of this.padHeld) this.padLatched.add(code);
     this.padHeld.clear();
     this.dropTaps(); // Create or Options held through it presses nothing as it is let go
@@ -1247,15 +1261,17 @@ export class Input {
   }
 
   /**
-   * A level unloads: forget held keys, presses, sticks and pointer movement, and what the level asked
+   * A level unloads: forget presses, sticks, pointer buttons and movement, and what the level asked
    * for (shouts, the touchpad, who may join, a lean of its own). What is the session's stays: the pads
-   * that joined (a lobby seats them), the device in use, remapped buttons, the press window and speeds.
+   * that joined (a lobby seats them), the device in use, remapped buttons, the press window and speeds;
+   * and a key still down is held again from the next level's first frame, as a pad's button and stick are.
    */
   reset(): void {
     this.voice = this.touchpad = false;
     this.joinWith = null;
     this.joinOnly = false;
     this.motion.lean = true;
+    if (this.live) for (const code of this.held) if (!POINTER_KEYS.has(code)) this.carried.add(code);
     this.held.clear();
     this.queued.clear();
     this.padHeld.clear();
@@ -1282,6 +1298,7 @@ export class Input {
    */
   close(): void {
     this.reset();
+    this.carried.clear();
     this.closed = true;
   }
 
@@ -1299,6 +1316,10 @@ export class Input {
   beginFrame(now: number, dt: number, pads?: readonly (GamepadLike | null)[], runs = true): void {
     // gamepad presses queue at the frame before's time, like keys pressed since then (so a
     // recording, which replays every press that way, gives them the same expiry)
+    if (runs && this.live) {
+      for (const code of this.carried) this.held.add(code);
+      this.carried.clear();
+    }
     if (this.closed) this.analog.x = this.analog.y = 0; // a thumb still on the touch controls' stick writes it
     else this.pollGamepads(dt, pads, runs);
     this.pollVoice(dt, runs);
@@ -1460,6 +1481,7 @@ export class Input {
    */
   setState(s: InputState, now: number, live = false): void {
     this.held.clear();
+    this.carried.clear();
     this.padHeld.clear();
     for (const c of s.held) (s.padHeld?.includes(c) ? this.padHeld : this.held).add(c);
     this.queued.clear();
@@ -1599,6 +1621,7 @@ export class Input {
       this.held.add(code);
     } else {
       this.held.delete(code);
+      this.carried.delete(code);
     }
   }
 

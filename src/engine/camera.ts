@@ -1,4 +1,4 @@
-import { type Camera, MathUtils, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three/webgpu';
+import { type Camera, MathUtils, OrthographicCamera, PerspectiveCamera, Vector3, WebGPUCoordinateSystem } from 'three/webgpu';
 import { pow } from './math';
 import { type Resolution, snapToGrid, worldUnitsPerPixel } from './framing';
 import type { Input } from './input';
@@ -83,6 +83,17 @@ export interface CameraRigState {
   readonly own: Readonly<Record<string, number>>;
 }
 
+/**
+ * A rig's camera with WebGPU's depth range (0..1) from the start, as three gives one when it first draws
+ * through it: a page's first frame, and a game with no page, project with the same numbers as any other.
+ * (Its WebGL half, 52in1's where there is no WebGPU, puts its own range in.)
+ */
+function rigCamera<T extends OrthographicCamera | PerspectiveCamera>(camera: T): T {
+  camera.coordinateSystem = WebGPUCoordinateSystem;
+  camera.updateProjectionMatrix();
+  return camera;
+}
+
 /** Base rig: owns the three.js camera, zoom and the ground-plane movement basis. */
 export abstract class CameraRig {
   abstract readonly preset: CameraPreset;
@@ -131,8 +142,15 @@ export abstract class CameraRig {
   rayAt(x: number, y: number, origin: Vector3, dir: Vector3): void {
     const cam = this.camera;
     cam.updateMatrixWorld();
-    origin.set(x, y, -1).unproject(cam);
-    dir.set(x, y, 1).unproject(cam).sub(origin).normalize();
+    // in the camera's own space, where the depth range has no part: the same ray on every renderer, and headless
+    const e = cam.projectionMatrix.elements;
+    if (isPerspective(cam)) dir.copy(origin.set((x + e[8]!) / e[0]!, (y + e[9]!) / e[5]!, -1).multiplyScalar(cam.near));
+    else {
+      origin.set((x - e[12]!) / e[0]!, (y - e[13]!) / e[5]!, -cam.near);
+      dir.set(0, 0, -1);
+    }
+    origin.applyMatrix4(cam.matrixWorld);
+    dir.transformDirection(cam.matrixWorld);
   }
 
   /** Ask for a zoom (clamped to `minZoom`..`maxZoom`); `zoom` comes no closer than `minWidth` allows. */
@@ -296,7 +314,7 @@ export class OrthoRig extends CameraRig {
     const distance = ORTHO_DISTANCE;
     const p = MathUtils.degToRad(config.pitch ?? 32);
     this.slant = preset === 'iso' ? 1 / Math.max(0.01, Math.tan(p)) : 0;
-    this.camera = new OrthographicCamera();
+    this.camera = rigCamera(new OrthographicCamera());
     if (preset === 'topdown') {
       this.offset = new Vector3(0, distance, 0);
       this.camera.up.set(0, 0, -1); // screen-up = world -Z
@@ -392,7 +410,7 @@ export class ThirdPersonRig extends CameraRig {
     super(config);
     this.snap = false;
     // (near enough that a ball the near plane fits in fits beside a hero who hugs a wall: `step`)
-    this.camera = new PerspectiveCamera(config.fov ?? 50, this.aspect, 0.1, 160);
+    this.camera = rigCamera(new PerspectiveCamera(config.fov ?? 50, this.aspect, 0.1, 160));
     this.baseDistance = config.distance ?? 7;
     this.currentDistance = this.baseDistance;
     this.yaw = MathUtils.degToRad(config.yaw ?? 0);
@@ -451,7 +469,7 @@ export class FirstPersonRig extends CameraRig {
   constructor(config: CameraConfig = {}) {
     super({ ...config, zoom: 1 });
     this.snap = false;
-    this.camera = new PerspectiveCamera(config.fov ?? 70, this.aspect, 0.05, 160);
+    this.camera = rigCamera(new PerspectiveCamera(config.fov ?? 70, this.aspect, 0.05, 160));
     this.camera.rotation.order = 'YXZ';
     this.yaw = MathUtils.degToRad(config.yaw ?? 0);
   }
@@ -511,10 +529,7 @@ export class FreeRig extends CameraRig {
     this.projection = config.projection ?? 'perspective';
     this.baseFov = config.fov ?? 55;
     this.baseViewHeight = config.viewHeight ?? 14;
-    this.camera =
-      this.projection === 'ortho'
-        ? new OrthographicCamera(-1, 1, 1, -1, 0.1, 200)
-        : new PerspectiveCamera(this.baseFov, this.aspect, 0.2, 200);
+    this.camera = rigCamera(this.projection === 'ortho' ? new OrthographicCamera(-1, 1, 1, -1, 0.1, 200) : new PerspectiveCamera(this.baseFov, this.aspect, 0.2, 200));
     this.camera.rotation.order = 'YXZ';
     const position = new Vector3(...(config.position ?? [0, 9, 14]));
     const target = new Vector3(...(config.target ?? [0, 0, 0]));

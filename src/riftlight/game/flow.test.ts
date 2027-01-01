@@ -3,7 +3,7 @@
 // and back → a Blink stops at the town's walls → Vex → the rift menu → depth 1. One engine for
 // the file (module state outlives an engine), tests in order: each starts where the last ended.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { HeadlessView } from '../../engine';
+import type { HeadlessView } from '../../engine/render/headlessView';
 import { RIFTLIGHT_OPTIONS } from '../index';
 import { type HeadlessRiftlight, headlessRiftlight, hudTexts, stepUntil } from '../headless';
 import { t } from '../lang';

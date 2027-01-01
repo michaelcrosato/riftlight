@@ -4,7 +4,8 @@
 // picker) does nothing, and the game plays on. One engine for the file, tests in order.
 import type { Mesh, Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { FirstPersonRig, FreeRig, type HeadlessView, type HudColor } from '../../engine';
+import { FirstPersonRig, FreeRig, type HudColor } from '../../engine';
+import type { HeadlessView } from '../../engine/render/headlessView';
 import { type HeadlessRiftlight, headlessRiftlight, pointAtArt, stepUntil } from '../headless';
 import { t } from '../lang';
 import { buildMonster } from '../monsters';

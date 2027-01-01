@@ -1,4 +1,4 @@
-import type { Kit } from '../../../../riftlight/town/kit';
+import type { Kit } from '../../../src/riftlight/town/kit';
 
 /**
  * A two-wheeled hand cart: an open plank bed balanced over one axle, two big iron-tyred

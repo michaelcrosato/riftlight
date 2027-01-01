@@ -304,8 +304,8 @@ enemy position minus hero position; false while `hero.invulnerable > 0`),
 (turns the head), `hero.setLockDepth(on)`. It reports `hero.state` (`'idle'`, `'run'`,
 `'jump'`, ...), `hero.grounded`, `hero.vy`, `hero.speed`, `hero.facing`, `hero.stats`
 (jumps, landings, hurts, ...), `hero.feetInto(v)` and `hero.body` (its Rapier body). Its
-collider carries the `'character'` tag. For a simpler walk-and-jump capsule there is
-`CharacterController`.
+collider carries the `'character'` tag; `hero.dispose()` takes it out of a level that goes on.
+For a simpler walk-and-jump capsule (tagged and disposed the same) there is `CharacterController`.
 
 ### Input
 
@@ -850,7 +850,7 @@ cycle looks, M mute.
 
 ```
 node check.mjs                                  # index.html: start, run 90 frames, screenshot
-node check.mjs --keys KeyD*60,Space*4,KeyD*40   # hold each key for that many frames, in order
+node check.mjs --keys KeyD*60,KeyD+Space*8,KeyD*40   # hold each key for that many frames, in order; + holds keys together
 node check.mjs --keys PadLStick:1,0*60,PadUp*8,PadA*4   # a fake pad: a stick (x right, y up, -1..1), the d-pad, Cross
 node check.mjs --keys Mouse@240,120*5,MouseLeft@240,150*3   # the mouse at art pixels (the HUD's): hover, then click
 node check.mjs examples/side-scroller.html --cameras --looks noir,handheld

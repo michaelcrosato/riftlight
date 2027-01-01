@@ -78,4 +78,17 @@ describe('Breakables', () => {
     expect(tile.mesh.position.y).toBe(3);
     expect(ctx.physics.counts().bodies).toBe(2); // the floor and the tile
   });
+
+  it('one that never grows back (`regrow: 0`) is gone once it has fallen: a level that lays them without end keeps none', async () => {
+    const { ctx, b } = await setup();
+    const bodies = ctx.physics.counts().bodies;
+    const [gone, kept] = [0, 1].map((regrow) => b.crumble({ at: [regrow * 2, 3, 0], size: [1, 0.4, 1], color: 'mist', delay: 0.1, regrow: regrow * 20 }));
+    let freed = 0;
+    gone!.mesh.geometry.addEventListener('dispose', () => freed++);
+    for (const tile of [gone!, kept!]) for (let k = 0; k < 10; k++) b.update(DT, tile.collider?.handle);
+    for (let k = 0; k < 180; k++) b.update(DT);
+    expect(b.tiles).toEqual([kept]);
+    expect([gone!, kept!].map((t) => ctx.scene.children.includes(t.mesh))).toEqual([false, true]);
+    expect([freed, ctx.physics.counts().bodies]).toEqual([1, bodies]);
+  });
 });

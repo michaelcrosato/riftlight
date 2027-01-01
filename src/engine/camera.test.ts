@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Vector3 } from 'three/webgpu';
+import { Vector3, WebGLCoordinateSystem, WebGPUCoordinateSystem } from 'three/webgpu';
 import { CAMERA_PRESETS, FirstPersonRig, FreeRig, OrthoRig, ThirdPersonRig, createCameraRig } from './camera';
 import { RESOLUTIONS } from './framing';
 import { Input } from './input';
@@ -115,7 +115,8 @@ describe('camera presets', () => {
       for (const x of [-1, 1]) for (const y of [-1, 1]) {
         const p = new Vector3(x, y, 0).unproject(rig.camera);
         p.addScaledVector(forward, -p.y / forward.y); // the ground drawn in this corner
-        expect(Math.abs(p.project(rig.camera).z), `${name}: the ground at ${x}, ${y}`).toBeLessThan(0.95);
+        const { z } = p.project(rig.camera); // 0 on the near plane, 1 on the far one
+        expect(Math.min(z, 1 - z), `${name}: the ground at ${x}, ${y}`).toBeGreaterThan(0.025);
       }
     }
     const usual = createCameraRig({ preset: 'iso' }).camera; // outlines are thresholds on this depth range
@@ -273,6 +274,24 @@ describe('screen shake', () => {
       expect(dir.length()).toBeCloseTo(1, 6);
       expect(t).toBeGreaterThan(0); // ahead of where the ray starts
       expect(origin.clone().addScaledVector(dir, t).distanceTo(p)).toBeLessThan(1e-4);
+    }
+  });
+
+  it('rayAt: it starts on the near plane, and is the same ray to the last bit whatever range of depth the renderer has', () => {
+    for (const preset of CAMERA_PRESETS) {
+      const rig = createCameraRig({ preset });
+      const cam = rig.camera;
+      expect(cam.coordinateSystem, `${preset}: WebGPU's from the start, as headless, where nothing is drawn`).toBe(WebGPUCoordinateSystem);
+      update(rig);
+      const rays = [WebGPUCoordinateSystem, WebGLCoordinateSystem].map((system) => {
+        cam.coordinateSystem = system;
+        cam.updateProjectionMatrix();
+        const [origin, dir] = [new Vector3(), new Vector3()];
+        rig.rayAt(0.3, -0.7, origin, dir);
+        expect(origin.clone().applyMatrix4(cam.matrixWorldInverse).z, `${preset}, ${system}`).toBeCloseTo(-cam.near, 6);
+        return [origin.toArray(), dir.toArray()];
+      });
+      expect(rays[1], preset).toEqual(rays[0]);
     }
   });
 

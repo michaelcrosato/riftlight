@@ -8,6 +8,33 @@ A section is written when a kit is released, with the version's bump (minor whil
 merges since the last one changed in the public API (`src/bundle.ts` exports) or in what a game can see.
 `npm test` fails when `package.json`'s version has no section.
 
+## 0.85.0
+
+A second outside audit's repairs, a smaller public surface, and levels that open in two thirds of the time.
+
+**Changed**
+
+- 571 names are exported instead of 702: what was plumbing is gone from the kit's `API.md`, which files every name by topic now. Nothing a guide or a recipe uses is among them; the list is at the end of this section.
+- `RenderView.texture` is the right way up on a surface with plain UVs: take out a turn of your own.
+- `camera.rayAt` starts on the near plane on every renderer; an orthographic camera's ray started far behind it on WebGPU, and a page and a headless run differed.
+- A key held through `engine.loadGame()` is held in the next level from its first frame, and presses nothing: a player who walks through a door walks on.
+- `CharacterController` carries the tags `character` and `noCamera`, so triggers see it and a third-person camera looks past it. A `crumble` tile with `regrow: 0` leaves the level once it has fallen.
+
+**New**
+
+- `dispose()` on `PlatformerCharacter` and `CharacterController`.
+- `check.mjs --keys KeyD+Space*10` holds keys together.
+
+**Repaired**
+
+- Compiling a model's clips takes a fraction of the time (a still joint is worked out once), and wrapped lines are remembered: a HUD no longer looks for the words of the same lines several times a frame.
+- A turned phone or a lost focus lets go of the touch stick and its buttons; a stick let go unheard was dead for good.
+- Every shader is valid WGSL without switching a rule off, as browsers other than Chromium may ask one day.
+- A mirror is right from a camera's first frame. A note in the translations block is no language.
+- The guides' `langFor` example type-checks, and `API.md` names types as they are exported.
+
+No longer exported: `ADAPTIVE_ASPECT`, `AMOUNT`, `applyDeadzone`, `applyFilter`, `applyFilters`, `assetProgress`, `AssignItem`, `attenuation`, `audioStorageKey`, `chunkyResolution`, `clearScene`, `computeFraming`, `countObjects`, `coversPixel`, `createCameraRig`, `decodePng`, `decodeState`, `DEFAULT_EDGES`, `DEFAULT_TOUCH_DENSITY`, `deviceFont`, `deviceTextWidth`, `EASE_NAMES`, `encodeState`, `ExpandedModel`, `expandModel`, `fakeLine`, `fieldAcceleration`, `FrameLimiter`, `frameView`, `GAMEPAD_DEADZONE`, `glyphFor`, `HEADLESS_VIEWPORT`, `HeadlessView`, `HeadlessViewOptions`, `headMeta`, `HOME_BUTTON`, `HUB_GHOST_LIMITS`, `HUB_LIMITS`, `HUB_MODES`, `HUB_PLAYS`, `hubClient`, `hubLimitsFor`, `hubPadInput`, `ImportError`, `importSheet`, `INPUT_DEVICES`, `installPortableMath`, `isJoined`, `isRtl`, `languageKey`, `LICENCES`, `LIGHT_POOL_SIZES`, `LightAssigner`, `LINE_ID`, `LoadingScreen`, `loadSettings`, `LOOK_ALIASES`, `LOOK_TARGETS`, `lookLayerOf`, `LookPlan`, `MAX_FRAMES`, `MENU_REPEAT`, `MOTION_AIM`, `MOUSE_BUTTONS`, `moverRotation`, `MOVING_TEXEL`, `muffleCutoff`, `newShout`, `NO_HUB_SETTINGS`, `normalizeSettings`, `onlineModes`, `optionsOpensSettings`, `packTextures`, `parseMultiplayer`, `parsePack`, `parseSong`, `ParticlePool`, `pathPoint`, `PHONE_SHORT_SIDE`, `pickLanguage`, `PIXEL_LANGUAGES`, `planLook`, `PLAY_EVENT`, `playHasBegun`, `PngError`, `PORTABLE_MATH`, `PRESS_WINDOW`, `QUALITY`, `QUALITY_LEVELS`, `readHubSettings`, `recordingProblem`, `renderSound`, `resolveDebugKeys`, `RgbaImage`, `runsRtl`, `scenePixel`, `SearchHit`, `searchHits`, `searchWords`, `setAssetReader`, `SETTINGS_CONTROLS`, `SETTINGS_PAGES`, `SETTINGS_RESET_WINDOW`, `SettingsFrame`, `SettingsLegendItem`, `SettingsLineId`, `SettingsMenu`, `SettingsPage`, `SettingsPanel`, `SettingsRow`, `SheetImport`, `SheetImportOptions`, `shoutLevels`, `shoutStep`, `snapshotProblem`, `splitFilters`, `storeSettings`, `SWIPE`, `swipeDirection`, `TEST_LANGUAGES`, `textCells`, `TOUCH_ROWS_SIDE`, `TouchFollow`, `TOUCHPAD`, `touchpadGesture`, `TouchpadGesture`, `touchRows`, `touchScale`, `TRANSITION_CELLS`, `urlSettings`, `validateModel`.
+
 ## 0.84.0
 
 Two audits' worth of repairs, and a few things to reach for: moods, impacts, long works behind a loading screen. A game made for 0.83 plays on unchanged but for the lines marked *changed*.

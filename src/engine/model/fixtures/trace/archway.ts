@@ -2,7 +2,7 @@ import { model } from '../..';
 import type { Part } from '../../types';
 
 /**
- * A Kit stone archway (src/engine/model/fixtures/gate-a/archway-a.ts) traced in primitives, in the
+ * A Kit stone archway (scripts/trace/gate-a/archway-a.ts) traced in primitives, in the
  * trace's frame (footprint centred, base on y = 0).
  *
  *   npm run model -- trace archway --against gate-a:archway-a --reference
@@ -45,5 +45,5 @@ export default model({
     { box: [0.322, 0.302, 0.76], at: [0, 3.45, 0], c: 'trim', name: 'keystone' },
     { box: [0.436, 0.502, 0.76], at: [0, 3.85, 0], c: 'trim' },
   ],
-  source: { url: 'src/engine/model/fixtures/gate-a/archway-a.ts', licence: 'LicenseRef-own', author: 'riftlight', tool: 'trace', fidelity: { iou: 1, iouClose: 0.9999, colour: 0.0088, bounds: [0, 0, 0] } },
+  source: { url: 'scripts/trace/gate-a/archway-a.ts', licence: 'LicenseRef-own', author: 'riftlight', tool: 'trace', fidelity: { iou: 1, iouClose: 0.9999, colour: 0.0088, bounds: [0, 0, 0] } },
 });

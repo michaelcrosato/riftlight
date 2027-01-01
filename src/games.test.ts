@@ -3,7 +3,8 @@
 // a time: each is disposed before the next boots.
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three/webgpu';
-import { Engine, type GameContext, HUB_WAKE, hubTouchButtons, MenuInput, optionsOpensSettings, type Recording } from './engine';
+import { Engine, type GameContext, HUB_WAKE, hubTouchButtons, MenuInput, type Recording } from './engine';
+import { optionsOpensSettings } from './engine/Engine';
 import { nodeAssets } from './engine/node';
 import { GAMES, gameById, gameForRecording } from './games';
 import { ARENA_TOUCH_BUTTONS } from './riftlight/combat/arena';

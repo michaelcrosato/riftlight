@@ -716,6 +716,25 @@ function lowestAlpha({ pixels }) {
   return a;
 }
 
+/**
+ * What the letter of WGSL has against the page's fragment shaders. Three switches off its rule about samples in
+ * branches (`derivative_uniformity`) where the browser can, so `gpuErrors` never tells: here Chromium's compiler
+ * reads each of them with the rule on.
+ */
+const strictWgsl = (page) =>
+  page.evaluate(async () => {
+    const { backend, _pipelines } = window.__PIXEL_ENGINE__.gpu.renderer;
+    const { device } = backend;
+    const bad = new Set();
+    for (const { code } of _pipelines.programs.fragment.values()) {
+      device.pushErrorScope('validation');
+      const info = await device.createShaderModule({ code: code.replace(/diagnostic\(.*?\);/, '') }).getCompilationInfo();
+      await device.popErrorScope();
+      for (const m of info.messages) if (m.type === 'error') bad.add(`${m.message.split('\n')[0]}: ${code.split('\n')[m.lineNum - 1]?.trim().slice(0, 120)}`);
+    }
+    return { shaders: _pipelines.programs.fragment.size, bad: [...bad] };
+  });
+
 /** Noise over a flat colour: the share of art pixels with the same value as the one before them (a frame `plain` without it says where it is flat). */
 function streaks(noisy, plain, scale) {
   let same = 0;
@@ -786,15 +805,19 @@ async function runFilters(browserExe, s, label) {
       return n / (a.pixels.length / 4);
     };
     let lookOk = 0;
+    const strict = [];
     for (const name of looks) {
       const before = logs.length;
       const f = await shotLook(name, `${label}-look-${name}.png`);
       const st = await state(page);
       const good = st.gpuErrors.length === 0 && logs.length === before && colorCount(f) >= 2 && st.look === name && (name === 'none' || meanDiff(base, f) > 0.05) && lowestAlpha(f) === 255;
+      const { shaders, bad } = await strictWgsl(page);
+      if (!shaders || bad.length) strict.push(`${name}: ${bad.join('; ') || 'no shaders'}`);
       if (good) lookOk++;
       else check(false, `look ${name}: look ${st.look}, diff ${meanDiff(base, f).toFixed(2)}, alpha from ${lowestAlpha(f)}, gpuErrors ${st.gpuErrors.length}, ${logs.slice(before).join(' | ')}`);
     }
     check(lookOk === looks.length, `${lookOk}/${looks.length} looks render (${looks.length - 1} besides the default)`);
+    check(strict.length === 0, `their shaders are WGSL by the letter, no rule of it switched off${strict.length ? ':\n    ' + strict.join('\n    ') : ''}`);
     const hd = await shotLook('no_filters', `${label}-look-hd.png`);
     const heroes = await shotLook('pixel_heroes', `${label}-look-heroes.png`);
     const split = (await state(page)).split;
@@ -915,6 +938,35 @@ async function runTouch(browserExe) {
       return { before, after };
     });
     check(stickDevice.before === 'keyboard' && stickDevice.after === 'touch', `the touch controls make touch the device used last (prompts follow it): ${stickDevice.before} → ${stickDevice.after}`);
+
+    // The phone turned under a thumb on the stick, and the page losing the focus (the touch may end unheard):
+    // the stick is let go and back in its place, whole on screen, and takes the next touch. A floating one, whose
+    // base stands where the thumb was.
+    await page.evaluate(() => {
+      const e = window.__PIXEL_ENGINE__;
+      const t = (window.__floating = new e.touch.constructor(e.renderer.container, e.input, [], [], { stick: 'floating' }));
+      const zone = t.root.querySelector('.stick-zone');
+      window.__thumb = (type, id, x, y) => zone.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', pointerId: id, clientX: x, clientY: y, bubbles: true }));
+      window.__stick = () => {
+        const { top, bottom } = t.root.querySelector('.stick').getBoundingClientRect();
+        return { push: Math.hypot(e.input.analog.x, e.input.analog.y), whole: top >= 0 && bottom <= innerHeight, held: !!t.root.querySelector('.stick.held') };
+      };
+    });
+    const pushed = (id) => page.evaluate((id) => (window.__thumb('pointerdown', id, 120, innerHeight - 120), window.__thumb('pointermove', id, 190, innerHeight - 120), window.__stick()), id);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await waitFrames(page, 2);
+    const upright = await pushed(61);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await waitFrames(page, 2);
+    const sideways = await page.evaluate(() => window.__stick());
+    const again = await pushed(62);
+    const blurred = await page.evaluate(() => (window.dispatchEvent(new Event('blur')), window.__stick()));
+    const after = await pushed(63); // (62 never came up)
+    await page.evaluate(() => (window.__thumb('pointerup', 63, 190, innerHeight - 120), window.__floating.dispose()));
+    const on = (s) => s.push > 0.9 && s.held && s.whole;
+    const off = (s) => s.push === 0 && !s.held && s.whole;
+    check(on(upright) && off(sideways), `a phone turned under the thumb lets go of the stick, whole on screen in its place (${JSON.stringify([upright, sideways])})`);
+    check(on(again) && off(blurred) && on(after), `so does a page that loses the focus, and it takes the next touch (${JSON.stringify([again, blurred, after])})`);
 
     // A button = jump.
     const jumps0 = await page.evaluate(() => window.__PIXEL_ENGINE__.game.hero.stats.jumps);
@@ -1946,7 +1998,7 @@ const SUITES = {
     await runRiftlightShowcase({ ...helpers, scenario: SCENARIOS[0] });
   },
   world: async (exe) => {
-    const helpers = { exe, openPage, ready, check, capture, checkClean, colorCount, meanDiff };
+    const helpers = { exe, openPage, ready, check, capture, checkClean, colorCount, meanDiff, strictWgsl };
     await runWorld({ ...helpers, scenario: SCENARIOS[0] });
   },
   hub: (exe) => runHub({ exe, root: ROOT, check, run, tail, port: PORT + 3 }),

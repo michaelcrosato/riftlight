@@ -1,7 +1,7 @@
 import { around, model } from '../..';
 
 /**
- * A Kit hand cart (src/engine/model/fixtures/gate-a/hand-cart-a.ts) traced in primitives, in the
+ * A Kit hand cart (scripts/trace/gate-a/hand-cart-a.ts) traced in primitives, in the
  * trace's frame (footprint centred, so the bed's middle is at z = -0.47).
  *
  *   npm run model -- trace hand-cart --against gate-a:hand-cart-a --reference
@@ -53,5 +53,5 @@ export default model({
     wheel(0.6),
     wheel(-0.6),
   ],
-  source: { url: 'src/engine/model/fixtures/gate-a/hand-cart-a.ts', licence: 'LicenseRef-own', author: 'riftlight', tool: 'trace', fidelity: { iou: 0.978, iouClose: 0.9742, colour: 0.022, bounds: [0, 0, 0.005] } },
+  source: { url: 'scripts/trace/gate-a/hand-cart-a.ts', licence: 'LicenseRef-own', author: 'riftlight', tool: 'trace', fidelity: { iou: 0.978, iouClose: 0.9742, colour: 0.022, bounds: [0, 0, 0.005] } },
 });

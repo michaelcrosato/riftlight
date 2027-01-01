@@ -44,12 +44,18 @@ export class RenderView {
   constructor(o: RenderViewOptions = {}) {
     const [w, h] = o.size ?? [160, 90];
     this.target = new RenderTarget(w, h, { depthBuffer: true, type: HalfFloatType }); // linear colour: 8 bits would band the darks
-    this.target.texture.minFilter = this.target.texture.magFilter = NearestFilter; // pixels, not blur
+    const shown = this.target.texture;
+    shown.minFilter = shown.magFilter = NearestFilter; // pixels, not blur
+    // a picture drawn into a texture starts at its top, where a surface's v is 1: turned over here, for every
+    // material that shows it
+    shown.repeat.y = -1;
+    shown.offset.y = 1;
     this.camera = new PerspectiveCamera(o.fov ?? 60, w / h, o.near ?? 0.1, o.far ?? 200);
     this.camera.layers.set(0); // never the screens' layer
     this.every = Math.max(1, Math.round(o.every ?? 1));
   }
 
+  /** What the camera saw, the right way up on a surface with plain UVs (`map: view.texture`, TSL's `texture(view.texture)`). */
   get texture(): Texture {
     return this.target.texture;
   }
