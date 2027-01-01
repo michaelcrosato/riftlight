@@ -174,4 +174,20 @@ export const ARCHETYPES = new Registry<MonsterArchetypeDef>('archetypes', [
     prefers: ['void', 'undead', 'staff', 'helm'],
     tags: ['escort'],
   }),
+  // met on the way (levels/events/), never one of a level's own: no generator picks it
+  A({
+    id: 'hoarder',
+    name: 'Hoarder',
+    description: 'Takes what the fallen leave. It never fights: seen, it runs, loses gold as it is hit, and squeezes out through a hole of its own if nobody catches it.',
+    planWeights: { packrat: 1 },
+    skills: ['rummage', 'startle', 'puff', 'tear', 'squeeze'],
+    mods: [inc('move.speed', 1.0), more('life', -0.5), flat('mass', 1.5), flat('avoid.freeze', 0.5)],
+    brain: { aggro: 6.5, leash: 0, range: [0, 0], strafe: 0, retreat: 0, flee: 1, speed: 1, think: 0.2 },
+    pack: [1, 1],
+    scale: 1.05,
+    prefers: [],
+    tags: ['event'],
+    weight: 0,
+    mind: 'hoarder',
+  }),
 ]);

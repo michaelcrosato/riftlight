@@ -2,6 +2,7 @@
  * Grid navigation over any `LayoutLike`: shortest 4-connected floor paths. Used by the
  * playtest bot (and the test layout in town/testLayout.ts for its critical path).
  */
+import { Vector3 } from 'three/webgpu';
 import type { LayoutLike } from '../core/types';
 
 /** Shortest 4-connected floor path, inclusive of both ends. */
@@ -35,4 +36,21 @@ export function bfs(L: LayoutLike, from: { x: number; z: number }, to: { x: numb
   }
   out.push({ x: from.x, z: from.z });
   return out.reverse();
+}
+
+/** Where to stand by something solid at `at`: the floor cell beside it nearest to `p`; itself where one can stand on it. */
+export function beside(level: { readonly layout: LayoutLike; readonly origin: { readonly x: number; readonly z: number } }, at: Vector3, p: Vector3): Vector3 {
+  const { layout: L, origin: o } = level;
+  const [x, z] = [Math.floor(at.x - o.x), Math.floor(at.z - o.z)];
+  if (L.cell(x, z) === 1) return at;
+  let best = at;
+  let bd = Infinity;
+  for (let dz = -1; dz <= 1; dz++)
+    for (let dx = -1; dx <= 1; dx++) {
+      if (L.cell(x + dx, z + dz) !== 1) continue;
+      const c = new Vector3(x + dx + 0.5 + o.x, 0, z + dz + 0.5 + o.z);
+      const d = Math.hypot(c.x - p.x, c.z - p.z);
+      if (d < bd) [bd, best] = [d, c];
+    }
+  return best;
 }

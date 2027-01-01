@@ -179,10 +179,11 @@ export function buildGeometry(plan: LevelPlan): LevelGeometry {
     cap: toonMaterial(theme.trim),
   };
 
-  // Cells drawn by someone else: solid mechanic elements (pylons, braziers...) and props.
+  // Cells drawn by someone else: solid mechanic elements (pylons, braziers...), props, and what events put down.
   const skip = new Uint8Array(W * H);
   for (const e of plan.elements) if (e.block === 'solid') for (const c of e.cells) skip[c] = 1;
   for (const p of plan.props) if (p.blocks) skip[Math.floor(p.z) * W + Math.floor(p.x)] = 1;
+  for (const e of plan.events) for (const c of e.solid) skip[c] = 1;
   const dyn = plan.dynamicFloor;
   const heights = wallHeights(layout, plan, skip);
   const cellAt = (x: number, z: number) => layout.cell(x, z);

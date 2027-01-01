@@ -18,7 +18,7 @@ export const THEME_WORD: Readonly<Record<string, string>> = {
 
 /** A monster's body plan as a word; `none` for a plan without one. */
 export const PLAN_WORD: Readonly<Record<string, string>> = {
-  biped: 'Stalker', brute: 'Brute', quadruped: 'Hound', hexapod: 'Crawler', serpent: 'Serpent', floater: 'Wisp', blob: 'Ooze', avian: 'Shrike', centipede: 'Centipede',
+  biped: 'Stalker', brute: 'Brute', quadruped: 'Hound', hexapod: 'Crawler', serpent: 'Serpent', floater: 'Wisp', blob: 'Ooze', avian: 'Shrike', centipede: 'Centipede', packrat: 'Hoarder',
   none: 'Beast',
 };
 

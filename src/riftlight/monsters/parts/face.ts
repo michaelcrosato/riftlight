@@ -81,6 +81,12 @@ export const EYES = [
     box(c, 'dark', [0, 0, 0], [0.26, 0.1, 0.05]);
     box(c, 'glow', [0, 0, 0.02], [0.22, 0.045, 0.04], { glow: true, rot: [0, 0, 8] });
   }),
+  /** Round, pale and popping out, the pupils a little crossed down the nose: no menace in them at all. */
+  part('eye.googly', 'Goggle Eyes', ['eyes'], ['any'], 0, [], (c) => {
+    ball(c, 'dark', [0.02, 0.03, -0.05], [0.44, 0.48, 0.2]);
+    ball(c, 'glow', [0.01, 0.04, 0.02], [0.38, 0.42, 0.24], { glow: true });
+    ball(c, 'dark', [-0.05, 0.02, 0.13], [0.15, 0.18, 0.07]);
+  }, { plans: ['packrat'] }),
 ];
 
 export const HORNS = [

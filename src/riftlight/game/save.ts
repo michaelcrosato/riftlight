@@ -21,6 +21,7 @@ import type { Item, SaveData } from '../core/types';
 import { NORMAL, sanitizeTuning } from './difficulty';
 import { TAUGHT } from './guide';
 import { DESIGNED_LEVELS, emptyStats } from './progress';
+import { sanitizeEvents } from '../levels/events/deal';
 import { betterTrial, sanitizeTrials, type TrialRecord } from '../trials/record';
 import { mergeShowcase, packShowcase, sanitizeShowcase } from '../showcase/save';
 import { emptyLoot, stow } from '../loot/inventory';
@@ -284,6 +285,7 @@ export function migrate(raw: unknown): SaveData {
   for (const k of ['runs', 'clears', 'deaths', 'kills', 'playtime'] as const) stats[k] = num(statsIn[k], 0);
   if (statsIn.best && typeof statsIn.best === 'object') for (const [k, v] of Object.entries(statsIn.best)) if (typeof v === 'number') stats.best[k] = v;
   const bought = r.bought as { visit?: unknown; uids?: unknown } | undefined;
+  const events = sanitizeEvents(r.events);
   const deepest = Math.min(DEEPEST, Math.floor(num(r.deepest, 0)));
   return {
     ...base,
@@ -302,6 +304,7 @@ export function migrate(raw: unknown): SaveData {
     // grid cells of the inventory and stash (loot keeps items where the player put them)
     ...(Object.keys(positions).length ? { positions } : {}),
     ...(r.trials ? { trials: sanitizeTrials(r.trials) } : {}),
+    ...(events ? { events } : {}),
     ...(typeof bought?.visit === 'string' ? { bought: { visit: bought.visit, uids: texts(bought.uids) } } : {}),
     // the showcase's records (arcade times, the bestiary), cleaned
     ...(r.showcase ? { showcase: sanitizeShowcase(r.showcase) } : {}),

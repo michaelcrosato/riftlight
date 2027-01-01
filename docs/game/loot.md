@@ -34,7 +34,8 @@ T stash, U vendor, Alt filter).
 - **Add a unique**: an entry in `uniques.ts` with `base`, `level`, `mods` (any stat, flags
   for mechanic hooks such as `brazier.selfIgnite`, `well.immune`) and `flavour`. With `boss: '<id>'` it
   is a **trophy**: only that boss drops it, for sure the first time it falls and `DROPS.trophy` of the
-  time after (more with increased rarity). Each boss of the twelve designed levels has one.
+  time after (more with increased rarity). Each boss of the twelve designed levels has one; `hoarder`'s
+  comes out of that event's sack (docs/game/events.md).
 - **Add a currency**: an entry in `currency.ts` naming a `CraftAction`; a new action is a pure
   function `(rng, item) → CraftResult` in `craft.ts` plus its blocker in `craftBlocker`.
   Kindling Shard (normal → magic), Ember Bead (augment), Shifting Ash (reroll magic), Crown
@@ -69,7 +70,8 @@ T stash, U vendor, Alt filter).
 - A chest, a Collapse cache and the reward for a clear under par hold one thing to wear of their own
   rarity at least (`DropOptions.least`), and the rest by chance.
 - Everything is a pure function of an `Rng`: `rollItem(rng, { itemLevel, base?, rarity?,
-  rarityBoost })`, `rollDrops(rng, { depth, rank, itemRarity, itemQuantity })`.
+  rarityBoost })`, `rollDrops(rng, { depth, rank, itemRarity, itemQuantity })`; `rollTreasure(rng, {
+  items: ['rare', 'magic'], orbs, gems, above, gold, heaps, … }, { depth })` is what an event promises.
 
 **Items → stats.** `itemMods(item)` folds local mods into the item and returns StatSheet mods:
 weapons give `weapon.<type>.min/max`, `attack.speed.base`, `crit.chance.base`, `weapon.range`

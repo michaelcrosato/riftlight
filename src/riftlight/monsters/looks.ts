@@ -1,3 +1,4 @@
+import type { Palette } from '../core/types';
 import type { Slot } from './types';
 
 /**
@@ -10,13 +11,18 @@ import type { Slot } from './types';
  *   genes) and a forced gene (`GenomeOptions.genes`) still wins.
  * - `marks`: cosmetic parts (`parts/marks.ts`, no mods, no cost) on slots the genome left
  *   empty: the bomber's glowing sac, the caster's rune, the tank's plates. Every plan that
- *   has the slot gets them, so one entry dresses all nine body plans.
+ *   has the slot gets them, so one entry dresses all body plans.
+ *
+ * One that has to be known at sight, whatever level it is met in, says the rest too: the `parts`
+ * it always wears (where its body takes them) and a `palette` of its own.
  *
  * Add an archetype's look here; an unknown archetype simply has none.
  */
 export interface ArchetypeLook {
   readonly genes?: Readonly<Record<string, number>>;
   readonly marks?: readonly { readonly slot: Slot; readonly part: string }[];
+  readonly parts?: Partial<Readonly<Record<Slot, string>>>;
+  readonly palette?: Palette;
 }
 
 export const ARCHETYPE_LOOKS: Readonly<Record<string, ArchetypeLook>> = {
@@ -30,6 +36,8 @@ export const ARCHETYPE_LOOKS: Readonly<Record<string, ArchetypeLook>> = {
   sniper: { genes: { neck: 0.16, legLength: 0.08, girth: -0.06 }, marks: [{ slot: 'back', part: 'mark.quills' }] },
   leaper: { genes: { legLength: 0.16, posture: 0.1, hop: 0.12 }, marks: [{ slot: 'back', part: 'mark.spines' }] },
   totem: { genes: { girth: 0.06 }, marks: [{ slot: 'back', part: 'mark.obelisk' }] },
+  // moss green under a sack of plain burlap, red patches, gold on top: plain skin, no markings
+  hoarder: { genes: { pattern: -1 }, parts: { head: 'head.packrat', eyes: 'eye.googly' }, palette: { primary: 0x8fd24f, secondary: 0xd09c5c, accent: 0xc2455a, glow: 0xffdf6b, dark: 0x3a2a40 } },
 };
 
 /**

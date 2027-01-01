@@ -217,6 +217,7 @@ export class SkeletonBuilder {
       tentacles: [],
       segments: [],
       mass: null,
+      ears: null,
       ...o.roles,
     };
     // the boss mantle rides on the back, layered over whatever back part the body has

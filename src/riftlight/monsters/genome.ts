@@ -93,12 +93,14 @@ export function generateGenome(rng: Rng, o: GenomeOptions = {}): Genome {
   genes.patternScale = r.genes.next();
   genes.markHue = r.genes.next();
   // silhouette by behaviour (looks.ts): the archetype nudges the body's proportions
-  for (const [name, d] of Object.entries(lookOf(archetype.id).genes ?? {})) if (name in genes) genes[name] = clamp01(genes[name]! + d);
+  const look = lookOf(archetype.id);
+  for (const [name, d] of Object.entries(look.genes ?? {})) if (name in genes) genes[name] = clamp01(genes[name]! + d);
   Object.assign(genes, o.genes ?? {});
+  const worn = Object.fromEntries(Object.entries(look.parts ?? {}).filter(([slot, id]) => slot in plan.slots && partFits(PARTS.get(id), slot as Slot, planId)));
 
   const budget = o.budget ?? genomeBudget(depth, rank);
-  const parts = pickParts(r.parts, planId, tags, archetype.prefers, budget, rank, o.parts ?? {});
-  const palette = generatePalette(r.palette, tags, { vivid: rank !== 'normal', floor: o.floor, harmony: rank === 'boss' ? 'analogous' : undefined });
+  const parts = pickParts(r.parts, planId, tags, archetype.prefers, budget, rank, { ...worn, ...o.parts });
+  const palette = look.palette ?? generatePalette(r.palette, tags, { vivid: rank !== 'normal', floor: o.floor, harmony: rank === 'boss' ? 'analogous' : undefined });
   const scale = round3(plan.baseScale * archetype.scale * RANK_SCALE[rank] * r.scale.range(0.92, 1.08) * (o.scale ?? 1));
   const elite = o.elite ? [...o.elite] : pickElites(r.elite, archetype.id, rank, depth);
   return { seed: r.seed.int(1, 0x7fffffff), plan: planId, parts, genes: roundGenes(genes), palette, scale, archetype: archetype.id, elite, rank };

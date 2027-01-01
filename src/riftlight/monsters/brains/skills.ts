@@ -18,7 +18,8 @@ export interface TelegraphSpec {
   readonly at: 'self' | 'target';
 }
 
-export type SkillRole = 'melee' | 'ranged' | 'charge' | 'leap' | 'summon' | 'explode' | 'support' | 'area';
+/** `antic`: something it does that is no attack and touches nobody (a clip with its time): its own brain asks for it. */
+export type SkillRole = 'melee' | 'ranged' | 'charge' | 'leap' | 'summon' | 'explode' | 'support' | 'area' | 'antic';
 
 export interface MonsterSkillDef extends SkillDef {
   readonly role: SkillRole;
@@ -41,6 +42,11 @@ export interface MonsterSkillDef extends SkillDef {
 const dmg = (type: DamageType, lo: number, hi: number) => ({ kind: 'damage' as const, base: { [type]: [lo, hi] as [number, number] } });
 
 const S = (s: Omit<MonsterSkillDef, 'cost' | 'description'> & { description?: string }): MonsterSkillDef => ({ cost: 0, description: s.description ?? s.name, ...s });
+
+/** An antic: the clip of its name, `seconds` to the clip's hit frame. */
+function antic(id: string, anim: string, seconds: number): MonsterSkillDef {
+  return S({ id, name: anim, tags: ['antic'], role: 'antic', range: 0, cooldown: 0, castTime: seconds, anim, delivery: { kind: 'aura', radius: 0 }, effects: [] });
+}
 
 export const MONSTER_SKILLS = new Registry<MonsterSkillDef>('monster skills', [
   S({ id: 'bite', name: 'Bite', tags: ['attack', 'melee'], role: 'melee', range: 1.0, cooldown: 1.1, castTime: 0.6, anim: 'Bite', delivery: { kind: 'strike', range: 1.0, arc: 70 }, effects: [dmg('physical', 4, 7), { kind: 'ailment', ailment: 'bleed', chance: 0.1 }] }),
@@ -78,6 +84,12 @@ export const MONSTER_SKILLS = new Registry<MonsterSkillDef>('monster skills', [
   S({ id: 'gale-shot', name: 'Blast of Wind', tags: ['attack', 'projectile'], role: 'ranged', range: 8, minRange: 2, cooldown: 2.2, castTime: 0.7, anim: 'Spit', delivery: { kind: 'projectile', speed: 9, count: 1, spread: 0, pierce: 0, chain: 0, range: 10 }, effects: [dmg('physical', 4, 7)] }),
   S({ id: 'gesture', name: 'Gesture', tags: ['spell', 'area'], role: 'area', range: 5, cooldown: 6, castTime: 1.0, anim: 'Cast', delivery: { kind: 'nova', radius: 3.2 }, effects: [{ kind: 'particles', preset: 'sparkle', count: 30 }] }),
   S({ id: 'beckon', name: 'Beckon', tags: ['spell', 'minion'], role: 'summon', range: 14, cooldown: 9, castTime: 1.4, anim: 'Summon', delivery: { kind: 'summon', genome: 'minion', count: 0, duration: 20 }, effects: [{ kind: 'particles', preset: 'smoke', count: 16 }] }),
+  // the Hoarder's (brains/hoarder.ts): each as long as its clip, its `castTime` the clip's hit frame
+  antic('rummage', 'Rummage', 1.4),
+  antic('startle', 'Startle', 0.47),
+  antic('puff', 'Puff', 1.17),
+  antic('tear', 'Tear', 1.2),
+  antic('squeeze', 'Squeeze', 2.23),
 ]);
 
 /** Element bolt for a theme. */

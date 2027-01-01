@@ -23,6 +23,7 @@ export const LEVEL_PARTICLES = {
   crumble: { count: [8, 12], life: [0.4, 0.8], speed: [0.8, 2], spread: 60, gravity: 8, drag: 0.6, size: [3, 1], colors: ['mist', 'slate', 'night'], radius: 0.45 },
   portal: { count: [12, 18], life: [0.5, 1], speed: [1, 2.5], spread: 30, gravity: -2, drag: 1, size: [3, 1], colors: ['white', 'cyan', 'sky', 'blue'], radius: 0.6 },
   loot: { count: [14, 20], life: [0.4, 0.8], speed: [2, 4], spread: 45, gravity: 3, drag: 1.2, size: [2, 1], colors: ['white', 'sand', 'orange'], radius: 0.2 },
+  curse: { count: [8, 12], life: [0.5, 1], speed: [0.6, 1.8], spread: 50, gravity: -1.6, drag: 1, size: [3, 1], colors: ['white', 'red', 'plum', 'plum'], radius: 0.5 },
 } satisfies Record<string, ParticlePreset>;
 
 export const LEVEL_SOUNDS = {
@@ -53,4 +54,74 @@ export const LEVEL_SOUNDS = {
   chest: { wave: 'square', duty: 0.5, freq: 392, arp: [0, 4, 7, 12, 16], arpRate: 0.05, attack: 0.002, sustain: 0.25, decay: 0.3, volume: 0.2 },
   shrine: { wave: 'triangle', freq: 523.25, arp: [0, 7, 12, 19], arpRate: 0.08, vibrato: { depth: 0.2, rate: 5 }, attack: 0.01, sustain: 0.35, decay: 0.5, volume: 0.25 },
   'portal-open': { wave: 'square', duty: 0.25, freq: 220, freqEnd: 880, arp: [0, 7, 12], arpRate: 0.09, attack: 0.02, sustain: 0.4, decay: 0.6, volume: 0.22 },
+  // ---- the Hoarder (events/hoarder.ts): a squeaky voice over a clinking sack
+  'hoarder-hum': { wave: 'square', duty: 0.25, freq: 587.33, arp: [0, 3, 5, 3, 7, 5, 0], arpRate: 0.11, vibrato: { depth: 0.5, rate: 9 }, attack: 0.01, sustain: 0.62, decay: 0.2, volume: 0.1 },
+  'hoarder-eep': {
+    wave: 'square', duty: 0.125, freq: 740, freqEnd: 2350, vibrato: { depth: 1.2, rate: 26 }, attack: 0.004, sustain: 0.2, decay: 0.16, volume: 0.24,
+    layers: [{ wave: 'triangle', freq: 370, freqEnd: 1180, attack: 0.004, sustain: 0.18, decay: 0.16, volume: 0.2 }],
+  },
+  'hoarder-step': { wave: 'square', duty: 0.125, freq: 2093, arp: [0, 5], arpRate: 0.025, attack: 0.001, sustain: 0.01, decay: 0.05, volume: 0.07 },
+  'hoarder-hit': {
+    wave: 'square', duty: 0.25, freq: 1100, freqEnd: 620, vibrato: { depth: 2, rate: 30 }, attack: 0.002, sustain: 0.05, decay: 0.12, volume: 0.17,
+    layers: [{ wave: 'triangle', freq: 2637, arp: [0, 4, 9], arpRate: 0.03, attack: 0.001, sustain: 0.05, decay: 0.14, volume: 0.14, delay: 0.03 }],
+  },
+  'hoarder-puff': {
+    wave: 'noise', freq: 1500, freqEnd: 500, attack: 0.1, sustain: 0.06, decay: 0.16, volume: 0.16,
+    layers: [{ wave: 'noise', freq: 500, freqEnd: 1700, attack: 0.1, sustain: 0.06, decay: 0.16, volume: 0.13, delay: 0.2 }, { wave: 'noise', freq: 1500, freqEnd: 500, attack: 0.08, sustain: 0.05, decay: 0.14, volume: 0.15, delay: 0.42 }, { wave: 'noise', freq: 500, freqEnd: 1700, attack: 0.1, sustain: 0.06, decay: 0.14, volume: 0.12, delay: 0.62 }, { wave: 'noise', freq: 1500, freqEnd: 500, attack: 0.08, sustain: 0.05, decay: 0.16, volume: 0.14, delay: 0.84 }],
+  },
+  'hoarder-rip': {
+    wave: 'noise', freq: 900, freqEnd: 6500, attack: 0.02, sustain: 0.7, decay: 0.4, volume: 0.17, crush: 9,
+    layers: [{ wave: 'square', duty: 0.5, freq: 110, freqEnd: 660, vibrato: { depth: 1.5, rate: 22 }, attack: 0.05, sustain: 0.8, decay: 0.3, volume: 0.13 }],
+  },
+  'hoarder-stuck': {
+    wave: 'square', duty: 0.25, freq: 392, arp: [0, 1, 0, 2, 0, 3, 0, 5, 0, 7], arpRate: 0.19, vibrato: { depth: 1.4, rate: 13 }, attack: 0.01, sustain: 1.7, decay: 0.15, volume: 0.13,
+    layers: [{ wave: 'noise', freq: 700, freqEnd: 1900, attack: 0.3, sustain: 1.3, decay: 0.2, volume: 0.06 }],
+  },
+  'hoarder-pop': {
+    wave: 'triangle', freq: 240, freqEnd: 1500, attack: 0.001, sustain: 0.02, decay: 0.09, volume: 0.5,
+    layers: [{ wave: 'square', duty: 0.25, freq: 1568, freqEnd: 780, attack: 0.01, sustain: 0.05, decay: 0.3, volume: 0.12, delay: 0.16 }],
+  },
+  'hoarder-burst': {
+    wave: 'noise', freq: 3200, freqEnd: 300, attack: 0.002, sustain: 0.06, decay: 0.5, volume: 0.36, crush: 10,
+    layers: [{ wave: 'square', duty: 0.25, freq: 523.25, arp: [0, 4, 7, 12, 16, 19, 24], arpRate: 0.06, attack: 0.002, sustain: 0.42, decay: 0.4, volume: 0.2, delay: 0.05 }],
+  },
+  // ---- the cursed chest (events/cursed.ts): chains, a cackle, and what it calls up
+  'curse-rattle': {
+    wave: 'noise', freq: 5200, freqEnd: 3800, vibrato: { depth: 8, rate: 21 }, attack: 0.002, sustain: 0.3, decay: 0.12, volume: 0.11,
+    layers: [{ wave: 'triangle', freq: 196, arp: [0, 1, 0, -1], arpRate: 0.09, attack: 0.02, sustain: 0.28, decay: 0.2, volume: 0.16 }],
+  },
+  'curse-laugh': {
+    wave: 'square', duty: 0.25, freq: 311.13, arp: [7, 4, 7, 4, 6, 3, 5, 2, 0], arpRate: 0.1, vibrato: { depth: 0.8, rate: 14 }, attack: 0.005, sustain: 0.85, decay: 0.3, volume: 0.16,
+    layers: [{ wave: 'triangle', freq: 110, freqEnd: 41, attack: 0.01, sustain: 0.5, decay: 0.9, volume: 0.4 }, { wave: 'noise', freq: 500, freqEnd: 120, attack: 0.02, sustain: 0.4, decay: 0.7, volume: 0.16, crush: 8 }],
+  },
+  'curse-mark': { wave: 'triangle', freq: 98, freqEnd: 196, vibrato: { depth: 1, rate: 11 }, attack: 0.15, sustain: 0.75, decay: 0.3, volume: 0.34 },
+  'curse-rise': {
+    wave: 'noise', freq: 320, freqEnd: 900, attack: 0.03, sustain: 0.18, decay: 0.3, volume: 0.26, crush: 7,
+    layers: [{ wave: 'square', duty: 0.5, freq: 73, freqEnd: 110, attack: 0.03, sustain: 0.15, decay: 0.25, volume: 0.14 }],
+  },
+  'curse-chain': {
+    wave: 'noise', freq: 7600, freqEnd: 2600, attack: 0.001, sustain: 0.02, decay: 0.16, volume: 0.24,
+    layers: [{ wave: 'square', duty: 0.125, freq: 1318.5, arp: [0, 7], arpRate: 0.05, attack: 0.001, sustain: 0.08, decay: 0.22, volume: 0.12, delay: 0.03 }],
+  },
+  'curse-tick': { wave: 'square', duty: 0.25, freq: 880, attack: 0.001, sustain: 0.03, decay: 0.06, volume: 0.14 },
+  'curse-warn': { wave: 'square', duty: 0.5, freq: 330, arp: [0, -6, 0, -6], arpRate: 0.1, attack: 0.002, sustain: 0.36, decay: 0.1, volume: 0.16 },
+  'curse-won': {
+    wave: 'square', duty: 0.5, freq: 392, arp: [0, 4, 7, 12, 7, 12, 16, 19], arpRate: 0.075, attack: 0.002, sustain: 0.55, decay: 0.5, volume: 0.2,
+    layers: [{ wave: 'triangle', freq: 98, arp: [0, 0, 7, 12], arpRate: 0.15, attack: 0.005, sustain: 0.55, decay: 0.4, volume: 0.3 }],
+  },
+  'curse-shut': {
+    wave: 'noise', freq: 900, freqEnd: 90, attack: 0.001, sustain: 0.05, decay: 0.4, volume: 0.34, crush: 9,
+    layers: [{ wave: 'triangle', freq: 130, freqEnd: 36, attack: 0.001, sustain: 0.06, decay: 0.45, volume: 0.5 }, { wave: 'square', duty: 0.25, freq: 207.65, arp: [0, -2, -5, -7], arpRate: 0.13, attack: 0.01, sustain: 0.45, decay: 0.3, volume: 0.13, delay: 0.25 }],
+  },
+  // ---- the captive (events/captive.ts): a whistle from a cage, its bars going down, thanks
+  'captive-call': { wave: 'triangle', freq: 1046.5, arp: [0, 5], arpRate: 0.14, vibrato: { depth: 0.3, rate: 7 }, attack: 0.02, sustain: 0.24, decay: 0.16, volume: 0.2 },
+  'captive-open': {
+    wave: 'noise', freq: 2400, freqEnd: 260, attack: 0.002, sustain: 0.1, decay: 0.5, volume: 0.3, crush: 10,
+    layers: [{ wave: 'square', duty: 0.125, freq: 880, freqEnd: 196, attack: 0.001, sustain: 0.05, decay: 0.35, volume: 0.16 }, { wave: 'triangle', freq: 92, freqEnd: 44, attack: 0.002, sustain: 0.05, decay: 0.3, volume: 0.5, delay: 0.42 }],
+  },
+  'captive-free': {
+    wave: 'triangle', freq: 523.25, arp: [0, 4, 7, 11, 12], arpRate: 0.09, vibrato: { depth: 0.2, rate: 5 }, attack: 0.01, sustain: 0.5, decay: 0.5, volume: 0.28,
+    layers: [{ wave: 'square', duty: 0.25, freq: 261.63, arp: [0, 7], arpRate: 0.22, attack: 0.01, sustain: 0.44, decay: 0.3, volume: 0.07 }],
+  },
+  'hoarder-coin': { wave: 'square', duty: 0.125, freq: 987.77, arp: [0, 5], arpRate: 0.05, attack: 0.001, sustain: 0.06, decay: 0.16, volume: 0.11 },
 } satisfies Record<string, SoundDef>;

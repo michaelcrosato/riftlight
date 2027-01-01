@@ -12,14 +12,18 @@
  *   5. travel: follow the level's critical path (grid BFS) to the next monster or the exit;
  *   6. exit: when the portal is open, walk in.
  *
+ * It takes part in what happens on the way (levels/events/): runs after a Hoarder while nothing else
+ * is at it, opens a cursed chest when it is whole and keeps to its ring, and seeks out a captive's guards.
+ *
  * Deterministic: decisions depend only on the game state, which `Engine.step` advances
  * frame-exactly. `runBot()` drives the game frame by frame and returns a report.
  */
 import { Vector3 } from 'three/webgpu';
 import type { LayoutLike } from '../core/types';
+import type { EventView } from '../levels/events';
 import { roleOfTags, type SkillRole } from './botTown';
 import { MELEE_REACH } from '../actors/aim';
-import { bfs } from './nav';
+import { beside, bfs } from './nav';
 import type { HeroIntent, HeroPort, LevelHandle, MonsterHandle, SkillSlotView, Telegraph, WorldLoot } from './ports';
 
 /** A mutable intent (the bot rewrites one object every frame). */
@@ -68,6 +72,8 @@ export interface BotReport {
   outcome: 'cleared' | 'died' | 'timeout';
   /** Items picked up by rarity (`gem`, `currency` apart); the agent API fills it. */
   found?: Record<string, number>;
+  /** What came of the level's events, in order: `hoarder:felled`, and the seconds of play it came at (the agent API fills it). */
+  events?: { what: string; at: number }[];
 }
 
 export interface BotOptions {
@@ -79,6 +85,8 @@ export interface BotOptions {
   exit?: boolean;
   /** Dodge telegraphs (default true). */
   dodge?: boolean;
+  /** Take part in the level's events (default true). */
+  events?: boolean;
 }
 
 /** A bot that shoots stands this near what it shoots, and steps back when it is nearer than the second (metres). */
@@ -88,6 +96,9 @@ const KEEP_OFF = 4;
 const DRINK = 0.5;
 /** Frames between two lots of minions: they last 20 s. */
 const RAISE_EVERY = 9 * 60;
+
+/** Frames a bot gives one event on its way at most: it has a level to clear. */
+const ERRAND = 90 * 60;
 
 /** How the bot reads a skill: from its tags (a skill without tags has no role). */
 type Role = SkillRole;
@@ -122,9 +133,31 @@ export class PlaytestBot {
   private readonly pressed = new Map<number, number>();
   /** A pickup failed standing on the item: only gold from here on. */
   private bagFull = false;
+  /** Frames spent on each event, by its id. */
+  private readonly errands = new Map<string, number>();
   stuckCount = 0;
 
   decide(v: BotView): BotIntent {
+    const events = this.o.events === false ? [] : (v.level.events?.() ?? []);
+    const i = this.act(v, events);
+    const stand = events.find((e) => e.hold);
+    if (stand) this.keepTo(v, stand, i);
+    return i;
+  }
+
+  /** On the ground it holds: no step leads off it (but a last one, to get away with its life). */
+  private keepTo({ hero, level }: BotView, { at, hold }: EventView, i: BotIntent): void {
+    const p = hero.actor.position;
+    const vit = hero.vitals?.();
+    if (vit && vit.life / Math.max(1, vit.maxLife) < 0.2) return;
+    const d = Math.hypot(p.x - at.x, p.z - at.z);
+    const out = (i.move.x * (p.x - at.x) + i.move.z * (p.z - at.z)) / Math.max(0.01, d);
+    if (d < hold!.radius - 0.9 || (d < hold!.radius && out <= 0)) return;
+    i.dodge = false;
+    this.goTo(level, p, beside(level, at, p), i);
+  }
+
+  private act(v: BotView, events: readonly EventView[]): BotIntent {
     const i = this.intent;
     const hero = v.hero;
     const p = hero.actor.position;
@@ -160,8 +193,18 @@ export class PlaytestBot {
     const near = (r: number, from = p) => monsters.filter((m) => m.actor.position.distanceTo(from) < r + m.actor.radius).length;
     let target: MonsterHandle | null = null;
     let td = Infinity;
+    // a thief with a sack of gold: after it while it runs and nothing else is at us; while it is busy, the others first
+    const thief = events.find((e) => e.id === 'hoarder' && !e.over);
+    const prey = thief?.foes[0];
+    const others = monsters.some((m) => m.actor !== prey && m.actor.position.distanceTo(p) < (thief?.calls ? 6 : 13));
+    const chasing = !!thief?.calls && !others;
+    // on ground to hold, only what comes to it
+    const stand = events.find((e) => e.hold);
     for (const m of monsters) {
-      if ((this.blocked.get(m.actor.id) ?? -1) > this.frame) continue; // can't get to it (across a pit): later
+      if (m.actor === prey && others) continue;
+      if (chasing && m.actor !== prey) continue;
+      if (stand && m.actor.position.distanceTo(stand.at) > stand.hold!.radius + 1.5) continue;
+      if (!chasing && (this.blocked.get(m.actor.id) ?? -1) > this.frame) continue; // can't get to it (across a pit): later
       // bosses first when close; summoners (and necromancer elites) before the adds they keep calling
       const d = m.actor.position.distanceTo(p) - (m.rank === 'boss' ? 3 : 0) - (calls(m) ? 6 : 0);
       if (d < td) {
@@ -170,7 +213,7 @@ export class PlaytestBot {
       }
     }
     if (target) td = target.actor.position.distanceTo(p);
-    this.watchProgress(target, td);
+    this.watchProgress(chasing ? null : target, td);
     const ready = (s: SkillSlotView | undefined) => this.o.skills !== false && !!s && s.id !== null && s.remaining <= 0 && s.usable;
     const bar = [0, 1, 2, 3].map((n) => slot(skills, n)).filter((s): s is SkillSlotView => !!s && !!s.id);
     // (an aura that is on is left on: pressed again it would go off)
@@ -232,7 +275,7 @@ export class PlaytestBot {
     }
 
     // 3. fight the nearest monster in reach
-    if (target && td < 10 && !(v.level.exitOpen && this.o.exit !== false && td > 6)) {
+    if (target && (td < 10 || chasing) && !(v.level.exitOpen && this.o.exit !== false && td > 6)) {
       const tp = target.actor.position;
       i.aim.copy(tp);
       const reach = MELEE_REACH + target.actor.radius;
@@ -250,7 +293,7 @@ export class PlaytestBot {
         if (buff && (near(6) >= 3 || target.rank === 'boss')) use(buff);
         else if (nova && (near(3.6) >= 3 || (elite && near(3.6) >= 1 && life < 0.6))) use(nova);
         else if (area && (near(3) >= 2 || elite)) use(area);
-        if (td <= reach) return i;
+        if (td <= (chasing ? reach - 1 : reach)) return i; // (one who runs does not come closer: a short blade has to)
       }
       const ranged = pick('ranged');
       // a summoner raises a new lot before the last one goes; a caster or an archer (its first skill
@@ -276,7 +319,7 @@ export class PlaytestBot {
       const gap = pick('gap');
       if (gap && td > 3.5 && td < 7.5 && sight && life > 0.45) use(gap);
       else if (ranged && td > 2.5 && td < 11 && sight) use(ranged);
-      if (td > reach || !sight) this.goTo(v.level, p, tp, i);
+      if (td > reach || chasing || !sight) this.goTo(v.level, p, tp, i);
       return i;
     }
 
@@ -306,17 +349,35 @@ export class PlaytestBot {
       return i;
     }
 
+    // something on the way that is worth a detour
+    const errand = this.errandOf(events, life, flask?.draughts ?? 1);
+    if (errand && !v.level.exitOpen) {
+      this.errands.set(errand.id, (this.errands.get(errand.id) ?? 0) + 1);
+      i.interact = errand.offer?.near === true;
+      i.aim.copy(errand.at);
+      this.goTo(v.level, p, beside(v.level, errand.at, p), i);
+      return i;
+    }
+
     // 5./6. travel: toward the exit (the boss guards it), fighting what is on the way; a bot
     // told not to leave (`fight`) hunts every monster instead. Once the portal is open,
-    // stragglers far away are left behind: a player walks out.
+    // stragglers far away are left behind: a player walks out. A boss drawn off from its exit and
+    // left behind is where it stands, not where it was.
     if (!target && this.o.exit === false) return i;
     const hunt = this.o.exit === false || td < 14;
     const leave = v.level.exitOpen && this.o.exit !== false && (!target || td > 8);
-    const goal = target && hunt && !leave ? target.actor.position : v.level.exit;
+    const astray = v.level.exitOpen ? undefined : v.level.monsters().find((m) => m.rank === 'boss' && m.actor.alive && m.actor.position.distanceTo(v.level.exit) > 10);
+    const goal = target && hunt && !leave ? target.actor.position : (astray?.actor.position ?? v.level.exit);
     this.goTo(v.level, p, goal, i);
     i.aim.copy(goal);
     if ((!target || leave) && v.level.exitOpen && p.distanceTo(v.level.exit) < 2) i.interact = true;
     return i;
+  }
+
+  /** An event it has seen and can do something about: a thief at its heap, guards to fell, somebody whose guards are down, a cursed chest while it is whole. */
+  private errandOf(events: readonly EventView[], life: number, draughts: number): EventView | null {
+    const fit = (e: EventView) => (e.id === 'cursed' ? life > 0.6 && draughts >= 1 && !e.hold : e.id === 'hoarder' ? !e.calls : e.calls || e.foes.length > 0);
+    return events.find((e) => (e.seen || e.calls) && !e.over && fit(e) && (this.errands.get(e.id) ?? 0) < ERRAND) ?? null;
   }
 
   /** A target we chase for 4 s without getting 0.5 m closer (out of reach, kiting us over a pit) is skipped for a while. */

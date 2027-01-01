@@ -69,7 +69,11 @@ import { type TouchFrame, TouchPad } from './touch';
 import { Actor, actorIds, setActorIds } from '../actors/Actor';
 import { AIM, attackReach, autoAim, coneTarget, stickAim, TOUCH_AIM, turnOnScreen } from '../actors/aim';
 import { COOP, type CoopState, type CoopView, EYE, HEAD, LocalCoop, TAG_AT } from './coop';
+import { dealEvents } from '../levels/events/deal';
+import { drawEvents, eventBodies, eventBox, eventMarks, eventOffer, holdLeft, newlyMet } from './happenings';
+import { beside } from './nav';
 import { PropTarget } from '../levels/mechanics/common';
+import { FAVOUR, FAVOURS, homecoming, rescued, takenAlong } from '../town/favours';
 import { localInfo, type LocalTrial, type RoundCommand, type RoundHost, type RoundMode, SessionRound } from '../session/round';
 import { GhostMode } from '../session/ghosts';
 import { trialBoard, trialPause, trialsMenu } from '../trials/board';
@@ -563,7 +567,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       const guest = this.coop?.guestOf(actor);
       if (guest) this.ctx.input.player(guest.slot).rumble(RUMBLE.death); // a hit or a poison's last tick
     });
-    on('mechanic', ({ id, event }) => (id === 'shrine' ? this.blessed(event) : this.unlockCodex(id)));
+    on('mechanic', ({ id, event }) => (id === 'shrine' ? this.blessed(event) : id === 'event' ? this.happened(event) : this.unlockCodex(id)));
     on('landed', ({ item, loud }) => {
       if (loud) this.feel.rumble(RUMBLE.loud);
       else if (item.rarity === 'rare' || item.rarity === 'unique') this.feel.rumble(RUMBLE.rare);
@@ -856,8 +860,11 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     // what the town has heard: that there are other ways to fight (Vex's word, once it matters), a bag that
     // holds no more, what was cleared for the first time, a death
     const { told } = this;
+    const brought = reason === 'portal' && home ? this.findings() : ''; // (before anybody here adds to it)
+    const thanks = reason === 'new' || this.round ? null : this.thanked();
     const ways = this.invited() ? ['ways' as const] : reason === 'new' && this.waysEarned().size ? ['ready' as const] : [];
-    this.town.tell([...ways, ...(home && this.ports.loot.bagFull?.() ? ['full' as const] : []), ...(told ? [told.id] : []), ...(reason === 'death' ? ['died' as const] : [])], told?.boss ?? null);
+    this.town.tell([...ways, ...(home && this.ports.loot.bagFull?.() ? ['full' as const] : []), ...(told ? [told.id] : []), ...(reason === 'death' ? ['died' as const] : [])], told?.boss ?? null, thanks);
+    this.packed();
     this.told = null;
     this.motionAim = null;
     this.layer.closeAll();
@@ -875,19 +882,62 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.zoomGoal = CAMERA.town;
     this.playMusic('town');
     this.banners.clear();
-    this.banners.push('card', t('place.emberfall'), (reason === 'portal' && home && this.findings()) || t('banner.town'), { duration: 2.2 }); // a shorter card at home
+    this.banners.push('card', t('place.emberfall'), brought || t('banner.town'), { duration: 2.2 }); // a shorter card at home
     this.autosave('town');
     this.note('flow', `town (${reason})`);
   }
 
-  /** Into a level at `depth` (designed 1..12, rifts after). */
-  async enterDepth(depth: number): Promise<void> {
+  /** Something came of an event on the way: who was let out of a cage will remember it in town (town/favours.ts). */
+  private happened(event: string): void {
+    const [id, what = ''] = event.split(':');
+    if (id !== 'captive' || !FAVOURS.has(what) || this.round) return;
+    rescued(this.save, what);
+    this.stepForward();
+  }
+
+  /** Home: who the hero got out of a cage makes good on it, once, and says so at the side of the screen. Who it was, or null. */
+  private thanked(): string | null {
+    const owed = this.save.events?.favour;
+    const who = homecoming(this.save);
+    if (!who) return null;
+    const line = `event.captive.home.${who.id}`;
+    if (who.home === 'made') {
+      const item = this.ports.loot.give(this.rng.fork(`made:${this.save.stats?.runs ?? 0}`), SCALING.monsterLevel(Math.max(1, this.save.deepest)) + 1);
+      if (!item) {
+        // no room in the bag: he keeps it for the next time
+        this.save.events = { ...this.save.events!, favour: owed };
+        this.feedLine(t('event.captive.full.brann'), 'orange');
+        return null;
+      }
+      this.feedLine(t(line, { item: itemLabel(item) }), 'sand');
+    } else if (who.home === 'gold') {
+      const gold = Math.round(FAVOUR.gold * SCALING.gold(Math.max(1, this.save.deepest)));
+      this.addGold(gold);
+      this.feedLine(t(line, { gold }), 'sand');
+    } else this.feedLine(t(line, { percent: lang().formatNumber(FAVOUR.prices, { style: 'percent' }) }), 'lime');
+    return who.id;
+  }
+
+  /** What somebody in town packed for this one level, on every hero in it; off again once they are out of it. */
+  private packed(): void {
+    const mods = this.along();
+    for (const h of this.party()) {
+      h.setMods('favour', mods);
+      if (mods.length) h.restore(); // (a larger flask is a full one)
+    }
+  }
+  private along(): readonly Mod[] {
+    return this.level && !this.round ? takenAlong(this.save) : [];
+  }
+
+  /** Into a level at `depth` (designed 1..12, rifts after). `events`: what happens there on the way, whatever the run would be dealt (tools, tests). */
+  async enterDepth(depth: number, events?: LevelSpec['events']): Promise<void> {
     if (this.screen === 'loading') return; // a second press while the first one's level builds
-    await this.loadDepth(depth);
+    await this.loadDepth(depth, undefined, events);
   }
 
   /** `only`: just these of its monsters (`LevelSpec.only`: a trial's stage). */
-  private async loadDepth(depth: number, only?: LevelSpec['only']): Promise<void> {
+  private async loadDepth(depth: number, only?: LevelSpec['only'], asked?: LevelSpec['events']): Promise<void> {
     const d = Math.max(1, Math.floor(depth));
     this.saveNow(); // the game stands still while the level builds, and the page may be gone by the end of it
     this.layer.closeAll();
@@ -901,7 +951,11 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.motionAim = null;
     this.town.deactivate();
     this.ctx.scene.background = new Color(PALETTE.ink);
-    const spec = { ...this.ports.levels.spec(d, this.save.seed), ...(only ? { only } : {}) };
+    const plain = this.ports.levels.spec(d, this.save.seed);
+    // something on the way, dealt by the run's own count of levels (a round has none: levels/events/deal.ts)
+    const met = this.save.events ?? { visits: 0 };
+    const events = this.round ? [] : (asked ?? dealEvents(this.save.seed, met, plain));
+    const spec = { ...plain, ...(only ? { only } : {}), ...(events.length ? { events } : {}) };
     const rule = spec.mechanics.find((m) => !this.save.codex?.includes(m)); // (asked before it is built: some speak up as they are laid out, and are in the codex from then on)
     this.rng = new Rng(this.save.seed).fork(`level:${d}:${this.save.stats?.runs ?? 0}`);
     this.fx = this.rng.fork('presentation');
@@ -945,7 +999,11 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const stats = (this.save.stats ??= emptyStats());
     stats.runs++;
     delete this.save.freeRefunds; // (till the next level, it was)
-    if (!this.round) this.guide.did('vex');
+    if (!this.round) {
+      this.guide.did('vex');
+      this.save.events = { ...met, visits: met.visits + 1, ...(events.length ? { last: events.at(-1)!.id } : {}) };
+    }
+    this.packed();
     // the card: a rule met for the first time says what it does (its sentence in the codex), then the goal
     for (const m of spec.mechanics) this.unlockCodex(m);
     this.banners.clear();
@@ -1409,6 +1467,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.fit(hero, role);
     hero.setMods('difficulty', difficultyMods(this.save.difficulty, 'hero'));
     hero.setMods('trial', role ? roleMods(role) : this.trialMods);
+    hero.setMods('favour', this.along());
     hero.setMods('match', []);
     if (role) hero.setMods('match', match(hero.power?.() ?? 0, this.hero.power?.() ?? 0));
   }
@@ -1661,6 +1720,16 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     taught.push(`boss:${id}`);
     this.stepForward();
     if (this.save.stats?.best?.[this.level!.spec.depth] === undefined) this.banners.push('boss', hint.boss, hintLines(hint.hint)); // (beaten before: known)
+  }
+
+  /** Something on the way, seen for the first time by this player (kept for good, as the bosses' hints are): what it is. */
+  private meetEvent(): void {
+    const taught = (this.save.taught ??= []);
+    const met = newlyMet(this.level, taught);
+    if (!met) return;
+    taught.push(met.key);
+    this.stepForward();
+    this.banners.push('boon', met.title, met.text, { duration: 4.5 });
   }
 
   /** Something the player would miss happened since the last save. */
@@ -2388,7 +2457,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (this.screen !== 'level' || !this.level) return null;
     const label = this.touchable.loot.find((l) => inside(l.rect, x, y));
     if (label) return { kind: 'loot', id: label.id };
-    return !this.round && this.level.exitOpen && on(worldBox(this.level.exit, 2.2, 1.6, cam, ui)) ? { kind: 'portal' } : null;
+    if (!this.round && this.level.exitOpen && on(worldBox(this.level.exit, 2.2, 1.6, cam, ui))) return { kind: 'portal' };
+    const offer = eventOffer(this.level, false);
+    return offer && on(eventBox(offer.at, cam, ui)) ? { kind: 'event', id: offer.id } : null;
   }
 
   /**
@@ -2913,6 +2984,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (this.screen === 'level' && this.level) {
       const near = this.atHand();
       if (near) return { verb: t('touch.verb.take'), name: near.label };
+      const offer = eventOffer(this.level);
+      if (offer) return { verb: offer.verb, name: offer.name };
       if (this.atExit()) return { verb: t('touch.verb.go'), name: t('touch.portal') };
     }
     return null;
@@ -2972,6 +3045,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (this.screen === 'level' && this.level) {
       const near = this.atHand();
       if (near) return this.tryPickup(near);
+      const offer = eventOffer(this.level);
+      if (offer) return this.level.takeEvent?.(offer.id) ?? false;
       if (this.atExit()) {
         this.atPortal();
         return true;
@@ -2996,6 +3071,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (target.kind === 'it') return this.screen === 'town' ? (this.town.interactables.find((x) => x.id === target.id)?.position ?? null) : null;
     if (this.screen !== 'level' || !this.level) return null;
     if (target.kind === 'portal') return this.level.exitOpen ? this.level.exit : null;
+    if (target.kind === 'event') {
+      const offer = eventOffer(this.level, false);
+      return offer?.id === target.id ? beside(this.level, offer.at, this.hero.actor.position) : null;
+    }
     return this.ports.loot.ground().find((l) => l.id === target.id && !l.filtered)?.position ?? null;
   }
 
@@ -3023,6 +3102,11 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       this.walkTo = null;
       this.atPortal();
       return true;
+    }
+    if (t.kind === 'event') {
+      if (eventOffer(this.level)?.id !== t.id) return false; // (not in reach yet)
+      this.walkTo = null;
+      return this.level!.takeEvent?.(t.id) ?? false;
     }
     if (d >= 2) return false; // within a pickup's reach (`tryPickup`)
     this.walkTo = null;
@@ -3117,7 +3201,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.feed = this.feed.filter((f) => f.t < 4.5);
     this.banners.update(dt);
     if (playing && this.guideSeen()) this.guide.update(dt, () => this.guideView());
-    if (playing && !this.round && !this.dead) this.meetBoss();
+    if (playing && !this.round && !this.dead) {
+      this.meetBoss();
+      this.meetEvent();
+    }
     if (this.screen === 'town') this.ending.update(dt);
     if (this.streak) this.streak.age += dt;
     this.levelUpAge += dt;
@@ -3307,7 +3394,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     // a banner keeps off the heroes as they stood when it opened (`Banner.heroes`): it doesn't jump
     // as they move, and shows once they are known (`hudModel`; a tenth of a second at most)
     const card = this.banners.current;
-    if (card && !card.heroes) card.heroes = this.heroBoxes(cam) ?? (card.age > 0.1 ? [] : undefined);
+    const stand = card && !card.heroes ? this.heroBoxes(cam) : null;
+    if (card && !card.heroes) card.heroes = stand ? [...stand, ...eventBodies(ui, cam, this.level)] : card.age > 0.1 ? [] : undefined;
     // the guests' strips keep off the heroes as they stood when the strips were placed: a stage
     // opened, a guest's hero came (a tick or two after it joined) or went, the screen turned
     // (`stripHeroes`); they stay put as the heroes move
@@ -3370,7 +3458,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       const near = this.atHand();
       const p = this.hero.actor.position;
       // (a finger's taps: the thing's own label, lit, and the interact button say what the prompt would)
+      const offer = eventOffer(this.level);
       if (near) void (this.geometry().touch || this.prompt(t('prompt.pick_up', { item: near.label })));
+      else if (offer) this.prompt(offer.label, offer.sub);
       else if (!this.round && this.level.exitOpen && p.distanceTo(this.level.exit) < 4) this.prompt(t('prompt.return'), t('prompt.return.sub'));
       this.drawGuide(ui, cam, badges);
       if (!this.layer.modal) this.padLine();
@@ -3380,7 +3470,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       if (spot && this.round?.phase !== 'over') beacon(ui, cam, spot, TRIAL_REACH, 'cyan', this.time, layout);
       // the way home, once the boss's fall has had its moment
       else if (!this.round && this.cleared && !this.end.beat && !this.dead && !this.layer.top && p.distanceTo(this.level.exit) > 4) beacon(ui, cam, this.level.exit, 1.2, 'cyan', this.time, layout, 2.7);
-      const heroes = this.heroBoxes(cam) ?? [];
+      const heroes = [...(this.heroBoxes(cam) ?? []), ...eventBodies(ui, cam, this.level)];
+      if (!this.dead && !this.layer.modal) drawEvents(ui, cam, this.level, layout, this.time);
       for (const l of labelled(this.ports.loot.ground(), p, near, this.nearestFoe() < LABELS.fight)) {
         const r = lootLabel(ui, cam, l.position, l.label, l.color, l === near || this.walkTo?.target.kind === 'loot' && this.walkTo.target.id === l.id, l.tier, layout, heroes);
         if (r && this.ui.hover(r)) this.lootFocus = l;
@@ -3392,6 +3483,13 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       if (portal && ui.hover(portal)) {
         this.worldFocus = { kind: 'portal' };
         thingLabel(ui, portal, t('prompt.return'), 'attack', layout);
+      }
+      // what an event offers, pointed at from afar (by it, the prompt says so)
+      const thing = mouse && !this.worldFocus && !offer ? eventOffer(this.level, false) : null;
+      const box = thing && eventBox(thing.at, cam, ui);
+      if (box && ui.hover(box)) {
+        this.worldFocus = { kind: 'event', id: thing.id };
+        thingLabel(ui, box, thing.label, 'attack', layout);
       }
       if (this.dev.hitboxes) {
         hitbox(ui, cam, p, this.hero.actor.radius, 'lime');
@@ -3532,6 +3630,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       hero: { x: p.x, z: p.z },
       exit: { x: level.exit.x, z: level.exit.z, open: level.exitOpen },
       boss: boss ? { x: boss.x, z: boss.z, far: !met } : null,
+      marks: eventMarks(level),
       origin: level.origin,
     };
   }
@@ -3547,6 +3646,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const minimap = this.minimapModel();
     const preset = presetOf(this.save.difficulty);
     const left = this.round?.timeLeft() ?? null;
+    const hold = holdLeft(level, this.time);
     return {
       time: this.time,
       windows: this.openBoxes(),
@@ -3575,7 +3675,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       padStyle: this.ctx.engine.controls.style,
       wake: this.touchPad.wakeArt(),
       progress: level && !this.round?.trial ? level.progress() : null,
-      timeLeft: left === null ? null : { text: secondsLeft(left), urgent: left <= (this.round!.trial!.spec.seconds > 15 ? 10 : 3) },
+      timeLeft: left === null ? hold : { text: secondsLeft(left), urgent: left <= (this.round!.trial!.spec.seconds > 15 ? 10 : 3) },
       guests: this.round && !this.away ? this.round.strips() : this.coop.strips(), // a trial from the board has no other players but the couch's
       // as the strips were placed, on this screen (a new stage's are taken once its heroes are known)
       heroes: this.stripHeroes && this.stripHeroes.w === this.ui.w && this.stripHeroes.h === this.ui.h ? this.stripHeroes.boxes : undefined,
@@ -3767,6 +3867,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       ...(round ? { round: { phase: round.phase, depth: round.depth, respawnIn: round.respawnIn ?? null, cleared: round.clearedAt !== null, trial: round.trial ? [round.trial.spec.id, round.trial.stage, round.trial.score, round.outcome] : null } } : {}),
       monsters: Object.fromEntries((this.level?.monsters() ?? []).map((m) => [`${m.actor.id} ${m.genome.archetype}`, actor(m.actor)])),
       loot: Object.fromEntries(this.ports.loot.ground().map((l) => [l.id, at(l.position)])),
+      ...(this.level?.spec.events ? { events: (this.level.events?.() ?? []).map((v) => ({ id: v.id, ...at(v.at), seen: v.seen, over: v.over, left: v.hold?.left ?? null, says: v.says?.line ?? null })) } : {}),
       town: this.town.fingerprint(),
       save: this.save,
       bags: this.ports.loot.peek?.() ?? null,
@@ -4027,8 +4128,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   }
 }
 
-/** Where a click in the world sends the hero (`Riftlight.walkTo`): a town interactable, a ground drop, the level's open portal. */
-export type WalkTarget = { readonly kind: 'it'; readonly id: string } | { readonly kind: 'loot'; readonly id: number } | { readonly kind: 'portal' };
+/** Where a click in the world sends the hero (`Riftlight.walkTo`): a town interactable, a ground drop, the level's open portal, what an event offers. */
+export type WalkTarget = { readonly kind: 'it' | 'event'; readonly id: string } | { readonly kind: 'loot'; readonly id: number } | { readonly kind: 'portal' };
 
 /** A town interactable as the mouse's target on screen: a townsperson's body (they walk about), else the thing itself. */
 export function thingBox(it: Interactable, camera: import('three/webgpu').Camera, ui: UiCanvas): { x: number; y: number; w: number; h: number } | null {

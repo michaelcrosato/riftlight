@@ -204,8 +204,14 @@ export function createApi(game: Riftlight) {
     const k = item.gem ? 'gem' : item.quantity !== undefined || !item.affixes ? 'currency' : item.rarity;
     found[k] = (found[k] ?? 0) + 1;
   });
+  /** What came of the level's events since the bot started (levels/events/). */
+  let happened: { what: string; at: number }[] = [];
+  game.events.on('mechanic', ({ id, event }) => {
+    if (id === 'event') happened.push({ what: event, at: +game.levelTime.toFixed(1) });
+  });
   const botStart = () => {
     found = {};
+    happened = [];
     session = { depth: game.level?.spec.depth ?? 0, frames: 0, deaths: 0, time: 0, outcome: 'timeout', done: game.screen !== 'level' };
     bot = new PlaytestBot(); // a fresh mind per run (routes, stuck and reach memory)
     return session;
@@ -244,7 +250,7 @@ export function createApi(game: Riftlight) {
   const botReport = (): BotReport => {
     const ss = session ?? botStart();
     const s = game.session;
-    return { depth: ss.depth, cleared: ss.outcome === 'cleared', time: +ss.time.toFixed(2), frames: ss.frames, deaths: ss.deaths, damageTaken: Math.round(s.damageTaken), kills: s.kills, xp: s.xp, gold: s.gold, items: s.items, stuck: bot.stuckCount, outcome: ss.outcome, found: { ...found } };
+    return { depth: ss.depth, cleared: ss.outcome === 'cleared', time: +ss.time.toFixed(2), frames: ss.frames, deaths: ss.deaths, damageTaken: Math.round(s.damageTaken), kills: s.kills, xp: s.xp, gold: s.gold, items: s.items, stuck: bot.stuckCount, outcome: ss.outcome, found: { ...found }, events: [...happened] };
   };
 
   /**
@@ -331,9 +337,10 @@ export function createApi(game: Riftlight) {
       game.toTitle();
       return state();
     },
-    async enterDepth(depth: number) {
+    /** Into a level. `events`: what happens there on the way (ids: docs/game/events.md), whatever the run would be dealt; `seed`: theirs (1). */
+    async enterDepth(depth: number, o: { events?: readonly string[]; seed?: number } = {}) {
       if (game.screen === 'title') game.newRun(game.slot);
-      await game.enterDepth(depth);
+      await game.enterDepth(depth, o.events?.map((id) => ({ id, seed: o.seed ?? 1 })));
       return state();
     },
     step,

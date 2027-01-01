@@ -43,6 +43,7 @@ const ICONS: Readonly<Record<string, readonly string[]>> = {
   // the hero's rampage, a curse, a level's own reward
   rampage: ['c.....c', 'cc.c.cc', '.ccccc.', '.chchc.', '.ccccc.', '..cdc..', '..c.c..'],
   curse: ['..ccc..', '.c...c.', 'c.chc.c', 'c.hdh.c', 'c.chc.c', '.c...c.', '..ccc..'],
+  favour: ['.hh.cc.', 'hhccccc', 'hcccccd', '.ccccd.', '..ccd..', '...d...', '.......'],
   mechanic: ['...h...', '...c...', '..chc..', 'hchhhch', '..chc..', '...c...', '...h...'],
 };
 
@@ -75,6 +76,7 @@ export function buffName(b: Pick<BuffView, 'id' | 'name'>): string {
   const { kind, of } = parts(b.id);
   if (kind === 'shrine') return shrineName(of);
   if (kind === 'mechanic') return mechanicName(of);
+  if (kind === 'favour') return t('event.captive.blessing');
   if (kind === 'charge') return chargeName(of as ChargeType);
   if (kind === 'curse') return curseName({ id: of, name: b.name });
   if (kind === 'ailment' && AILMENTS.has(of)) return ailmentName(of);

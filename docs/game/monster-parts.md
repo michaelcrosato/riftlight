@@ -15,6 +15,7 @@ The genome, brains, bosses and adding content: docs/game/monsters.md.
 | `blob` | a squashy mass on a flat base (its sole) | squash-hop |
 | `avian` | egg body, long neck, folded wings, fan tail, backward knees | 2-foot hop (or stride) |
 | `centipede` | head segment + 4–8 segments, a splayed leg pair on each | wave gait |
+| `packrat` | a small bent body under a sack far too big for it (its `mass`), a big head, floppy `ears` | 2 quick legs, a waddle (`roll`), the load a beat behind (`swing`) |
 
 A plan is a `BodyPlanDef`: genes (mean, spread), slot chances, mods (serpents evade, brutes
 have life), a base scale and `build(ctx)`, which describes the body with `SkeletonBuilder`

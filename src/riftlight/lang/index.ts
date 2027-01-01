@@ -9,6 +9,7 @@
 import { Lang, type LineList, type LineValues, langFor, setTextLocale } from '../../engine';
 import type { LineArea } from './area';
 import { BRIEF, NAMES } from './brief';
+import { EVENT_LINES } from './events';
 import { ITEMS } from './items';
 import { LEVELS } from './levels';
 import { MODS } from './mods';
@@ -26,7 +27,7 @@ import { WAY_LINES } from './ways';
 export { lineKey, type LineArea } from './area';
 
 /** Every area's lines (an area built from a registry is a function, called once). */
-const AREAS: readonly (LineArea | (() => LineArea))[] = [UI, TRIAL_LINES, WAY_LINES, SHELL, PANELS, TOWN, SHOWCASE, ITEMS, MODS, SKILLS, TREE, MONSTERS, LEVELS];
+const AREAS: readonly (LineArea | (() => LineArea))[] = [UI, TRIAL_LINES, WAY_LINES, SHELL, PANELS, TOWN, SHOWCASE, ITEMS, MODS, SKILLS, TREE, MONSTERS, LEVELS, EVENT_LINES];
 
 let lines: LineList | null = null;
 

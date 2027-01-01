@@ -34,6 +34,8 @@ export interface MinimapModel {
   exit: { x: number; z: number; open: boolean } | null;
   /** The boss, or the way to it at the map's edge; `far`: not met yet. */
   boss: { x: number; z: number; far?: boolean } | null;
+  /** What a hero has seen happen on the way (levels/events/), each in its colour; `calls`: it is under way, and pinned to the edge when outside. */
+  marks?: readonly { x: number; z: number; color: HudColor; calls: boolean }[];
   /** World → cell offset (cells are 1 m). */
   origin: { x: number; z: number };
 }
@@ -89,7 +91,7 @@ export interface HudModel {
    * top, under a boss's bar, moved down clear of the label, the minimap and the controls
    * (`timeLeftRect`); the centre banner goes under it. Absent outside a moment.
    */
-  timeLeft?: { text: string; urgent: boolean } | null;
+  timeLeft?: { text: string; urgent: boolean; /** Instead of red when urgent. */ color?: HudColor } | null;
   /** Couch co-op: a compact strip per guest (players 2 to 4) under the top-left block (`game/coop.ts`). */
   guests?: readonly GuestStrip[];
   /**
@@ -1253,7 +1255,7 @@ export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn
 
   // a moment's seconds left (top centre, placed clear of the rest)
   const left = timeLeftRect(W, m, g);
-  if (left && m.timeLeft && !cut(m, left)) ui.text(left.x, left.y, timeLeftText(W, m.timeLeft.text), { color: m.timeLeft.urgent ? 'red' : 'white', shadow: 'ink' });
+  if (left && m.timeLeft && !cut(m, left)) ui.text(left.x, left.y, timeLeftText(W, m.timeLeft.text), { color: m.timeLeft.urgent ? (m.timeLeft.color ?? 'red') : 'white', shadow: 'ink' });
 
   // boss bar: centred at the top beside the minimap, or across the screen under it (`bossPlace`)
   const boss = bossPlace(W, m, g);
@@ -1457,6 +1459,7 @@ function mapCells(ui: UiCanvas, mm: MinimapModel, v: MapView, time: number, floo
     const seen = ex >= 0 && ez >= 0 && ex < mm.width && ez < mm.height && mm.explored[ez * mm.width + ex];
     if (seen || mm.exit.open) dot(mm.exit.x, mm.exit.z, mm.exit.open ? (time % 0.8 < 0.4 ? 'cyan' : 'white') : 'sky', mark + 1, mm.exit.open);
   }
+  for (const m of mm.marks ?? []) dot(m.x, m.z, m.calls && time % 0.5 < 0.25 ? 'white' : m.color, mark + 1, m.calls);
   if (mm.boss) dot(mm.boss.x, mm.boss.z, mm.boss.far || time % 0.6 >= 0.3 ? 'orange' : 'red', mark + 1, true);
   dot(mm.hero.x, mm.hero.z, 'white', mark, true);
 }

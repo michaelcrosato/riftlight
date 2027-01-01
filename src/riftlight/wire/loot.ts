@@ -28,7 +28,7 @@ import type { Mod } from '../core/mods';
 import { Rng } from '../core/rng';
 import type { GameEvents, Item, Rarity, SaveData } from '../core/types';
 import { filterTier, itemClass, LOOT_FILTERS } from '../loot/filter';
-import { rollDrops, rollItem } from '../loot/generate';
+import { rollDrops, rollItem, rollTreasure, type Treasure } from '../loot/generate';
 import { allItems, findItem, INVENTORY_SIZE, isFull, type LootState, lootToSave, pickUp, removeItem, type SkillSet, stow, tidy } from '../loot/inventory';
 import { EQUIP_SLOTS, equipmentMods, isEquipment, requiredLevel, sourceKey } from '../loot/itemMods';
 import { goldLabel, itemLabel } from '../loot/names';
@@ -40,6 +40,7 @@ import { vendorStock, type VendorKind } from '../loot/vendor';
 import { type GroundDrop, WorldLoot as WorldLootSystem, type WorldLootState } from '../loot/world';
 import { t } from '../lang';
 import { type Drop, ITEM_GROUP, type KillInfo, type LegendAvoid, type LevelHandle, type LootPort, type Panel, type PanelHost, type ShellServices, type StageWorld, type WorldLoot } from '../game/ports';
+import { priceCut } from '../town/favours';
 import { ItemsStore } from '../ui/items/store';
 import { type ItemsViewState, ItemsUi, type LeftPanel } from '../ui/items/ItemsUi';
 import type { Rect, UiCanvas, UiEvent } from '../ui/kit';
@@ -154,6 +155,14 @@ export class RealLoot implements LootPort {
     const out: Drop[] = d.items.map((item) => ({ kind: 'item', item }));
     if (d.gold > 0) out.push({ kind: 'gold', amount: d.gold });
     return out;
+  }
+
+  rollTreasure(t: Treasure, depth: number, rng: Rng): Drop[] {
+    this.depth = depth;
+    const sheet = this.heroStats();
+    const frac = (stat: string) => (sheet ? Math.max(-0.9, sheet.get(stat) - 1) : 0);
+    const d = rollTreasure(rng, t, { depth, itemRarity: frac('item.rarity'), goldFind: frac('gold.find') });
+    return [...d.items.map((item): Drop => ({ kind: 'item', item })), ...d.gold.map((amount): Drop => ({ kind: 'gold', amount }))];
   }
 
   private worldLoot(): WorldLootSystem {
@@ -531,6 +540,7 @@ export class RealLoot implements LootPort {
   /** This visit's vendor stock: one per trip to town (`stats.runs`), every tab; what was sold last stays to be bought back. */
   private stock(host: PanelHost): void {
     const save = host.save();
+    this.store.off = priceCut(save);
     const visit = save.stats?.runs ?? 0;
     const depth = Math.max(1, save.deepest);
     const key = `${save.seed}:${visit}:${depth}`;

@@ -296,7 +296,7 @@ export interface UniqueDef extends Entry {
   readonly mods: readonly Mod[];
   readonly flavour: string;
   readonly level: number;
-  /** A trophy: only this boss drops it (its id, `monsters/bosses/designed.ts`), the first time it falls and now and then after. */
+  /** A trophy: only this boss drops it (its id, `monsters/bosses/designed.ts`), the first time it falls and now and then after; or only this event (`levels/events/`). */
   readonly boss?: string;
 }
 
@@ -435,6 +435,14 @@ export interface LevelSpec {
   readonly boss: Genome | null;
   /** Only these monsters, of all the plan's: packs by id, or the boss (a trial's duel). The rest of the level is as designed. */
   readonly only?: readonly (number | 'boss')[];
+  /** What happens on the way (levels/events/), dealt to this visit of the level and no other. */
+  readonly events?: readonly LevelEventSpec[];
+}
+
+/** An event a level was dealt: its kind (`EVENTS`) and the seed of its place and all that is random in it. */
+export interface LevelEventSpec {
+  readonly id: string;
+  readonly seed: number;
 }
 
 // ------------------------------------------------------------------ events & save
@@ -527,10 +535,22 @@ export interface SaveData {
   taught?: string[];
   /** Lifetime counters for the save slot (game shell). Optional: older saves lack it. */
   stats?: SaveStats;
+  /** What happens on the way through levels (levels/events/deal.ts). Optional: older saves lack it. */
+  events?: EventsSave;
   /** The best result of each trial played from the board (trials/record.ts), by its id. Optional: older saves lack it. */
   trials?: Record<string, import('../trials/record').TrialRecord>;
   /** The showcase's records: arcade best times, the bestiary (showcase/save.ts). Optional. */
   showcase?: import('../showcase/save').ShowcaseSave;
+}
+
+/** What a run keeps of its events. */
+export interface EventsSave {
+  /** Levels it was dealt so far (rounds and trials are none). */
+  visits: number;
+  /** The kind of event it was dealt last: the next is another. */
+  last?: string;
+  /** Who in town was set free last and has thanks to give (town/favours.ts); `visit`: when they gave it (`stats.runs` then), absent: not yet. */
+  favour?: { who: string; visit?: number };
 }
 
 /** Per-slot lifetime counters kept by the game shell (title screen, playtests, codex). */

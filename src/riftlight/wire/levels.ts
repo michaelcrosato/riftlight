@@ -12,11 +12,13 @@ import type { ActorLike, Genome, Hit, LevelSpec, Rarity } from '../core/types';
 import type { BossView, KillInfo, LevelDeps, LevelHandle, LevelPort, MechanicInfo, MonsterHandle, MonsterKind, ShellServices, Telegraph } from '../game/ports';
 import { buildLevel, type Level, type LevelHooks, type LevelState, type MonsterSpawn } from '../levels/Level';
 import { type LevelPlan, planLevel } from '../levels/plan';
+import { type Flight, FlightPlanner } from '../levels/flight';
 import { FLOOR, VOID } from '../levels/layout/grid';
 import { MECHANIC_ORDER } from '../levels/mechanics';
 import { mechanicText } from '../lang/levels';
+import type { EventHooks, EventView, Treasure } from '../levels/events/types';
 import { levelSpec } from '../levels/rift';
-import { ARCHETYPES, BOSS_ATTACKS, type BossDef, bossSkills, type BrainWorld, buildMonster, designedBoss, generateBoss, generateGenome, genomeBudget, MonsterSkins, Pack, type PackState, PLANS, type MonsterEvent } from '../monsters';
+import { ARCHETYPES, BOSS_ATTACKS, type BossDef, bossSkills, type BrainWorld, buildMonster, designedBoss, ELITE_MODS, generateBoss, generateGenome, genomeBudget, HoarderBrain, MonsterSkins, Pack, type PackState, PLANS, type MonsterEvent } from '../monsters';
 import { windupMaterial } from '../monsters/runtime';
 import type { Slot } from '../monsters/types';
 import type { ResolvedSkill } from '../skills/types';
@@ -27,10 +29,15 @@ import { initialUnits, MECHANIC_TAGS, type MonsterHost, type MonsterObserver, Mo
 import { themeSongs } from './music';
 import type { GridStage } from './stage';
 import { WIRE_TUNING } from './tuning';
+import { Visitor } from '../town/visitor';
 import { CombatWorld, type CombatWorldState, isProp, PropActor, type Worlds } from './world';
 
 /** Adds alive at once per level (summoners, splitters and bosses can't flood it). */
 const MAX_ADDS = 30;
+/** Metres round a monster that one who runs keeps clear of: whoever follows would wake it. */
+const WAKES = 11;
+/** What a metre nearer to it costs such a one, in metres of its way. */
+const DREAD = 0.5;
 /** Seconds after a hit in which a fall into a void is that hitter's kill. */
 const FALL_CREDIT = 4;
 
@@ -113,11 +120,11 @@ export interface UnitsState {
  */
 /** A level plan in a few numbers (`LevelPort.signature`, `LevelStage.signature`). */
 function planSignature(p: LevelPlan, spec: LevelSpec): string {
-  return [p.layout.width, p.layout.height, p.packs.length, p.packs.reduce((n, k) => n + k.members.length, 0), p.elements.length, p.features.length, p.props.length, spec.mechanics.join('+')].join(':');
+  return [p.layout.width, p.layout.height, p.packs.length, p.packs.reduce((n, k) => n + k.members.length, 0), p.elements.length, p.features.length, p.props.length, spec.mechanics.join('+'), ...p.events.map((e) => `${e.id}@${Math.floor(e.x)},${Math.floor(e.z)}`)].join(':');
 }
 
 /** What three builds one shader for: the same material graph and state on the same kind of geometry. */
-function shaderKind(m: Mesh): string {
+export function shaderKind(m: Mesh): string {
   const { skeleton } = m as Partial<SkinnedMesh>;
   const materials = Array.isArray(m.material) ? m.material : [m.material];
   return [m.type, m.receiveShadow, skeleton?.bones.length ?? 0, !!m.geometry.index, Object.keys(m.geometry.attributes).join(), ...materials.flatMap((x) => [x.customProgramCacheKey(), x.transparent, x.side, x.blending, x.depthWrite, x.vertexColors, !!(x as { map?: unknown }).map])].join('|');
@@ -206,6 +213,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
       sees: (from, to) => this.level.nav.lineOfSight(from, to),
       aimed: () => this.list.reduce((n, u) => n + (u.actor.alive && u.aiming ? 1 : 0), 0),
       allies: (of, r) => this.list.filter((u) => u.actor !== of && u.actor.alive && u.actor.position.distanceTo(of.position) < r).map((u) => u.brain),
+      escape: (of, to, ahead) => this.escape(of as Actor, to, ahead),
     };
     this.hazards = new Hazards(this);
     this.globes = new Globes(this.root, this.ctx, this.rng.fork('globes'));
@@ -268,10 +276,10 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     // the first frames draw one of each kind of thing, wherever it stands: its shader is built behind
     // the loading screen, not when the first one walks into view
     const kinds = new Set<string>();
-    /** The first of their kind under `root` are drawn from now on, in view or not; whether there are any. */
+    /** The first of their kind under `root` are drawn from now on, in view or not (one that is hidden is no first: nothing draws it); whether there are any. */
     const warm = (root: Object3D): boolean => {
       const had = kinds.size;
-      root.traverse((o) => {
+      root.traverseVisible((o) => {
         const m = o as Mesh;
         if (!m.isMesh || kinds.has(shaderKind(m))) return;
         kinds.add(shaderKind(m));
@@ -284,7 +292,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     warm(this.root);
     this.warmFrames = 2;
     // and what only comes later, bodies summoned and what a fight draws: there, with no size
-    for (const add of [...adds, ...fightKinds()]) {
+    for (const add of [...adds, ...fightKinds(), ...this.level.eventKinds()]) {
       if (!warm(add)) continue;
       add.scale.setScalar(0);
       this.root.add(add);
@@ -460,6 +468,11 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     this.hazards.handle(unit, e);
   }
 
+  vanish(unit: MonsterUnit): void {
+    this.level.release(unit.actor); // (the level takes its own off whoever dies; this one does not)
+    unit.actor.leave();
+  }
+
   /** Every monster of the level, dead ones until their corpse is gone (hazards: corpse novas). */
   units(): readonly MonsterUnit[] {
     return this.list;
@@ -627,7 +640,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     this.hazards.fixedUpdate(dt);
     this.globes.fixedUpdate(dt, this.world.heroActors.filter((h) => !h.puppet)); // (another copy's hero finds its own there)
     this.level.fixedUpdate(dt);
-    for (const u of this.list) if (u.boss) u.stand();
+    for (const u of this.list) u.steady(dt);
     // solid floor only (a crumbling Collapse tile under a hero would drop it again and again)
     for (const h of this.world.heroActors) {
       if (!h.alive || h.puppet) continue;
@@ -769,9 +782,15 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
 
   /** An actor of this level by id: its combat world (monsters, props, minions, totems, stand-ins), units something still holds, the level's targets. */
   actorById(id: ActorRef): ActorLike | null {
-    if (id === null) return null;
-    return this.world.index()(id) ?? this.unitIndex(id) ?? this.level.targets().find((t) => t.id === id) ?? null;
+    if (id === null || this.asked) return null;
+    this.asked = true; // (its units' index asks the shell, and the shell asks here: an id nobody has ends with null)
+    try {
+      return this.world.index()(id) ?? this.unitIndex(id) ?? this.level.targets().find((t) => t.id === id) ?? null;
+    } finally {
+      this.asked = false;
+    }
   }
+  private asked = false;
 
   // ------------------------------------------------------------- internals
 
@@ -803,6 +822,40 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
       }
   }
 
+  /** The planner of flights here, what the ground costs it, and that with the monsters' places on top (filled at each look). */
+  private flight: { readonly planner: FlightPlanner; readonly ground: Float32Array; readonly dread: Float32Array; readonly asleep: Uint8Array } | null = null;
+
+  /** The way out for a monster that runs (`FlightPlanner`): from every enemy on their feet, off ground that hurts or holds, and round the monsters that sleep, for whoever follows it wakes them. */
+  private escape(of: Actor, to: number, ahead?: number): Flight | null {
+    const { layout, level } = this;
+    const W = layout.width;
+    if (!this.flight) {
+      const ground = new Float32Array(W * layout.height);
+      level.plan.dynamicFloor.forEach((crumbles, i) => (ground[i] = crumbles ? 4 : 0));
+      for (const e of level.plan.elements) if (e.block !== 'solid') for (const c of e.cells) ground[c] = 12;
+      this.flight = { planner: new FlightPlanner(layout), ground, dread: new Float32Array(ground.length), asleep: new Uint8Array(ground.length) };
+    }
+    const { planner, ground, dread, asleep } = this.flight;
+    const foes = this.world.actors.query(of.position, 40, [], (x) => x.alive && !isProp(x) && of.hostileTo(x));
+    dread.set(ground);
+    asleep.fill(0);
+    for (const { actor, brain, boss } of this.list) {
+      const p = actor.position;
+      if (actor === of || !actor.alive || p.distanceTo(of.position) > 40) continue;
+      const sleeps = brain.state === 'idle';
+      for (let z = Math.max(0, Math.floor(p.z) - WAKES); z <= Math.min(layout.height - 1, p.z + WAKES); z++)
+        for (let x = Math.max(0, Math.floor(p.x) - WAKES); x <= Math.min(W - 1, p.x + WAKES); x++) {
+          const near = WAKES - Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z);
+          if (near <= 0) continue;
+          dread[z * W + x]! += boss ? Infinity : near * DREAD;
+          if (sleeps) asleep[z * W + x] = 1;
+        }
+    }
+    const ask = { from: of.position, speed: of.moveSpeed, foes: foes.map((f) => f.position), foeSpeed: Math.max(WIRE_TUNING.hero.base['move.speed'] ?? 5, ...foes.map((f) => f.moveSpeed)), to, ahead };
+    // past sleepers only when there is no other way left, and never to the boss
+    return planner.plan({ ...ask, dread: (cell) => (asleep[cell] ? Infinity : dread[cell]!) }) ?? planner.plan({ ...ask, dread: (cell) => dread[cell]! });
+  }
+
   private hooks(): LevelHooks {
     return {
       spawnMonster: (s) => this.spawnFromPlan(s),
@@ -819,7 +872,62 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
       dropLoot: (at, o) => this.dropLoot(at, o),
       onExit: () => {},
       onFall: (a) => this.fall(a),
+      events: {
+        raise: (o) => this.raise(o),
+        dismiss: (a) => this.dismiss(a),
+        mood: (a) => {
+          const mind = this.byActor.get(a)?.brain;
+          return mind instanceof HoarderBrain ? { mood: mind.mood, since: mind.since, hole: mind.hole } : null;
+        },
+        treasure: (at, t, key) => this.treasure(at, t, key),
+        person: (id) => new Visitor(id),
+        refresh: () => {
+          for (const h of this.world.heroActors) if (!h.puppet) h.flask?.refill();
+        },
+      },
     };
+  }
+
+  // ------------------------------------------------------------- what its events ask for (levels/events/)
+
+  events(): readonly EventView[] {
+    return this.level.events();
+  }
+
+  takeEvent(id: string): boolean {
+    const hero = this.heroActor();
+    return !!hero?.alive && this.level.takeEvent(id, hero);
+  }
+
+  /** A monster of an event's own: no drops, not counted. Out of the ground it comes at whoever is nearest; else it is part of the level and minds its business. */
+  private raise(o: Parameters<NonNullable<EventHooks['raise']>>[0]): ActorLike | null {
+    const rng = new Rng(o.seed).fork('body');
+    const kin = o.like === undefined ? undefined : this.packGenomes.get(o.like);
+    const genome: Genome = kin
+      ? this.mate(rng, kin, o.rank ?? 'normal', (elite) => !ELITE_MODS.get(elite).tags?.includes('summon')) // (an event's come and go as it says: none brings more of its own)
+      : generateGenome(rng, { depth: this.depth, tags: this.tags, archetype: o.archetype, rank: o.rank ?? 'normal', floor: this.level.theme.palette.floor, elite: [] });
+    const u = this.build(genome, o.at, { boss: null, add: true });
+    if (!o.rise) return u.actor;
+    if (u.runtime.has('Spawn')) u.runtime.play('Spawn', { fade: 0 });
+    const foe = u.quarry();
+    if (foe) u.brain.alert(foe);
+    this.ctx.particles.burst('smoke', o.at.clone().setY(0.4), { count: 8 });
+    return u.actor;
+  }
+
+  /** It crumbles where it stands: nobody's kill. */
+  private dismiss(a: ActorLike): void {
+    const u = this.byActor.get(a);
+    if (!u?.actor.alive) return;
+    this.ctx.particles.burst('smoke', u.actor.position.clone().setY(0.6), { count: 10 });
+    this.vanish(u);
+  }
+
+  private treasure(at: Vector3, t: Treasure, key: string): void {
+    if (this.noDrops) return;
+    const rng = this.services.rng.fork(`event:${key}`);
+    const drops = this.deps.loot.rollTreasure?.(t, this.depth, rng) ?? [];
+    if (drops.length) this.deps.loot.spawn(drops, at, this, rng);
   }
 
   private applyHit(target: ActorLike, hit: Hit) {
@@ -943,10 +1051,16 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     const i = (this.packMembers.get(s.pack) ?? 0) + 1;
     this.packMembers.set(s.pack, i);
     const r = this.rng.fork(`pack:${s.pack}:${i}`);
-    if (s.rank === 'normal') return { ...base, seed: r.int(1, 0x7fffffff), scale: Math.round(base.scale * r.range(0.93, 1.07) * 1000) / 1000 };
+    return this.mate(r, base, s.rank);
+  }
+
+  /** One more of a pack's own shape (its clips exist): plain, or an elite with its rank's mods. */
+  private mate(r: Rng, base: Genome, rank: Rank, fit: (elite: string) => boolean = () => true): Genome {
+    if (rank === 'normal') return { ...base, seed: r.int(1, 0x7fffffff), scale: Math.round(base.scale * r.range(0.93, 1.07) * 1000) / 1000 };
     const parts: Partial<Record<Slot, string | null>> = {};
     for (const slot of Object.keys(PLANS.get(base.plan).slots) as Slot[]) parts[slot] = base.parts.find((p) => p.socket === slot)?.part ?? null;
-    return generateGenome(r, { depth: this.depth, tags: this.tags, archetype: base.archetype, rank: s.rank, plan: base.plan, genes: base.genes, parts, floor });
+    const g = generateGenome(r, { depth: this.depth, tags: this.tags, archetype: base.archetype, rank, plan: base.plan, genes: base.genes, parts, floor: this.level.theme.palette.floor });
+    return g.elite.every(fit) ? g : { ...g, elite: g.elite.filter(fit) };
   }
 
   private build(genome: Genome, at: Vector3, o: { boss: BossDef | null; add: boolean }): MonsterUnit {

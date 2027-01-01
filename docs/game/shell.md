@@ -150,7 +150,7 @@ which are input.
 | call | does |
 | --- | --- |
 | `state()` | screen, ui stack, depth, level time, cleared/exit/dead, hero (level, xp, gold, pools, position), monsters, loot, boss, difficulty, codex, session counters |
-| `newRun({slot, seed})`, `continueRun(slot?)`, `toTown()`, `toTitle()`, `await enterDepth(n)` | flow |
+| `newRun({slot, seed})`, `continueRun(slot?)`, `toTown()`, `toTitle()`, `await enterDepth(n, { events: ['hoarder'] })` | flow (`events`: what happens there on the way, docs/game/events.md) |
 | `step(n, intent?)`, `moveTo(x, z)`, `steer(x, z)`, `talkTo('vex')`, `interact()`, `press('Escape')`, `realtime()` | drive the hero and the menus (`steer` only returns one frame's intent; `realtime` hands time back to the render loop after `step`) |
 | `fight({skills})`, `collectGold()`, `pickupAll()`, `killAll()` | level helpers |
 | `spawn({archetype, plan, elite, rank, seed, x, z})`, `attack(id, 'slam')` | a monster of your choice, attacking when you say (docs/game/monsters.md *Test and look at an attack*) |
@@ -206,7 +206,9 @@ skills that pay off, read from their tags (areas on 2+, novas on 3+, buffs for p
 gap closers, ranged skills from a distance), swings only with a clear line (no wall corner in
 between), gives up for a while on a monster it can't reach or can't hurt, walks to loot (not
 for ever: a full bag or a drop out of reach is left), follows grid BFS routes that go cell by
-cell after a corner stopped it, and walks into the portal once the level is clear. `npm run playtest -- 3 --runs 5 --film --gif` plays depth 3
+cell after a corner stopped it, takes part in what happens on the way (docs/game/events.md: after a
+Hoarder while nothing else is at it, a cursed chest while it is whole, and then in its ring, a captive's
+guards), and walks into the portal once the level is clear. `npm run playtest -- 3 --runs 5 --film --gif` plays depth 3
 five times and prints clear time, deaths, damage taken, kills, XP, gold, items and stuck events;
 JSON, filmstrip PNG (scene + HUD) and GIF land in `.scratch/playtest/`; `--record` adds each run's
 recording and trail (docs/engine/headless.md *Where two runs part ways*). It plays headless

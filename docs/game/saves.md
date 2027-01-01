@@ -50,8 +50,9 @@ these moments; `saveStore.test.ts` has three pages do everything in any order on
 ## The format
 
 In the game a save is `SaveData` (`core/types.ts`): the hero (with the set of skills and hands put away,
-`hero.away`: docs/game/sets.md), the stash, the grid cells of both (`positions`), the codex, `stats` (runs, clears, deaths, kills, playtime, best time per depth), `ended` (docs/game/guide.md)
-and the rest, every item whole. Stored, and in an export, it is packed (`packSave`), because 52in1 takes at most
+`hero.away`: docs/game/sets.md), the stash, the grid cells of both (`positions`), the codex, `stats` (runs,
+clears, deaths, kills, playtime, best time per depth), `ended` (docs/game/guide.md), `events` (what happened on
+the way, and who has thanks to give: docs/game/events.md) and the rest, every item whole. Stored, and in an export, it is packed (`packSave`), because 52in1 takes at most
 1,000,000 bytes of a game's progress with a player, keys and values together.
 
 - **An item** (`loot/stored.ts`) is a list: id, base, rarity, level, affixes, place, and what only some have. An

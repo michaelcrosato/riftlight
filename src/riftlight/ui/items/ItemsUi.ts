@@ -1128,7 +1128,7 @@ export class ItemsUi {
                     ? 'item.act.equip'
                     : null;
     // a price is on its button: the tooltip's may be scrolled out of view
-    const price = askingPrice(this.store.vendor.kind, item);
+    const price = askingPrice(this.store.vendor.kind, item, this.store.off);
     if (at.kind === 'vendor') acts.push({ id: 'use', label: t(use!, { gold: price }), ...(price > this.store.state.gold ? { short: true } : {}) });
     else if (use) acts.push({ id: 'use', label: t(use) });
     if (inBag && this.left === 'stash') acts.push({ id: 'quick', label: t('item.act.to_stash') });
@@ -1579,7 +1579,7 @@ export class ItemsUi {
   private buyAt(t: Target): void {
     const item = this.itemAtTarget(t);
     if (!item) return;
-    const r = buy(this.store.state, this.store.vendor.stock, item.uid, this.store.vendor.kind);
+    const r = buy(this.store.state, this.store.vendor.stock, item.uid, this.store.vendor.kind, this.store.off);
     if (!r.ok) return this.say(why(r.reason));
     this.store.vendor = { ...this.store.vendor, stock: r.value.stock };
     this.commit({ state: r.value.state }, 'loot-gold');
@@ -2301,7 +2301,7 @@ export class ItemsUi {
   private tipLines(item: Item, at: Target): TipLine[] {
     const forSale = at.kind === 'vendor';
     const inInventory = at.kind === 'grid' && at.where === 'inventory';
-    const asked = askingPrice(this.store.vendor.kind, item);
+    const asked = askingPrice(this.store.vendor.kind, item, this.store.off);
     const price = forSale ? { kind: 'buy' as const, gold: asked, affordable: asked <= this.store.state.gold } : this.left === 'vendor' && inInventory ? { kind: 'sell' as const, gold: sellPrice(item) } : undefined;
     // the control that does it: on a touch screen hold, with the focus Square (X) on a pad or X on
     // the keys, else the right mouse button

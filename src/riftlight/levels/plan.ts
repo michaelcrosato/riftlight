@@ -4,6 +4,8 @@ import { Rng } from '../core/rng';
 import { SCALING, type Rank } from '../core/scaling';
 import type { LevelSpec } from '../core/types';
 import { resolveTheme } from './designed';
+import { planEvents } from './events/place';
+import type { PlannedEvent } from './events/types';
 import { generateLayout, pathCorridor } from './layout/generate';
 import { clearance, FLOOR, type Layout, WALL } from './layout/grid';
 import { floorShut, Placement, solidify } from './mechanics/common';
@@ -103,6 +105,8 @@ export interface LevelPlan {
   readonly props: readonly PropPlacement[];
   readonly packs: readonly Pack[];
   readonly features: readonly Feature[];
+  /** What happens on the way (`LevelSpec.events`), where a place was found for it. */
+  readonly events: readonly PlannedEvent[];
   /** Total pack budget vs the target from SCALING. */
   readonly budget: { readonly spent: number; readonly target: number };
   /** Elements refused by the bypass guarantee while placing. */
@@ -157,6 +161,7 @@ export function planLevel(spec: LevelSpec): LevelPlan {
   const planned = planPacks(spec, layout, rng.fork('packs'), taken);
   const { spent, target } = planned;
   const packs = spec.only ? planned.packs.filter((p) => spec.only!.includes(p.rank === 'boss' ? 'boss' : p.id)) : planned.packs;
+  const events = spec.events?.length ? planEvents(spec, { layout, nav: new LevelNav(layout), elements: placement.elements, dynamicFloor, packs, features, taken, quiet: quietAt(layout) }) : [];
   timings.encounters = now() - t0;
 
   // ---- props
@@ -164,7 +169,7 @@ export function planLevel(spec: LevelSpec): LevelPlan {
   const props = decorate(layout, theme, rng.fork('props'), taken, dynamicFloor);
   timings.props = now() - t0;
 
-  return { spec, theme, layout, elements: placement.elements, dynamicFloor, props, packs, features, budget: { spent, target }, refused: placement.refused, timings };
+  return { spec, theme, layout, elements: placement.elements, dynamicFloor, props, packs, features, events, budget: { spent, target }, refused: placement.refused, timings };
 }
 
 /** Metres of walking from the level's start, and metres in plain view of it, within which no pack stands: a player reads the level's name first. */
@@ -188,6 +193,23 @@ function walkFromStart(layout: Layout): Int32Array {
   return steps;
 }
 
+/** In plain view of the entrance and near enough to notice who comes in, whatever the way round (a line past a corner may be clear one way and not the other). */
+function seenFromStart(layout: Layout, nav: LevelNav): (x: number, z: number) => boolean {
+  const start = { x: layout.start.x + 0.5, z: layout.start.z + 0.5 };
+  return (x, z) => {
+    const at = { x: x + 0.5, z: z + 0.5 };
+    return Math.hypot(at.x - start.x, at.z - start.z) < QUIET && (nav.lineOfSight(start, at) || nav.lineOfSight(at, start));
+  };
+}
+
+/** Whether a cell is in the quiet round the entrance (`QUIET`): a short walk from it, or in view of it. */
+function quietAt(layout: Layout): (x: number, z: number) => boolean {
+  const W = layout.width;
+  const walk = walkFromStart(layout);
+  const seen = seenFromStart(layout, new LevelNav(layout));
+  return (x, z) => (walk[z * W + x]! >= 0 && walk[z * W + x]! < QUIET) || seen(x, z);
+}
+
 /** Monster packs per room by density and budget (see GAME.md rule 4). */
 function planPacks(spec: LevelSpec, layout: Layout, rng: Rng, taken: Uint8Array): { packs: Pack[]; spent: number; target: number } {
   const W = layout.width;
@@ -196,14 +218,7 @@ function planPacks(spec: LevelSpec, layout: Layout, rng: Rng, taken: Uint8Array)
   const archetypes = spec.archetypes.length ? spec.archetypes : ['charger'];
   const near = pathCorridor(layout, 0);
   const walk = walkFromStart(layout);
-  const nav = new LevelNav(layout);
-  const start = { x: layout.start.x + 0.5, z: layout.start.z + 0.5 };
-  // in plain view of the entrance and near enough to notice who comes in, whatever the way round
-  // (a line past a corner may be clear one way and not the other)
-  const seen = (x: number, z: number) => {
-    const at = { x: x + 0.5, z: z + 0.5 };
-    return Math.hypot(at.x - start.x, at.z - start.z) < QUIET && (nav.lineOfSight(start, at) || nav.lineOfSight(at, start));
-  };
+  const seen = seenFromStart(layout, new LevelNav(layout));
   const quiet = (x: number, z: number) => (walk[z * W + x]! >= 0 && walk[z * W + x]! < QUIET) || seen(x, z);
   const free = (x: number, z: number) => layout.inBounds(x, z) && layout.cells[z * W + x] === FLOOR && !taken[z * W + x];
   let target = 0;

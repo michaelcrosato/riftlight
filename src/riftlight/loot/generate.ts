@@ -338,3 +338,41 @@ export function rollDrops(rng: Rng, opts: DropOptions): Drops {
   }
   return { items, gold };
 }
+
+/** What an event pays (levels/events/): things promised, where a kill's are by chance. */
+export interface Treasure {
+  /** An item for each, of this rarity at least. */
+  readonly items?: readonly Rarity[];
+  /** Orbs beside them, and gems. */
+  readonly orbs?: number;
+  readonly gems?: number;
+  /** Levels above what the level's own monsters drop. */
+  readonly above?: number;
+  /** Chance of a unique on top (more with increased rarity). */
+  readonly unique?: number;
+  /** Chance of the trophy only this gives (`UniqueDef.boss`), likewise. */
+  readonly trophy?: { readonly of: string; readonly chance: number };
+  /** Gold, in piles of a normal kill (`SCALING.gold`), and how many heaps it falls in. */
+  readonly gold?: number;
+  readonly heaps?: number;
+}
+
+/** A treasure at a depth, found by a hero with these find stats: its items, and its gold heap by heap. Pure: same rng → same treasure. */
+export function rollTreasure(rng: Rng, t: Treasure, at: Pick<DropOptions, 'depth' | 'itemRarity' | 'goldFind'>): { items: Item[]; gold: number[] } {
+  const find = 1 + Math.max(0, at.itemRarity ?? 0);
+  const itemLevel = SCALING.monsterLevel(at.depth) + (t.above ?? 0);
+  const boost = rarityBoost(at.depth, at.itemRarity ?? 0) * DROPS.rankRarity.rare;
+  const items = (t.items ?? []).map((least) => {
+    const rolled = rollRarity(rng, boost);
+    return rollItem(rng, { itemLevel, rarity: RARITIES.indexOf(rolled) > RARITIES.indexOf(least) ? rolled : least });
+  });
+  for (let i = 0; i < (t.orbs ?? 0); i++) items.push(rollCurrency(rng, itemLevel));
+  for (let i = 0; i < (t.gems ?? 0); i++) items.push(rollGem(rng, itemLevel));
+  if (t.unique && rng.chance(Math.min(0.5, t.unique * find))) items.push(rollItem(rng, { itemLevel, rarity: 'unique' }));
+  const trophy = t.trophy && UNIQUES.all().find((u) => u.boss === t.trophy!.of);
+  if (trophy && rng.chance(Math.min(0.5, t.trophy!.chance * find))) items.push(makeUnique(rng, trophy.id));
+  const heaps = t.gold ? Math.max(1, t.heaps ?? 1) : 0;
+  const each = (SCALING.gold(at.depth) * (t.gold ?? 0) * (1 + Math.max(0, at.goldFind ?? 0))) / Math.max(1, heaps);
+  const gold = Array.from({ length: heaps }, () => Math.max(1, Math.round(each * rng.range(DROPS.goldSpread[0], DROPS.goldSpread[1]))));
+  return { items, gold };
+}

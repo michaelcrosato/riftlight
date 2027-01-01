@@ -27,6 +27,8 @@ import type { Mod } from '../core/mods';
 import type { Rng } from '../core/rng';
 import type { Rank } from '../core/scaling';
 import type { ActorLike, DifficultyTuning, GameEventBus, Genome, Item, LayoutLike, LevelSpec, SaveData } from '../core/types';
+import type { EventView } from '../levels/events/types';
+import type { Treasure } from '../loot/generate';
 import type { SkillSet } from '../loot/inventory';
 import type { UiCanvas, UiEvent } from '../ui/kit';
 import type { LegendItem } from '../ui/legend';
@@ -343,6 +345,10 @@ export interface LevelHandle extends StageWorld {
   spawn(seed: number, at: Vector3, rank?: Rank, kind?: MonsterKind): MonsterHandle;
   /** Optional: healing pickups lying in the level (health globes), world positions. */
   pickups?(): readonly Vector3[];
+  /** Optional: what happens on the way here (levels/events/), as it stands: maps, prompts, speech, the bot. */
+  events?(): readonly EventView[];
+  /** The player takes what an event offers where they stand (`EventView.offer`); false: nothing now. */
+  takeEvent?(id: string): boolean;
   /** Optional: the level's music (its theme's arrangement of the shell's songs). */
   readonly songs?: Partial<Record<'level' | 'combat' | 'boss', import('../../engine').Song>>;
   fixedUpdate(dt: number, hero: HeroPort): void;
@@ -451,6 +457,8 @@ export interface LootPort {
   init?(services: ShellServices): void;
   /** rollDrops: what a kill drops (pure: same rng → same drops). */
   rollDrops(kill: KillInfo, rng: Rng): Drop[];
+  /** What an event pays (levels/events/), found by the hero as a kill's drops are. Pure, too. Optional: without it, nothing. */
+  rollTreasure?(t: Treasure, depth: number, rng: Rng): Drop[];
   /** Put drops in the stage around `at` (bounce, beam, label). */
   spawn(drops: readonly Drop[], at: Vector3, stage: StageWorld, rng: Rng): WorldLoot[];
   /** Everything lying in the stage (`filtered` follows `services.settings().lootFilter`). */

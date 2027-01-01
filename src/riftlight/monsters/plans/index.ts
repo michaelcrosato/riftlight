@@ -6,6 +6,7 @@ import { blob } from './blob';
 import { centipede } from './centipede';
 import { floater } from './floater';
 import { hexapod } from './hexapod';
+import { packrat } from './packrat';
 import { quadruped } from './quadruped';
 import { serpent } from './serpent';
 
@@ -14,7 +15,7 @@ import { serpent } from './serpent';
  * slot chances, mods and a `build` that describes the skeleton with `SkeletonBuilder`) and
  * listing it here; the generator, animation, lab and CLI pick it up.
  */
-export const PLANS = new Registry<BodyPlanDef>('plans', [biped, brute, quadruped, hexapod, serpent, floater, blob, avian, centipede]);
+export const PLANS = new Registry<BodyPlanDef>('plans', [biped, brute, quadruped, hexapod, serpent, floater, blob, avian, centipede, packrat]);
 
 export { SkeletonBuilder, gene, SX, type Side } from './builder';
 export { DEFAULT_HEAD } from './common';

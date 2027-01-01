@@ -50,6 +50,7 @@ Folders are under `src/riftlight/`. Read only the topic file you need.
 | `monsters/` | genome → body → rig → procedural clips → archetype brain → elite mods; bosses | docs/game/monsters.md, docs/game/monster-parts.md |
 | `levels/` | layout generator, the 12 designed levels, rifts, encounters, the bypass guarantee | docs/game/levels.md |
 | `levels/themes/`, `levels/mechanics/` | themes, props and surfaces; the 12 mechanics | docs/game/mechanics.md |
+| `levels/events/`, `town/favours.ts` | what happens on the way: the Hoarder, the cursed chest, the captive | docs/game/events.md |
 | `tree/`, `ui/tree/` | the passive tree: generator, allocation, respec, view | docs/game/tree.md |
 | `loot/`, `ui/items/` | item bases, affixes, uniques, currency, drops, inventory, stash, vendors, filter | docs/game/loot.md |
 | `balance/` | the headless combat sim; the agent CLIs (`scripts/riftlight/`) | docs/game/balance.md |

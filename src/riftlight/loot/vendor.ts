@@ -55,8 +55,8 @@ export function buyPrice(item: Item): number {
   return sellPrice(item) * BUY_MARKUP * (item.gem ? Math.max(1, item.gem.level) : 1);
 }
 
-/** What `item` costs on a vendor's `kind` tab: its price, or what the hero got for it. */
-export const askingPrice = (kind: VendorKind, item: Item): number => (kind === 'sold' ? sellPrice(item) : buyPrice(item));
+/** What `item` costs on a vendor's `kind` tab: its price, `off` of it taken off (0.25: a quarter; town/favours.ts), or what the hero got for it. */
+export const askingPrice = (kind: VendorKind, item: Item, off = 0): number => (kind === 'sold' ? sellPrice(item) : Math.max(1, Math.round(buyPrice(item) * (1 - off))));
 
 /** Highest gem level a hero of `heroLevel` can socket (`SCALING.gemLevelReq`). */
 export function gemLevelCap(heroLevel: number): number {
@@ -127,11 +127,11 @@ export function sell(state: LootState, uid: string): Result<{ state: LootState; 
   return { ok: true, value: { state: { ...state, inventory: removeItem(state.inventory, uid), gold: state.gold + gold }, gold, item: placed.item } };
 }
 
-/** Buy `uid` from the `stock` of a vendor's `kind` tab into the inventory (the stock loses it). */
-export function buy(state: LootState, stock: readonly Item[], uid: string, kind: VendorKind = 'smith'): Result<{ state: LootState; stock: Item[]; price: number }> {
+/** Buy `uid` from the `stock` of a vendor's `kind` tab into the inventory (the stock loses it), `off` its price (`askingPrice`). */
+export function buy(state: LootState, stock: readonly Item[], uid: string, kind: VendorKind = 'smith', off = 0): Result<{ state: LootState; stock: Item[]; price: number }> {
   const item = stock.find((i) => i.uid === uid);
   if (!item) return { ok: false, reason: { id: 'not_for_sale' } };
-  const price = askingPrice(kind, item);
+  const price = askingPrice(kind, item, off);
   if (price > state.gold) return { ok: false, reason: { id: 'not_enough_gold' } };
   // a gamble is revealed as it is bought
   const a = bagItem(state.inventory, item.gamble ? revealGamble(item) : item);

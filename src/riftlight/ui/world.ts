@@ -4,7 +4,7 @@
  * art pixels every frame.
  */
 import { type Camera, Vector3 } from 'three/webgpu';
-import { type PaletteColor, wrapText } from '../../engine';
+import { type HudColor, type PaletteColor, wrapText } from '../../engine';
 import type { ControlAction } from '../game/controls';
 import { clip, miniCovers, miniWidth, type UiCanvas, wrap, wrapEven } from './kit';
 import type { Box, HudLayout } from './layout';
@@ -323,6 +323,13 @@ function arrowBox(tx: number, ty: number, dx: number, dy: number): Box {
   return { x: x0, y: y0, w: Math.ceil(Math.max(...ends.map((e) => e.x))) + 3 - x0, h: Math.ceil(Math.max(...ends.map((e) => e.y))) + 3 - y0 };
 }
 
+/** Whether a place on the floor is out of the picture, or so near its edge that `beacon` points the way there. */
+export function offScreen(at: Vector3, camera: Camera, ui: UiCanvas): boolean {
+  const p = project(at, camera, ui, { x: 0, y: 0 });
+  const m = BEACON_MARGIN;
+  return !p || p.x < m || p.x > ui.w - m || p.y < m || p.y > ui.h - m;
+}
+
 /**
  * A spot to get to (a moment's escape). On screen, a ring on the ground (breathing) with a chevron
  * bobbing over it; off screen (or with its chevron under the HUD), an arrowhead pointing the way:
@@ -332,7 +339,7 @@ function arrowBox(tx: number, ty: number, dx: number, dy: number): Box {
  * an ink edge, big enough to read from across a room. `height`: what stands there is this tall
  * (metres: a townsperson, the portal), and the chevron bobs over its head.
  */
-export function beacon(ui: UiCanvas, camera: Camera, at: Vector3, radius: number, color: PaletteColor, time: number, layout?: HudLayout, height = 0): void {
+export function beacon(ui: UiCanvas, camera: Camera, at: Vector3, radius: number, color: HudColor, time: number, layout?: HudLayout, height = 0): void {
   const p = project(at, camera, ui, { x: 0, y: 0 });
   if (!p) return;
   // the chevron's tip: over the ring, or over the head of what stands there

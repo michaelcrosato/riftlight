@@ -22,6 +22,8 @@ export class ItemsStore {
   vendor: { kind: VendorKind; stock: Item[] } = { kind: 'smith', stock: [] };
   /** Every vendor's stock this visit (the vendor window's tabs); `vendor` is the one shown. */
   stocks: Partial<Record<VendorKind, Item[]>> = {};
+  /** The share off the vendor's prices this visit (town/favours.ts). */
+  off = 0;
   /** The four skill slots' gems (the skill panel); replaced wholesale by `setSkills`. */
   skills: SkillSocket[] = emptySockets();
   /** Bumps on every change (cheap dirty check). */

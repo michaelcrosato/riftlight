@@ -161,6 +161,11 @@ the modules tagged with those mechanics plus generic ones, three escalating phas
   weights, skill roles and brain numbers; new skills go in `MONSTER_SKILLS` with an `anim`
   from `ATTACK_ANIMS` (or a new template in `ACTIONS`, `anim/actions.ts`: keys over the
   poser, a `hit` frame and a `windup`).
+  One no level should pick by itself takes `weight: 0`, and with looks that must be known at sight
+  (`looks.ts`: `parts`, `palette`) is the same everywhere. What is no attack is an *antic* (the role
+  `antic`: a clip and its time), which only a mind of its own asks for: `mind` in the archetype,
+  `mindOf` (`brains/index.ts`), a `MonsterBrain` of its own kind with its state in `save` and `load`
+  (`brains/hoarder.ts`). `BrainWorld.escape` is the way out for one who runs (docs/game/events.md).
 - **An elite mod**: add an `EliteModDef` to `ELITE_MODS` (mods, glow, cost, `behaviour`);
   if it acts, add the hook to `ELITE_BEHAVIOURS` (it gets the host brain, the world, a
   scratch state and the behaviour's parameter after `:`).

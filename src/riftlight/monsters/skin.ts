@@ -183,7 +183,7 @@ export function skinRegion(X: readonly [number, number, number, number], K: read
 // ---------------------------------------------------------------- genome → skin
 
 /** Plans whose belly faces forward (upright) rather than down. */
-const UPRIGHT = new Set(['biped', 'brute']);
+const UPRIGHT = new Set(['biped', 'brute', 'packrat']);
 const ELEMENTAL = ['fire', 'storm', 'void', 'crystal', 'arcane', 'ice'];
 
 /**

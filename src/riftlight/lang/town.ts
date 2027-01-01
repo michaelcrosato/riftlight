@@ -26,6 +26,7 @@ const WHEN: Readonly<Record<NewsId, string>> = {
   ways: 'who has cleared a few levels, or died, and doesn’t know yet that trials (short challenges Vex offers) teach other ways to fight, with other skills and weapons',
   ready: 'who begins a new run and has learnt ways to fight in Vex’s trials before: one of them can be taken into this run',
   way: 'who has just taken up a new way to fight: until the next level, passive points are given back for free ("threads" are the passives)',
+  rescued: 'who got them out of a cage in a rift, thanking them with something for this visit (Brann: a piece of gear he made; Ilsa: 25% off her prices; Oru: passive points undone for free; Wren: a flask that holds one more draught in the next rift; Pell: gold)',
 };
 
 /** The town's own labels: the stash, the obelisk, the prompts, the cat. */

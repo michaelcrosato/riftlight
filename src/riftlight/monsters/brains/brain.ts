@@ -279,7 +279,7 @@ export class MonsterBrain implements BrainLike, EliteHost {
       const reach = s.range * Math.sqrt(this.scale);
       const min = (s.minRange ?? 0) * Math.sqrt(this.scale);
       if (d > reach || d < min || apart > this.farthest(s)) continue;
-      let score = { melee: 0.9, ranged: 0.8, area: 0.83, charge: 0.86, leap: 0.85, summon: 0.95, explode: 1.1, support: 0.6 }[s.role];
+      let score = { melee: 0.9, ranged: 0.8, area: 0.83, charge: 0.86, leap: 0.85, summon: 0.95, explode: 1.1, support: 0.6, antic: 0 }[s.role];
       if (s.role === 'area') score += 0.08 * Math.min(3, world.enemies(this.body.actor, (s.telegraph?.size ?? 3) * this.scale).length);
       if (s.mend) {
         if (!mostHurt(world.allies(this.body.actor, s.delivery.kind === 'aura' ? s.delivery.radius : 8).map((b) => b.body.actor))) continue;
@@ -433,7 +433,7 @@ export class MonsterBrain implements BrainLike, EliteHost {
     for (const e of this.elites) e.behaviour.onAllyDeath?.(this.ctx(e, world), ally);
   }
 
-  private die(world: BrainWorld): void {
+  protected die(world: BrainWorld): void {
     this.state = 'dead';
     this.body.stop();
     this.body.setGlow?.(0);

@@ -78,7 +78,9 @@ Vex the rift menu, the chest the stash; the obelisk opens the rift menu itself. 
 from any side, the obelisk from all round (`Interactable.around`, `Town.reach`). Home from a trip,
 each says once what they make of it, passing by or talked to (`NpcDef.news`, `Town.tell`): a bag that
 holds no more, the twelfth level or the first one cleared, a new level's boss dead (by name), a
-death, and Vex that there are other ways to fight (docs/game/sets.md); `Town.whisper` has them heard of what happens in town. Their bubbles go through the HUD's layout, the speaker
+death, and Vex that there are other ways to fight (docs/game/sets.md); `Town.whisper` has them heard of what
+happens in town. Whoever the hero got out of a cage out there thanks them first, and does something for them
+on this visit (`town/favours.ts`, docs/game/events.md). Their bubbles go through the HUD's layout, the speaker
 nearest the hero first, so none covers another (or the HUD, the prompt, a window the town goes on behind). The line one says as their
 view opens has no bubble: it is laid out in free space (`talkPlace`: clear of the item windows or the panel and its
 legend, and of the HUD; between two windows it wraps to the gap); a phone held upright has none, so

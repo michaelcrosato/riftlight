@@ -28,6 +28,7 @@
  */
 import type { Mod } from '../core/mods';
 import { t } from '../lang';
+import { freeThreads } from '../town/favours';
 import { defaultTree, type PassiveTree, pointBudget, respecCost, TreeState, treeMods } from '../tree/tree';
 import { KEYS, pagePad, touchpadSwipes } from '../game/controls';
 import type { Panel, PanelHost, TreePort } from '../game/ports';
@@ -106,7 +107,7 @@ export class TreePanel implements Panel {
     }
     const rules: TreeRules = {
       audio: ctx.audio,
-      refundCost: this.respec ? (n) => (host.save().freeRefunds ? 0 : respecCost(n, host.level())) : undefined,
+      refundCost: this.respec ? (n) => (host.save().freeRefunds || freeThreads(host.save()) ? 0 : respecCost(n, host.level())) : undefined,
       spendGold: this.respec ? (g) => host.addGold(-g) : undefined,
       refundBlocked: this.respec ? undefined : () => t('tree.deny.refund_oru'),
       onChange: (_change, s) => {
