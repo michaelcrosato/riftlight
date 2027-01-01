@@ -85,7 +85,8 @@ everything but the final copy.
   `medium` 8 · `high` 16 point lights. At the iso art scale 512² is about one
   shadow texel per art pixel. `auto` (default) starts `low` on touch devices and `medium`
   elsewhere, then lowers once if the first ~3 s of play run below 75% of the frame-rate
-  target (straight to `low` below 40%). `engine.quality` is the level in use.
+  target (straight to `low` below 40%); play that `engine.hold` interrupts is judged afresh after
+  it, so a loading screen's few frames lower nothing. `engine.quality` is the level in use.
 - **Frame cap** (`EngineOptions.maxFps`, default 60, `?fps=`, 0 = display rate). The render
   loop skips whole display frames (`FrameLimiter`), so a 120 Hz phone runs the pipeline 60
   times a second, not 120. Physics keeps its fixed 60 Hz step; the next frame sees the full

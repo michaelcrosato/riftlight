@@ -159,6 +159,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   private readonly offs: (() => void)[] = [];
   private readonly tags: readonly string[];
   private warm: Mesh[] = [];
+  private warmAdds: Object3D[] = [];
   private warmFrames = 0;
   private addedFilters: string[] = [];
   private hero: RealHero | null;
@@ -240,7 +241,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     this.level.update(0);
     this.preHero = null;
     this.makePacks();
-    this.preloadAdds();
+    const adds = this.preloadAdds();
     this.loading = false;
     this.syncProps();
     // theme filters on top of the player's look
@@ -253,21 +254,33 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     // the first frames draw one of each kind of thing, wherever it stands: its shader is built behind
     // the loading screen, not when the first one walks into view
     const kinds = new Set<string>();
-    this.root.traverse((o) => {
+    const warm = (o: Object3D) => {
       const m = o as Mesh;
       if (!m.isMesh || !m.frustumCulled || kinds.has(shaderKind(m)) || !kinds.add(shaderKind(m))) return;
       m.frustumCulled = false;
       this.warm.push(m);
-    });
+    };
+    this.root.traverse(warm);
     this.warmFrames = 2;
-    const warm = new Set(this.warm);
-    for (const u of this.list) if (!some(u.object, (o) => warm.has(o as Mesh))) u.cull();
+    // and a body of each kind that only comes later, summoned: there, with no size
+    for (const add of adds) {
+      const first = this.warm.length;
+      add.traverse(warm);
+      if (this.warm.length === first) continue;
+      add.scale.setScalar(0);
+      this.root.add(add);
+      this.warmAdds.push(add);
+    }
+    const warmed = new Set(this.warm);
+    for (const u of this.list) if (!some(u.object, (o) => warmed.has(o as Mesh))) u.cull();
   }
 
   /** The warm-up is over: what it kept in the picture is culled like the rest. */
   private endWarm(): void {
     for (const m of this.warm) m.frustumCulled = true;
+    for (const add of this.warmAdds) add.removeFromParent();
     this.warm = [];
+    this.warmAdds = [];
     for (const u of this.list) u.cull();
   }
 
@@ -965,7 +978,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   }
 
   /** Build every add body a fight may call for now, so their clips exist before the fight. */
-  private preloadAdds(): void {
+  private preloadAdds(): Object3D[] {
     const kinds = new Set<string>();
     const hasSummoner = this.list.some((u) => u.built.skills.includes('summon') || u.genome.elite.includes('necromancer'));
     if (hasSummoner) kinds.add('swarm');
@@ -978,7 +991,8 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
         }
     }
     const palette = this.list[0]?.genome;
-    for (const k of kinds) if (palette) buildMonster(this.addGenome(k, palette), { whole: true, eager: true, skins: this.skins }); // clips are cached per body shape
+    // (clips are cached per body shape)
+    return palette ? [...kinds].map((k) => buildMonster(this.addGenome(k, palette), { whole: true, eager: true, skins: this.skins }).object) : [];
   }
 
   spawnAdds(from: MonsterUnit, o: { count: number; archetype?: string; scale?: number; mode: 'summon' | 'split' | 'clone'; at: Vector3 }): void {

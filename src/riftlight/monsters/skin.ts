@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, BufferGeometry, Color, InterleavedBuffer, InterleavedBufferAttribute, Matrix3, type Matrix4, type Mesh, MeshBasicNodeMaterial, MeshToonNodeMaterial, type Node, SRGBColorSpace, Vector3 } from 'three/webgpu';
+import { Box3, BufferAttribute, BufferGeometry, Color, InterleavedBuffer, InterleavedBufferAttribute, type Material, Matrix3, type Matrix4, type Mesh, MeshBasicNodeMaterial, type MeshBasicNodeMaterialParameters, MeshToonNodeMaterial, type MeshToonNodeMaterialParameters, type Node, SRGBColorSpace, Vector3 } from 'three/webgpu';
 import { attribute, clamp, dot, float, floor, fract, hash, length, materialEmissive, materialReference, max, mix, normalView, screenCoordinate, sin, step, vec3 } from 'three/tsl';
 import { snappedClipPosition, toonGradient } from '../../engine/render/toon';
 import { Rng } from '../core/rng';
@@ -58,12 +58,28 @@ const VEIN_DUTY = 0.14;
 class SkinToonMaterial extends MeshToonNodeMaterial {
   emissiveNode: Node | null = null;
   /** 0 = solid, 1 = gone (BodyFx.dissolve, on per-body clones). */
-  dissolve = 0;
+  declare dissolve: number;
+  constructor(parameters?: MeshToonNodeMaterialParameters) {
+    super(parameters);
+    dissolvable(this);
+  }
 }
 
 /** The glow parts' unlit material, dissolvable with the body. */
 class SkinGlowMaterial extends MeshBasicNodeMaterial {
-  dissolve = 0;
+  declare dissolve: number;
+  constructor(parameters?: MeshBasicNodeMaterialParameters) {
+    super(parameters);
+    dissolvable(this);
+  }
+}
+
+/**
+ * Gives a material its `dissolve`, not enumerable: three tells shaders apart by whether each number it
+ * can list is 0, so a body first seen when it is already going would compile the same shader again.
+ */
+function dissolvable(m: Material): void {
+  Object.defineProperty(m, 'dissolve', { value: 0, writable: true, configurable: true });
 }
 
 let skinMat: SkinToonMaterial | null = null;

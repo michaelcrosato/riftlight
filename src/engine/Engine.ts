@@ -1897,6 +1897,8 @@ export class Engine {
   /** One frame of the render loop, up to its end (`tick`). */
   private liveFrame(timeMs: number, dt: number): void {
     const running = this.ready && !this.paused && !this.holds.size;
+    // a loading screen's few frames say nothing of the game's: auto quality is judged afresh after it
+    if (this.holds.size) this.autoQuality &&= { seconds: 0, frames: 0 };
     this.measure(timeMs, dt);
     let gameDt = 0; // game time stops while paused, loading or held
     if (running) gameDt = this.startFrame(dt);
