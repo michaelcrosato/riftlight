@@ -60,7 +60,7 @@ describe('Echoes', () => {
 describe('Bloodmoon', () => {
   it('a corpse’s blast hurts every hero beside it alike; several at once hurt each of them less and less', { timeout: T }, async () => {
     const l = (open = await enterLevel(10));
-    const { h, stage } = l;
+    const { h } = l;
     h.rl.toTown();
     const couch = new Couch(h);
     couch.plug(0);
@@ -69,7 +69,7 @@ describe('Bloodmoon', () => {
     h.engine.step(5);
     await couch.join(1);
     await h.rl.enterDepth(10);
-    const now = h.game.level as unknown as typeof stage;
+    const now = h.game.level as unknown as TestLevel['stage'];
     for (const u of now.units()) now.vanish(u);
     const [p, q] = [h.game.hero, h.game.coop.guests[0]!.hero!] as unknown as RealHero[];
     const at = p!.actor.position.clone();
