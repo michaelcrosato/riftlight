@@ -150,6 +150,8 @@ export interface MonsterInput {
   readonly phases?: readonly (readonly Mod[])[];
   /** Boss enrage: after this many seconds, these mods. */
   readonly enrage?: { readonly after: number; readonly mods: readonly Mod[] };
+  /** `BossDef.toughness`. */
+  readonly toughness?: number;
 }
 
 /** Depth scaling as mods (the monster's `depth` source, as the real monster port sets it). */
@@ -165,7 +167,7 @@ export function monsterSheet(m: MonsterInput, a: Assumptions, extra: readonly Mo
   sheet.set('genome', m.mods);
   sheet.set('depth', depthMods(m.depth));
   // bosses follow the depth curve, whatever their parts (wire/progression.ts bossBudget)
-  if (m.rank === 'boss') sheet.set('boss', bossBudget(m.mods, m.depth));
+  if (m.rank === 'boss') sheet.set('boss', bossBudget(m.mods, m.depth, m.toughness));
   if (extra.length) sheet.set('phase', extra);
   return sheet;
 }

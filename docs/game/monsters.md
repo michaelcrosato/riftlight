@@ -112,7 +112,9 @@ you with Enfeeble every 8 s). Conditional mods
 A `BossDef` is a boss-rank genome plus three **phases** (life thresholds 100 / 66 / 33 %, each
 with an attack rotation, a cadence, `onEnter` attacks and mods), a **signature** attack, an
 **enrage** timer and an arena (radius, hazards the level places). Signature attacks are boss
-modules (`BOSS_ATTACKS`): each plays a monster skill's clip and emits a
+modules (`BOSS_ATTACKS`): each borrows a monster skill, for its clip and the blow that comes with it (one
+of the boss's own element, or the bare motion, `gesture` and `beckon`, where the pattern is all there is:
+`attacks.headless.test.ts` holds each to what it deals and calls), and emits a
 `{ type: 'hazard', id: pattern, data: params }` event — `slamWave`, `spiral`, `charge`,
 `summon`, `hazard`, `gust`, `darkness`, `beam`, `nova`, `pull`, `echo`, `portal`, `quake`,
 `meteor`, `leap` — tagged with the mechanics they belong to. `BossBrain` runs the script on top
@@ -120,8 +122,7 @@ of the archetype brain: a signature every `cadence` s while it sees its target (
 to summons and comes round), enrage, and the phases one at a time (`advance`, which the unit asks at
 every blow and step: a frozen boss decides nothing; a roar, then each `onEnter` attack as soon as it can
 be shown). Its unit stages the pattern as the skill's blow lands (`MonsterUnit.fire` → `wire/hazards.ts`).
-An opening that calls adds calls as many as its pattern says; in the rotation the clip's own three come
-on top. `bossName(rng, tags)` → "Vorgath, the Emberhide".
+`bossName(rng, tags)` → "Vorgath, the Emberhide".
 
 | # | boss | body | signature (mechanic) |
 | --- | --- | --- | --- |

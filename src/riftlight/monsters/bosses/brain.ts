@@ -3,7 +3,7 @@ import type { ActorLike } from '../../core/types';
 import { MonsterBrain, type BrainOptions, type MonsterBrainState } from '../brains/brain';
 import { MONSTER_SKILLS } from '../brains/skills';
 import type { BrainWorld } from '../brains/types';
-import { attackSkill, BOSS_ATTACKS, type BossPattern } from './attacks';
+import { BOSS_ATTACKS, type BossPattern } from './attacks';
 import type { BossDef, BossPhase } from './types';
 
 /** A boss brain as data (`BossBrain.save`): the archetype brain plus where its script is. */
@@ -121,7 +121,7 @@ export class BossBrain extends MonsterBrain {
     const can = (id: string) => sees || BLIND.has(BOSS_ATTACKS.get(id).pattern);
     const first = this.opening[0];
     if (first !== undefined) {
-      if (can(first) && this.fire(first, true)) this.opening.shift();
+      if (can(first) && this.fire(first)) this.opening.shift();
     } else if (this.again) {
       const { attack, left } = this.again;
       if (!can(attack)) return;
@@ -149,12 +149,12 @@ export class BossBrain extends MonsterBrain {
   /**
    * Telegraph, play and stage one boss attack. It shows only what it can start (mid-attack it can't:
    * a decal then would warn of nothing), and it always shows it: with its own sign, else that of the
-   * skill it borrows. `opening`: a phase begins with it.
+   * skill it borrows.
    */
-  fire(id: string, opening = false): boolean {
+  fire(id: string): boolean {
     const a = BOSS_ATTACKS.get(id);
     const t = this.target;
-    const skill = MONSTER_SKILLS.get(attackSkill(a));
+    const skill = MONSTER_SKILLS.get(a.skill);
     if (this.body.busy()) return false;
     if (t) this.body.face(t.position);
     const sign = a.telegraph ?? skill.telegraph;
@@ -164,7 +164,7 @@ export class BossBrain extends MonsterBrain {
     this.body.setGlow?.(1);
     // the pattern comes with the blow (`wait`: in so long, if it is told without one), and is told what was shown, so what comes stays inside it
     const shown: Record<string, number> = sign ? { size, width: sign.width ?? 0 } : {};
-    this.body.emit?.({ type: 'hazard', id: a.pattern, at: (t ?? this.body.actor).position.clone(), data: { attack: a.id, wait: skill.castTime, ...a.params, ...shown, ...(opening ? { opening: 1 } : {}) } });
+    this.body.emit?.({ type: 'hazard', id: a.pattern, at: (t ?? this.body.actor).position.clone(), data: { attack: a.id, wait: skill.castTime, ...a.params, ...shown } });
     this.last = id;
     this.log.push({ time: this.combatTime, attack: id, phase: this.phase });
     return true;

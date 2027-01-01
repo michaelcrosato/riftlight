@@ -40,7 +40,6 @@ import {
   type MonsterEvent,
 } from '.';
 import { AIM_RANGE } from '../combat/tuning';
-import { attackSkill } from './bosses';
 import { NOTICES } from './brains/brain';
 import { auraMaterial } from './geometry';
 import { skinGlowMaterial, skinMaterial, skinOf, skinRegion } from './skin';
@@ -636,7 +635,7 @@ describe('bosses', () => {
     };
     for (const a of BOSS_ATTACKS.all()) {
       const { body, brain } = fresh();
-      const skill = MONSTER_SKILLS.get(attackSkill(a));
+      const skill = MONSTER_SKILLS.get(a.skill);
       const hurts = skill.delivery.kind !== 'summon'; // (rocks that fall after it show where themselves)
       expect(brain.fire(a.id), a.id).toBe(true);
       expect(body.telegraphs, `${a.id} plays ${skill.id}`).toBe(hurts || a.telegraph ? 1 : 0);

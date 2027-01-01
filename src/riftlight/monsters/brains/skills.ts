@@ -63,6 +63,21 @@ export const MONSTER_SKILLS = new Registry<MonsterSkillDef>('monster skills', [
   S({ id: 'mend', name: 'Mend', tags: ['spell'], role: 'support', range: 13, cooldown: 5, castTime: 1.5, anim: 'Summon', delivery: { kind: 'aura', radius: 9 }, effects: [], mend: 0.35 }),
   S({ id: 'hex', name: 'Hex of Lead', tags: ['spell', 'curse', 'area'], role: 'area', range: 11, minRange: 2, cooldown: 7, castTime: 1.2, anim: 'Cast', target: 'aim', delivery: { kind: 'curse', radius: 2.2 }, effects: [{ kind: 'curse', mods: [more('move.speed', -0.3), more('action.speed', -0.15)], duration: 4, color: 'plum' }], telegraph: { shape: 'circle', size: 2.2, at: 'target' }, look: { color: 'plum', glow: ['plum', 'mist'], burst: 'hex', sound: { cast: 'cast', impact: 'hex' } } }),
   S({ id: 'mortar', name: 'Mortar', tags: ['attack', 'area', 'fire'], role: 'ranged', range: 12, minRange: 3.5, cooldown: 3.6, castTime: 1.1, anim: 'Spit', target: 'aim', delivery: { kind: 'slam', radius: 1.6, delay: 0.35 }, effects: [dmg('fire', 9, 15), { kind: 'ailment', ailment: 'ignite', chance: 0.15 }, { kind: 'knockback', force: 3 }], telegraph: { shape: 'circle', size: 1.6, at: 'target' }, look: { color: 'orange', shape: 'rock', glow: ['sand', 'orange', 'red'], burst: 'fire', sound: { cast: 'cast', impact: 'explode' }, light: { color: 'orange', intensity: 4, radius: 4 }, shake: 0.15 } }),
+  // what the bosses' signature attacks borrow (`bosses/attacks.ts`): a burst of their own element round them, a shot of wind, and
+  // the bare motion where the attack's pattern is all there is
+  ...(
+    [
+      ['nova-cold', 'Ice Nova', 'cold'],
+      ['nova-lightning', 'Lightning Nova', 'lightning'],
+      ['nova-chaos', 'Void Nova', 'chaos'],
+      ['nova-physical', 'Cutting Wind', 'physical'],
+    ] as const
+  ).map(([id, name, type]) =>
+    S({ id, name, tags: ['spell', 'area', type], role: 'area', range: 3, cooldown: 6, castTime: 1.0, anim: 'Cast', delivery: { kind: 'nova', radius: 3.2 }, effects: [dmg(type, 6, 10), { kind: 'particles', preset: 'sparkle', count: 30 }], telegraph: { shape: 'circle', size: 3.2, at: 'self' } }),
+  ),
+  S({ id: 'gale-shot', name: 'Blast of Wind', tags: ['attack', 'projectile'], role: 'ranged', range: 8, minRange: 2, cooldown: 2.2, castTime: 0.7, anim: 'Spit', delivery: { kind: 'projectile', speed: 9, count: 1, spread: 0, pierce: 0, chain: 0, range: 10 }, effects: [dmg('physical', 4, 7)] }),
+  S({ id: 'gesture', name: 'Gesture', tags: ['spell', 'area'], role: 'area', range: 5, cooldown: 6, castTime: 1.0, anim: 'Cast', delivery: { kind: 'nova', radius: 3.2 }, effects: [{ kind: 'particles', preset: 'sparkle', count: 30 }] }),
+  S({ id: 'beckon', name: 'Beckon', tags: ['spell', 'minion'], role: 'summon', range: 14, cooldown: 9, castTime: 1.4, anim: 'Summon', delivery: { kind: 'summon', genome: 'minion', count: 0, duration: 20 }, effects: [{ kind: 'particles', preset: 'smoke', count: 16 }] }),
 ]);
 
 /** Element bolt for a theme. */

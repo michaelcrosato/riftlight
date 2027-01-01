@@ -20,7 +20,7 @@ export const TRIALS = new Registry<TrialSpec>('trial', [
   // ---------------------------------------------------------------- moments: seconds, no buildup
   { id: 'vorgath', words: 'duel', kind: 'moment', verb: 'defeat', seconds: 15, hero: 'wanderer', level: 3, tuning: { playerDamage: 4 }, stages: [duel(1, 7)], aim: { is: 'defeat' } },
   { id: 'crypt-hall', kind: 'moment', verb: 'defeat', seconds: 12, hero: 'wanderer', level: 2, tuning: { playerDamage: 1.7 }, stages: [{ depth: 2, target: { packs: [0, 1] }, back: 6 }], aim: { is: 'defeat' } },
-  { id: 'skraal', words: 'hold', kind: 'moment', verb: 'survive', seconds: 15, hero: 'wanderer', level: 5, tuning: { enemyDamage: 1.6 }, stages: [duel(3, 6)], aim: { is: 'survive' } },
+  { id: 'skraal', words: 'hold', kind: 'moment', verb: 'survive', seconds: 15, hero: 'wanderer', level: 5, tuning: { enemyDamage: 3 }, stages: [duel(3, 6)], aim: { is: 'survive' } },
   { id: 'gale-escape', kind: 'moment', verb: 'escape', seconds: 6, hero: 'wanderer', level: 2, stages: [{ depth: 3, target: { packs: [0] }, back: 6 }], aim: { is: 'reach', spot: { x: 76.5, z: 3.5 } } },
   { id: 'thorn-fire', kind: 'moment', verb: 'defeat', seconds: 12, hero: 'ember', level: 9, tuning: { playerDamage: 3, playerLife: 3, enemyLife: 1.6 }, stages: [{ depth: 5, target: { packs: [3] }, back: 9 }], aim: { is: 'defeat' } },
   { id: 'ice-run', kind: 'moment', verb: 'reach', seconds: 12, hero: 'frost', level: 7, stages: [{ depth: 4, target: { packs: [1] }, back: 12 }], aim: { is: 'reach', spot: { on: 22 } } },
@@ -48,6 +48,6 @@ export const TRIALS = new Registry<TrialSpec>('trial', [
   { id: 'clear-frostglass', words: 'clear', kind: 'medium', verb: 'defeat', seconds: 300, hero: 'blade', level: 10, tuning: { playerDamage: 1.15, playerLife: 4, enemyDamage: 0.6, enemyLife: 4 }, stages: [{ depth: 4, target: boss }], aim: { is: 'clear' } },
   { id: 'clear-echoes', words: 'clear', kind: 'medium', verb: 'defeat', seconds: 300, hero: 'storm', level: 18, tuning: { playerLife: 4, enemyDamage: 0.6, enemyLife: 3.33 }, stages: [{ depth: 8, target: boss }], aim: { is: 'clear' } },
   // ---------------------------------------------------------------- long: 10 minutes
-  { id: 'boss-rush', kind: 'long', verb: 'defeat', seconds: 600, hero: 'archer', level: 14, tuning: { playerDamage: 0.5, playerLife: 4, enemyDamage: 0.6, enemyLife: 3 }, stages: [1, 2, 4, 5, 6].map((depth) => duel(depth)), aim: { is: 'bosses' } },
+  { id: 'boss-rush', kind: 'long', verb: 'defeat', seconds: 600, hero: 'archer', level: 14, tuning: { playerDamage: 0.5, playerLife: 4, enemyDamage: 0.6, enemyLife: 1.65 }, stages: [1, 2, 4, 5, 6].map((depth) => duel(depth)), aim: { is: 'bosses' } },
   { id: 'first-descent', kind: 'long', verb: 'defeat', seconds: 600, hero: 'archer', level: 9, tuning: { playerLife: 1.6 }, stages: [1, 2, 3].map((depth) => ({ depth, target: boss })), aim: { is: 'bosses' } },
 ]);

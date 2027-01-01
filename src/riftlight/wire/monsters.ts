@@ -538,7 +538,7 @@ export class MonsterUnit implements MonsterHandle {
     // walls are checked with a slim footprint: every body fits through a 1-cell corridor
     this.mover = new StageMover(host.stage, o.at, Math.min(M.wallRadius, radius * 0.8), () => this.actor.impulse.lengthSq() > 25);
     const mods: Record<string, readonly Mod[]> = { genome: translateMods(this.built.stats), depth: monsterDepthMods(depth) };
-    if (this.rank === 'boss') mods.boss = bossBudget(mods.genome ?? [], depth);
+    if (this.rank === 'boss') mods.boss = bossBudget(mods.genome ?? [], depth, this.boss?.toughness);
     for (const [k, v] of Object.entries(o.mods)) if (v.length) mods[k] = v;
     this.actor = new Actor({
       faction: 'monster',
@@ -954,7 +954,6 @@ export class MonsterUnit implements MonsterHandle {
     const a = this.actor;
     const def = act.def;
     if (def.role === 'summon') {
-      if (act.then?.data?.opening) return; // a phase opens with the adds its pattern names, not the skill's own on top
       const d = def.delivery;
       this.host.monsterEvent(this, { type: 'summon', at: a.position.clone(), count: d.kind === 'summon' ? d.count : 2 });
       return;

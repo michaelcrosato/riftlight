@@ -82,10 +82,13 @@ genomes of every rank and the rift boss validate and build in time with finite s
 hero's duel stays finite, and items at the area's item level (1000+ deep) roll valid affixes,
 tiers and values. Writes `.scratch/balance/endless.json`; exit 1 on any problem.
 
-**The tuned curve** (`npm run playtest -- campaign`, normal): the target is a challenge. Depths 1–4
-are onboarding (0–1 deaths), 5–12 cost a few deaths with farming in between, the boss is the
-hardest fight of each level, and the bot stops in the rifts around depth 18–25, where better gear
-or a better build would go on. Monster life
+**The tuned curve** (`npm run playtest -- campaign`, normal): the target is a challenge for a person, who
+sees and dodges less than the bot. The bot, which steps out of every sign it can, clears the twelve
+levels with none to two deaths and no farming (twelve campaigns), loses one to four times its life on the
+way through each from level 5 on, and stops in the rifts around depth 17–25, where better gear or a better
+build would go on. A boss is the hardest fight of its level and lasts long enough to show its three phases:
+about 20 s on levels 1 to 10, 35 to 50 s on the last two (`BossDef.toughness` evens out what an arena lends
+the hero). Monster life
 and damage (`SCALING.monsterLife` / `monsterDamage`) ramp in over depths 1–5, grow 27% / 23% a
 depth through the designed levels and 18% (+3%) / 11.5% in the rifts; bosses are 0.37 × / 0.95 ×
 `RANK.boss` life / damage (`WIRE_TUNING.monster.bossLife` / `bossDamage`; boss life ramps in from
