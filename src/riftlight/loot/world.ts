@@ -21,11 +21,9 @@ import {
   Matrix4,
   Mesh,
   MeshBasicNodeMaterial,
-  type Object3D,
-  PointLight,
   Vector3,
 } from 'three/webgpu';
-import type { GameContext, PaletteColor } from '../../engine';
+import type { GameContext, LightHandle, PaletteColor } from '../../engine';
 import { buildModel } from '../../engine/model';
 import { setLookLayer } from '../../engine/render/lookLayer';
 import { toonMaterial } from '../../engine/render/toon';
@@ -41,46 +39,6 @@ import { goldLabel, itemLabel } from './names';
 import { rollDrops } from './generate';
 import { baseOf, modelOf } from './itemMods';
 
-/** A dynamic light lent by a light pool (the levels system may provide one). */
-export interface LightHandle {
-  release(): void;
-}
-export interface LightPool {
-  /** Ask for a light at `at`; null when the pool is exhausted. */
-  request(at: Vector3, color: number, intensity: number, distance: number): LightHandle | null;
-}
-
-/** Fallback pool: a few three PointLights created up front (adding lights later would recompile every material). */
-export class PointLightPool implements LightPool {
-  readonly lights: PointLight[] = [];
-  private readonly used = new Set<PointLight>();
-  constructor(parent: Object3D, size = 3) {
-    for (let i = 0; i < size; i++) {
-      const l = new PointLight(0xffffff, 0, 4, 2);
-      l.castShadow = false;
-      l.position.set(0, -100, 0);
-      parent.add(l);
-      this.lights.push(l);
-    }
-  }
-  request(at: Vector3, color: number, intensity: number, distance: number): LightHandle | null {
-    const l = this.lights.find((x) => !this.used.has(x));
-    if (!l) return null;
-    this.used.add(l);
-    l.color.setHex(color);
-    l.intensity = intensity;
-    l.distance = distance;
-    l.position.copy(at);
-    return {
-      release: () => {
-        l.intensity = 0;
-        l.position.set(0, -100, 0);
-        this.used.delete(l);
-      },
-    };
-  }
-}
-
 export interface WorldLootOptions {
   events: GameEventBus;
   /** Drops fork from it per kill (`kill:<n>`), so a run's loot is reproducible. */
@@ -94,7 +52,6 @@ export interface WorldLootOptions {
   /** Put an item in the inventory; return false when it doesn't fit (it stays on the ground). */
   onPickup: (item: Item) => boolean;
   onGold: (amount: number) => void;
-  lights?: LightPool;
   /** Walk over currency to collect it. Default true. */
   autoLootCurrency?: boolean;
   filter?: readonly FilterRule[];
@@ -175,7 +132,6 @@ export class WorldLoot {
   private readonly offs: (() => void)[] = [];
   private readonly geometries = new Map<string, BufferGeometry>();
   private readonly beamMaterials = new Map<number, MeshBasicNodeMaterial>();
-  private readonly lights: LightPool;
   private readonly abort = new AbortController();
   private pending: GroundDrop | null = null;
   private readonly tmp = new Vector3();
@@ -187,7 +143,6 @@ export class WorldLoot {
     this.root.name = 'WorldLoot';
     setLookLayer(this.root, 'actors'); // loot on the ground is an object
     ctx.scene.add(this.root);
-    this.lights = opts.lights ?? new PointLightPool(this.root);
     for (const [id, def] of Object.entries(LOOT_SOUNDS)) ctx.audio.register(id, def);
     ctx.particles.register('loot-burst', {
       count: [8, 12], life: [0.3, 0.6], speed: [1.2, 2.6], spread: 70, gravity: 3, drag: 2, size: [2, 1], colors: ['white', 'sand'], radius: 0.1,
@@ -442,7 +397,7 @@ export class WorldLoot {
   }
 
   private lightFor(d: GroundDrop, item: Item): LightHandle | null {
-    return this.lights.request(this.tmp.copy(d.to).setY(d.to.y + 0.8), itemColour(item), item.rarity === 'unique' ? 6 : 4, 4);
+    return this.ctx.lights.request({ position: this.tmp.copy(d.to).setY(d.to.y + 0.8), color: itemColour(item), intensity: item.rarity === 'unique' ? 6 : 4, radius: 4, priority: 2, name: 'loot beam' });
   }
 
   private drawLabels(): void {

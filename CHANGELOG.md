@@ -4,9 +4,9 @@ What changed in Pixel Engine for a game built on it, newest first. The version i
 `package.json`'s; a game reads it as `ENGINE_VERSION`, `Engine.version` or
 `engine.state().version`. The engine kit (`npm run bundle`, docs/GUIDE.md) ships this file.
 
-When a change alters the public API (`src/bundle.ts` exports) or something a game can see,
-bump the version (minor while it is 0.x) and add its section here; `npm test` fails when
-`package.json`'s version has no section.
+A section is written when a kit is released, with the version's bump (minor while it is 0.x): what the
+merges since the last one changed in the public API (`src/bundle.ts` exports) or in what a game can see.
+`npm test` fails when `package.json`'s version has no section.
 
 ## 0.83.0
 

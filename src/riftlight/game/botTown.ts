@@ -20,15 +20,14 @@
  * effective life against a hit at the depth.
  */
 import type { Mod, StatSheet } from '../core/mods';
-import { Rng } from '../core/rng';
 import type { Item, Rarity, SaveData } from '../core/types';
 import { addItem, compatibleHands, equip, type LootState, lootFromSave, lootToSave, slotsFor } from '../loot/inventory';
 import { baseOf, EQUIP_SLOTS, type EquipSlot, type Equipment, requiredLevel } from '../loot/itemMods';
-import { gemItem, normalizeSockets, type SkillSocket } from '../loot/sockets';
+import { normalizeSockets, type SkillSocket } from '../loot/sockets';
 import { buy, buyPrice, sell, vendorStock } from '../loot/vendor';
 import { evaluate, rig, type Worth } from '../loot/worth';
 import { SKILLS } from '../skills/actives';
-import { MAX_GEM_LEVEL, supportFits } from '../skills/build';
+import { supportFits } from '../skills/build';
 import { SUPPORTS } from '../skills/supports';
 import { TreePlanner } from '../tree/planner';
 import { defaultTree, treeMods } from '../tree/tree';
@@ -362,11 +361,3 @@ export function townVisit(save: SaveData, o: TownVisitOptions): TownReport {
   const after = evaluate(rig(o.sheet, state.equipment, treeMods(allocated, tree)), sockets, depth);
   return { equipped, socketed, sold, soldGold, bought, spent, gambled, allocated: added, before, after, gearScore: gearScore(state.equipment) };
 }
-
-/** Gem levels on the bar, e.g. `cleave 4 · frost-nova 3 · +melee-physical 2`. */
-export function gemSummary(skills: SaveData['hero']['skills']): { id: string; level: number; support: boolean }[] {
-  return normalizeSockets(skills).flatMap((s) => [s.gem, ...s.supports].filter((g): g is Item => !!g?.gem).map((g) => ({ id: g.gem!.id, level: g.gem!.level, support: g.gem!.support })));
-}
-
-/** A test helper: a gem item (re-exported so callers need not reach into loot). */
-export const botGem = (id: string, level = 1): Item => gemItem(new Rng(1).fork(id), id, Math.min(MAX_GEM_LEVEL, level));

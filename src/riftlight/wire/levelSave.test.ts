@@ -288,7 +288,6 @@ describe('loot on the ground (WorldLoot, RealLoot)', () => {
       hero: () => heroAt,
       onPickup: (item) => (picked.push(item.uid), true),
       onGold: (n) => picked.push(`${n} gold`),
-      lights: { request: (at, color, intensity) => c.lights.request({ position: at, color, intensity, name: 'loot beam' }) },
     });
     return { w, c, heroAt, picked };
   };

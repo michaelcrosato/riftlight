@@ -78,4 +78,4 @@ export { cloneSheet, compareEquip, diffEquipment, type StatDelta } from './compa
 export { evaluate, verdict, type Verdict, type Worth } from './worth';
 export { LOOT_FILTER, RARITY_COLOURS, filterTier, itemClass, itemColour, matchRule, type FilterRule, type FilterTier } from './filter';
 export { PERCENT_STATS, STAT_NAMES, describeItemMod, describeItemMods } from './stats';
-export { PointLightPool, WorldLoot, type GroundDrop, type LightHandle, type LightPool, type WorldLootOptions } from './world';
+export { WorldLoot, type GroundDrop, type WorldLootOptions } from './world';

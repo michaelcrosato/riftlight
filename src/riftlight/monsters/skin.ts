@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, BufferGeometry, Color, InterleavedBuffer, InterleavedBufferAttribute, type Material, Matrix3, type Matrix4, type Mesh, MeshBasicNodeMaterial, type MeshBasicNodeMaterialParameters, MeshToonNodeMaterial, type MeshToonNodeMaterialParameters, type Node, SRGBColorSpace, Vector3 } from 'three/webgpu';
+import { Box3, BufferAttribute, BufferGeometry, Color, InterleavedBuffer, InterleavedBufferAttribute, type Material, Matrix3, type Matrix4, MeshBasicNodeMaterial, type MeshBasicNodeMaterialParameters, MeshToonNodeMaterial, type MeshToonNodeMaterialParameters, type Node, Vector3 } from 'three/webgpu';
 import { attribute, clamp, dot, float, floor, fract, hash, length, materialEmissive, materialReference, max, mix, normalView, screenCoordinate, sin, step, vec3 } from 'three/tsl';
 import { snappedClipPosition, toonGradient } from '../../engine/render/toon';
 import { Rng } from '../core/rng';
@@ -476,16 +476,4 @@ function interleave(g: BufferGeometry, attributes: readonly [name: string, array
 function lin(hex: number): [number, number, number] {
   _c.setHex(hex);
   return [_c.r, _c.g, _c.b];
-}
-
-/** sRGB hex of a mesh's preset triangle colour (tests, inspectors). */
-export function srgbOf(c: Color): number {
-  const o = { r: 0, g: 0, b: 0 };
-  c.getRGB(o, SRGBColorSpace);
-  return (Math.round(o.r * 255) << 16) | (Math.round(o.g * 255) << 8) | Math.round(o.b * 255);
-}
-
-/** Meshes of a monster that use the shared skin (inspectors, tests). */
-export function isSkinMesh(m: Mesh): boolean {
-  return m.material === skinMat || m.material === glowMat;
 }
