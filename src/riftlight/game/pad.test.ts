@@ -264,7 +264,6 @@ describe('Riftlight on a controller', () => {
     async () => {
       const { rl, game, engine } = h;
       await rl.enterDepth(1);
-      game.hero.shelter?.(0); // arrived a while ago
       engine.step(3);
       game.dev.ai = false;
       const rumble = vi.spyOn(engine.input, 'rumble');
@@ -311,7 +310,7 @@ describe('Riftlight on a controller', () => {
         expect(rumble.mock.calls.map((c) => c[0]), 'the hero falls').toContainEqual(RUMBLE.death);
         engine.step(4);
         expect(lights.at(-1), 'dead: dim plum').toBe('#5d275d');
-        engine.step(180); // the recap, and its first moment
+        engine.step(120); // the recap
         expect(stack()).toContain('death');
         rumble.mockClear();
         tap(0); // Cross: back to town

@@ -19,8 +19,7 @@
 // --character <hero|brann|ilsa|oru|vex|villager|villager2> (default hero).
 // sheet and curves take --weapon <sword|axe|mace|sceptre|dagger|wand|staff|bow|none>: the
 // weapon in the hero's hands (src/riftlight/actors/weapons.ts). By default combat clips show
-// the sword and the Bow* clips the bow; metrics (check) never count the weapon. --offhand
-// <axe|shield|kite-shield|quiver|focus|...>: what the other hand (or the back) carries.
+// the sword and the Bow* clips the bow; metrics (check) never count the weapon.
 // sheet and curves take --compare: draw the previous version of the clip (magenta skeleton
 // and paths on sheets, grey curves). Every
 // sheet/curves run records the clip in .scratch/anim/history/, so "previous" is the last
@@ -48,7 +47,7 @@ import {
 } from '../src/engine/animation';
 import { HERO_CLIPS, HERO_MODEL, HERO_RIG } from '../src/game/hero';
 import { COMBAT_CLIPS, stringEngage } from '../src/game/hero/clips/combat';
-import { HeroWeapons, OFFHAND_LOOKS, type OffhandLook, WEAPON_KINDS, type WeaponClass } from '../src/riftlight/actors/weapons';
+import { HeroWeapons, WEAPON_KINDS, type WeaponClass } from '../src/riftlight/actors/weapons';
 import { NPC_CLIPS } from '../src/riftlight/town/npcClips';
 import { TOWNSFOLK } from '../src/riftlight/town/npcModel';
 import { encodePng } from './png.mjs';
@@ -78,7 +77,7 @@ for (let i = 0; i < argv.length; i++) {
   const a = argv[i]!;
   if (a.startsWith('--')) {
     const next = argv[i + 1];
-    const valued = ['frames', 'views', 'scale', 'out', 'character', 'joints', 'cycles', 'width', 'weapon', 'offhand'].includes(a.slice(2));
+    const valued = ['frames', 'views', 'scale', 'out', 'character', 'joints', 'cycles', 'width', 'weapon'].includes(a.slice(2));
     flags.set(a.slice(2), valued && next !== undefined ? next : true);
     if (valued) i++;
   } else args.push(a);
@@ -116,9 +115,6 @@ function arm(model: Object3D, kind: WeaponClass | null): void {
   m.userData.weapons ??= new HeroWeapons(model);
   for (const w of m.userData.weapons.meshes.values()) w.visible = false;
   if (kind) m.userData.weapons.equip(kind, false);
-  const off = flags.get('offhand');
-  if (typeof off === 'string' && !(OFFHAND_LOOKS as readonly string[]).includes(off)) fail(`unknown off hand "${off}"; have: ${OFFHAND_LOOKS.join(', ')}`);
-  m.userData.weapons.hold(typeof off === 'string' ? (off as OffhandLook) : null);
 }
 
 function pick(names: string[]): ClipDef[] {

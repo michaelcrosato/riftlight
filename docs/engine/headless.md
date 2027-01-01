@@ -18,10 +18,6 @@ await engine.replay(rec, () => engine.loadGame(new Playground()));
 engine.fingerprint();                         // the same as the page's for the same input
 ```
 
-A script of your own runs outside vitest with `node --import tsx --import ./scripts/trace/register.ts
-<script.ts>`: the second import gives Node the `?url` files and Rapier that Vite gives a page. (The
-`tsx` command does the same through a socket, which a sandbox may refuse.)
-
 ## What a headless engine is
 
 "Headless" means no renderer and no page. three.js's scene graph (objects, skinning,
@@ -125,9 +121,7 @@ what else a runtime may do its own way (sorting with an inconsistent comparison,
   needs the page guards on `engine.renderer.container` (null headless) or uses `engine.gpu`; code
   that reads the page's URL outside the engine (a room's `?asset=`) guards on `typeof location`.
 - `stepUntil(engine, done, { max, every, what })` and `settle()` (`src/engine/node.ts`) step and let
-  promise callbacks run between frames, as a page's `waitForFunction` waits. `liveLoop(engine)` gives
-  the page's own render loop to run by hand, for what `step()` leaves out: a pause (`Game.paused`),
-  the frame cap, a hook's error reported instead of thrown (`src/engine/liveLoop.test.ts`). Riftlight's tests add
+  promise callbacks run between frames, as a page's `waitForFunction` waits. Riftlight's tests add
   `headlessRiftlight`, `headlessTrial`, `headlessGame`, `pointAtArt`, `hudTexts` (where each HUD line lands, to
   check it fits `engine.hud.width`) and `hudOverlap(a, b)` (whether two of those boxes overlap) (`src/riftlight/headless.ts`); Engine World's
   `headlessWorld`, `expectNoLeak` (`src/world/testWorld.ts`); the Playground's `bootPlayground`
@@ -144,5 +138,5 @@ The kit's `pixel-engine.js` runs in Node too, from its folder alone: in Node, Ra
 from the data URL the kit inlines (`physics/rapierWasm.ts`), a reader still finds the built-in
 models the kit embeds (`__PIXEL_ASSETS__` first, `assets.ts`), and the CSS goes in only where there
 is a `document` (`src/bundle.ts`). `check.mjs --headless game.js` plays a game module's
-`createGame()` there, twice (docs/GUIDE.md section 8; the `bundle` e2e suite checks it
+`createGame()` there and replays it (docs/GUIDE.md section 8; the `bundle` e2e suite checks it
 from a copy of `dist/engine/`).

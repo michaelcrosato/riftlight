@@ -6,7 +6,7 @@
 //   title (the town behind the logo, the HUD drawn) → New Run (keys) → town → Oru on a pad (his
 //   line in the tree's own view, tapped away or gone after a while; no OS pointer over the view
 //   while the pad drives it, none hidden in a replay, back once the mouse moves) → Vex → rift menu →
-//   level 1 → cleared → pause → Difficulty → Settings → Engine (saved in localStorage, no ⚙, no
+//   level 1 → cleared → pause → Tuning → Settings → Engine (saved in localStorage, no ⚙, no
 //   engine hotkeys without ?debug=1) → look studio (L): Game Boy on the characters, remembered in
 //   localStorage, H hides the panel → death recap → town → save → reload → Continue (the town
 //   renders). Zero console errors and GPU errors.
@@ -164,71 +164,17 @@ export async function runRiftlight(h) {
     await page.waitForFunction(() => window.__RIFTLIGHT__.state().screen === 'level', null, { timeout: 30000 });
     await R(() => window.__PIXEL_ENGINE__.step(5));
     await captureWithHud(page, `riftlight-${tag}-level-hud.png`);
-    // the hero behind the first boss, five metres tall, shows through it as a chequered silhouette
-    // (actors/silhouette.ts); in front of it there is none
-    const through = await R(async () => {
-      const rl = window.__RIFTLIGHT__;
-      const e = window.__PIXEL_ENGINE__;
-      const { game } = rl;
-      rl.dev.god = true;
-      rl.dev.ai = false;
-      const boss = game.level.monsters().find((m) => m.rank === 'boss').actor.position.clone();
-      /** The silhouette's cyan pixels round the hero standing (x, z) metres from the boss, as a share of a box about his size. */
-      const cyan = async (x, z = x) => {
-        game.hero.snap(boss.clone().add({ x, y: 0, z }), 0);
-        e.step(90);
-        const { width, height, pixels } = await e.renderer.capture();
-        const p = game.hero.actor.position.clone().setY(1).project(e.camera.camera);
-        const [cx, cy] = [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
-        const [w, h] = [width / 28, height / 11];
-        let n = 0;
-        let all = 0;
-        for (let y = Math.max(0, Math.round(cy - h / 2)); y < Math.min(height, cy + h / 2); y++)
-          for (let x = Math.max(0, Math.round(cx - w / 2)); x < Math.min(width, cx + w / 2); x++) {
-            const i = (y * width + x) * 4;
-            all++;
-            if (pixels[i] < 170 && pixels[i + 1] > 190 && pixels[i + 2] > 190) n++;
-          }
-        return n / all;
-      };
-      const behind = await cyan(-2.2);
-      // (a pillar may stand before one of these: the clearest counts)
-      let front = 1;
-      for (const [x, z] of [[2.4, 2.4], [3.6, 1.6], [1.6, 3.6], [3.4, 3.4]]) front = Math.min(front, await cyan(x, z));
-      return { behind, front };
-    });
-    check(through.behind > 0.15 && through.front < 0.01, `the hero shows through the boss that covers them, and only then (${(through.behind * 100).toFixed(0)}% behind it, ${(through.front * 100).toFixed(1)}% in front)`);
     await R(() => {
-      const { game } = window.__RIFTLIGHT__;
-      game.hero.snap(game.level.start, 0);
-      window.__RIFTLIGHT__.dev.god = false;
-      window.__RIFTLIGHT__.dev.ai = true;
       window.__RIFTLIGHT__.killAll();
       window.__PIXEL_ENGINE__.step(40);
     });
     await capture(page, `riftlight-${tag}-cleared.png`);
 
-    // ---------------------------------------------------------------- pause → Difficulty
-    // (the page hidden and back: it waits paused)
-    const back = await R(() => {
-      const hide = (hidden) => {
-        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
-        document.dispatchEvent(new Event('visibilitychange'));
-      };
-      hide(true);
-      hide(false);
-      delete document.hidden;
-      window.__PIXEL_ENGINE__.step(1);
-      return window.__RIFTLIGHT__.state();
-    });
-    need(back.ui.join() === 'pause', `a tab left in a level and come back to waits with the pause menu up (ui ${back.ui.join(',') || 'none'})`);
-    await R(() => {
-      const rl = window.__RIFTLIGHT__;
-      const focused = () => rl.ui.widgets().find((w) => w.focus)?.id;
-      for (const key of ['ArrowRight', 'ArrowDown']) if (focused() === 'resume') rl.press(key); // beside Resume in two columns (a short screen), else under it
-    });
+    // ---------------------------------------------------------------- pause → Tuning
+    await R(() => window.__RIFTLIGHT__.press('Escape'));
+    await R(() => window.__RIFTLIGHT__.press('ArrowDown'));
     rs = await R(() => window.__RIFTLIGHT__.press('Enter'));
-    need(rs.ui.at(-1) === 'tuning', `Resume → Difficulty ⏎ opens the difficulty menu (ui ${rs.ui.join(',')})`);
+    need(rs.ui.at(-1) === 'tuning', `Resume ↓ Tuning ⏎ opens the tuning panel (ui ${rs.ui.join(',')})`);
     for (let i = 0; i < 5; i++) await R(() => window.__RIFTLIGHT__.press('ArrowDown'));
     for (let i = 0; i < 5; i++) await R(() => window.__RIFTLIGHT__.press('ArrowRight'));
     await capture(page, `riftlight-${tag}-tuning.png`);
@@ -291,10 +237,7 @@ export async function runRiftlight(h) {
     });
     need(rs.ui.includes('death'), `dying opens the death recap (ui ${rs.ui.join(',')})`);
     await capture(page, `riftlight-${tag}-death.png`);
-    rs = await R(() => {
-      window.__PIXEL_ENGINE__.step(60); // (it takes no press in its first moment)
-      return window.__RIFTLIGHT__.press('Enter');
-    });
+    rs = await R(() => window.__RIFTLIGHT__.press('Enter'));
     need(rs.screen === 'town', `Enter on the recap respawns in town (${rs.screen})`);
 
     // ---------------------------------------------------------------- save → reload → continue

@@ -462,7 +462,11 @@ export class Playground implements Game {
     if (this.won) hud.text(0, 18, 'ALL COINS!', { anchor: 'top', color: 'sand', scale: 2 });
     if (ctx.audio.muted) hud.text(6, 6, 'MUTE', { anchor: 'top-right', color: 'mist' });
     if (ctx.engine.controls.device === 'touch') return; // the buttons name their moves
-    LEGEND.forEach((row, i) => hud.legend(6, hud.height - 12 * (LEGEND.length - i), row, { color: 'white' }));
+    LEGEND.forEach((row, i) => {
+      const fit = [...row];
+      while (hud.legendWidth(fit) > hud.width - 12) fit.pop();
+      hud.legend(6, hud.height - 12 * (LEGEND.length - i), fit, { color: 'white' });
+    });
   }
 
   cameraTarget(): Vector3 {

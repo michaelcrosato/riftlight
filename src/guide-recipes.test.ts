@@ -53,13 +53,6 @@ async function load(name: string): Promise<{ createGame: () => bundle.Game; star
   return (await import(/* @vite-ignore */ join(tmp, `${name}.mjs`))) as Awaited<ReturnType<typeof load>>;
 }
 
-/** The kit's game.js, which starts nothing where there is no page. */
-async function starter(code: string): Promise<{ createGame: () => bundle.Game; startOptions?: undefined }> {
-  const file = join(tmp, 'game.mjs');
-  writeFileSync(file, code.replaceAll(`from './pixel-engine.js'`, `from ${JSON.stringify(fileURLToPath(new URL('./bundle.ts', import.meta.url)))}`));
-  return (await import(/* @vite-ignore */ file)) as { createGame: () => bundle.Game };
-}
-
 /**
  * The texts the next frame draws (`what` says the state), each with the box `hud.text` places it
  * in; `caption` when `hud.prompt` or `hud.legend` drew it (a glyph's caption, the control's words).
@@ -308,29 +301,6 @@ describe("the kit's recipes meet CONTROLS.md", { timeout: 60_000 }, () => {
     }
     expect(out).toEqual([]);
   });
-
-  it('nobody falls for good: a hero that left the level is back at its start', async () => {
-    const back: string[] = [];
-    for (const { name, code } of RECIPES.filter((b) => /new PlatformerCharacter\(/.test(b.code))) {
-      // (the starter makes its game itself: `createGame`)
-      const { createGame, startOptions } = name === 'quickstart' ? await starter(code) : await load(name);
-      const game = createGame() as bundle.Game & { hero: bundle.PlatformerCharacter };
-      const engine = await bundle.Engine.headless(game, { ...startOptions, assets: nodeAssets() });
-      try {
-        engine.step(30);
-        const start = game.hero.feet.clone();
-        game.hero.teleport([60, 1, 0]); // past every edge
-        engine.step(20);
-        expect(game.hero.feet.y, `${name}: falling`).toBeLessThan(0);
-        engine.step(240);
-        if (game.hero.grounded && game.hero.feet.distanceTo(start) < 1) back.push(name);
-        expect(engine.errors, name).toEqual([]);
-      } finally {
-        engine.dispose();
-      }
-    }
-    expect(back).toEqual(['quickstart', 'side-scroller', 'top-down', 'looks']);
-  }, 60_000);
 
   it('the player zooms each with the wheel and + / -, and the zoom stays; a phone held upright comes no closer than the game starts', async () => {
     const out: string[] = [];

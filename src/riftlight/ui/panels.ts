@@ -6,61 +6,31 @@
  */
 import { type PaletteColor, textWidthPx, wrapText } from '../../engine';
 import { describeMod, type StatSheet } from '../core/mods';
-import { critChance, type DamageSpec } from '../combat/damage';
 import { StatQuery } from '../combat/stats';
 import { DAMAGE_COLORS, DAMAGE_TYPES } from '../core/types';
-import { KEYS } from '../game/controls';
 import type { MechanicInfo, Panel, WorldLoot } from '../game/ports';
 import type { Penalty } from '../game/progress';
 import { type Recap, recapTip } from '../game/recap';
 import { lang, lineKey, t } from '../lang';
-import { damageName } from '../loot/names';
-import { type SkillNumbers, skillNumbers, type SkillSocket } from '../loot/sockets';
 import { talkText } from '../town/npcs';
-import { clip, inside, miniCovers, miniWidth, type Rect, scrollBar, UI, type UiCanvas, type UiEvent, wrap, wrapParts, wrapTo } from './kit';
-import { type LegendItem, menuLegend } from './legend';
+import { clip, inside, miniCovers, miniWidth, type Rect, UI, type UiCanvas, type UiEvent, wrap, wrapParts, wrapTo } from './kit';
+import type { LegendItem } from './legend';
 
 /** A number in the player's language (12,500 · 12.500), `digits` after the point. */
 const num = (v: number, digits = 0): string => lang().formatNumber(v, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 /** A mini-font row's height: `step`, or a full text row when the mini font can't draw it (accents, other writing systems). */
 const miniStep = (text: string, step: number): number => (miniCovers(text) ? step : 9);
-/** A font rows are written in: the normal one, or a phone's mini one (which draws in the normal one what it can't: `UiCanvas.mini`). */
-interface Face {
-  measure(s: string): number;
-  /** From one row to the next. */
-  step(s: string): number;
-  draw(ui: UiCanvas, x: number, y: number, s: string, color: PaletteColor, align?: 'left' | 'right'): void;
-}
-const NORMAL: Face = { measure: (s) => textWidthPx(s), step: () => 9, draw: (ui, x, y, s, color, align = 'left') => void ui.text(x, y, s, { color, align }) };
-const MINI: Face = { measure: miniWidth, step: (s) => miniStep(s, 7), draw: (ui, x, y, s, color, align = 'left') => void ui.mini(x, y + (miniCovers(s) ? 0 : 1), s, color, align) };
 /** A fraction as a percentage in the player's language (0.12 → 12%, 12 %, %12). */
 const percent = (v: number): string => lang().formatNumber(v, { style: 'percent', maximumFractionDigits: 0 });
 
 // ------------------------------------------------------------------ character sheet
-
-/** One row: its stat, how its value reads, and where the value is not the stat's own, how combat reads it (`read`) and from which stats (`from`). */
-interface SheetRow {
-  readonly stat: string;
-  readonly fmt: (v: number) => string;
-  readonly tags?: string[];
-  readonly scale?: boolean;
-  readonly read?: (sheet: StatSheet, main: SkillNumbers | null) => number;
-  readonly from?: readonly string[];
-}
-
-/** The first row: the main skill's damage a second (a number of the skill's, no stat of the hero's). */
-const DPS = 'dps';
-
-/** The basic attack, as `critChance` asks for it: its base is the weapon's. */
-const SWING = { tags: ['attack', 'melee'], crit: 0 } as unknown as DamageSpec;
 
 /**
  * The rows: `scale` stats are multipliers combat reads as (1 + Σinc) × Πmore (damage and
  * speeds), the rest are values (flat fractions show as percentages). Each row's label is the
  * line `panel.character.stat.<stat>` (`statLabel`).
  */
-const SHEET: SheetRow[] = [
-  { stat: DPS, fmt: (v) => num(v, v < 100 ? 1 : 0), read: (_, main) => main?.dps ?? 0 },
+const SHEET: { stat: string; fmt: (v: number) => string; tags?: string[]; scale?: boolean }[] = [
   { stat: 'life', fmt: (v) => num(v) },
   { stat: 'mana', fmt: (v) => num(v) },
   { stat: 'es', fmt: (v) => num(v) },
@@ -68,14 +38,11 @@ const SHEET: SheetRow[] = [
   { stat: 'attack.speed', fmt: (v) => t('panel.character.value.times', { value: num(v, 2) }), scale: true },
   { stat: 'cast.speed', fmt: (v) => t('panel.character.value.times', { value: num(v, 2) }), scale: true },
   { stat: 'move.speed', fmt: (v) => t('panel.character.value.speed', { value: num(v, 1) }) },
-  { stat: 'crit.chance', fmt: (v) => percent(v), read: (sheet) => critChance(new StatQuery(sheet), SWING), from: ['weapon.crit', 'crit.chance'], tags: ['attack', 'melee'] },
+  { stat: 'crit.chance', fmt: (v) => percent(pct(v) / 100) },
   { stat: 'armour', fmt: (v) => num(v) },
-  { stat: 'evasion', fmt: (v) => num(v) },
-  { stat: 'block.chance', fmt: (v) => percent(Math.min(75, pct(v)) / 100) },
   { stat: 'res.fire', fmt: (v) => percent(Math.min(75, pct(v)) / 100) },
   { stat: 'res.cold', fmt: (v) => percent(Math.min(75, pct(v)) / 100) },
   { stat: 'res.lightning', fmt: (v) => percent(Math.min(75, pct(v)) / 100) },
-  { stat: 'res.chaos', fmt: (v) => percent(Math.min(75, pct(v)) / 100) },
   { stat: 'life.regen', fmt: (v) => t('panel.character.value.per_second', { value: num(v, 1) }) },
   { stat: 'mana.regen', fmt: (v) => t('panel.character.value.per_second', { value: num(v, 1) }) },
 ];
@@ -103,13 +70,13 @@ export function sourceLabel(source: string): string {
 
 /** Chances and resistances are flat fractions (0.12 = 12%); an old save may hold whole percents. */
 const pct = (v: number) => (Math.abs(v) <= 1.5 ? v * 100 : v);
-const valueOf = (sheet: StatSheet, row: SheetRow, main: SkillNumbers | null) => (row.read ? row.read(sheet, main) : row.scale ? new StatQuery(sheet).scale(row.stat, row.tags) : sheet.get(row.stat, row.tags));
+const valueOf = (sheet: StatSheet, row: (typeof SHEET)[number]) => (row.scale ? new StatQuery(sheet).scale(row.stat, row.tags) : sheet.get(row.stat, row.tags));
 
 /** The sheet's pages: its rows by what they are for (a short list reads from the couch). */
 export const SHEET_PAGES: readonly { readonly id: 'offence' | 'defence' | 'resistances'; readonly stats: readonly string[] }[] = [
-  { id: 'offence', stats: [DPS, 'damage', 'attack.speed', 'cast.speed', 'crit.chance', 'move.speed'] },
-  { id: 'defence', stats: ['life', 'es', 'armour', 'evasion', 'block.chance', 'life.regen', 'mana', 'mana.regen'] },
-  { id: 'resistances', stats: ['res.fire', 'res.cold', 'res.lightning', 'res.chaos'] },
+  { id: 'offence', stats: ['damage', 'attack.speed', 'cast.speed', 'crit.chance', 'move.speed'] },
+  { id: 'defence', stats: ['life', 'mana', 'es', 'armour', 'life.regen', 'mana.regen'] },
+  { id: 'resistances', stats: ['res.fire', 'res.cold', 'res.lightning'] },
 ];
 
 /** A row of the list: the normal font's height and air between rows. */
@@ -189,7 +156,7 @@ export class CharacterSheet implements Panel {
     const listW = this.narrow ? this.width : this.listWidth;
     return SHEET_PAGES[i]!.stats.map((stat) => {
       const row = SHEET.find((r) => r.stat === stat)!;
-      return this.labelRows(stat, row.fmt(valueOf(sheet, row, this.main())), listW).length > 1 ? Math.max(rowH, TWO_ROW) : rowH;
+      return this.labelRows(stat, row.fmt(valueOf(sheet, row)), listW).length > 1 ? Math.max(rowH, TWO_ROW) : rowH;
     });
   }
 
@@ -200,7 +167,7 @@ export class CharacterSheet implements Panel {
   }
 
   /** The rows of the page shown. */
-  private get list(): SheetRow[] {
+  private get list(): (typeof SHEET)[number][] {
     return SHEET_PAGES[this.page]!.stats.map((s) => SHEET.find((r) => r.stat === s)!);
   }
 
@@ -208,28 +175,14 @@ export class CharacterSheet implements Panel {
   private get listWidth(): number {
     const sheet = this.sheet();
     const labels = Math.max(...SHEET.map((row) => textWidthPx(statLabel(row.stat))));
-    const values = Math.max(...SHEET.map((row) => textWidthPx(row.fmt(valueOf(sheet, row, this.main())))));
+    const values = Math.max(...SHEET.map((row) => textWidthPx(row.fmt(valueOf(sheet, row)))));
     return Math.max(150, Math.min(200, labels + values + 14));
   }
 
-  /** `skill`: the first socket of the bar (`SaveData.hero.skills`), whose damage per second heads the sheet. */
   constructor(
     private readonly sheet: () => StatSheet,
     private readonly header: () => string,
-    private readonly skill: () => SkillSocket | null = () => null,
   ) {}
-
-  private numbers: { sheet: StatSheet; version: number; skill: SkillSocket | null; is: SkillNumbers | null } | null = null;
-  /** The main skill's numbers (worked out again when the hero or the socket changed: the layout asks often). */
-  private main(): SkillNumbers | null {
-    const sheet = this.sheet();
-    const skill = this.skill();
-    const kept = this.numbers;
-    if (kept?.sheet === sheet && kept.version === sheet.version && kept.skill === skill) return kept.is;
-    const is = skill && skillNumbers(skill, sheet);
-    this.numbers = { sheet, version: sheet.version, skill, is };
-    return is;
-  }
 
   /** L2 R2 (← →, Tab) turn the pages, back closes. */
   legend(): LegendItem[] {
@@ -300,7 +253,7 @@ export class CharacterSheet implements Panel {
         ui.rect(rect.x, rect.y, rect.w, rect.h, 'night');
         ui.rect(rect.x, rect.y, 2, rect.h, 'sand');
       }
-      const value = row.fmt(valueOf(sheet, row, this.main()));
+      const value = row.fmt(valueOf(sheet, row));
       // a label too long beside its value: on two rows on a narrow sheet (a phone), else cut (a long language)
       const label = this.labelRows(row.stat, value, listW);
       const y = rect.y + Math.floor((h - 9 * label.length) / 2);
@@ -323,22 +276,9 @@ export class CharacterSheet implements Panel {
       }
       y += 3;
     }
-    const base = valueOf(sheet, row, this.main());
-    const parts = (row.from ?? [row.stat]).flatMap((stat) => sheet.explain(stat, row.tags));
-    const main = row.stat === DPS ? this.main() : null;
-    if (main) {
-      // the skill whose number it is, and what makes it
-      for (const [text, color] of [
-        [t('item.skill.title', { name: main.name, level: main.level }), 'slate'],
-        [main.hit > 0 ? t('item.skill.hit', { hit: num(main.hit, 1), type: main.types[0] ? damageName(main.types[0]) : '' }).trim() : t('item.skill.no_damage'), 'sky'],
-        ...(main.hit > 0 ? [[t('panel.character.hits', { rate: num(main.hitsPerSecond, 2) }), 'sky'] as const] : []),
-      ] as const)
-        for (const l of wrap(text, colW)) {
-          if (y + 9 > bottom) break;
-          ui.text(x, y, l, { color });
-          y += 9;
-        }
-    } else if (!parts.length) ui.text(x, y, t('panel.character.base_only'), { color: 'slate' });
+    const base = valueOf(sheet, row);
+    const parts = sheet.explain(row.stat, row.tags);
+    if (!parts.length) ui.text(x, y, t('panel.character.base_only'), { color: 'slate' });
     // each source in the normal font, its bonus under it: as many as there is room for
     for (const p of parts) {
       const lines = wrap(describeMod(p.mod), colW);
@@ -648,7 +588,7 @@ export class DeathRecap implements Panel {
     const bh = this.buttonH;
     const bottom = r.y + r.h - bh - 15; // the penalty line and the buttons
     if (this.details) this.drawTables(ui, r, y, bottom);
-    else this.drawSummary(ui, r.x + 6, y, r.w - 12, bottom, NORMAL, [NORMAL]);
+    else this.drawSummary(ui, r, y, bottom);
     ui.text(r.x + r.w / 2, r.y + r.h - bh - 13, clip(this.lost(), r.w - 8, measure), { align: 'center', color: 'orange' });
     // Details (or Summary) and Return to town: a pad's Cross presses the focused one, △ toggles the tables
     const bw = Math.floor((r.w - 18) / 2);
@@ -660,63 +600,34 @@ export class DeathRecap implements Panel {
     ui.button(this.buttons[1]!.rect, t('panel.button.return_to_town'), { focus: this.focus === 'continue', glyph: 'confirm' });
   }
 
-  /**
-   * One glance, in a column `w` wide down to `bottom`: what the last seconds cost and what did it
-   * (in `face`), then what would have helped: the most telling tip, a boss's hint, the other tips,
-   * each whole or not at all, in the first of `faces` with room for all of them. The first has its
-   * room before the lesser causes.
-   */
-  private drawSummary(ui: UiCanvas, x: number, y: number, w: number, bottom: number, face: Face, faces: readonly Face[]): void {
-    const { hint } = this.recap;
-    const [first, ...rest] = this.recap.tips.map((tip) => ({ text: recapTip(tip), color: 'lime' as PaletteColor }));
-    const advice = [...(first ? [first] : []), ...(hint ? [{ text: t('panel.death.hint', hint), color: 'sand' as PaletteColor }] : []), ...rest];
-    const set = (f: Face) => advice.map((l) => ({ ...l, rows: wrapText(l.text, w - 5, f.measure) })).map((l) => ({ ...l, h: l.rows.reduce((h, row) => h + f.step(row), 2) }));
-    const least = faces.at(-1)!;
-    y = this.drawLast(ui, x, y, w, face, bottom - 3 - (set(least)[0]?.h ?? 0)) + 3;
-    const used = faces.find((f) => y + set(f).reduce((h, l) => h + l.h, 0) <= bottom + 2) ?? least;
-    for (const { rows, h, color } of set(used)) {
-      if (y + h > bottom + 2) continue;
-      ui.rect(x, y, 2, h - 4, color);
-      for (const row of rows) {
-        used.draw(ui, x + 5, y, row, color);
-        y += used.step(row);
-      }
-      y += 2;
-    }
-  }
-
-  /** The last seconds: what they cost, and each cause with its bar against the worst, the worst first, the lesser ones while there is room over `bottom`. Returns the row under them. */
-  private drawLast(ui: UiCanvas, x: number, y: number, w: number, face: Face, bottom: number): number {
-    const { causes, seconds, total } = this.recap.last;
-    if (!causes.length) return y;
-    const value = (v: number) => num(Math.round(v));
-    ui.text(x + w, y, value(total), { align: 'right', color: 'white' });
-    for (const l of wrap(t('panel.death.last', { count: seconds }), w - ui.measure(value(total)) - 4)) {
+  /** What matters first: the damage taken, its biggest type as one bar, and the tip. */
+  private drawSummary(ui: UiCanvas, r: Rect, y: number, bottom: number): void {
+    const rc = this.recap;
+    const x = r.x + 6;
+    const w = r.w - 12;
+    const total = num(Math.round(rc.total));
+    ui.text(x + w, y, total, { align: 'right', color: 'white' });
+    for (const l of wrap(t('panel.death.damage_taken'), w - ui.measure(total) - 8)) {
       ui.text(x, y, l, { color: 'sand' });
       y += 9;
     }
-    y += 1;
-    const values = Math.max(...causes.map((c) => face.measure(value(c.total)))) + 4;
-    // a wide panel has the bars beside the names, a phone under them
-    const beside = !this.narrow;
-    const names = beside ? Math.min(Math.floor(w * 0.6), Math.max(...causes.map((c) => face.measure(c.label))) + 6) : w - values;
-    for (const c of causes) {
-      const rows = wrapTo(c.label, names - (beside ? 6 : 0), beside ? 1 : 2, face.measure);
-      const h = rows.reduce((n, l) => n + face.step(l), beside ? 0 : 3);
-      if (c !== causes[0] && y + h > bottom) break;
-      const color = DAMAGE_COLORS[c.type];
-      const share = c.total / causes[0]!.total;
-      face.draw(ui, x + w, y, value(c.total), 'white', 'right');
-      let row = y;
-      for (const l of rows) {
-        face.draw(ui, x, row, l, color);
-        row += face.step(l);
-      }
-      if (beside) ui.rect(x + names, y + 2, Math.max(1, Math.round((w - names - values) * share)), 4, color);
-      else ui.rect(x, row, Math.max(1, Math.round(w * share)), 1, color);
-      y += h;
+    y += 2;
+    const worst = [...DAMAGE_TYPES].sort((a, b) => rc.byType[b] - rc.byType[a])[0]!;
+    const v = rc.byType[worst];
+    if (v > 0) {
+      const label = damageType(worst);
+      const share = percent(v / Math.max(1, rc.total));
+      const lw = Math.min(Math.floor(w / 3), ui.measure(label) + 6);
+      ui.text(x, y, clip(label, lw - 4, (s) => ui.measure(s)), { color: DAMAGE_COLORS[worst] });
+      ui.bar(x + lw, y + 1, w - lw - ui.measure(share) - 8, 5, v / Math.max(1, rc.total), DAMAGE_COLORS[worst], 'night');
+      ui.text(x + w, y, share, { align: 'right', color: 'white' });
+      y += 13;
     }
-    return y;
+    for (const l of wrap(t('panel.death.tip', { tip: recapTip(rc.tip) }), w)) {
+      if (y + 8 > bottom) break;
+      ui.text(x, y, l, { color: 'lime' });
+      y += 9;
+    }
   }
 
   /** The tables: damage taken by type on the left, the worst enemies on the right, in the normal font. */
@@ -756,9 +667,9 @@ export class DeathRecap implements Panel {
     sy += 1;
     for (const s of rc.sources) {
       if (sy + 17 > bottom) break;
-      const dealt = t('panel.death.dealt', { damage: num(Math.round(s.total)), count: s.hits });
+      const hits = `${num(Math.round(s.total))} / ${num(s.hits)}`;
       ui.text(sx, sy, clip(s.name, r.x + r.w - 4 - sx, measure), { color: 'mist' });
-      ui.text(r.x + r.w - 4, sy + 9, clip(dealt, r.x + r.w - 4 - sx, measure), { align: 'right', color: 'white' });
+      ui.text(r.x + r.w - 4, sy + 9, hits, { align: 'right', color: 'white' });
       sy += 19;
     }
   }
@@ -768,10 +679,13 @@ export class DeathRecap implements Panel {
     return t('panel.death.lost', { xp: this.penalty.xp, gold: this.penalty.gold });
   }
 
-  /** A phone in portrait: one column (who, where, the last seconds, what would have helped), a full-width button. */
+  /** A phone in portrait: one column (killer, damage by type, worst enemies, tip), a full-width button. */
   private drawNarrow(ui: UiCanvas, r: Rect): void {
+    const rc = this.recap;
     const x = r.x + 3;
     const w = r.w - 6;
+    const bottom = r.y + r.h - 28; // the penalty line and the button
+    const measure = (s: string) => ui.measure(s);
     let y = r.y + 2;
     for (const l of wrap(this.slainBy(), w).slice(0, 2)) {
       ui.text(r.x + r.w / 2, y, l, { align: 'center', color: 'red' });
@@ -786,7 +700,46 @@ export class DeathRecap implements Panel {
         y += miniStep(l, 7);
       }
     }
-    this.drawSummary(ui, x, y + 3, w, r.y + r.h - 29, MINI, [NORMAL, MINI]); // over the penalty line and the button
+    y += 3;
+    const total = num(Math.round(rc.total));
+    ui.text(x + w, y, total, { align: 'right', color: 'white' });
+    for (const l of wrap(t('panel.death.damage_taken'), w - measure(total) - 4)) {
+      ui.text(x, y, l, { color: 'sand' });
+      y += 9;
+    }
+    y += 1;
+    const max = Math.max(1, ...DAMAGE_TYPES.map((d) => rc.byType[d]));
+    // the labels' column as wide as its widest label, up to half the row (then labels are cut)
+    const labelW = Math.min(Math.floor(w / 2), Math.max(...DAMAGE_TYPES.map((d) => miniWidth(damageType(d)))) + 3);
+    const rowH = Math.max(...DAMAGE_TYPES.map((d) => miniStep(damageType(d), 7)));
+    for (const d of DAMAGE_TYPES) {
+      const v = rc.byType[d];
+      ui.mini(x, y, clip(damageType(d), labelW - 3, miniWidth), v > 0 ? DAMAGE_COLORS[d] : 'slate');
+      ui.bar(x + labelW, y, w - labelW - 18, 4, v / max, DAMAGE_COLORS[d], 'night');
+      ui.mini(x + w, y, num(Math.round(v)), v > 0 ? 'white' : 'slate', 'right');
+      y += rowH;
+    }
+    if (rc.sources.length) {
+      y += 3;
+      for (const l of wrap(t('panel.death.worst_enemies'), w)) {
+        ui.text(x, y, l, { color: 'sand' });
+        y += 9;
+      }
+      y += 1;
+      for (const s of rc.sources.slice(0, 3)) {
+        const v = num(Math.round(s.total));
+        ui.mini(x, y, clip(s.name, w - miniWidth(v) - 4, miniWidth), 'mist');
+        ui.mini(x + w, y, v, 'white', 'right');
+        y += miniStep(s.name, 7);
+      }
+    }
+    y += 4;
+    ui.rect(r.x + 2, y - 3, r.w - 4, 1, 'slate');
+    for (const l of wrap(t('panel.death.tip', { tip: recapTip(rc.tip) }), w)) {
+      if (y + 8 > bottom) break;
+      ui.text(x, y, l, { color: 'lime' });
+      y += 9;
+    }
     ui.mini(r.x + r.w / 2, r.y + r.h - 26, clip(this.lost(), w, miniWidth), 'orange', 'center');
     this.buttons = [{ id: 'continue', rect: { x: r.x, y: r.y + r.h - 17, w: r.w, h: 16 } }];
     ui.button(this.buttons[0]!.rect, t('panel.button.return_to_town'), { focus: true, glyph: 'confirm' });
@@ -812,325 +765,139 @@ export class DeathRecap implements Panel {
 
 // ------------------------------------------------------------------ level clear: loot window
 
-/** The loot window's "+3 more" under its rows, art pixels. */
-const MORE_ROW = 9;
-/** The widest it gets, and the most rows it grows to on a wide screen (past that it scrolls): the level stays in sight round it. */
-const WIDEST = 320;
-const MOST_ROWS = 12;
-
-/** The chest that sends a thing to the stash, at the end of its row. */
-const CHEST = ['.wwwwwww.', 'wwwwwwwww', 'wwwkgkwww', 'kkkkgkkkk', 'wwwkgkwww', 'wwwwwwwww', 'wwwwwwwww'];
-
-/** The stash, from the loot window: where there is room for a thing, and sending it there (false: no room). */
-export interface LootChest {
-  room(l: WorldLoot): { readonly bag: boolean; readonly stash: boolean };
-  send(l: WorldLoot): boolean;
-}
-
-/**
- * What is still on the floor as the hero leaves a cleared level, in the order it is given (the best
- * first): a list that scrolls through all of it, each row taken with a press, or sent to the stash
- * with its chest; then Take all, which goes down the list, and the way home. A thing the bag has no
- * room for says so.
- */
 export class LootWindow implements Panel {
   readonly id = 'loot';
   get title(): string {
     return t('panel.loot.title');
   }
-  /** The thing focused, by its place in the list; null: one of the two buttons is (`button`), Take all first. */
-  private row: number | null = null;
-  private button = 0;
-  /** The pointer is on the focused row's chest. */
-  private onChest = false;
-  /** The first thing in view, and how many show. */
-  private first = 0;
-  private shown = 1;
-  /** The most things listed since it opened: it keeps the height they took, so nothing moves under a thumb as they go. */
-  private most = 0;
-  /** The bag had no room for something just taken: the window says why it is still there. */
-  private full = false;
-  /** The rows in view, then the two buttons, as drawn last. */
+  private focus = 0;
   private rects: Rect[] = [];
-  /** A press waiting to see a tap or a drag (a finger's, or any on a list that scrolls). */
-  private press: { x: number; y: number; first: number; moved: boolean; touch: boolean } | null = null;
   /** Room the shell has (`fit`): a phone wraps the summary, gets tall rows and stacked buttons. */
   private room = { w: 260, h: 150 };
   /** A finger's target height (`fit`'s `tap`): rows and buttons that tall, fewer rows. */
   private tap = 0;
-
-  /** What is left, as it was asked for last: each frame (`fit`), and as something is pressed. */
-  private items: readonly WorldLoot[];
 
   constructor(
     private readonly loot: () => readonly WorldLoot[],
     private readonly summary: () => string[],
     private readonly take: (l: WorldLoot) => boolean,
     private readonly leave: () => void,
-    private readonly chest?: LootChest,
-  ) {
-    this.items = [...loot()];
-  }
+  ) {}
 
-  /** As many rows as the room holds between its words and its buttons, at most what there was to list. */
   fit(w: number, h: number, tap = 0): void {
     this.room = { w, h };
     this.tap = tap;
-    this.items = [...this.loot()];
-    this.most = Math.max(this.most, this.items.length);
-    const free = h - this.rest;
-    const most = Math.min(this.most, this.narrow ? Infinity : MOST_ROWS);
-    const holds = (more: number) => Math.floor((free - more) / this.rowH);
-    this.shown = Math.max(1, this.most <= Math.min(most, holds(0)) ? this.most : Math.min(most, holds(MORE_ROW)));
-    this.scrollTo(this.first);
-  }
-
-  get size(): { w: number; h: number } {
-    return { w: Math.min(WIDEST, this.room.w), h: this.rest + this.shown * this.rowH + (this.most > this.shown ? MORE_ROW : 0) };
-  }
-
-  /** The height of all but the rows: the words over them and the buttons under. */
-  private get rest(): number {
-    return this.words(Math.min(WIDEST, this.room.w)).h + (this.narrow ? 2 : 1) * (this.buttonH + 2) + 2;
-  }
-
-  /** The words over the rows in a window `w` wide, broken into lines: the summary, what is said of the floor (`full`: the bag is), and how tall they are with the longest that could be said of it. */
-  private words(w: number): { summary: string[]; note: string[]; full: boolean; h: number } {
-    const measure = (s: string) => textWidthPx(s);
-    const summary = this.summary().flatMap((s) => {
-      if (!this.narrow) return wrap(s, w - 6);
-      // a phone breaks the line between its " · " parts rather than inside one (one too long for a row breaks anyway)
-      const lines: string[] = [];
-      for (const p of s.split(' · ')) {
-        const joined = lines.length ? `${lines[lines.length - 1]} · ${p}` : p;
-        if (lines.length && (measure(joined) <= w - 6 || measure(p) > w - 6)) lines[lines.length - 1] = joined;
-        else lines.push(p);
-      }
-      return lines.flatMap((x) => wrap(x, w - 6));
-    });
-    const items = this.items.length;
-    const full = this.full && items > 0;
-    // in the normal font (a phone: the mini font, where it can draw it)
-    const lines = (said: string) => (this.narrow ? wrapText(said, w - 6, miniWidth) : [clip(said, w - 6, measure)]);
-    const tall = (note: string[]) => (this.narrow ? note.reduce((n, l) => n + miniStep(l, 8), 0) : 10);
-    const notes = [lines(t('panel.loot.still_on_floor')), lines(t('panel.loot.bag_full')), lines(t('panel.loot.nothing_left'))];
-    return { summary, note: notes[full ? 1 : items ? 0 : 2]!, full, h: 4 + summary.length * (this.narrow ? 9 : 10) + Math.max(...notes.map(tall)) };
   }
 
   get narrow(): boolean {
     return this.room.w < 200;
   }
 
-  /** A row's height and a button's: a thumb's on a touch screen; a phone's has room for its name and, under it, that the bag has none. */
+  get size(): { w: number; h: number } {
+    return this.narrow ? { w: this.room.w, h: Math.min(this.room.h, 200) } : { w: 260, h: 150 + Math.max(0, this.tap - 14) };
+  }
+
+  /** A row's height and a button's (wide layout): a thumb's on a touch screen. */
   private get rowH(): number {
-    return this.narrow ? Math.max(9 + miniStep(t('panel.loot.no_room'), 6), this.tap) : Math.max(10, this.tap);
+    return this.narrow ? Math.max(14, this.tap) : Math.max(10, this.tap);
   }
 
   private get buttonH(): number {
     return this.narrow ? Math.max(15, this.tap) : Math.max(14, this.tap);
   }
 
-  /** The chest at the end of row `r`. */
-  private chestIn(r: Rect): Rect {
-    const w = Math.max(15, this.tap);
-    return { x: r.x + r.w - w, y: r.y, w, h: r.h };
-  }
-
-  /** There is more to list than shows. */
-  private get scrolls(): boolean {
-    return this.items.length > this.shown;
-  }
-
-  private scrollTo(first: number): void {
-    this.first = Math.max(0, Math.min(this.items.length - this.shown, first));
-  }
-
   private actions(): { id: string; label: string; run: () => void }[] {
     return [
-      { id: 'takeAll', label: t('panel.loot.take_all'), run: () => (this.full = this.items.filter((l) => !this.take(l)).length > 0) },
+      { id: 'takeAll', label: t('panel.loot.take_all'), run: () => [...this.loot()].forEach((l) => this.take(l)) },
       { id: 'leave', label: t('panel.button.return_to_town'), run: this.leave },
     ];
   }
 
   /** Agent API: 'takeAll' or 'leave'. */
   activate(id: string): boolean {
-    const i = this.actions().findIndex((x) => x.id === id);
-    if (i < 0) return false;
-    this.focusOn(this.items.length + i);
-    this.act();
-    return true;
+    const a = this.actions().find((x) => x.id === id);
+    a?.run();
+    return !!a;
   }
 
-  /** The focus to place `i`: the things, then the buttons. */
-  private focusOn(i: number): void {
-    const n = this.items.length;
-    this.row = i < n ? i : null;
-    this.button = Math.max(0, i - n);
-    this.onChest = false;
-    if (i < n) this.scrollTo(Math.max(i - this.shown + 1, Math.min(i, this.first)));
-  }
-
-  /** What the focus is on, done: the thing taken (`stash`: sent to the stash), or the button pressed. */
-  private act(stash = false): void {
-    const thing = this.row === null ? undefined : this.items[this.row];
-    if (!thing) this.actions()[this.button]!.run();
-    else if (stash) this.chest?.send(thing);
-    else this.full = !this.take(thing);
-    // on the way home once nothing is left; while something is, a second press never leaves it behind
-    this.items = [...this.loot()];
-    const left = this.items.length;
-    this.focusOn(!left ? 1 : thing ? Math.min(this.row!, left) : left);
-    this.scrollTo(this.first);
-  }
-
-  /** Up and down through the things and the buttons after them, around; left and right a page of the things at a time. */
-  private nav(dir: 'up' | 'down' | 'left' | 'right'): void {
-    const n = this.items.length;
-    const by = dir === 'up' || dir === 'left' ? -1 : 1;
-    const end = by < 0 ? 0 : n - 1;
-    let to = (this.row ?? n + this.button) + by;
-    if (this.row !== null && this.row !== end && (dir === 'left' || dir === 'right')) to = Math.max(0, Math.min(n - 1, this.row + by * this.shown));
-    // up from the buttons: the row right over them, wherever the list is
-    else if (this.row === null && this.button === 0 && by < 0) to = Math.min(n, this.first + this.shown) - 1;
-    this.focusOn((to + n + 2) % (n + 2));
+  /** Rows shown: a phone has room for fewer, taller ones. */
+  private get shown(): number {
+    return this.narrow ? 4 : this.tap > 10 ? 3 : 6;
   }
 
   draw(ui: UiCanvas, r: Rect): void {
     const narrow = this.narrow;
-    const { summary, note, full, h } = this.words(r.w);
     let y = r.y + 2;
-    for (const l of summary) {
-      ui.text(r.x + 3, y, l, { color: 'sand' });
-      y += narrow ? 9 : 10;
+    for (const s of this.summary()) {
+      // a phone breaks the line between its " · " parts rather than inside one
+      const parts = s.split(' · ');
+      const lines: string[] = [];
+      for (const p of parts) {
+        const joined = lines.length ? `${lines[lines.length - 1]} · ${p}` : p;
+        if (lines.length && ui.measure(joined) <= r.w - 6) lines[lines.length - 1] = joined;
+        else lines.push(p);
+      }
+      for (const l of narrow ? lines.flatMap((x) => wrap(x, r.w - 6)) : wrap(s, r.w - 6)) {
+        ui.text(r.x + 3, y, l, { color: 'sand' });
+        y += narrow ? 9 : 10;
+      }
     }
     y += 2;
-    const color = full ? 'orange' : 'mist';
-    for (const l of note) {
-      if (narrow) ui.mini(r.x + 3, y, l, color);
-      else ui.text(r.x + 3, y, l, { color });
-      y += narrow ? miniStep(l, 8) : 10;
-    }
-    const top = r.y + h;
-    const { items, rowH, shown, first } = this;
-    this.rects = items.slice(first, first + shown).map((l, k) => {
-      const rect = { x: r.x, y: top + k * rowH, w: r.w, h: rowH };
-      this.drawRow(ui, rect, l, this.row === first + k);
-      return rect;
+    const items = this.loot();
+    // counts and hints in the normal font (a phone: the mini font, where it can draw them)
+    const note = t(items.length ? 'panel.loot.still_on_floor' : 'panel.loot.nothing_left');
+    if (narrow) ui.mini(r.x + 3, y, note, 'mist');
+    else ui.text(r.x + 3, y, clip(note, r.w - 6, (s) => ui.measure(s)), { color: 'mist' });
+    y += narrow ? 8 : 10;
+    this.rects = [];
+    const rowH = this.rowH;
+    const rows = items.slice(0, this.shown);
+    rows.forEach((l, i) => {
+      const rect = { x: r.x, y, w: r.w, h: rowH };
+      this.rects.push(rect);
+      if (this.focus === i) ui.rect(rect.x, rect.y, rect.w, rect.h, 'night');
+      ui.text(r.x + 4, y + Math.floor((rowH - 8) / 2), clip(l.label, r.w - 8, (s) => ui.measure(s)), { color: l.color });
+      y += rowH;
     });
-    const more = items.length - first - shown;
-    if (more > 0) {
-      const text = t('panel.loot.more', { count: more });
-      if (narrow) ui.mini(r.x + 4, top + shown * rowH + 1, text, 'slate');
-      else ui.text(r.x + 4, top + shown * rowH + 1, text, { color: 'slate' });
+    const more = t('panel.loot.more', { count: items.length - this.shown });
+    if (items.length > this.shown) {
+      if (narrow) ui.mini(r.x + 4, y + 1, more, 'slate');
+      else ui.text(r.x + 4, y + 1, more, { color: 'slate' });
     }
-    if (this.scrolls) scrollBar(ui, r, top, shown * rowH, items.length * rowH, first * rowH);
     const bh = this.buttonH;
     this.actions().forEach((a, i) => {
       const rect = narrow
         ? { x: r.x, y: r.y + r.h - (2 - i) * (bh + 2), w: r.w, h: bh }
         : { x: r.x + 6 + i * (r.w / 2), y: r.y + r.h - bh - 2, w: r.w / 2 - 12, h: bh };
       this.rects.push(rect);
-      ui.button(rect, a.label, { focus: this.row === null && this.button === i, glyph: 'confirm' });
+      ui.button(rect, a.label, { focus: this.focus === rows.length + i, glyph: 'confirm' });
     });
   }
 
-  /** A thing's row: its name, that the bag has no room for it, and the chest. */
-  private drawRow(ui: UiCanvas, r: Rect, l: WorldLoot, focus: boolean): void {
-    if (focus) ui.rect(r.x, r.y, r.w, r.h, 'night');
-    const room = this.chest?.room(l) ?? { bag: true, stash: false };
-    let right = r.x + r.w - 4;
-    if (this.chest) {
-      const c = this.chestIn(r);
-      if (focus && this.onChest) ui.rect(c.x, c.y, c.w, c.h, 'slate');
-      const [w, k, g] = room.stash ? (['orange', 'ink', 'sand'] as const) : (['slate', 'ink', 'slate'] as const);
-      ui.sprite(c.x + Math.floor((c.w - 9) / 2), c.y + Math.floor((c.h - 7) / 2), CHEST, { w, k, g });
-      right = c.x - 2;
-    }
-    const none = room.bag ? '' : t('panel.loot.no_room');
-    const two = !!none && this.narrow; // (on a phone under the name, beside it elsewhere)
-    if (none) {
-      if (two) ui.mini(r.x + 4, r.y + 9, none, 'orange');
-      else right -= ui.mini(right, r.y + Math.floor((r.h - 6) / 2), none, 'orange', 'right') + 4;
-    }
-    // (a name too long for its row in the mini font, which holds half as much again)
-    const w = right - r.x - 4;
-    const y = r.y + (two ? 1 : Math.floor((r.h - 8) / 2));
-    if (ui.measure(l.label) <= w) ui.text(r.x + 4, y, l.label, { color: l.color });
-    else ui.mini(r.x + 4, y + 1, clip(l.label, w, miniWidth), l.color);
-  }
-
-  /** On a thing, the button that sends it to the stash as well. */
-  legend(): LegendItem[] {
-    const [select, back] = menuLegend() as [LegendItem, LegendItem];
-    return this.row !== null && this.chest ? [select, { actions: ['quick'], label: t('item.act.to_stash') }, back] : [select, back];
-  }
-
-  /** A list that scrolls moves with a swipe up or down: not a swipe that closes the window (`UiLayer.swipe`). */
-  swipes(dir: 'left' | 'right' | 'up' | 'down'): boolean {
-    return this.scrolls && (dir === 'up' || dir === 'down');
-  }
-
   input(e: UiEvent): boolean {
-    switch (e.kind) {
-      case 'nav':
-        this.nav(e.dir);
-        return true;
-      case 'confirm':
-        this.act();
-        return true;
-      case 'key':
-        if (this.row === null || !this.chest || !(KEYS.quick as readonly string[]).includes(e.code)) return false;
-        this.act(true);
-        return true;
-      case 'wheel':
-        this.scrollTo(this.first + Math.sign(e.dy) * Math.min(3, this.shown));
-        this.keepInView();
-        return true;
-      case 'pointer':
-        return this.pointer(e.type, e.x, e.y, !!e.touch);
-      default:
-        return false;
-    }
-  }
-
-  /** The list moved under the focus: it goes to the nearest row that shows. */
-  private keepInView(): void {
-    if (this.row !== null) this.row = Math.max(this.first, Math.min(this.first + this.shown - 1, this.row));
-  }
-
-  /** A finger drags the list and acts as it lets go, where it went down; so does a mouse on a list that scrolls. */
-  private pointer(type: 'move' | 'down' | 'up', x: number, y: number, touch: boolean): boolean {
-    const p = this.press;
-    if (type === 'up') {
-      this.press = null;
-      if (p && !p.moved) this.hit(p.x, p.y, true);
-      return !!p;
-    }
-    if (p && type === 'move') {
-      // (a finger that slides sideways is a swipe, not a tap; a mouse's click keeps its drift)
-      if (Math.abs(y - p.y) > 3 || (p.touch && Math.abs(x - p.x) > 3)) p.moved = true;
-      if (p.moved) {
-        this.scrollTo(p.first - Math.round((y - p.y) / this.rowH));
-        this.keepInView();
-      }
+    const n = Math.min(this.shown, this.loot().length) + 2;
+    if (e.kind === 'nav') {
+      this.focus = (this.focus + (e.dir === 'up' || e.dir === 'left' ? -1 : 1) + n) % n;
       return true;
     }
-    if (type === 'down' && (touch || this.scrolls)) {
-      this.press = { x, y, first: this.first, moved: false, touch };
+    const activate = (i: number) => {
+      const items = this.loot().slice(0, this.shown);
+      if (i < items.length) this.take(items[i]!);
+      else this.actions()[i - items.length]?.run();
+      this.focus = Math.min(this.focus, Math.min(this.shown, this.loot().length) + 1);
+    };
+    if (e.kind === 'confirm') {
+      activate(this.focus);
       return true;
     }
-    return this.hit(x, y, type === 'down');
-  }
-
-  /** The row or button under (x, y) gets the focus, and is pressed (`press`), a row's chest for itself. */
-  private hit(x: number, y: number, press: boolean): boolean {
-    const k = this.rects.findIndex((r) => inside(r, x, y));
-    if (k < 0) return false;
-    const rows = this.rects.length - 2;
-    this.focusOn(k < rows ? this.first + k : this.items.length + k - rows);
-    this.onChest = k < rows && !!this.chest && inside(this.chestIn(this.rects[k]!), x, y);
-    if (press) this.act(this.onChest);
-    return true;
+    if (e.kind === 'pointer') {
+      const i = this.rects.findIndex((r) => inside(r, e.x, e.y));
+      if (i < 0) return false;
+      this.focus = i;
+      if (e.type === 'down') activate(i);
+      return true;
+    }
+    return false;
   }
 }
 

@@ -5,8 +5,8 @@
  * reads the string as drawing commands in 3D: F draws a segment forward, + − turn, & ^ pitch,
  * \ / roll, [ ] remember and return to a branch point, L a leaf.
  *
- *   const s = expand(PLANTS.fern.system, 5, seed);
- *   const { branches, leaves } = turtle(s, PLANTS.fern.turtle); // or your own { angle: 25, length: 0.2 }
+ *   const s = expand(PLANTS.fern, 5);
+ *   const { branches, leaves } = turtle(s, { angle: 25, length: 0.2 });
  *   // branches: { from, to, radius, depth }, leaves: { at, dir, depth }
  */
 import { Quaternion, Vector3 } from 'three/webgpu';

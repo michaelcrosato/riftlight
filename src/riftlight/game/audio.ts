@@ -166,7 +166,6 @@ export const SOUNDS = {
   equip: { wave: 'noise', freq: 2400, freqEnd: 900, attack: 0.001, decay: 0.07, volume: 0.16, layers: [{ wave: 'square', duty: 0.5, freq: 330, freqEnd: 220, decay: 0.06, volume: 0.08 }] },
   error: { wave: 'square', duty: 0.5, freq: 160, attack: 0.002, sustain: 0.06, decay: 0.06, volume: 0.12, arp: [0, -1], arpRate: 0.05 },
   buy: { wave: 'square', duty: 0.5, freq: 987.77, arp: [0, 7, 12], arpRate: 0.05, attack: 0.002, sustain: 0.08, decay: 0.15, volume: 0.14 },
-  flask: { wave: 'sine', freq: 240, freqEnd: 560, attack: 0.01, sustain: 0.12, decay: 0.16, volume: 0.26, layers: [{ wave: 'triangle', freq: 523.25, arp: [0, 4, 7], arpRate: 0.06, attack: 0.02, sustain: 0.18, decay: 0.3, volume: 0.12 }] },
   levelUp: { wave: 'square', duty: 0.25, freq: 523.25, arp: [0, 4, 7, 12, 16, 19, 24], arpRate: 0.07, attack: 0.004, sustain: 0.5, decay: 0.4, volume: 0.2, layers: [{ wave: 'triangle', freq: 261.63, sustain: 0.5, decay: 0.4, volume: 0.2 }] },
   // game
   swing: { wave: 'noise', freq: 900, freqEnd: 3800, attack: 0.02, decay: 0.08, volume: 0.13 },
@@ -183,8 +182,6 @@ export const SOUNDS = {
   portal: { wave: 'sine', freq: 220, freqEnd: 880, vibrato: { depth: 0.8, rate: 9 }, attack: 0.05, sustain: 0.3, decay: 0.4, volume: 0.2, layers: [{ wave: 'noise', freq: 600, freqEnd: 4000, attack: 0.1, decay: 0.4, volume: 0.06 }] },
   clear: { wave: 'square', duty: 0.25, freq: 392, arp: [0, 4, 7, 12, 7, 12, 16], arpRate: 0.09, attack: 0.004, sustain: 0.6, decay: 0.4, volume: 0.18 },
   death: { wave: 'square', duty: 0.5, freq: 392, arp: [0, -1, -3, -5, -8, -12], arpRate: 0.16, attack: 0.004, sustain: 0.9, decay: 0.5, volume: 0.18 },
-  /** A firework over the town: a dull thump and its crackle. */
-  firework: { wave: 'noise', freq: 1400, freqEnd: 160, attack: 0.002, decay: 0.32, volume: 0.14, layers: [{ wave: 'triangle', freq: 110, freqEnd: 45, decay: 0.16, volume: 0.2 }, { wave: 'noise', freq: 6500, decay: 0.5, volume: 0.03, delay: 0.12 }] },
   anvil: { wave: 'square', duty: 0.125, freq: 1760, freqEnd: 1700, attack: 0.001, decay: 0.16, volume: 0.07, layers: [{ wave: 'noise', freq: 5000, decay: 0.04, volume: 0.05 }] },
   coin: { wave: 'square', duty: 0.25, freq: 2093, attack: 0.001, decay: 0.05, volume: 0.03 },
   bark: { wave: 'square', duty: 0.25, freq: 440, arp: [0, 3, 5], arpRate: 0.04, attack: 0.002, decay: 0.08, volume: 0.06 },

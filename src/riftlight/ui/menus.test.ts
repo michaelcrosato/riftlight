@@ -1,11 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { pauseMenu } from '../../world/ui/panels';
 import { defaultLook, Lang, normalizeLook, RESOLUTIONS, textWidthPx, type PlayerSettings, wrapText } from '../../engine';
 import { languageName } from '../../engine';
-import { formatTime, levelTitle } from '../game/progress';
 import { installLanguage, riftlightLines, t } from '../lang';
-import { mechanicName } from '../lang/levels';
-import { MECHANIC_ORDER } from '../levels/mechanics';
 import { skillName } from '../lang/skills';
 import { riftlightTranslations } from '../lang/translations';
 import { SHOUT_SKILL } from '../game/controls';
@@ -15,7 +12,7 @@ import { type OpenOptions, UiLayer } from './layer';
 import { LEGEND_ROOM } from './legend';
 import { lookStudio } from './lookStudio';
 import { Menu, type Widget } from './menu';
-import { controllerMenu, coopMenu, engineMenu, languageMenu, pauseMenu as riftPauseMenu, riftMenu, settingsMenu, slotsMenu, tuningMenu } from './menus';
+import { controllerMenu, coopMenu, engineMenu, languageMenu, pauseMenu as riftPauseMenu, settingsMenu, slotsMenu, tuningMenu } from './menus';
 import { titleMenu } from './menus';
 
 const host = (more: object = {}) => ({ saves: { last: null, slots: [], volatile: false, lastError: '' }, sound: () => {}, ...more }) as never;
@@ -30,23 +27,29 @@ const whole = (drawn: readonly string[], text: string): boolean =>
   );
 
 describe('links between Riftlight and Engine World', () => {
-  it('the title has one entry for what leaves the game (Extras): Engine World and its Asset Gallery room', () => {
-    const rooms: (string | undefined)[] = [];
-    let opened: Menu | null = null;
-    const menu = titleMenu(host({ engineWorld: (room?: string) => rooms.push(room), openMenu: (m: Menu) => (opened = m) }));
-    expect(menu.items().map((w) => w.id)).toEqual(['new', 'load', 'settings', 'extras']);
-    menu.activate('extras');
-    const extras = opened as unknown as Menu;
-    extras.activate('gallery');
-    extras.activate('world');
-    expect(rooms).toEqual(['gallery', undefined]);
-    expect(titleMenu(host()).items().map((w) => w.id)).not.toContain('extras'); // a host without it
+  it('the title offers Engine World when the host can open it, and opens it', () => {
+    let opened = 0;
+    const menu = titleMenu(host({ engineWorld: () => opened++ }));
+    expect(menu.items().map((w) => w.id)).toContain('world');
+    menu.activate('world');
+    expect(opened).toBe(1);
+    expect(titleMenu(host()).items().map((w) => w.id)).not.toContain('world'); // a host without it
   });
 
-  it('with the language in the address (the AI Hub), the Extras stay; the Language menu is the hub\'s', () => {
+  it('the title opens the Asset Gallery room of Engine World', () => {
+    const rooms: (string | undefined)[] = [];
+    const menu = titleMenu(host({ engineWorld: (room?: string) => rooms.push(room) }));
+    menu.activate('gallery');
+    menu.activate('world');
+    expect(rooms).toEqual(['gallery', undefined]);
+    expect(titleMenu(host()).items().map((w) => w.id)).not.toContain('gallery');
+  });
+
+  it('with the language in the address (the AI Hub), Engine World and the Asset Gallery stay; the Language menu is the hub\'s', () => {
     const language = { available: ['en', 'fr'], current: 'en', asked: true, choose: () => {} };
     const ids = titleMenu(host({ engineWorld: () => {}, language })).items().map((w) => w.id);
-    expect(ids).toContain('extras');
+    expect(ids).toContain('world');
+    expect(ids).toContain('gallery');
     expect(ids).not.toContain('language');
   });
 
@@ -90,18 +93,6 @@ describe('the save slots (title → Load / Import)', () => {
     for (const [device, hub] of [['pad', false], ['touch', false], ['keyboard', true], ['pad', true]] as const) {
       expect(rows(device, hub), `${device}${hub ? ' in 52in1' : ''}`).toEqual(['slot0', 'slot1', 'slot2', 'g', 'target', 'delete']);
     }
-  });
-
-  it('a new run only picks its slot, the first empty one focused; Load says import only where a file can be', () => {
-    const of = (used: readonly number[], device = 'keyboard') => host({ slot: 0, saves: { last: 0, slots: [0, 1, 2].map((slot) => ({ slot, empty: !used.includes(slot), error: false, level: 3, deepest: 2 })), volatile: false, lastError: '' }, engine: { controls: { device }, hubSettings: { present: false } } });
-    const focused = (used: readonly number[]) => {
-      const menu = slotsMenu(of(used), 'new');
-      expect(menu.items().map((w) => w.id), 'nothing else to press by mistake').toEqual(['slot0', 'slot1', 'slot2']);
-      return menu.items()[menu.focus]!.id;
-    };
-    expect([focused([]), focused([0]), focused([0, 1]), focused([0, 1, 2])]).toEqual(['slot0', 'slot1', 'slot2', 'slot0']);
-    const load = (device: string) => (titleMenu(of([0], device)).items().find((w) => w.id === 'load') as { label: string }).label;
-    expect([load('keyboard'), load('pad'), load('touch')]).toEqual(['Load / import', 'Load', 'Load']);
   });
 
   it('the pad picked up on Export or Import: the focus goes up to the slot choice, never down onto Delete', () => {
@@ -411,120 +402,6 @@ describe('the pause menu', () => {
   });
 });
 
-describe('the rows of a menu', () => {
-  const painted = () => {
-    const rects: { x: number; y: number; w: number; h: number; color: unknown }[] = [];
-    const texts: { x: number; y: number; s: string }[] = [];
-    const hud = { width: 480, height: 270, rect: (x: number, y: number, w: number, h: number, color: unknown) => void rects.push({ x, y, w, h, color }), sprite() {}, text: (x: number, y: number, s: string) => void texts.push({ x, y, s }), measure: (s: string, k = 1) => ({ width: textWidthPx(s, k), height: 7 * k }) };
-    return { ui: new UiCanvas(hud as never), rects, texts };
-  };
-
-  it('one is lit, the focused one: never the one under a resting mouse as well', () => {
-    const row = (id: string): Widget => ({ kind: 'button', id, label: id, onClick: () => {} });
-    const toggle: Widget = { kind: 'toggle', id: 'c', label: 'c', get: () => true, set: () => {} };
-    const menu = new Menu([row('a'), row('b'), toggle], { id: 'm', title: 'm' });
-    const { ui, rects } = painted();
-    const r = { x: 100, y: 50, w: 200, h: menu.size.h };
-    menu.draw(ui, r);
-    const lit = () => {
-      rects.length = 0;
-      menu.draw(ui, r);
-      return [...menu.rects].filter(([, at]) => rects.some((x) => x.color === 'slate' && x.w === at.w - 4 && x.y === at.y + 2)).map(([id]) => id);
-    };
-    expect(lit()).toEqual(['a']);
-    const b = menu.rects.get('b')!;
-    Object.assign(ui.pointer, { x: b.x + 5, y: b.y + 5, used: true }); // the mouse rests on b, the keys moved on
-    expect(lit()).toEqual(['a']);
-    const c = menu.rects.get('c')!;
-    const row3 = () => rects.some((x) => x.color === 'night' && x.x === c.x && x.y === c.y && x.w === c.w); // a toggle's row lights whole
-    Object.assign(ui.pointer, { x: c.x + 5, y: c.y + 5 });
-    expect([lit(), row3()]).toEqual([['a'], false]);
-    menu.input({ kind: 'nav', dir: 'down' });
-    menu.input({ kind: 'nav', dir: 'down' });
-    Object.assign(ui.pointer, { x: b.x + 5, y: b.y + 5 });
-    expect([lit(), row3()]).toEqual([[], true]);
-  });
-
-  it('wraps each label once, however often it is laid out: a phone’s list of depths is no heavier than a short one', () => {
-    const depths = Array.from({ length: 60 }, (_, i) => ({ depth: i + 1, title: `Rift ${i + 1}: Thornweave Riftgates Stormspire`, best: 71 + i, next: false }));
-    const menu = riftMenu(host({ depths: () => depths, enterDepth: () => {} }));
-    const frame = () => {
-      menu.fit(122, 250, 15);
-      const { ui } = painted();
-      menu.draw(ui, { x: 4, y: 14, w: menu.size.w, h: 250 });
-    };
-    frame();
-    const wraps = vi.spyOn(Intl.Segmenter.prototype, 'segment');
-    frame();
-    const calls = wraps.mock.calls.length;
-    wraps.mockRestore();
-    expect(calls, 'the rows in view alone').toBeLessThan(80);
-  });
-
-  it('asks for a deep run’s levels as the list opens, never again while it is drawn; in another language, anew', () => {
-    let asked = 0;
-    const title = (depth: number) => `${t('menu.rift.cleared')} ${depth}`;
-    const menu = riftMenu(host({ depths: () => (asked++, Array.from({ length: 200 }, (_, i) => ({ depth: i + 1, title: title(i + 1), next: i === 199 }))), enterDepth: () => {} }));
-    const frame = () => menu.draw(painted().ui, { x: 100, y: 20, w: menu.size.w, h: 200 });
-    for (let k = 0; k < 30; k++) frame();
-    expect(asked).toBe(1);
-    installLanguage(new Lang(riftlightLines(), { fr: { by: 'test', lines: { 'menu.rift.cleared': 'Vaincus' } } }, { code: 'fr' }));
-    try {
-      for (let k = 0; k < 30; k++) frame();
-      expect(asked).toBe(2);
-      expect(menu.items().find((w) => w.id === 'depth7')).toMatchObject({ label: 'Vaincus 7' });
-    } finally {
-      installLanguage(new Lang(riftlightLines()));
-    }
-  });
-
-  it('every cleared depth is on the obelisk’s list, its best time whole in a column of its own, on a wide screen and a phone', () => {
-    const depths = Array.from({ length: 31 }, (_, i) => ({ depth: i + 1, title: i < 12 ? `${i + 1} · Frostglass` : `Rift ${i + 1}: Thornweave Riftgates Stormspire`, best: 71 + i, next: false }));
-    const menu = riftMenu(host({ depths: () => [...depths, { depth: 32, title: 'Rift 32: Mire', next: true }], enterDepth: () => {} }));
-    const ids = menu.items().filter((w) => w.kind === 'button').map((w) => w.id);
-    expect(ids).toEqual(['depth32', ...depths.map((d) => `depth${d.depth}`).reverse()]);
-    for (const [w, h, tap] of [[460, 230, 0], [122, 250, 15]] as const) {
-      menu.fit(w, h, tap);
-      const { ui, texts } = painted();
-      menu.focusOn('depth31');
-      menu.draw(ui, { x: 4, y: 14, w: menu.size.w, h: Math.min(h, menu.size.h) });
-      const at = menu.rects.get('depth31')!;
-      const inRow = texts.filter((x) => x.y >= at.y && x.y < at.y + at.h);
-      expect(inRow.map((x) => x.s), `${w} wide`).toContain('1:41');
-      expect(inRow.filter((x) => x.s !== '1:41').map((x) => x.s).join(' '), `${w} wide: the title whole`).toBe('Rift 31: Thornweave Riftgates Stormspire');
-    }
-  });
-
-  it('Vex’s list has every rift’s name whole, with its best time and without, in every language, on a phone and at a desk', () => {
-    const translations = riftlightTranslations();
-    const cut: string[] = [];
-    try {
-      for (const code of ['en', ...Object.keys(translations)]) {
-        installLanguage(new Lang(riftlightLines(), translations, { code }));
-        const long = [...MECHANIC_ORDER].sort((a, b) => textWidthPx(mechanicName(b)) - textWidthPx(mechanicName(a)));
-        const depths = [long.slice(0, 3), long.slice(1, 4), long.slice(2, 5)].flatMap((mechanics, i) => [undefined, 3599].map((best, k) => ({ depth: 140 + 2 * i + k, title: levelTitle({ depth: 140 + 2 * i + k, mechanics }), best, next: false })));
-        for (const [w, h, tap] of [[122, 250, 15], [136, 230, 15], [280, 230, 0]] as const) {
-          const menu = riftMenu(host({ depths: () => depths, enterDepth: () => {} }));
-          menu.fit(w, h, tap);
-          for (const d of depths) {
-            menu.focusOn(`depth${d.depth}`);
-            const { ui, texts } = painted();
-            menu.draw(ui, { x: 4, y: 14, w: menu.size.w, h: Math.min(h, menu.size.h) });
-            const at = menu.rects.get(`depth${d.depth}`)!;
-            const row = texts.filter((x) => x.y >= at.y && x.y < at.y + at.h).map((x) => x.s);
-            const letters = (s: string) => s.replace(/[\s\u2066-\u2069]/gu, '');
-            if (!letters(row.join('')).includes(letters(d.title)) && !letters(row.filter((s) => s !== formatTime(d.best ?? -1)).join('')).includes(letters(d.title))) cut.push(`${code}, ${w} wide: ${d.title} as ${row.join(' / ')}`);
-            if (d.best) expect(row, `${code}, ${w} wide`).toContain(formatTime(d.best));
-          }
-        }
-      }
-    } finally {
-      installLanguage(new Lang(riftlightLines()));
-    }
-    expect(cut).toEqual([]);
-  }, 30_000);
-});
-
 describe('the Couch co-op hints', () => {
   it('fit their menus in every stored language: the pause menu’s Couch co-op, the Couch co-op menu’s Leave', () => {
     const translations = riftlightTranslations();
@@ -532,7 +409,7 @@ describe('the Couch co-op hints', () => {
     try {
       for (const code of ['en', ...Object.keys(translations)]) {
         installLanguage(new Lang(riftlightLines(), translations, { code }));
-        const h = host({ couch: () => ({ seats: [2], leave: () => {}, plays: () => '' }), openMenu: () => {}, openPanel: () => {}, resume: () => {}, saveAndQuit: () => {} });
+        const h = host({ couch: () => ({ seats: [2], leave: () => {} }), openMenu: () => {}, openPanel: () => {}, resume: () => {}, saveAndQuit: () => {} });
         for (const [menu, id] of [[riftPauseMenu(h), 'coop'], [coopMenu(h), 'leave2']] as const) {
           menu.focusId(id);
           const drawn: string[] = [];
@@ -556,12 +433,12 @@ describe('the Couch co-op hints', () => {
 describe('the Couch co-op entry', () => {
   it('is in the pause menu, with the line saying how to join, only while another player may join (never in a 52in1 round or the showcase)', () => {
     const left: number[] = [];
-    let couch: { seats: number[]; leave(seat: number): void; plays(): string } | null = { seats: [2], leave: (seat) => left.push(seat), plays: () => 'P2 Archer' };
+    let couch: { seats: number[]; leave(seat: number): void } | null = { seats: [2], leave: (seat) => left.push(seat) };
     const h = host({ couch: () => couch, openMenu: () => {}, openPanel: () => {}, resume: () => {}, saveAndQuit: () => {} });
     const ids = (m: { items(): readonly unknown[] }) => m.items().map((w) => (w as { id: string }).id);
     expect(ids(riftPauseMenu(h))).toContain('coop');
     const menu = coopMenu(h);
-    expect(ids(menu)).toEqual(['seat1', 'leave2', 'seat3', 'seat4', 'g', 'plays', 'choose', 'join']);
+    expect(ids(menu)).toEqual(['seat1', 'leave2', 'seat3', 'seat4', 'g', 'join']);
     menu.activate('leave2');
     expect(left).toEqual([2]);
     couch = null; // a round, the showcase
@@ -583,15 +460,13 @@ describe('a menu footer on a desktop and a TV, with a pad', () => {
   const shell = (couch: boolean) => {
     let look = normalizeLook(defaultLook());
     return host({
-      ...(couch ? { couch: () => ({ seats: [], leave: () => {}, plays: () => '' }) } : {}),
+      ...(couch ? { couch: () => ({ seats: [], leave: () => {} }) } : {}),
       resume: () => {},
       openMenu: () => {},
       openPanel: () => {},
       saveAndQuit: () => {},
       photoMode: () => {},
       lookStudio: () => {},
-      controlsPage: () => {},
-      homeward: () => () => {}, // in a level: the longest it gets
       difficulty: () => NORMAL,
       setDifficulty: () => {},
       applySettings: () => {},
@@ -684,7 +559,7 @@ describe('a menu footer on a desktop and a TV, with a pad', () => {
     // scroll as they did, their hints whole at 1920×1080.)
     const fits = [...['pause', 'settings', 'tuning'].flatMap((n) => SCREENS.map(([screen]) => `${n}@${screen}`)), 'pause+couch@1366×768', 'pause+couch@1920×1080'];
     for (const [code, did] of fit) expect(fits.filter((x) => !did.has(x)), `${code}: these scroll`).toEqual([]);
-  }, 30_000);
+  });
 
   it("the look studio scrolls on a TV: its footer takes the rows its longest hint needs at the panel's width and no more, so its view holds as many rows (English at 1920×1080: down to Clear), and the arrows at its scroll bar's ends never cover the footer's words, in every stored language", () => {
     const translations = riftlightTranslations();

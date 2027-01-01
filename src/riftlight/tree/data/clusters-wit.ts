@@ -142,7 +142,7 @@ export const WIT_CLUSTERS = [
     shapes: ['wheel2', 'trident', 'fork', 'ring2'],
     pool: [R('minion.damage', 'inc', 3), R('minion.life', 'inc', 2), R('minion.speed', 'inc', 1)],
     notables: [
-      N('gravecaller', 'Gravecaller', [flat('minions', 1), inc('minion.life', 0.1)], 'There is always room for one more.'),
+      N('gravecaller', 'Gravecaller', [flat('minion.count', 1), inc('minion.life', 0.1)], 'There is always room for one more.'),
       N('bone-legion', 'Bone Legion', [inc('minion.damage', 0.3)], 'Rank on rank of rattling loyalty.'),
       N('death-march', 'Death March', [inc('minion.speed', 0.15), inc('minion.damage', 0.15)], 'Left, right, left. They never tire.'),
       N('sturdy-servants', 'Sturdy Servants', [inc('minion.life', 0.35)], 'Built to last. Already dead once.'),

@@ -3,10 +3,10 @@
 // reload. Only a hero with no sockets at all gets gems it never socketed: an old save's starter
 // gems (the loot port sockets them), and an old save's old gem ids are renamed, not lost.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Item } from '../core/types';
+import type { Item, SaveData } from '../core/types';
 import { newSave, SaveStore } from '../game/save';
 import { type HeadlessRiftlight, headlessRiftlight, pointAtArt } from '../headless';
-import { emptySockets, STARTER_GEMS } from '../loot/sockets';
+import { STARTER_GEMS } from '../loot/sockets';
 import type { RealLoot } from './loot';
 
 const T = 30_000;
@@ -72,45 +72,17 @@ describe('the skill bar is the sockets', () => {
   );
 
   it(
-    'an aura whose gem is taken out goes with it, and its mana comes back; moved to another slot, it stays on',
-    async () => {
-      const { rl, game, engine } = h;
-      rl.newRun({ slot: 2, seed: 31 });
-      const put = (slot: number | null) => {
-        game.save.hero.skills = emptySockets().map((s, i) => (i === slot ? { ...s, gem: gem('haste-aura', 1) } : s));
-        game.hero.setSkills!(game.save.hero.skills);
-        engine.step(2);
-      };
-      const held = () => Math.round(game.hero.vitals().reserved ?? 0);
-      put(0);
-      await rl.enterDepth(1);
-      engine.input.setKey('Digit1', true);
-      engine.step(3);
-      engine.input.setKey('Digit1', false);
-      engine.step(60);
-      const on = held();
-      expect(on, 'the aura is on').toBeGreaterThan(0);
-      put(2);
-      expect(held(), 'its gem in another slot').toBe(on);
-      put(null);
-      expect(held(), 'its gem taken out').toBe(0);
-      expect(engine.errors).toEqual([]);
-    },
-    T,
-  );
-
-  it(
     'an old save with no sockets gets the starter gems socketed; old gem ids are renamed, not lost',
     () => {
       const old = newSave(5) as unknown as { hero: Record<string, unknown> };
       delete old.hero.skills; // from before sockets
-      store.importSlot(1, JSON.stringify(old));
+      store.save(1, old as unknown as SaveData);
       h.rl.continueRun(1);
       expect(sockets(), 'the starter gems, socketed').toEqual([...STARTER_GEMS]);
       expect(bar()).toEqual([...STARTER_GEMS]);
       const renamed = newSave(6);
       renamed.hero.skills = [{ slot: 2, gem: gem('ice-nova', 5), supports: [gem('multiple-projectiles', 2, true)] }];
-      store.importSlot(2, JSON.stringify(renamed));
+      store.save(2, renamed);
       h.rl.continueRun(2);
       expect(sockets(), 'ice-nova is frost-nova now').toEqual([null, null, 'frost-nova', null]);
       expect(h.game.save.hero.skills[2]!.supports.map((g) => g?.gem?.id ?? null)).toEqual(['gmp', null, null]);

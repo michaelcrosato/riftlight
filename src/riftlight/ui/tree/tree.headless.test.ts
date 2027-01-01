@@ -69,36 +69,6 @@ describe('riftlight passive tree', () => {
   );
 
   it(
-    'opens where it was left, and on another hero’s tree afresh',
-    () => {
-      const { rl, engine, game } = h;
-      const cam = () => ({ ...(panel() as unknown as { nav: { cam: { x: number; y: number; zoom: number } } }).nav.cam });
-      rl.press('KeyP');
-      const first = cam();
-      engine.input.setGamepads([{ connected: true, mapping: 'standard', index: 0, axes: [0, 0, 0.9, 0], buttons: Array.from({ length: 18 }, (_, i) => ({ pressed: false, value: i === 7 ? 1 : 0 })) }]); // the right stick pans, R2 zooms
-      engine.step(20);
-      engine.input.setGamepads(null);
-      engine.step(1);
-      const moved = cam();
-      expect([moved.x > first.x, moved.zoom > first.zoom]).toEqual([true, true]);
-      rl.press('Escape');
-      rl.ui.close('tree');
-      rl.press('KeyP');
-      expect(cam()).toEqual(moved);
-      rl.ui.close('tree');
-      const { seed } = game.save;
-      game.save.seed = seed + 1; // another run
-      rl.press('KeyP');
-      expect(cam().zoom).toBeCloseTo(first.zoom, 6);
-      rl.ui.close('tree');
-      game.save.seed = seed;
-      engine.input.noteDevice('keyboard');
-      engine.step(1);
-    },
-    T,
-  );
-
-  it(
     'talking to Oru opens the respec tree; he refunds the node for gold; pad B closes it',
     () => {
       const { rl, game, engine } = h;

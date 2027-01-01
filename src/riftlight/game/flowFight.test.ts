@@ -8,10 +8,10 @@ import type { RealHero } from '../wire/hero';
 import type { RealLoot } from '../wire/loot';
 import type { MonsterUnit } from '../wire/monsters';
 
-const T = 60_000;
+const T = 30_000;
 let h: HeadlessRiftlight;
 let boss: { name: string; maxLife: number } | null = null;
-const kills: { rank: string; name: string | undefined; byHero: boolean; xp: number; level: number; add: boolean }[] = [];
+const kills: { rank: string; name: string | undefined; byHero: boolean; xp: number; level: number }[] = [];
 
 beforeAll(async () => {
   h = await headlessRiftlight({ seed: 4242 });
@@ -23,8 +23,7 @@ beforeAll(async () => {
   boss = b ? { name: b.name, maxLife: b.actor.maxLife } : null;
   rl.game.events.on('kill', (e) => {
     const hero = rl.state().hero;
-    const { add } = (rl.game.level as unknown as { byActor: Map<unknown, { add: boolean }> }).byActor.get(e.target)!; // what the boss called in
-    kills.push({ rank: e.rank, name: e.target.name, byHero: e.killer === rl.game.hero.actor, xp: hero.xp, level: hero.level, add });
+    kills.push({ rank: e.rank, name: e.target.name, byHero: e.killer === rl.game.hero.actor, xp: hero.xp, level: hero.level });
   });
 }, T);
 afterAll(() => h?.engine.dispose());
@@ -38,10 +37,10 @@ describe('Riftlight flow: depth 1 cleared, back to town', () => {
       expect(boss, 'a boss spawned on level 1').not.toBeNull();
       const fight = rl.fight({ skills: false, maxFrames: 60 * 150 });
       const rs = fight.state;
-      const first = kills.find((k) => k.byHero); // (a bomber may have blown itself up before)
-      expect(first, 'a monster died to the hero').toBeDefined();
+      const first = kills[0];
+      expect(first?.byHero, 'a monster died to the hero').toBe(true);
       expect(first!.xp > 0 || first!.level > 1, `XP rose (${first?.name}: xp ${first?.xp}, level ${first?.level})`).toBe(true);
-      expect(kills.filter((k) => !k.add).length, 'every death was a kill event').toBe(rs.monsters.killed);
+      expect(kills.length, 'every death was a kill event').toBe(rs.monsters.killed);
       expect(kills.find((k) => k.rank === 'boss')?.name, 'the boss died too').toBe(boss!.name);
       expect(
         kills.every((k, i) => i === 0 || k.level > kills[i - 1]!.level || k.xp >= kills[i - 1]!.xp),

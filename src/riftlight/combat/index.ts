@@ -31,5 +31,5 @@ export { DamageNumbers } from './numbers';
 export { CameraShake } from '../../engine/shake';
 export { LightService } from './lights';
 export { COMBAT_PARTICLES, COMBAT_SFX, registerCombatFx } from './sfx';
-export { MinionBrain, raiseMinion } from './minions';
+export { MinionBrain, placeholderMinion } from './minions';
 export { ACTOR_BASE, FINISHER } from './tuning';

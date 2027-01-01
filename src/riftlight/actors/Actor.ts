@@ -10,23 +10,11 @@ import { Curses } from '../combat/curses';
 import { StatusFx } from '../combat/statusFx';
 import { mitigate, mitigateDot, type AilmentApplication, type Defender } from '../combat/damage';
 import { StatQuery } from '../combat/stats';
-import { ACTOR_BASE, AILMENT_STACKS, BLOCK_STAGGER, ES_DELAY, HIT_STOP, LEECH_RATE, LOW_LIFE, RECENTLY, THORNS_EVERY, TRIGGER } from '../combat/tuning';
+import { ACTOR_BASE, BLOCK_STAGGER, ES_DELAY, LEECH_RATE, LOW_LIFE, RECENTLY } from '../combat/tuning';
 import { BodyFx, type BodyFxState } from './bodyFx';
-import type { Flask, FlaskState } from './flask';
 import { GridMover, openFloor, type Mover } from './movers';
 
 export { ACTOR_BASE, ES_DELAY, LEECH_RATE, LOW_LIFE, RECENTLY } from '../combat/tuning';
-
-/** Damage over time one source's ailment has done since it was last told. */
-interface Dot {
-  readonly source: ActorLike | null;
-  readonly id: AilmentType;
-  readonly type: DamageType;
-  total: number;
-  /** Of it, what mana took, and what was more than the life there was (`HitResult`). */
-  mana: number;
-  spared: number;
-}
 
 export interface AilmentInstance {
   readonly id: AilmentType;
@@ -66,13 +54,10 @@ export interface ActorState {
   readonly curses: ReturnType<Curses['save']>;
   readonly reserved: readonly (readonly [string, number])[];
   readonly leech: { life: number; mana: number };
-  readonly since: { hit: number; kill: number; es: number; dotTimer: number; dots: readonly (Omit<Dot, 'source'> & { readonly source: ActorRef })[] };
-  /** Until when it can't be stopped again or pricked by thorns, and the hit-stop of the last half second. */
-  readonly spared: { stops: number; thorns: number; held: number };
+  readonly since: { hit: number; kill: number; es: number; dotShown: number; dotTimer: number };
   readonly stats: StatSheetState;
   readonly rng: number;
   readonly rampage: number;
-  readonly flask: FlaskState | null;
   readonly owner: ActorRef;
   /** A motion in progress (its profile and callbacks are the effect's: it links them again). */
   readonly motion: { vx: number; vz: number; left: number; total: number | null } | null;
@@ -215,8 +200,6 @@ export class Actor implements ActorLike {
   life: number;
   mana: number;
   es: number;
-  /** Life nothing takes it below for now (a boss's, till its next phase begins: `MonsterUnit.stand`); 0 for anyone who may die. */
-  floor = 0;
   readonly ailments: AilmentInstance[] = [];
   /** Buff key → game time it expires (Infinity = until removed). */
   readonly buffs = new Map<string, number>();
@@ -244,8 +227,7 @@ export class Actor implements ActorLike {
   /** True once the death visuals are over: the manager removes it. */
   gone = false;
   /** Counters for tools and tests. */
-  /** `crits`: critical strikes landed, but for those of skills that cast themselves (`TRIGGER`). */
-  readonly counters = { hitsTaken: 0, damageTaken: 0, kills: 0, evaded: 0, blocked: 0, crits: 0 };
+  readonly counters = { hitsTaken: 0, damageTaken: 0, kills: 0, evaded: 0, blocked: 0 };
   /** Endurance, frenzy and power charges (combat/charges.ts): the `charges` stat source. */
   readonly charges: Charges;
   /** Curses on this actor (combat/curses.ts): `curse:<id>` stat sources. */
@@ -262,15 +244,10 @@ export class Actor implements ActorLike {
     return this.statusFx;
   }
   private readonly leechPool = { life: 0, mana: 0 };
-  /** Until when nothing freezes or stuns it (`stop.recovery`), and when thorns may hurt it again: on `time`. */
-  private readonly spared = { stops: 0, thorns: 0 };
-  /** Frames of hit-stop it had lately (`HIT_STOP`). */
-  private held = 0;
   private sinceHit = 99;
   private sinceKill = 99;
   private esTimer = 0;
-  /** Damage over time taken since it was last told (`tellDots`), each ailment's of each source apart: whose it is, and what it was. */
-  private dots: Dot[] = [];
+  private dotShown = 0;
   private dotTimer = 0;
   private readonly tmp = new Vector3();
 
@@ -347,10 +324,7 @@ export class Actor implements ActorLike {
   }
   /** Reserve `fraction` of the pool for `key` (an aura); false (nothing reserved) when it doesn't fit. */
   reserve(key: string, fraction: number): boolean {
-    if (fraction <= 0) {
-      this.unreserve(key);
-      return true;
-    }
+    if (fraction <= 0) return true;
     if (!this.canReserve(key, fraction)) return false;
     this.reserved.set(key, fraction);
     this.clampPools();
@@ -363,10 +337,6 @@ export class Actor implements ActorLike {
     if (!this.reserved.size) return;
     this.mana = Math.min(this.mana, this.unreservedMana);
     if (this.reservesLife) this.life = Math.min(this.life, this.unreservedLife);
-  }
-  /** Whose ailments are on it, and whose damage over time it has yet to tell (a save-state keeps them, gone or not). */
-  get afflictedBy(): readonly (ActorLike | null)[] {
-    return [...this.ailments, ...this.dots].map((x) => x.source);
   }
   /** Strongest active ailment of a kind (0 if none). */
   ailment(id: AilmentType): number {
@@ -418,47 +388,22 @@ export class Actor implements ActorLike {
     return this.buffs.has(key);
   }
 
-  /**
-   * Put an ailment on. Each instance keeps its own strength and time (a weak one never keeps a
-   * strong one alive): poison's all deal their damage, of the others the strongest acts.
-   */
+  /** Put an ailment on: stacking ones add an instance, others keep the strongest and refresh. */
   applyAilment(a: AilmentApplication, source: ActorLike | null): void {
     const def = AILMENTS.get(a.id);
     if (a.id === 'stun' && this.stats.has('cannotBeStunned')) return; // keystone: Unwavering Stance
-    if (def.dotType === 'chaos' && this.stats.has('immune.chaos')) return; // keystone: Chaos Inoculation
-    if (def.kind === 'stop') {
-      if (this.time < this.spared.stops) return;
-      const recovery = this.stats.get('stop.recovery');
-      if (recovery > 0) this.spared.stops = this.time + a.duration + recovery;
-      this.velocity.set(0, 0, 0);
-    }
-    const same = this.ailments.filter((x) => x.id === a.id);
-    // one that is weaker and over sooner than another adds nothing
-    if (!def.stacks && same.some((x) => x.magnitude >= a.magnitude && x.remaining >= a.duration)) return;
-    const drop = def.stacks
-      ? (x: AilmentInstance) => same.length >= AILMENT_STACKS && x === same.reduce((m, y) => (y.magnitude * y.remaining < m.magnitude * m.remaining ? y : m))
-      : (x: AilmentInstance) => x.magnitude <= a.magnitude && x.remaining <= a.duration;
-    for (const x of same) if (drop(x)) this.ailments.splice(this.ailments.indexOf(x), 1);
+    if (!def.stacks) {
+      const cur = this.ailments.find((x) => x.id === a.id);
+      if (cur) {
+        if (a.magnitude >= cur.magnitude || cur.remaining < a.duration * 0.5) {
+          cur.magnitude = Math.max(cur.magnitude, a.magnitude);
+          cur.remaining = Math.max(cur.remaining, a.duration);
+        }
+        return;
+      }
+    } else if (this.ailments.filter((x) => x.id === a.id).length >= 20) return;
     this.ailments.push({ id: a.id, magnitude: a.magnitude, remaining: a.duration, duration: a.duration, source });
-  }
-
-  /** Hit-stop: hold still for `frames`, as far as the last half second's leaves room (`HIT_STOP`). */
-  hold(frames: number): void {
-    const more = Math.floor(Math.min(frames - this.hitStop, this.holdMost - this.held));
-    if (more <= 0) return;
-    this.hitStop += more;
-    this.held += more;
-  }
-
-  private get holdMost(): number {
-    return this.rank === 'boss' ? HIT_STOP.boss : HIT_STOP.most;
-  }
-
-  /** Thorns of `by`, which this actor just hit, hurt it back (now and then: `THORNS_EVERY`). */
-  prick(by: ActorLike, amount: number): void {
-    if (amount <= 0 || !this.alive || this.time < this.spared.thorns) return;
-    this.spared.thorns = this.time + THORNS_EVERY;
-    this.takeHit({ source: by, skill: 'thorns', tags: ['thorns', 'physical'], damage: { physical: amount }, crit: false });
+    if (def.kind === 'stop') this.velocity.set(0, 0, 0);
   }
 
   /** Movement impulse (knockback, wind, gravity wells), m/s; heavier actors move less. */
@@ -517,9 +462,6 @@ export class Actor implements ActorLike {
   /** Rampage stacks (keystone), while the buff lasts. */
   rampage = 0;
 
-  /** A hero's flask (the monsters have none). */
-  flask: Flask | null = null;
-
   // ------------------------------------------------------------------ hits
 
   takeHit(hit: Hit): HitResult {
@@ -543,11 +485,6 @@ export class Actor implements ActorLike {
       this.events?.emit('hit', { target: this, result, hit });
       return result;
     }
-    if (this.stats.has('frontalBlock')) {
-      // it blocks what comes at its front ('faced'): from behind it is open
-      const from = hit.from ?? hit.source?.position;
-      this.stats.setCondition('faced', !!from && Math.sin(this.facing) * (from.x - this.position.x) + Math.cos(this.facing) * (from.z - this.position.z) > 0);
-    }
     const m = mitigate(hit, this, this.rng);
     let { result } = m;
     if (result.evaded) this.counters.evaded++;
@@ -555,13 +492,11 @@ export class Actor implements ActorLike {
     if (!result.evaded && !result.blocked) {
       this.es -= m.toEs;
       let toLife = m.toLife;
-      const toMana = this.manaTakes(toLife);
+      const toMana = Math.min(this.mana, toLife * Math.max(0, Math.min(1, this.stats.get('damage.toMana')))); // keystone: Mind over Matter
       this.mana -= toMana;
       toLife -= toMana;
-      const spared = this.lose(toLife);
-      if (spared > 0) result = { ...result, spared };
-      if (toMana > 0) result = { ...result, mana: toMana };
-      if ((toMana > 0 || this.floor > 0) && this.life > 0) result = { ...result, killed: false };
+      this.life -= toLife;
+      if (toMana > 0 && this.life > 0) result = { ...result, killed: false };
       this.counters.hitsTaken++;
       this.counters.damageTaken += result.total;
       this.sinceHit = 0;
@@ -572,30 +507,16 @@ export class Actor implements ActorLike {
         if (d.lengthSq() < 1e-6) d.set(Math.sin(this.facing), 0, Math.cos(this.facing)).negate();
         this.push(d.normalize().multiplyScalar(hit.knockback));
       }
-      this.hold(hit.hitStop ?? 0);
+      this.hitStop = Math.max(this.hitStop, hit.hitStop ?? 0);
       if (result.total > 0) this.fx.flash(hit.crit ? 0.12 : 0.08);
-      if (by && hit.crit && !hit.tags.includes(TRIGGER.tag)) by.counters.crits++;
     } else if (result.blocked) {
       // a block staggers for a moment; `block.recovery` shortens it
       const recovery = Math.max(0.1, new StatQuery(this.stats).scale('block.recovery'));
-      this.hold(Math.round(BLOCK_STAGGER / recovery));
+      this.hitStop = Math.max(this.hitStop, Math.round(BLOCK_STAGGER / recovery));
     }
-    if (result.killed) this.tellDots(null); // what was still to be told, before the blow that ends it
     this.events?.emit('hit', { target: this, result, hit });
     if (result.killed) this.die(hit.source);
     return result;
-  }
-
-  /** Lose so much life, as far as its floor; returns what was more than that. */
-  private lose(amount: number): number {
-    const to = this.life - amount;
-    this.life = Math.max(to, Math.min(this.life, this.floor));
-    return this.life - to;
-  }
-
-  /** How much of `damage` to life mana takes instead (keystone: Mind over Matter). */
-  private manaTakes(damage: number): number {
-    return Math.min(this.mana, damage * Math.max(0, Math.min(1, this.stats.get('damage.toMana'))));
   }
 
   /** Who answers for what it does: a minion's or a totem's summoner (theirs, and so on), else itself. */
@@ -610,7 +531,7 @@ export class Actor implements ActorLike {
     this.life = 0;
     this.deadFor = 0;
     this.velocity.set(0, 0, 0);
-    this.cure();
+    this.ailments.length = 0;
     this.charges.clear();
     this.curses.clear();
     this.statusFx?.dispose();
@@ -632,16 +553,14 @@ export class Actor implements ActorLike {
       if (this.death === 'ragdoll') this.gone = this.fx.ragdollDone;
       return;
     }
-    this.held = Math.max(0, this.held - this.holdMost / HIT_STOP.window);
-    this.tickStatus(dt);
-    if (!this.alive) return;
     if (this.hitStop > 0) {
-      // it holds still: time, and all that runs on it, goes on
       this.hitStop--;
       this.mover.move(0, 0, dt); // keep gravity / interpolation in step
       this.position.copy(this.mover.position);
       return;
     }
+    this.tickStatus(dt);
+    if (!this.alive) return;
     if (this.brain && world && !this.stopped) this.brain.think(this, dt, world);
     this.moveStep(dt);
   }
@@ -653,50 +572,37 @@ export class Actor implements ActorLike {
     for (const [key, until] of this.buffs) if (this.time >= until) this.removeBuff(key);
     this.charges.tick(dt);
     this.curses.tick(this.time);
-    this.flask?.step(dt);
     // ailments: tick damage over time, expire
     let dot = 0;
-    let worst: Dot | null = null;
-    let most = 0;
-    const now: [of: Dot, d: number][] = [];
-    const acting = this.ailments.length > 1 ? this.ailments.filter((a) => AILMENTS.get(a.id).stacks || !this.ailments.some((x) => x.id === a.id && x.magnitude > a.magnitude)) : this.ailments;
+    let dotSource: ActorLike | null = null;
     for (let i = this.ailments.length - 1; i >= 0; i--) {
       const a = this.ailments[i]!;
       const def = AILMENTS.get(a.id);
-      if (def.kind === 'dot' && acting.includes(a)) {
-        const type = def.dotType as DamageType;
-        const d = mitigateDot(this, type, a.magnitude * Math.min(dt, a.remaining));
+      if (def.kind === 'dot') {
+        const d = mitigateDot(this, def.dotType as DamageType, a.magnitude * Math.min(dt, a.remaining));
         dot += d;
-        let of = this.dots.find((x) => x.source === a.source && x.id === a.id);
-        if (!of) this.dots.push((of = { source: a.source, id: a.id, type, total: 0, mana: 0, spared: 0 }));
-        of.total += d;
-        now.push([of, d]);
-        if (d > most) [worst, most] = [of, d];
+        dotSource = a.source;
       }
       a.remaining -= dt;
       if (a.remaining <= 0) this.ailments.splice(i, 1);
     }
     if (dot > 0) {
-      // keystone `es.protectsMana`: the shield soaks no damage
-      const toEs = this.stats.has('es.protectsMana') ? 0 : Math.min(this.es, dot);
-      const toMana = this.manaTakes(dot - toEs);
+      const toEs = Math.min(this.es, dot);
       this.es -= toEs;
-      this.mana -= toMana;
-      const spared = this.lose(dot - toEs - toMana);
-      for (const [of, d] of now) {
-        of.mana += (d * toMana) / dot;
-        of.spared += (d * spared) / dot;
-      }
+      this.life -= dot - toEs;
+      this.dotShown += dot;
       this.counters.damageTaken += dot;
     }
-    // told every half second, not every step, and as it kills
+    // damage-over-time numbers: one event every 0.5 s, not every step
     this.dotTimer += dt;
-    if (this.dotTimer >= 0.5 || this.life <= 0) {
+    if (this.dotTimer >= 0.5 && this.dotShown > 0) {
+      const result: HitResult = { total: this.dotShown, byType: {}, crit: false, killed: this.life <= 0, ailments: [] };
+      this.events?.emit('hit', { target: this, result, hit: { source: dotSource, tags: ['dot'], damage: {}, crit: false } });
+      this.dotShown = 0;
       this.dotTimer = 0;
-      this.tellDots(this.life <= 0 ? worst : null);
-    }
+    } else if (this.dotTimer >= 0.5) this.dotTimer = 0;
     if (this.life <= 0) {
-      this.die(worst?.source ?? null);
+      this.die(dotSource);
       return;
     }
     // regeneration, leech, energy shield recharge
@@ -730,22 +636,6 @@ export class Actor implements ActorLike {
     s.setCondition('recentlyKilled', this.sinceKill < RECENTLY);
     s.setCondition('moving', this.velocity.lengthSq() > 0.25);
     for (const def of AILMENTS.all()) s.setCondition(def.id, this.ailments.some((a) => a.id === def.id));
-  }
-
-  /** A `hit` for each source's each ailment since the last telling; `killer` (what did most of the step that killed) last, as the killing blow. */
-  /** No ailment any more, nor anything left to tell of one. */
-  cure(): void {
-    this.ailments.length = 0;
-    this.dots = [];
-  }
-
-  private tellDots(killer: Dot | null): void {
-    const told = this.dots.filter((d) => d.total > 0).sort((a, b) => Number(a === killer) - Number(b === killer));
-    this.dots = [];
-    for (const d of told) {
-      const result: HitResult = { total: d.total, mana: d.mana, spared: d.spared, byType: { [d.type]: d.total }, crit: false, killed: d === killer, ailments: [] };
-      this.events?.emit('hit', { target: this, result, hit: { source: d.source, skill: d.id, tags: ['dot', d.id], damage: {}, crit: false } });
-    }
   }
 
   /** Start a scripted movement (replaces any running one). */
@@ -790,12 +680,10 @@ export class Actor implements ActorLike {
       curses: this.curses.save(),
       reserved: [...this.reserved],
       leech: { ...this.leechPool },
-      since: { hit: this.sinceHit, kill: this.sinceKill, es: this.esTimer, dotTimer: this.dotTimer, dots: this.dots.map((d) => ({ ...d, source: refOf(d.source) })) },
-      spared: { ...this.spared, held: this.held },
+      since: { hit: this.sinceHit, kill: this.sinceKill, es: this.esTimer, dotShown: this.dotShown, dotTimer: this.dotTimer },
       stats: this.stats.save(),
       rng: this.rng.state,
       rampage: this.rampage,
-      flask: this.flask?.save() ?? null,
       owner: refOf(this.owner),
       motion: m ? { vx: m.vx, vz: m.vz, left: m.left, total: m.total ?? null } : null,
       fx: this.fx.save(),
@@ -839,14 +727,10 @@ export class Actor implements ActorLike {
     this.sinceHit = s.since.hit;
     this.sinceKill = s.since.kill;
     this.esTimer = s.since.es;
+    this.dotShown = s.since.dotShown;
     this.dotTimer = s.since.dotTimer;
-    this.dots = s.since.dots.map((d) => ({ ...d, source: actors(d.source) }));
-    this.spared.stops = s.spared.stops;
-    this.spared.thorns = s.spared.thorns;
-    this.held = s.spared.held;
     this.rng.state = s.rng;
     this.rampage = s.rampage;
-    if (s.flask) this.flask?.load(s.flask);
     this.owner = actors(s.owner) as Actor | null;
     this.motion = null;
     this.fx.load(s.fx);

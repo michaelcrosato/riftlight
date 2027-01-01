@@ -4,10 +4,8 @@
 //
 //   pictures     the Atrium and every room render (a frame with content), mirrored sprites draw,
 //                the gallery's and the workshop's exhibits are drawn (hiding them changes the
-//                frame), a flat tile hides the plinth, a mosaic covers the frame and reveals it,
-//                a flock that moved since its shaders compiled is drawn where it is at once
-//   GPU          the swarm's compute shader and the views' render targets, read back; what a room
-//                and its rebuild pads made (crates, instanced plants, a swarm's storage) is given back
+//                frame), a flat tile hides the plinth, a mosaic covers the frame and reveals it
+//   GPU          the swarm's compute shader and the views' render targets, read back
 //   page         a pointer event on the canvas lands where aimed, the sandbox saves (its own key) to the
 //                browser's storage, no engine hotkeys without ?debug=1, live play at the
 //                browser's pace (requestAnimationFrame) records and replays, also in a fresh page
@@ -71,10 +69,10 @@ function defineProbe() {
 }
 
 /**
- * @param {object} h helpers from e2e.mjs: { exe, scenario, openPage, ready, check, capture, checkClean, colorCount, meanDiff }
+ * @param {object} h helpers from e2e.mjs: { exe, scenario, openPage, ready, check, capture, checkClean, colorCount }
  */
 export async function runWorld(h) {
-  const { exe, scenario: s, openPage, ready, check, capture, checkClean, colorCount, meanDiff } = h;
+  const { exe, scenario: s, openPage, ready, check, capture, checkClean, colorCount } = h;
   const tag = s.name;
   console.log(`\n▶ world (${s.backend})`);
   let ctx;
@@ -134,218 +132,6 @@ export async function runWorld(h) {
     });
     check(sprites.facing > 30 && sprites.mirrored > sprites.facing * 0.6, `mirrored sprites draw (${sprites.mirrored} px against ${sprites.facing} facing right)`);
     await capture(page, `world-${tag}-crowd.png`);
-
-    // ------------------------------------------------------------- weather: settled snow is lit, rain leans with the wind
-    const sky = await W(async () => {
-      const w = window.__WORLD__;
-      const e = window.__PIXEL_ENGINE__;
-      await w.goto('weather', { instant: true });
-      w.knob('wind', 8);
-      const pixels = async () => {
-        const f = await e.renderer.capture();
-        const s = e.renderer.framing.scale;
-        const at = (x, y) => ((y * s + 1) * f.width + x * s + 1) * 4;
-        return { w: Math.floor(f.width / s), h: Math.floor(f.height / s), at, px: f.pixels };
-      };
-      const white = async (hour) => {
-        w.room.time(hour);
-        w.room.settle(0.85);
-        e.step(2);
-        const f = await pixels();
-        let n = 0;
-        for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) if (Math.min(f.px[f.at(x, y)], f.px[f.at(x, y) + 1], f.px[f.at(x, y) + 2]) > 200) n++;
-        return n / (f.w * f.h);
-      };
-      const noon = await white(12);
-      const night = await white(22.5);
-      // the rain's own pixels: what changes when it isn't drawn; does each go on in the column under it, or beside it?
-      w.room.time(12);
-      w.room.settle(0);
-      w.room.weather('storm');
-      e.step(30);
-      let rain = null;
-      e.scene.traverse((o) => void (o.kind === 'rain' && (rain = o)));
-      const wet = await pixels();
-      rain.visible = false;
-      const dry = await pixels();
-      rain.visible = true;
-      const drop = (x, y) => [0, 1, 2].some((c) => Math.abs(wet.px[wet.at(x, y) + c] - dry.px[dry.at(x, y) + c]) > 12);
-      let down = 0;
-      let aside = 0;
-      for (let y = 0; y < wet.h - 1; y++)
-        for (let x = 1; x < wet.w - 1; x++) {
-          if (!drop(x, y)) continue;
-          if (drop(x, y + 1)) down++;
-          else if (drop(x - 1, y + 1) || drop(x + 1, y + 1)) aside++;
-        }
-      return { noon, night, down, aside };
-    });
-    check(sky.noon > 0.15 && sky.night < 0.01, `settled snow is as bright as the hour (${(sky.noon * 100).toFixed(1)}% of the picture white at noon, ${(sky.night * 100).toFixed(1)}% at night)`);
-    check(sky.aside > sky.down * 0.3 && sky.aside > 200, `rain leans with a gale (${sky.aside} steps aside in its streaks against ${sky.down} straight down)`);
-    await capture(page, `world-${tag}-storm.png`);
-
-    // ------------------------------------------------------------- grounding: shadows start at a wall's foot, contacts darken
-    const ground = await W(async () => {
-      const w = window.__WORLD__;
-      const e = window.__PIXEL_ENGINE__;
-      await w.goto('feel', { instant: true });
-      const V = e.camera.focus.constructor;
-      const contact = (v) => {
-        const look = e.look;
-        for (const l of [look.actors, look.environment]) l.pixel.contact = v;
-        e.setLook(look);
-      };
-      const shot = async () => {
-        const f = await e.renderer.capture();
-        const s = e.renderer.framing.scale;
-        const width = Math.floor(f.width / s);
-        const height = Math.floor(f.height / s);
-        const light = (x, y) => {
-          const i = ((y * s + 1) * f.width + x * s + 1) * 4;
-          return f.pixels[i] * 0.3 + f.pixels[i + 1] * 0.59 + f.pixels[i + 2] * 0.11;
-        };
-        return { width, height, light };
-      };
-      contact(0);
-      const lit = {};
-      for (const q of ['low', 'medium', 'high']) {
-        e.useQuality(q);
-        e.step(3);
-        const p = await shot();
-        const cam = e.camera.camera;
-        let bright = 0;
-        let n = 0;
-        // along the foot of the west wall, which shades the floor before it: is any of it brighter than the shade 3 rows down?
-        for (let z = -8; z < 6; z += 0.05) {
-          const v = new V(-11, 0, z).project(cam);
-          const x = Math.floor(((v.x + 1) / 2) * p.width);
-          const y = Math.floor(((1 - v.y) / 2) * p.height);
-          if (x < 1 || y < 1 || x >= p.width - 1 || y >= p.height - 3) continue;
-          n++;
-          if (Math.max(p.light(x, y), p.light(x, y + 1), p.light(x + 1, y), p.light(x, y - 1)) > p.light(x + 1, y + 3) + 25) bright++;
-        }
-        lit[q] = n ? (bright / n) * 100 : 100;
-      }
-      e.useQuality(e.qualityOption);
-      e.step(3);
-      const plain = await shot();
-      contact(1);
-      e.renderer.render();
-      const shaded = await shot();
-      contact(0.4);
-      let darker = 0;
-      let lighter = 0;
-      for (let y = 0; y < plain.height; y++)
-        for (let x = 0; x < plain.width; x++) {
-          const d = shaded.light(x, y) - plain.light(x, y);
-          if (d < -4) darker++;
-          else if (d > 4) lighter++;
-        }
-      // the side of each of the village's roofs that a low sun only grazes: how much of it is darker than the rest
-      await w.goto('consoles', { instant: true });
-      e.game.visitor.teleport([1, 0, -2], Math.PI); // the three roofs in view
-      e.step(60);
-      const striped = {};
-      for (const q of ['medium', 'high'])
-        for (const [name, sun] of [['evening', [-0.85, 0.55, 0.35]], ['winter', [-0.7, 0.55, 0.45]]]) {
-          e.useQuality(q);
-          e.setSunDirection(sun);
-          e.step(3);
-          const p = await shot();
-          const cam = e.camera.camera;
-          striped[`${q} ${name}`] = Math.max(
-            // (where src/world/kit/diorama.ts puts its houses: x, z, width, height)
-            ...[[-4.5, -7.2, 3, 2], [0.2, -7.6, 3.6, 2.6], [4.6, -7, 2.6, 1.8]].map(([x, z, width, height]) => {
-              const half = width * 0.78 * Math.SQRT1_2;
-              const face = [];
-              for (let up = 0.08; up < 0.92; up += 0.03)
-                for (let across = -0.85; across <= 0.85; across += 0.05) {
-                  const v = new V(x + half * (1 - up), 0.2 + height + 1.4 * up, z + half * (1 - up) * across).project(cam);
-                  const px = Math.floor(((v.x + 1) / 2) * p.width);
-                  const py = Math.floor(((1 - v.y) / 2) * p.height);
-                  if (px > 0 && py > 0 && px < p.width && py < p.height) face.push(p.light(px, py));
-                }
-              const lightest = face.sort((a, b) => a - b)[Math.floor(face.length * 0.95)] ?? 0;
-              return face.length > 200 ? (face.filter((l) => l < lightest - 12).length / face.length) * 100 : 100; // (100: out of view)
-            }),
-          );
-        }
-      e.useQuality(e.qualityOption);
-      return { lit, darker: (darker / (plain.width * plain.height)) * 100, lighter, striped };
-    });
-    check(Object.values(ground.striped).every((v) => v < 10), `no stripes on a roof under a low sun (${Object.entries(ground.striped).map(([k, v]) => `${k} ${v.toFixed(0)}%`).join(', ')} of a side darker than the rest)`);
-    check(Object.values(ground.lit).every((v) => v < 8), `shadows start at the wall's foot (lit there: ${Object.entries(ground.lit).map(([q, v]) => `${q} ${v.toFixed(0)}%`).join(', ')})`);
-    check(ground.darker > 0.1 && ground.darker < 4 && ground.lighter === 0, `contact darkens the ground at the foot of things and nothing else (${ground.darker.toFixed(2)}% of the picture darker, ${ground.lighter} pixels lighter)`);
-
-    // ------------------------------------------------------------- grass parts for what is in it, not for what is over it
-    const blades = await W(async () => {
-      const e = window.__PIXEL_ENGINE__;
-      await window.__WORLD__.goto('foliage', { instant: true });
-      e.step(5);
-      const fields = [];
-      e.scene.traverse((o) => void (o.blades && fields.push(o)));
-      const f = e.camera.focus;
-      const shot = async (at) => {
-        for (const g of fields) for (let i = 0; i < 4; i++) g.push(i, i === 0 ? at : null, 1.6);
-        return (await e.renderer.capture()).pixels;
-      };
-      const still = await shot(null);
-      const share = (px) => {
-        let n = 0;
-        for (let i = 0; i < px.length; i += 4) if (Math.abs(px[i] - still[i]) + Math.abs(px[i + 1] - still[i + 1]) + Math.abs(px[i + 2] - still[i + 2]) > 12) n++;
-        return (n / (px.length / 4)) * 100;
-      };
-      const spot = { x: f.x, y: 0, z: f.z - 5 };
-      return { fields: fields.length, on: share(await shot(spot)), over: share(await shot({ ...spot, y: 2.6 })) };
-    });
-    check(blades.fields >= 2 && blades.on > 0.3 && blades.over === 0, `grass parts around feet on the ground (${blades.on.toFixed(2)}% of the picture changes), not under a jump (${blades.over.toFixed(2)}%)`);
-
-    // ------------------------------------------------------------- instances: where they are, from the first picture
-    await W(async () => {
-      await window.__WORLD__.goto('flocks', { instant: true });
-      window.__PIXEL_ENGINE__.step(100);
-    });
-    const flock0 = await capture(page, `world-${tag}-flocks-first.png`);
-    await W(() => window.__PIXEL_ENGINE__.step(1));
-    const flock1 = await capture(page, `world-${tag}-flocks-next.png`);
-    check(meanDiff(flock0, flock1) < 1.5, `180 instanced animals are drawn where they are in the first picture (the next step changes it by ${meanDiff(flock0, flock1).toFixed(2)})`);
-
-    // ------------------------------------------------------------- what a room drew goes with it
-    const kept = await W(async () => {
-      const w = window.__WORLD__;
-      const e = window.__PIXEL_ENGINE__;
-      /** What the GPU holds once a few frames are drawn (not the kept shaders, which fill up to their limit). */
-      const held = async () => {
-        for (let i = 0; i < 2; i++) {
-          e.step(2);
-          await e.renderer.capture();
-        }
-        const { renderObjects, uniformBuffers, buffers, geometries, textures, renderTargets } = e.state().memory;
-        return { renderObjects, uniformBuffers, buffers, geometries, textures, renderTargets };
-      };
-      const grown = (a, b) => Object.keys(a).filter((k) => a[k] !== b[k]).map((k) => `${k} ${a[k]} → ${b[k]}`).join(', ');
-      const out = [];
-      for (const [room, pad] of [['bodies', 'REBUILD'], ['plants', 'GROW'], ['swarm', null]]) {
-        const back = [];
-        for (let visit = 0; visit < 3; visit++) {
-          await w.goto(room, { instant: true });
-          const press = async () => {
-            if (pad) w.pad(pad);
-            e.step(200); // a plant grows its last leaf in 3 s
-            return held();
-          };
-          const once = await press();
-          await press();
-          const thrice = await press();
-          if (grown(once, thrice)) out.push(`${room}: ${pad} again and again: ${grown(once, thrice)}`);
-          await w.goto('atrium', { instant: true });
-          back.push(await held());
-        }
-        if (grown(back[1], back[2])) out.push(`${room}: back in the Atrium: ${grown(back[1], back[2])}`);
-      }
-      return out;
-    });
-    check(kept.length === 0, `a room gives back what it drew, and its pads what they replace${kept.length ? ':\n    ' + kept.join('\n    ') : ' (crates, instanced plants, the GPU swarm)'}`);
 
     // ------------------------------------------------------------- sandbox: the canvas's pointer, the browser's storage
     const sandbox = await W(async () => {

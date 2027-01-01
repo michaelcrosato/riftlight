@@ -19,9 +19,9 @@ export interface MonsterBody {
   /**
    * Start a skill (MONSTER_SKILLS id) at a target. Returns false if it can't start (busy,
    * on cooldown, out of mana...). The body plays the skill's clip and applies its effects at
-   * the clip's hit frame. `scripted`: a boss's script sets its pace, whatever the skill's cooldown.
+   * the clip's hit frame.
    */
-  useSkill(id: string, target: ActorLike | Vector3 | null, scripted?: boolean): boolean;
+  useSkill(id: string, target: ActorLike | Vector3 | null): boolean;
   /** True while a skill animation is playing (the brain waits). */
   busy(): boolean;
   /** Seconds until a skill is ready (0 = ready). */
@@ -62,12 +62,8 @@ export interface BrainWorld {
   /** Game time in seconds. */
   readonly time: number;
   readonly rng: Rng;
-  /** Hostile actors within `radius` of `of` (usually just the hero), nearest first; not a hero who has just arrived and done nothing yet. */
+  /** Hostile actors within `radius` of `of` (usually just the hero), nearest first. */
   enemies(of: ActorLike, radius: number): readonly ActorLike[];
-  /** Long shots and shells being aimed right now (their lines and circles on the floor): past `MOST_AIMED` nobody starts another. */
-  aimed?(): number;
-  /** No wall stands between two ground points (default: none does). */
-  sees?(from: Vector3, to: Vector3): boolean;
   /** Other monster brains within `radius` (pack alerts, frenzy, flanking). */
   allies(of: ActorLike, radius: number): readonly BrainLike[];
 }
@@ -80,7 +76,7 @@ export interface BrainLike {
   onAllyDeath?(ally: BrainLike): void;
 }
 
-export type ActionId = 'idle' | 'wander' | 'approach' | 'seek' | 'strafe' | 'retreat' | 'attack' | 'flee' | 'leash';
+export type ActionId = 'idle' | 'wander' | 'approach' | 'strafe' | 'retreat' | 'attack' | 'flee' | 'leash';
 
 export interface Decision {
   readonly action: ActionId;

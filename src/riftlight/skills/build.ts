@@ -1,10 +1,9 @@
 import { pow } from '../../engine/math';
 import { inc, more, type Mod, type StatSheet } from '../core/mods';
-import { isPercentStat } from '../core/stats';
-import { type AilmentType, DAMAGE_TYPES, type DamageType, type Delivery, type Effect } from '../core/types';
+import type { AilmentType, DamageType, Delivery, Effect } from '../core/types';
 import type { DamageSpec, Range } from '../combat/damage';
 import { StatQuery } from '../combat/stats';
-import { PLACEMENT, REFERENCE_APS, REFERENCE_REACH, weaponTags } from '../combat/tuning';
+import { PLACEMENT, REFERENCE_APS, WEAPON_CLASS_TAGS } from '../combat/tuning';
 import { SKILLS } from './actives';
 import { SUPPORTS } from './supports';
 import type { ResolvedSkill, SkillGem, SupportGem, SupportLink } from './types';
@@ -23,21 +22,15 @@ export const SPELL_BASE_GROWTH = 0.15;
 /** Multiplier on a skill's base damage at gem `level` (1 for attacks). */
 export function baseDamageScale(tags: readonly string[], level: number): number {
   if (tags.includes('attack') || !tags.includes('spell')) return 1;
-  return pow(1 + SPELL_BASE_GROWTH, Math.max(0, Math.min(MAX_SKILL_LEVEL, level) - 1));
+  return pow(1 + SPELL_BASE_GROWTH, Math.max(0, Math.min(MAX_GEM_LEVEL, level) - 1));
 }
 
 /** Mana cost grows with gem level. */
 export const COST_PER_LEVEL = 0.05;
 export const MAX_GEM_LEVEL = 20;
-/** What the `repeats` of a shrine or a piece of gear goes for: what strikes, and neither moves its user nor stands on its own (as Multistrike and Spell Echo have it). */
-const REPEATABLE = (tags: readonly string[]): boolean => tags.includes('damage') && !tags.some((t) => ['channel', 'movement', 'minion', 'aura', 'trap', 'zone', 'buff', 'warcry', 'curse'].includes(t));
-/** The most a skill's level is with gear's "+1 to the level of ... gems" on top of its gem's. */
-export const MAX_SKILL_LEVEL = 30;
-/** How much a buff's percentages grow with each gem level (its flat numbers grow as a spell's damage does). */
-export const BUFF_GROWTH = 0.02;
 
 export interface BuildOptions {
-  /** Level of the active skill (1..`MAX_SKILL_LEVEL`). */
+  /** Gem level of the active skill (1..20). */
   readonly level?: number;
 }
 
@@ -47,44 +40,9 @@ export function levelMods(mods: readonly Mod[], levels: number): Mod[] {
   return mods.map((m) => ({ ...m, value: m.value * levels }));
 }
 
-/** Damage types a hit of `def` can hold: its own, a weapon's for an attack, and what `links` and the character's own stats add. */
-export function hitTypes(def: SkillGem, links: readonly SupportGem[] = [], stats: StatSheet | null = null): Set<DamageType> {
-  const out = new Set<DamageType>();
-  const own = def.tags ?? [];
-  for (const e of def.effects) if (e.kind === 'damage') for (const t of Object.keys(e.base)) out.add(t as DamageType);
-  if (own.includes('attack') && own.includes('damage')) out.add('physical');
-  const q = stats && new StatQuery(stats);
-  for (const t of DAMAGE_TYPES) if (q && (q.flat(`added.${t}.max`, own) > 0 || (own.includes('attack') && q.flat(`weapon.${t}.max`) > 0))) out.add(t);
-  for (const g of links)
-    for (const m of g.mods) {
-      const to = /^added\.(\w+)\.max$/.exec(m.stat)?.[1] ?? /^convert\.\w+\.(\w+)$/.exec(m.stat)?.[1];
-      if (to) out.add(to as DamageType);
-    }
-  return out;
-}
-
-/**
- * Which of `links` work on `def`, whatever order they are linked in: the tags they ask for (one of
- * them may add another's), none they rule out, a hit they do something for (`needs`), one placement,
- * one trigger, and none of those on what a totem or a trap uses (they would set each other off).
- */
-export function fittingSupports(def: SkillGem, links: readonly SupportGem[], stats: StatSheet | null = null): SupportGem[] {
-  const own = def.tags ?? [];
-  let fit = links.filter((g, i) => links.findIndex((x) => x.id === g.id) === i && !(g.excludes ?? []).some((t) => own.includes(t)));
-  for (;;) {
-    const tags = new Set([...own, ...fit.flatMap((g) => g.changes?.addTags ?? [])]);
-    const placed = fit.find((g) => g.placement && g.requires.every((t) => tags.has(t)));
-    const triggered = fit.find((g) => g.trigger && g.requires.every((t) => tags.has(t)));
-    const types = hitTypes(def, fit, stats);
-    const next = fit.filter((g) => g.requires.every((t) => tags.has(t)) && (!g.placement || g === placed) && (!g.trigger || (g === triggered && !placed)) && (!g.needs || g.needs.some((t) => types.has(t))));
-    if (next.length === fit.length) return next;
-    fit = next;
-  }
-}
-
-/** Does `support` work on `def` (with the character's own stats, when given)? */
-export function supportFits(support: SupportGem, def: SkillGem, stats: StatSheet | null = null): boolean {
-  return fittingSupports(def, [support], stats).length > 0;
+/** Does `support` fit a skill with these tags? */
+export function supportFits(support: SupportGem, tags: readonly string[]): boolean {
+  return support.requires.every((t) => tags.includes(t)) && !(support.excludes ?? []).some((t) => tags.includes(t));
 }
 
 function resolveSupport(link: SupportLink): { gem: SupportGem; level: number } {
@@ -103,14 +61,14 @@ function resolveSupport(link: SupportLink): { gem: SupportGem; level: number } {
  */
 export function buildSkill(skill: SkillGem | string, supports: readonly SupportLink[], actorStats: StatSheet, options: BuildOptions = {}): ResolvedSkill {
   const def = typeof skill === 'string' ? SKILLS.get(skill) : skill;
-  const level = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.round(options.level ?? 1)));
+  const level = Math.max(1, Math.min(MAX_GEM_LEVEL, Math.round(options.level ?? 1)));
+  // Tags first: a support that adds tags can make later supports fit.
   const tags = [...(def.tags ?? [])];
   const applied: { gem: SupportGem; level: number }[] = [];
   const unsupported: string[] = [];
-  const links = supports.map(resolveSupport);
-  const fit = new Set(fittingSupports(def, links.map((x) => x.gem), actorStats));
-  for (const s of links) {
-    if (!fit.has(s.gem) || applied.some((a) => a.gem === s.gem)) {
+  for (const link of supports) {
+    const s = resolveSupport(link);
+    if (applied.some((a) => a.gem.id === s.gem.id) || !supportFits(s.gem, tags)) {
       unsupported.push(s.gem.id);
       continue;
     }
@@ -119,10 +77,9 @@ export function buildSkill(skill: SkillGem | string, supports: readonly SupportL
   }
   // attacks carry the equipped weapon's class (`weapon.axe` → 'axe', `weapon.twohand` → 'twohand'),
   // so passives and affixes scoped to a weapon class reach them
-  if (tags.includes('attack')) for (const tag of weaponTags(actorStats)) if (!tags.includes(tag)) tags.push(tag);
+  if (tags.includes('attack')) for (const [stat, tag] of Object.entries(WEAPON_CLASS_TAGS)) if (!tags.includes(tag) && actorStats.has(stat)) tags.push(tag);
   // a totem or trap support turns the skill into something you place (the first one wins)
   const placement = applied.find((a) => a.gem.placement)?.gem.placement ?? null;
-  const trigger = applied.find((a) => a.gem.trigger)?.gem.trigger;
 
   const mods: Mod[] = [...levelMods(def.perLevel ?? (tags.includes('damage') ? DEFAULT_PER_LEVEL : []), level - 1)];
   let costMultiplier = 1;
@@ -169,16 +126,15 @@ export function buildSkill(skill: SkillGem | string, supports: readonly SupportL
     delivery: applyChanges(def.delivery, q, tags, change, radius, duration),
     area,
     duration,
-    repeats: 1 + change.repeats + (REPEATABLE(tags) ? Math.round(q.flat('repeats', tags)) : 0),
+    repeats: 1 + change.repeats + Math.round(q.flat('repeats', tags)),
     projectileSpeed: q.scale('projectile.speed', tags),
     damage: damageSpec(def, tags, level),
-    effects: def.effects.map((e) => (e.kind === 'buff' ? { ...e, mods: buffAt(e.mods, level), ...(e.duration > 0 ? { duration: e.duration * duration } : {}) } : e)),
+    effects: def.effects.map((e) => (e.kind === 'buff' && e.duration > 0 ? { ...e, duration: e.duration * duration } : e)),
     anims: def.combo?.length ? def.combo : [def.anim],
     channel: def.channel === true,
     moveDuringCast: def.moveDuringCast ?? (tags.includes('spell') ? 0.4 : 0.15),
     reservation,
     placement: null,
-    ...(trigger ? { trigger } : {}),
   };
   if (!placement) return resolved;
   // placing: a quick plant (`totem.speed`) or a throw; the totem / trap then uses the skill itself
@@ -195,41 +151,25 @@ export function buildSkill(skill: SkillGem | string, supports: readonly SupportL
   };
 }
 
-/** A buff's mods at gem `level`: damage and armour keep up with a spell's, percentages grow gently. */
-export function buffAt(mods: readonly Mod[], level: number): readonly Mod[] {
-  if (level <= 1) return mods;
-  const flats = baseDamageScale(['spell'], level);
-  const share = 1 + BUFF_GROWTH * (level - 1);
-  return mods.map((m) => ({ ...m, value: m.value * (m.kind === 'flat' && !isPercentStat(m.stat) ? flats : share) }));
-}
-
 function applyChanges(d: Delivery, q: StatQuery, tags: readonly string[], c: { projectiles: number; chain: number; pierce: number; fork: number }, radius: number, duration: number): Delivery {
   const areaScaled = tags.includes('area');
-  const more = c.projectiles + Math.round(q.flat('projectiles', tags));
   switch (d.kind) {
-    case 'projectile': {
-      const count = Math.max(1, d.count + more);
+    case 'projectile':
       return {
         ...d,
         speed: d.speed * q.scale('projectile.speed', tags),
-        count,
-        // more projectiles fan out wider, wherever they come from (a single one stays a single line)
-        spread: count > 1 ? Math.max(d.spread, 10 * (count - 1)) : d.spread,
+        count: Math.max(1, d.count + c.projectiles + Math.round(q.flat('projectiles', tags))),
+        // more projectiles fan out wider (a single one stays a single line)
+        spread: d.count + c.projectiles > 1 ? Math.max(d.spread, 10 * (d.count + c.projectiles - 1)) : d.spread,
         chain: d.chain + c.chain + Math.round(q.flat('chain', tags)),
         pierce: d.pierce + c.pierce + Math.round(q.flat('pierce', tags)),
         fork: (d.fork ?? 0) + c.fork + Math.round(q.flat('fork', tags)),
         homing: (d.homing ?? 0) + q.flat('projectile.homing', tags),
       };
-    }
-    case 'strike': {
-      // skills are made for a one-handed sword's reach: a longer weapon reaches farther
-      const reach = tags.includes('melee') ? q.flat('weapon.range') : 0;
-      const range = d.range + (reach > 0 ? reach - REFERENCE_REACH : 0);
-      return { ...d, range: areaScaled ? range * radius : range };
-    }
+    case 'strike':
+      return areaScaled ? { ...d, range: d.range * radius } : d;
     case 'slam':
-      // a rain of projectiles: more of them cover more ground
-      return { ...d, radius: d.radius * radius * (tags.includes('projectile') ? Math.sqrt(1 + 0.12 * Math.max(0, more)) : 1) };
+      return { ...d, radius: d.radius * radius };
     case 'nova':
       return { ...d, radius: d.radius * radius };
     case 'aura':
@@ -272,5 +212,5 @@ export function damageSpec(def: SkillGem, tags: readonly string[], level = 1): D
 /** Every support that fits a skill (inspector, gem UI). */
 export function supportsFor(skill: SkillGem | string): SupportGem[] {
   const def = typeof skill === 'string' ? SKILLS.get(skill) : skill;
-  return SUPPORTS.all().filter((s) => supportFits(s, def));
+  return SUPPORTS.all().filter((s) => supportFits(s, def.tags ?? []));
 }

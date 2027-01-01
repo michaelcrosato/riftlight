@@ -3,8 +3,7 @@
 // besides (a panel closed, home after a death or through the portal) as `{ rl: 'bot' }`. So the
 // recording of a bot run replays, in a fresh Riftlight, to the same fingerprint.
 import { describe, expect, it } from 'vitest';
-import { liveLoop } from '../../engine/node';
-import { headlessRiftlight, makeRiftlight, settle } from '../headless';
+import { headlessRiftlight, makeRiftlight } from '../headless';
 
 const T = 60_000;
 
@@ -67,43 +66,6 @@ describe('a bot run', () => {
         const live = engine.fingerprint();
         await engine.replay(rec, () => engine.loadGame(makeRiftlight(game.store, engine.seed)));
         engine.step(30);
-        expect(engine.fingerprint()).toBe(live);
-        expect(engine.errors).toEqual([]);
-      } finally {
-        engine.dispose();
-      }
-    },
-    T,
-  );
-
-  it(
-    'played live, a long session is recorded from the door of a level on (a save-state taken behind its loading screen), and its fights replay from there',
-    async () => {
-      const { engine, game, rl } = await headlessRiftlight({ seed: 4242, options: { record: 1000 } });
-      try {
-        const frames = liveLoop(engine);
-        const play = async (n: number) => {
-          for (let i = 0; i < n; i++) {
-            const it = game.screen === 'level' ? rl.bot.decide() : null; // (`bot.advance` would step it: a tool's time, not a player's)
-            if (it) engine.input.send({ rl: 'intent', intent: { ...it, aim: it.aim.toArray(), skill: it.skill < 0 ? undefined : it.skill } });
-            frames();
-            await settle();
-          }
-        };
-        rl.newRun({ seed: 2 });
-        game.dev.god = true; // (the test's hand: in the save-state, not in the recording)
-        await play(300); // the title and the town: what the recording lets go of
-        void rl.enterDepth(5);
-        await play(20);
-        expect(game.screen).toBe('level');
-        const { frames: kept, from } = engine.recording()!;
-        expect([kept.length > 300, from], 'the whole session still').toEqual([true, undefined]);
-        await play(600);
-        expect(game.session.kills, 'the bot fought').toBeGreaterThan(9);
-        const rec = JSON.parse(JSON.stringify(engine.recording())) as Parameters<typeof engine.replay>[0];
-        expect([rec.from?.game, rec.truncated, rec.frames.length < 700], 'since the door').toEqual(['Riftlight', undefined, true]);
-        const live = engine.fingerprint();
-        await engine.replay(rec, () => engine.loadGame(makeRiftlight(game.store, engine.seed)));
         expect(engine.fingerprint()).toBe(live);
         expect(engine.errors).toEqual([]);
       } finally {

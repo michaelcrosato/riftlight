@@ -383,25 +383,6 @@ describe('Move Playground: the moveset', () => {
     pass(a.ok && b.ok && x0 - x1 > 1, { a: a.seen, b: b.seen, x0, x1 });
   }, T_MOVE);
 
-  it('a run folds no knee faster than its clip does (about 30° a frame)', () => {
-    T.place([-10, 0, 10], Math.PI / 2);
-    T.set(['KeyD'], true);
-    T.until((h) => h.speed > 6.4, 3000);
-    const shins = ['ShinR', 'ShinL'].map((n) => engine.scene.getObjectByName(n)!);
-    const last = shins.map((s) => s.quaternion.clone());
-    let most = 0;
-    for (let f = 0; f < 60; f++) {
-      T.frames(1);
-      for (const [i, s] of shins.entries()) {
-        most = Math.max(most, (s.quaternion.angleTo(last[i]!) * 180) / Math.PI);
-        last[i]!.copy(s.quaternion);
-      }
-    }
-    T.set(['KeyD'], false);
-    expect(most, 'degrees in one frame').toBeLessThan(40);
-    expect(most, 'and it does run').toBeGreaterThan(20);
-  }, T_MOVE);
-
   it('falls off the island and respawns', () => {
     T.place([15.5, 0, 12], Math.PI / 2);
     const before = game.respawns;

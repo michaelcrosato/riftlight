@@ -5,7 +5,7 @@ import type { ActorLike } from '../../core/types';
 import { toonMaterial } from '../../../engine/render/toon';
 import type { LightHandle } from '../../../engine/render/lights';
 import { glowMaterial, tint } from '../themes/props';
-import { asMechanicLevel, box, heroScale, perRoom, sameCount, slotOrFree } from './common';
+import { asMechanicLevel, box, heroScale, perRoom, refill, sameCount, slotOrFree } from './common';
 import type { LevelMechanicDef } from './types';
 
 /**
@@ -19,10 +19,6 @@ const LANTERN_RADIUS = 7;
 const SHRINE = 90;
 const WISP_RADIUS = 3.6;
 const HERO_RADIUS = 4.5;
-const IN_THE_DARK = {
-  monster: [more('damage', 0.35, undefined, 'inDark')],
-  hero: [inc('damage.taken', 0.2, undefined, 'inDark')],
-};
 
 export const GLOOM: LevelMechanicDef = {
   id: 'gloom',
@@ -30,7 +26,6 @@ export const GLOOM: LevelMechanicDef = {
   tags: ['dark', 'light'],
   excludes: ['bloodmoon'],
   color: 0x73eff7,
-  element: 'lantern',
   description: 'Darkness: the light radius matters, lanterns relight areas, monsters hit harder in the dark.',
   bypass: 'Stay near the lit main road: wisps light the way to the exit.',
   exploit: 'Light every lantern: each one adds XP gain, and all of them together grant a big shrine buff.',
@@ -104,6 +99,12 @@ export const GLOOM: LevelMechanicDef = {
     // The hero's own light (high priority: it always gets one of the pool's lights).
     let heroLight: LightHandle | null = null;
     const st = { litCount: 0, check: 0 };
+    /** Actors (by id) that got the `mechanic:gloom` source. */
+    const marked = new Set<number>();
+    const darkMods = {
+      monster: [more('damage', 0.35, undefined, 'inDark')],
+      hero: [inc('damage.taken', 0.2, undefined, 'inDark')],
+    };
     const inLight = (a: ActorLike): boolean => {
       const p = a.position;
       for (const l of lanterns) if (l.lit && sq(p.x - l.at.x) + sq(p.z - l.at.z) < sq(LANTERN_RADIUS)) return true;
@@ -133,10 +134,10 @@ export const GLOOM: LevelMechanicDef = {
           heroLight.position.set(hero.position.x, hero.position.y + 1.6, hero.position.z);
         }
         bob(t);
-        // Lanterns light up when a hero walks up to them.
+        // Lanterns light up when the hero walks up to them.
         if (hero)
           for (const l of lanterns) {
-            if (l.lit || !level.heroes().some((h) => sq(h.position.x - l.at.x) + sq(h.position.z - l.at.z) <= sq(1.8))) continue;
+            if (l.lit || sq(hero.position.x - l.at.x) + sq(hero.position.z - l.at.z) > sq(1.8)) continue;
             lightUp(l);
             st.litCount++;
             level.burst('wisp', l.at, { count: 10 });
@@ -156,15 +157,18 @@ export const GLOOM: LevelMechanicDef = {
         if (st.check > 0) return;
         st.check = 0.2;
         for (const a of level.actors()) {
-          level.mark(a, 'mechanic:gloom', a.faction === 'hero' ? IN_THE_DARK.hero : IN_THE_DARK.monster);
-          level.condition(a, 'inDark', !inLight(a));
+          if (!marked.has(a.id)) {
+            marked.add(a.id);
+            a.stats.set('mechanic:gloom', a.faction === 'hero' ? darkMods.hero : darkMods.monster);
+          }
+          a.stats.setCondition('inDark', !inLight(a));
         }
       },
       save() {
-        return { litCount: st.litCount, check: st.check, lit: lanterns.map((l) => l.lit), heroLight: heroLight !== null };
+        return { litCount: st.litCount, check: st.check, lit: lanterns.map((l) => l.lit), marked: [...marked], heroLight: heroLight !== null };
       },
       load(raw) {
-        const s = raw as { litCount: number; check: number; lit: boolean[]; heroLight: boolean };
+        const s = raw as { litCount: number; check: number; lit: boolean[]; marked: number[]; heroLight: boolean };
         sameCount('gloom: lanterns', s.lit, lanterns);
         st.litCount = s.litCount;
         st.check = s.check;
@@ -176,6 +180,7 @@ export const GLOOM: LevelMechanicDef = {
           l.light?.release();
           l.light = null;
         });
+        refill(marked, s.marked);
         // the hero's light is asked for on the first update with a hero, then follows it
         const hero = level.hero();
         if (!s.heroLight && heroLight) {
@@ -189,6 +194,10 @@ export const GLOOM: LevelMechanicDef = {
         heroLight?.release();
         for (const l of lanterns) l.light?.release();
         for (const w of wisps) w.light?.release();
+        for (const a of level.actors()) {
+          a.stats.remove('mechanic:gloom');
+          a.stats.setCondition('inDark', false);
+        }
       },
     };
   },

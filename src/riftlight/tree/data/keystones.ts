@@ -1,6 +1,5 @@
 /**
- * Keystones: build-defining trade-offs at the edge of each region (four per region), and one
- * smaller trade per region on the inner ring (`inner`), a dozen points from its gate. Each
+ * Keystones: build-defining trade-offs at the edge of each region (four per region). Each
  * is ordinary Mods (so the StatSheet handles them) plus **flags** that the combat system
  * reads with `stats.has(flag)`. Every flag and special stat is listed in KEYSTONE_FLAGS
  * below: that table is the contract with combat/actors.
@@ -42,8 +41,8 @@ export const KEYSTONE_FLAGS: Readonly<Record<string, string>> = {
  * `sheet.setCondition(name, on)` (the actors/combat systems own that).
  */
 export const TREE_CONDITIONS: Readonly<Record<string, string>> = {
-  inDark: 'in a dim level, out of reach of its torches and lanterns (your own light is none), or while they are out',
-  inLight: 'in a level, and not in the dark',
+  inDark: 'outside every light radius (Gloom lanterns, light effects, your own light)',
+  inLight: 'inside a light radius other than your own',
   lowLife: 'life at or below 35%',
   recentlyKilled: 'killed an enemy in the last 4 s',
   hitRecently: 'were hit in the last 4 s',
@@ -53,70 +52,6 @@ export const TREE_CONDITIONS: Readonly<Record<string, string>> = {
 const K = (k: KeystoneDef): KeystoneDef => k;
 
 export const KEYSTONES = new Registry<KeystoneDef>('keystone', [
-  // ------------------------------------------------------------ the inner ring, one per region
-  K({
-    id: 'heavy-hand',
-    name: 'Heavy Hand',
-    region: 'might',
-    inner: true,
-    tags: ['might', 'melee'],
-    mods: [more('damage', 0.3, ['melee']), more('attack.speed', -0.15)],
-    lines: [more('damage', 0.3, ['melee']), more('attack.speed', -0.15)],
-    flavour: 'Once is enough. Make sure of it.',
-  }),
-  K({
-    id: 'quickened-blood',
-    name: 'Quickened Blood',
-    region: 'edge',
-    inner: true,
-    tags: ['edge', 'attackspeed'],
-    mods: [more('attack.speed', 0.15), more('life', -0.1)],
-    lines: [more('attack.speed', 0.15), more('life', -0.1)],
-    flavour: 'A short candle, burning at both ends.',
-  }),
-  K({
-    id: 'split-the-wind',
-    name: 'Split the Wind',
-    region: 'grace',
-    inner: true,
-    tags: ['grace', 'projectile'],
-    mods: [flat('projectiles', 1, ['projectile']), more('damage', -0.2, ['projectile'])],
-    lines: ['Projectile skills fire one more projectile', more('damage', -0.2, ['projectile'])],
-    flavour: 'One arrow asks. Two insist.',
-  }),
-  K({
-    id: 'untouched',
-    name: 'Untouched',
-    region: 'guile',
-    inner: true,
-    tags: ['guile', 'damage'],
-    mods: [more('damage', 0.25, undefined, 'notHitRecently'), more('damage', -0.1, undefined, 'hitRecently')],
-    lines: [
-      { text: '{value}% more damage if not hit recently', values: { value: 25 } },
-      { text: '{value}% less damage if hit recently', values: { value: 10 } },
-    ],
-    flavour: 'They never see what they never touch.',
-  }),
-  K({
-    id: 'overcharge',
-    name: 'Overcharge',
-    region: 'wit',
-    inner: true,
-    tags: ['wit', 'spell'],
-    mods: [more('damage', 0.25, ['spell']), more('cost', 0.4)],
-    lines: [more('damage', 0.25, ['spell']), more('cost', 0.4)],
-    flavour: 'Pour until the cup is a flood.',
-  }),
-  K({
-    id: 'one-more-voice',
-    name: 'One More Voice',
-    region: 'zeal',
-    inner: true,
-    tags: ['zeal', 'minion'],
-    mods: [flat('minions', 1), more('minion.life', -0.25)],
-    lines: ['Skills that raise minions raise one more', more('minion.life', -0.25)],
-    flavour: 'A choir is only stubborn, frail voices that agreed.',
-  }),
   // ------------------------------------------------------------ Might
   K({
     id: 'resolute-technique',

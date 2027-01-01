@@ -116,9 +116,10 @@ describe('Riftlight on a pad alone', () => {
       const exit = game.level!.exit;
       expect(walkTo(exit.x, exit.z, 1.5), 'the stick walks to the portal').toBe(true);
       tap(B.r2);
-      // what was left on the ground: the loot window, Take all focused; after it Return to town
+      // what was left on the ground: the loot window, its first row focused; up wraps to its last
+      // row, Return to town
       if (stack().includes('loot')) {
-        tap(B.down);
+        tap(B.up);
         tap(B.cross);
       }
       await until(() => game.screen === 'town', 'home through the portal');

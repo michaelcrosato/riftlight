@@ -47,7 +47,6 @@ it(
     const d = new SnapDriver(e);
     await d.newRun(2, 4242, false);
     await d.enter(2);
-    h.game.hero.shelter?.(0); // nothing hurts a hero who has just come in
     h.rl.give({ gold: 1000 });
     e.step(1);
     d.actor.takeHit({ source: null, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
@@ -62,7 +61,6 @@ it(
     expect(await recap()).toBe(lost);
     await d.newRun(2, 4242, false); // another run, whose death costs nothing (it has no gold)
     await d.enter(2);
-    h.game.hero.shelter?.(0);
     d.actor.takeHit({ source: null, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
     e.step(5);
     await e.restore(snap);

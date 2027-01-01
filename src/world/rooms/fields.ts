@@ -173,9 +173,9 @@ this.hvel.x += a[0] * dt;`,
       well.enabled = mode !== 'off';
       well.radial = mode === 'push' ? wellStrength * 1.6 : -wellStrength;
     };
-    kit.pad([WELL[0] - 3, 0, 9.5], { label: 'PULL', color: 'plum', group: 'well', initial: true, note: 'A sphere field pulling toward its centre, stronger near it (falloff).', apply: () => wellMode('pull') });
-    kit.pad([WELL[0], 0, 9.5], { label: 'PUSH', color: 'red', group: 'well', note: 'The same field pushing out: everything is flung away.', apply: () => wellMode('push') });
-    kit.pad([WELL[0] + 3, 0, 9.5], { label: 'OFF', color: 'slate', group: 'well', note: 'The well off: things just fall and roll.', apply: () => wellMode('off') });
+    kit.pad([WELL[0] - 3, 0, 10.4], { label: 'PULL', color: 'plum', group: 'well', initial: true, note: 'A sphere field pulling toward its centre, stronger near it (falloff).', apply: () => wellMode('pull') });
+    kit.pad([WELL[0], 0, 10.4], { label: 'PUSH', color: 'red', group: 'well', note: 'The same field pushing out: everything is flung away.', apply: () => wellMode('push') });
+    kit.pad([WELL[0] + 3, 0, 10.4], { label: 'OFF', color: 'slate', group: 'well', note: 'The well off: things just fall and roll.', apply: () => wellMode('off') });
     kit.label([WELL[0], 3.4, WELL[2]], 'GRAVITY WELL', { color: 'plum', range: 11 });
 
     // ---------------------------------------------------------------- launch pads

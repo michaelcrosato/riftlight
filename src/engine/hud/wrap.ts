@@ -2,8 +2,7 @@
  * Line wrapping for every pixel surface, in any language (AI Hub Languages v1, *Drawing text*):
  * break points come from `Intl.Segmenter` (words), so Chinese, Japanese and Thai, which put no
  * spaces between words, wrap too; punctuation stays with the word before it; a word wider than the
- * line is cut between whole letters. A number stays whole with the marks that belong to it (+5%, #1,
- * $20, 1/2, 12:30). Widths are measured the way the text will be drawn
+ * line is cut between whole letters. Widths are measured the way the text will be drawn
  * (`textWidthPx`: the pixel font, or the device's font).
  */
 import { textLocale } from '../animation/font';
@@ -16,15 +15,6 @@ const OPENS = /^[\p{Ps}\p{Pi}\u00bf\u00a1]+$/u;
 const CLINGS = /^[\p{Pe}\p{Pf}\p{Po}]+$/u;
 /** Quotes that open or close by where they stand ("…" '…'): after a space they open. */
 const EITHER = /^["']+$/;
-/** Signs of the number right after them: +5, −3, ×2, $20, #1 (and what joins two: 4-11, 2×3). */
-const SIGNS = /^[\p{Sm}\p{Sc}\p{Pd}#№]+$/u;
-/** Marks that join two numbers into one: 1/2, 12:30. */
-const JOINS = /^[/:]$/;
-/** Marks that go with what stands right before them, and no closing punctuation: a hyphen (WELL-KNOWN), a unit (20°, 20€). */
-const TRAILS = /^[\p{Pd}\p{Sm}\p{Sc}\p{So}]+$/u;
-const DIGIT = /^\p{Nd}/u;
-/** Ends in a script written without spaces: a line may break between a word of one and a number's sign (攻击力|+12). */
-const UNSPACED = /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}]$/u;
 /** Spaces that never break a line (French « », number groups like 12 500). */
 const NO_BREAK = /^[\u00a0\u202f\u2007]+$/;
 
@@ -52,15 +42,8 @@ export function wrapText(text: string, width: number, measure: (s: string) => nu
       if (glue && chunks.length && last() !== ' ') chunks[chunks.length - 1] += piece;
       else chunks.push(piece);
     };
-    const segs = segments(paragraph, lang);
-    for (const [i, seg] of segs.entries()) {
-      /** The word this piece stands right after ('' after a space, or first). */
-      const before = last() === ' ' ? '' : (last() ?? '');
-      if (DIGIT.test(segs[i + 1] ?? '') && (SIGNS.test(seg) || (JOINS.test(seg) && /\p{Nd}$/u.test(before)))) {
-        if (before && (glue || !UNSPACED.test(before))) chunks[chunks.length - 1] += seg; // (glued: after an opening mark)
-        else chunks.push(seg);
-        glue = true;
-      } else if (NO_BREAK.test(seg)) {
+    for (const seg of segments(paragraph, lang)) {
+      if (NO_BREAK.test(seg)) {
         if (chunks.length && last() !== ' ') chunks[chunks.length - 1] += seg;
         else chunks.push(seg);
         glue = true;
@@ -70,9 +53,6 @@ export function wrapText(text: string, width: number, measure: (s: string) => nu
       } else if (OPENS.test(seg) || (EITHER.test(seg) && (!chunks.length || last() === ' '))) {
         join(seg);
         glue = true;
-      } else if (before && TRAILS.test(seg)) {
-        chunks[chunks.length - 1] += seg;
-        glue = false;
       } else if (CLINGS.test(seg) && chunks.length) {
         if (last() !== ' ') chunks[chunks.length - 1] += seg;
         else if (chunks.length >= 2) {
@@ -105,12 +85,7 @@ export function wrapText(text: string, width: number, measure: (s: string) => nu
         continue;
       }
       for (const g of graphemes(chunk, lang)) {
-        if (line && measure(line + g) > width) {
-          const [, head = line, rest = ''] = /^(.+[\p{Pd}/:])(.+)$/u.exec(line) ?? []; // a range or a score: after its mark
-          line = head;
-          push();
-          line = rest;
-        }
+        if (line && measure(line + g) > width) push();
         line += g;
       }
     }

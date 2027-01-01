@@ -56,7 +56,6 @@ export {
   looksEqual,
   normalizeLook,
   paramsOf,
-  pixelsEqual,
   planLook,
   scenePixel,
   setLookLayer,
@@ -101,7 +100,6 @@ export {
   type DualSenseInput,
   type GamepadLike,
   type InputDevice,
-  type InputStart,
   type InputState,
   type KeyReader,
   type PadFrame,
@@ -134,7 +132,6 @@ export { FPS_OPTIONS, MOTION_SENSITIVITY, PAD_GLYPHS, PIXEL_SIZES, QUALITY_OPTIO
 export { SettingsPanel } from './SettingsPanel';
 export { SETTINGS_CONTROLS, SETTINGS_LINES, SETTINGS_PAGES, SETTINGS_RESET_WINDOW, SettingsMenu, type SettingsFeatures, type SettingsFrame, type SettingsLegendItem, type SettingsLineId, type SettingsPage, type SettingsRow } from './ui/settingsMenu';
 export { clearScene, countObjects, disposeObject } from './lifecycle';
-export { restWhileHidden } from './render/sight';
 export {
   type AudioBus,
   type AudioLevels,
@@ -212,7 +209,7 @@ export {
   HubSession,
   onlineModes,
   parseMultiplayer,
-  standingsProblem,
+  validFinish,
   validResult,
   type HeadSession,
   type HubCard,
@@ -248,7 +245,7 @@ export { DualSense, type DualSenseSent } from './hub/dualsense';
 export { Microphone } from './hub/microphone';
 export { PLAY_EVENT, playBegan, playHasBegun } from './hub/play';
 export { lerpAngle, RemoteClock, type RemoteClockOptions, RemoteTrack, type RemoteTrackOptions } from './hub/track';
-export { DEFAULT_TOUCH_BUTTONS, HUB_WAKE, hubTouchButtons, touchButtonAt, TouchControls, TouchFollow, type TouchButton, type TouchButtonState, type TouchControlsOptions, type TouchCorner, type TouchStick } from './TouchControls';
+export { DEFAULT_TOUCH_BUTTONS, TouchControls, TouchFollow, type TouchButton, type TouchButtonState, type TouchControlsOptions, type TouchCorner, type TouchStick } from './TouchControls';
 export { PALETTE, type PaletteColor } from './palette';
 export { ADAPTIVE_ASPECT, PHONE_SHORT_SIDE, RESOLUTIONS, TOUCH_ROWS_SIDE, computeFraming, frameView, touchRows, touchScale, type AspectMode, type Framing, type Resolution, type Viewport } from './framing';
 export { QUALITY, QUALITY_LEVELS, FrameLimiter, type QualityLevel, type QualityOption, type QualitySettings } from './quality';
@@ -332,7 +329,7 @@ export { NavGrid, type NavGridOptions } from './ai/navgrid';
 export { Boids, type BoidOptions } from './ai/boids';
 export { BulletPool, emitter, type Emitter, type Pattern, type PatternDef, type Team } from './ai/bullets';
 export { BehaviorTree, bt, BtNode, type Status as BtStatus, type TraceRow } from './ai/behavior';
-export { shotFov, Timeline, type CameraKey, type CameraShot, type Cue, type Line as TimelineLine, type TimelineOptions } from './cinematic/timeline';
+export { Timeline, type CameraKey, type CameraShot, type Cue, type Line as TimelineLine, type TimelineOptions } from './cinematic/timeline';
 export { Vehicle, type DriveInput, type VehicleOptions } from './physics/vehicle';
 export { Rewind, type RewindOptions } from './physics/rewind';
 export { GpuSwarm, type GpuSwarmOptions } from './render/gpuSwarm';
@@ -347,8 +344,6 @@ export { patternTiles, Wfc, type PatternTile, type WfcOptions, type WfcTile } fr
 export { expand, PLANTS, turtle, type Branch, type Leaf, type LRule, type LSystemDef, type TurtleOptions } from './procgen/lsystem';
 export { MAX_WAVES, WaterSurface, type WaterOptions } from './render/water';
 export { Precipitation, type PrecipitationKind, type PrecipitationOptions } from './render/precipitation';
-export { type Impact, type ImpactName, type ImpactOptions, IMPACTS } from './impact';
-export { MOODS, MOOD_NAMES, mixMoods, type Mood, type MoodGrade } from './render/mood';
 export { applySky, groundFog, skyAt, type SkyState } from './render/sky';
 export { GrassField, MAX_PUSHERS, type GrassOptions } from './render/grass';
 export { WindUniforms, swayMaterial, swayObject, type SwayOptions } from './render/sway';
@@ -372,7 +367,6 @@ export {
   type EdgeSettings,
   type RenderMode,
 } from './render/PixelRenderer';
-export type { GpuMemory } from './render/bookkeeping';
 export { ContactShadow } from './render/ContactShadow';
 export {
   ScreenFx,

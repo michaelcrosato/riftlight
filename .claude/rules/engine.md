@@ -30,8 +30,7 @@ Docs for a folder (read the one you need; docs/ENGINE.md is the index):
 - `audio/` → audio.md · `particles/`, `hud/`, sky, grass, trails, sprites, `screenFx`, `tween.ts` → effects.md
 - `ai/` → ai.md · `cinematic/` → cinematic.md · `procgen/` → procgen.md · `random.ts`, `replay.ts`,
   `snapshot.ts`, `physics/rewind.ts` → determinism.md
-- `Engine.ts`, `input.ts`, `controls.ts` (prompts, glyphs), `ui/` (menus), `settings.ts`, `clock.ts` → game-api.md
-- `loadGame`, unloading (`Engine.ts`), `lifecycle.ts` → levels.md
+- `Engine.ts`, `input.ts`, `controls.ts` (prompts, glyphs), `ui/` (menus), `lifecycle.ts`, `settings.ts`, `clock.ts` → game-api.md
 - `animation/procedural.ts` → procedural-motion.md; the rest of `animation/` → docs/ANIMATION.md
 - `render/headlessView.ts`, `render/view.ts`, `node.ts`, `Engine.headless` → headless.md
 - `hub/` → hub.md (`settings.ts`, `dualsense.ts`, `microphone.ts` → hub-settings.md) · `lang/`, `hud/deviceText.ts`, `hud/wrap.ts`, `animation/font.ts` → lang.md

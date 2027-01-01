@@ -1,7 +1,5 @@
 import RAPIER from '@dimforge/rapier3d';
 import { Vector3 } from 'three/webgpu';
-import { isAlive } from './alive';
-import type { Telling } from './telling';
 
 /** Trigger volume shape (half extents / radius in world units). */
 export type TriggerShape =
@@ -73,12 +71,8 @@ export class Trigger {
     this.detach(this);
   }
 
-  /**
-   * Physics: refresh overlaps after a step and fire callbacks (through `telling`: one that throws keeps
-   * nobody else from hearing). `moved`: colliders put elsewhere since the step, which the world's query
-   * doesn't look for where they are now.
-   */
-  update(world: RAPIER.World, telling: Telling, moved: readonly RAPIER.Collider[]): void {
+  /** Physics: refresh overlaps after a step and fire callbacks. */
+  update(world: RAPIER.World): void {
     if (this.removed) return;
     const now = this.now;
     now.clear();
@@ -88,29 +82,28 @@ export class Trigger {
       this.at.y = this.position.y;
       this.at.z = this.position.z;
       world.intersectionsWithShape(this.at, this.rotation, this.shape, this.collect, o.includeStatic ? undefined : RAPIER.QueryFilterFlags.EXCLUDE_FIXED);
-      for (const c of moved) if (!now.has(c.handle) && isAlive(c) && c.isEnabled() && (o.includeStatic || !c.parent()?.isFixed()) && c.intersectsShape(this.shape, this.at, this.rotation)) this.collect(c);
     }
     for (const [h, c] of this.inside) {
       if (now.has(h)) continue;
       this.inside.delete(h);
-      telling.tell(() => o.onExit?.(c, this));
+      o.onExit?.(c, this);
       if (this.removed) return;
     }
     for (const [h, c] of now) {
-      if (this.inside.has(h) || !isAlive(c)) continue; // removed by a callback above: it never enters
+      if (this.inside.has(h)) continue;
       this.inside.set(h, c);
-      telling.tell(() => o.onEnter?.(c, this));
+      o.onEnter?.(c, this);
       if (o.once) this.remove();
       if (this.removed) return;
     }
   }
 
   /** Physics: a collider left the world while inside. */
-  forget(handle: number, telling: Telling): void {
+  forget(handle: number): void {
     const c = this.inside.get(handle);
     if (!c) return;
     this.inside.delete(handle);
-    telling.tell(() => this.options.onExit?.(c, this));
+    this.options.onExit?.(c, this);
   }
 }
 

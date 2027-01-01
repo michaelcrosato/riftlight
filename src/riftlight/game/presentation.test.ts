@@ -1,8 +1,7 @@
 // Presentation never feeds play (doctrine principle 1): screen shake, damage numbers and sound
 // pitch draw from the shell's own presentation stream, so a display setting can't change what a
 // seeded run drops. Each setting in a fresh game, the bot playing depth 1 the same way.
-import { describe, expect, it, vi } from 'vitest';
-import { liveLoop } from '../../engine/node';
+import { describe, expect, it } from 'vitest';
 import { headlessRiftlight } from '../headless';
 import type { Settings } from './settings';
 
@@ -39,30 +38,5 @@ describe('presentation', () => {
       }
     },
     3 * T,
-  );
-
-  it(
-    'the quality setting is the engine’s: a level chosen stays, and Auto gives the device its own back',
-    async () => {
-      vi.spyOn(console, 'info').mockImplementation(() => {});
-      const { engine, game, rl } = await headlessRiftlight({ seed: 14 });
-      try {
-        const frames = liveLoop(engine);
-        const seen = () => [game.settings.quality, engine.quality, engine.sun.shadow.mapSize.x];
-        frames(2);
-        rl.ui.open('settings');
-        const cycle = () => (rl.ui.click('quality'), seen());
-        expect([seen(), cycle(), cycle(), cycle()]).toEqual([['auto', 'medium', 512], ['low', 'low', 256], ['medium', 'medium', 512], ['high', 'high', 1024]]);
-        frames(90, 100);
-        expect(seen(), 'chosen, however slow the start').toEqual(['high', 'high', 1024]);
-        expect(cycle()).toEqual(['auto', 'medium', 512]);
-        frames(90, 100);
-        expect(seen(), 'Auto judges again').toEqual(['auto', 'low', 256]);
-      } finally {
-        engine.dispose();
-        vi.restoreAllMocks();
-      }
-    },
-    T,
   );
 });

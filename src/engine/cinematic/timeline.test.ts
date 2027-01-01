@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type CameraKey, shotFov, Timeline } from './timeline';
+import { type CameraKey, Timeline } from './timeline';
 
 const KEYS: CameraKey[] = [
   { at: 0, position: [0, 2, 10], target: [0, 1, 0], fov: 40 },
@@ -187,15 +187,5 @@ describe('Timeline', () => {
     tl.play();
     tl.update(0.1);
     expect(log).toEqual(['pause', 'after']);
-  });
-});
-
-describe('shotFov', () => {
-  it('a shot shows as much across on an upright screen as on a square one', () => {
-    const across = (fov: number, aspect: number) => Math.tan((shotFov(fov, aspect) * Math.PI) / 360) * aspect;
-    for (const fov of [35, 50, 70]) {
-      for (const wide of [1, 4 / 3, 16 / 9]) expect(shotFov(fov, wide)).toBe(fov);
-      for (const tall of [0.9, 0.5625, 0.46]) expect(across(fov, tall)).toBeCloseTo(across(fov, 1), 6);
-    }
   });
 });

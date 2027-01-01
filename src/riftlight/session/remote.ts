@@ -11,7 +11,6 @@ import type { Actor } from '../actors/Actor';
 import type { HeroIntent, HeroPort } from '../game/ports';
 import type { GuestStrip } from '../ui/hud';
 import type { UiCanvas } from '../ui/kit';
-import type { HudLayout } from '../ui/layout';
 import { project } from '../ui/world';
 import type { RoundMode } from './round';
 
@@ -138,13 +137,8 @@ export class RemoteHero {
     this.hero = hero;
     if (o.see !== false) ghostly(hero.object);
     this.ring = seatRing(hero, this.color);
-    this.stand();
-  }
-
-  /** Put it where its player's hero last stood (before play, when no step moves it there). */
-  stand(): void {
     const p = this.track.latest;
-    if (p) this.hero?.snap?.(this.at.set(p.x, p.y, p.z), p.facing);
+    if (p) hero.snap?.(this.at.set(p.x, p.y, p.z), p.facing);
   }
 
   /** A step from its player, arriving at this copy's game time `now`. */
@@ -235,6 +229,7 @@ export class RemoteHero {
 export class OtherHeroes implements RoundMode {
   readonly remotes = new Map<number, RemoteHero>();
   private readonly feed: HeroFeed;
+  private readonly seats = new Map<number, number>();
 
   /** `fighter`: they fight in this copy's level (a shared world's host); `see`: drawn see-through (ghosts). */
   constructor(
@@ -244,7 +239,8 @@ export class OtherHeroes implements RoundMode {
     { fighter = false, see = false } = {},
   ) {
     this.feed = new HeroFeed(session, shell);
-    for (const p of players) {
+    for (const [i, p] of players.entries()) {
+      this.seats.set(p.id, i + 1);
       if (p.id === session.me) continue;
       const remote = new RemoteHero(p.id, p.name, p.color);
       this.remotes.set(p.id, remote);
@@ -252,7 +248,6 @@ export class OtherHeroes implements RoundMode {
         if (!hero) return;
         if (this.remotes.get(p.id) !== remote) return hero.dispose(); // left meanwhile
         remote.attach(hero, { see });
-        hero.shelter?.(shell.hero.sheltered ?? 0); // they arrived as we did
       });
     }
   }
@@ -264,10 +259,8 @@ export class OtherHeroes implements RoundMode {
     for (const r of this.remotes.values()) r.fixedUpdate(dt, now);
   }
 
-  /** Before play: where everyone stands, told and shown. */
   waiting(dt: number): void {
     if (!this.session.server) this.feed.waiting(dt);
-    for (const r of this.remotes.values()) r.stand();
   }
 
   /** Each frame: their bodies, and where this copy shows every hero (the hub's harness measures how smoothly they move). */
@@ -291,25 +284,27 @@ export class OtherHeroes implements RoundMode {
   }
 
   leave(id: number): void {
-    this.remotes.get(id)?.dispose(); // a player who leaves takes their hero along
+    const r = this.remotes.get(id);
+    // a player who leaves takes their hero along: down first, so nothing goes on chasing it
+    const a = r?.hero?.actor as Actor | undefined;
+    if (a?.alive) a.die(null, true);
+    r?.dispose();
     this.remotes.delete(id);
   }
 
-  /** Each other player's name over their hero, in their colour (names come from the hub: text, never markup); over one another where heroes stand as one, as every racer does at the start. */
-  draw(ui: UiCanvas, camera: Camera, layout: HudLayout): void {
+  /** Each other player's name over their hero, in their colour (names come from the hub: text, never markup). */
+  draw(ui: UiCanvas, camera: Camera): void {
     const now = this.shell.ctx.time;
     for (const r of this.remotes.values()) {
       if (!r.hero || r.dead || !r.shown(now)) continue;
       const at = project(r.hero.actor.position.clone().setY(r.hero.actor.position.y + 2.3), camera, ui);
-      const { width: w, height: h } = ui.hud.measure(r.name);
-      const box = at && layout.place({ x: Math.round(at.x - w / 2), y: Math.round(at.y), w, h });
-      if (box) ui.text(box.x, box.y, r.name, { color: parseInt(r.color.slice(1), 16), shadow: 'ink' });
+      if (at) ui.text(at.x, at.y, r.name, { align: 'center', color: parseInt(r.color.slice(1), 16), shadow: 'ink' });
     }
   }
 
-  /** Each other player's life for the HUD (a couch guest's strip, `ui/hud.ts`): the seat (the hub's ids are in seat order), its colour, and 0 while down. */
+  /** Each other player's life for the HUD (a couch guest's strip, `ui/hud.ts`): the seat, its colour, and 0 while down. */
   strips(): GuestStrip[] {
-    return [...this.remotes.values()].map((r) => ({ seat: r.id + 1, color: parseInt(r.color.slice(1), 16), life: r.dead ? 0 : r.life, skills: [], rise: null }));
+    return [...this.remotes.values()].map((r) => ({ seat: this.seats.get(r.id) ?? r.id + 1, color: parseInt(r.color.slice(1), 16), life: r.dead ? 0 : r.life, skills: [], rise: null }));
   }
 
   dispose(): void {

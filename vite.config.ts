@@ -106,10 +106,6 @@ export default defineConfig({
     // Unit tests live next to the code. Without this, vitest also picks up throwaway
     // *.test.ts files under .scratch/ and other untracked folders.
     include: ['src/**/*.test.ts'],
-    // Not 5 s: a test takes several times as long where other agents' builds and browsers run beside it,
-    // and a limit is there for one that hangs, not to time one. (Longer ones name their own.)
-    testTimeout: 30_000,
-    hookTimeout: 30_000,
     // Every trial played through (minutes of simulated play): in CI the e2e job runs them, beside the
     // other checks (scripts/e2e.mjs `trials`), so that the check job stays well inside its time.
     exclude: [...configDefaults.exclude, ...(process.env.CI && !process.env.TRIAL_PLAYS ? ['src/riftlight/trials/play.*.test.ts'] : [])],

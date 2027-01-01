@@ -1,10 +1,7 @@
-import { Color } from 'three/webgpu';
-import { sq } from '../math';
-import { drawText, GLYPH_H, noteText, pixelCovers, textPixels } from '../animation/font';
-import { nearestName, warnOnce } from '../names';
+import { drawText, GLYPH_H, noteText, pixelCovers } from '../animation/font';
 import { drawDeviceText, surfaceScale, textWidthPx } from './deviceText';
 import type { Framing, Resolution } from '../framing';
-import { isPaletteName, PALETTE, type PaletteColor } from '../palette';
+import { PALETTE, type PaletteColor } from '../palette';
 import { type Controls, GLYPH_SIZE, type Glyph } from '../controls';
 
 /** Where an element is attached on screen; it is also aligned that way (right-anchored text grows left). */
@@ -12,9 +9,6 @@ export type HudAnchor = 'top-left' | 'top' | 'top-right' | 'left' | 'center' | '
 
 /** One button of a legend (`hud.legend`): what does it (an action of `Game.controls`, or a code: `PadB`) and its words. */
 export type LegendItem = readonly [action: string, label: string];
-
-/** The art pixels a legend keeps clear at the HUD's edges. */
-const LEGEND_EDGE = 6;
 
 export type HudColor = PaletteColor | number;
 
@@ -53,10 +47,7 @@ export class Hud {
   canvas: HTMLCanvasElement | null = null;
   visible = true;
   private items: Item[] = [];
-  /** What the canvas shows. */
   private drawn = '';
-  /** The picture in the making while all of it is pixels (`k` 1): written to the canvas in one go. */
-  private pixels: Pixels | null = null;
   /** The size the canvas was last painted at (`sync`). */
   private size: Resolution = { width: 480, height: 270 };
   private layoutKey = '';
@@ -89,12 +80,12 @@ export class Hud {
    */
   text(x: number, y: number, text: string, options: HudOptions = {}): void {
     noteText(text); // tools see it now, not only when the canvas repaints (docs/engine/lang.md)
-    this.items.push({ kind: 'text', x, y, text, o: colored(options) });
+    this.items.push({ kind: 'text', x, y, text, o: options });
   }
 
   /** A filled rectangle (panels, bars). */
   rect(x: number, y: number, w: number, h: number, color: HudColor, anchor: HudAnchor = 'top-left'): void {
-    this.items.push({ kind: 'rect', x, y, w, h, color: drawable(color), anchor });
+    this.items.push({ kind: 'rect', x, y, w, h, color, anchor });
   }
 
   /**
@@ -104,7 +95,6 @@ export class Hud {
    *   hud.sprite(4, 4, ['.yy.', 'ywyy', 'yyyy', '.yy.'], { y: 'sand', w: 'white' });
    */
   sprite(x: number, y: number, rows: readonly string[], colors: Record<string, HudColor>, options: HudOptions = {}): void {
-    if (Object.values(colors).some((c) => !isDrawable(c))) colors = Object.fromEntries(Object.entries(colors).map(([k, c]) => [k, drawable(c)]));
     this.items.push({ kind: 'sprite', x, y, rows, colors, o: options });
   }
 
@@ -170,17 +160,12 @@ export class Hud {
    * row `gap` art pixels apart (default 8): ✕ SELECT ○ BACK on a DualSense (A B on Xbox's), ENTER
    * SELECT ESC BACK on the keyboard, TAP SELECT SWIPE BACK on a touch screen. An item whose control
    * the device has none of (no touch gesture for it) shows its words alone, a button the game can
-   * place a tap on. `align` places the row around x. Items that would come nearer than 6 art pixels to
-   * the HUD's edge are left out, the last first: put the most wanted first. Returns the row's width
-   * (`legendWidth` of those drawn).
+   * place a tap on. `align` places the row around x. Returns its width (`legendWidth`).
    *
    *   ctx.hud.legend(ctx.hud.width / 2, ctx.hud.height - 10, [['confirm', 'SELECT'], ['back', 'BACK']], { align: 'center' });
    */
   legend(x: number, y: number, items: readonly LegendItem[], options: Omit<HudOptions, 'anchor'> & { align?: 'left' | 'center' | 'right'; gap?: number } = {}): number {
     const k = Math.max(1, Math.round(options.scale ?? 1));
-    const [before, after] = [x - LEGEND_EDGE, this.width - LEGEND_EDGE - x]; // the room on each side of x
-    const room = options.align === 'center' ? 2 * Math.min(before, after) : options.align === 'right' ? before : after;
-    while (items.length && this.legendWidth(items, options) > room) items = items.slice(0, -1);
     const total = this.legendWidth(items, options);
     let left = options.align === 'center' ? x - Math.floor(total / 2) : options.align === 'right' ? x - total : x;
     const text = { color: options.color, shadow: options.shadow, scale: k };
@@ -248,7 +233,6 @@ export class Hud {
     this.canvas?.remove();
     this.canvas = null;
     this.items = [];
-    this.pixels = null;
     this.drawn = this.layoutKey = '';
   }
 
@@ -262,44 +246,30 @@ export class Hud {
   }
 
   private paint(canvas: HTMLCanvasElement): void {
-    // CPU-backed: tiny, and cheap for tools to read back.
+    // CPU-backed: tiny, redrawn with fillRect, and cheap for tools to read back.
     const g = canvas.getContext('2d', { willReadFrequently: true });
     if (!g) return;
     const k = this.k;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    if (k === 1) {
-      // all of it pixels (a fight's HUD: hundreds of rects, a fresh picture each frame)
-      const p = (this.pixels = this.pixels?.fits(canvas) ? this.pixels : new Pixels(canvas.width, canvas.height));
-      p.clear();
-      this.draw((x, y, w, h, color) => p.fill(x, y, w, h, color), (text, x, y, scale, color) => p.dots(textPixels(text), x, y, scale, color));
-      g.putImageData(p.image, 0, 0);
-      return;
-    }
     g.clearRect(0, 0, canvas.width, canvas.height);
     g.setTransform(k, 0, 0, k, 0, 0); // art pixels: k×k device pixels each
-    const fill: Fill = (x, y, w, h, color) => {
-      g.fillStyle = css(color);
-      g.fillRect(x, y, w, h);
-    };
-    this.draw(fill, (text, x, y, scale, color) => {
-      if (pixelCovers(text)) drawText(text, x, y, (px, py) => fill(px, py, 1, 1, color), scale);
-      else drawDeviceText(g, text, x, y, k, scale, css(color));
-    });
-  }
-
-  /** Every item, its boxes drawn with `fill` and its text with `write`, in whole art pixels. */
-  private draw(fill: Fill, write: (text: string, x: number, y: number, scale: number, color: HudColor) => void): void {
     for (const item of this.items) {
       if (item.kind === 'rect') {
         const [x, y] = this.place(item.x, item.y, item.w, item.h, item.anchor);
-        fill(x, y, Math.round(item.w), Math.round(item.h), item.color);
+        g.fillStyle = css(item.color);
+        g.fillRect(x, y, Math.round(item.w), Math.round(item.h));
       } else if (item.kind === 'text') {
         const scale = Math.max(1, Math.round(item.o.scale ?? 1));
         const m = this.measure(item.text, scale);
         const [x, y] = this.place(item.x, item.y, m.width, m.height, item.o.anchor);
         const shadow = item.o.shadow ?? 'ink';
-        if (shadow !== false) write(item.text, x + scale, y + scale, scale, shadow);
-        write(item.text, x, y, scale, item.o.color ?? 'white');
+        if (!pixelCovers(item.text)) {
+          if (shadow !== false) drawDeviceText(g, item.text, x + scale, y + scale, k, scale, css(shadow));
+          drawDeviceText(g, item.text, x, y, k, scale, css(item.o.color ?? 'white'));
+          continue;
+        }
+        if (shadow !== false) this.glyphs(g, item.text, x + scale, y + scale, scale, css(shadow));
+        this.glyphs(g, item.text, x, y, scale, css(item.o.color ?? 'white'));
       } else {
         const scale = Math.max(1, Math.round(item.o.scale ?? 1));
         const w = Math.max(...item.rows.map((r) => r.length)) * scale;
@@ -307,11 +277,18 @@ export class Hud {
         item.rows.forEach((row, ry) => {
           for (let rx = 0; rx < row.length; rx++) {
             const color = item.colors[row[rx]!];
-            if (color !== undefined) fill(x + rx * scale, y + ry * scale, scale, scale, color);
+            if (color === undefined) continue;
+            g.fillStyle = css(color);
+            g.fillRect(x + rx * scale, y + ry * scale, scale, scale);
           }
         });
       }
     }
+  }
+
+  private glyphs(g: CanvasRenderingContext2D, text: string, x: number, y: number, scale: number, color: string): void {
+    g.fillStyle = color;
+    drawText(text, x, y, (px, py) => g.fillRect(px, py, 1, 1), scale);
   }
 
   private place(x: number, y: number, w: number, h: number, anchor: HudAnchor = 'top-left'): [number, number] {
@@ -332,84 +309,7 @@ export function hudPlace(x: number, y: number, w: number, h: number, anchor: Hud
   return [Math.round(px), Math.round(py)];
 }
 
-const isDrawable = (c: unknown): c is HudColor => Number.isFinite(c) || isPaletteName(c);
-
-/** The options with colours the HUD can draw (the same object when they are, as nearly always). */
-function colored(o: HudOptions): HudOptions {
-  const fine = (c: unknown) => c === undefined || c === false || isDrawable(c);
-  if (fine(o.color) && fine(o.shadow)) return o;
-  return { ...o, ...(fine(o.color) ? {} : { color: drawable(o.color) }), ...(fine(o.shadow) ? {} : { shadow: drawable(o.shadow) }) };
-}
-
-/**
- * `color`, or for one that is no `HudColor` (a game in JavaScript has no compiler to say so) the
- * palette's nearest: a CSS colour's by its look ('yellow', '#ffd700'), a name's by its spelling. Said once.
- */
-function drawable(color: unknown): HudColor {
-  if (isDrawable(color)) return color;
-  const names = Object.keys(PALETTE) as PaletteColor[];
-  const given = String(color);
-  const hex = /^#([0-9a-f]{6})$/i.exec(given) ? Number.parseInt(given.slice(1), 16) : (Color.NAMES as Record<string, number>)[given.toLowerCase()];
-  const looks = (name: PaletteColor) => [16, 8, 0].reduce((d, s) => d + sq(((PALETTE[name] >> s) & 255) - ((hex! >> s) & 255)), 0);
-  const near = hex !== undefined ? names.reduce((a, b) => (looks(b) < looks(a) ? b : a)) : ((nearestName(given, names) as PaletteColor | null) ?? 'white');
-  warnOnce(`[hud] "${given}" is no colour of PALETTE (${names.join(', ')}) nor a number (0xffcd75): drawn as "${near}"`);
-  return near;
-}
-
 function css(color: HudColor): string {
   const hex = typeof color === 'number' ? color : PALETTE[color];
   return `#${hex.toString(16).padStart(6, '0')}`;
-}
-
-/** Colours a box of art pixels; what falls outside the picture is left out. */
-type Fill = (x: number, y: number, w: number, h: number, color: HudColor) => void;
-
-/** A picture made of filled boxes in memory: far quicker than asking a canvas for each of them. */
-export class Pixels {
-  readonly image: ImageData;
-  private readonly px: Uint32Array;
-
-  constructor(readonly width: number, readonly height: number, image: (w: number, h: number) => ImageData = (w, h) => new ImageData(w, h)) {
-    this.image = image(width, height);
-    this.px = new Uint32Array(this.image.data.buffer);
-  }
-
-  fits(size: { readonly width: number; readonly height: number }): boolean {
-    return size.width === this.width && size.height === this.height;
-  }
-
-  clear(): void {
-    this.px.fill(0);
-  }
-
-  fill(x: number, y: number, w: number, h: number, color: HudColor): void {
-    const x0 = Math.max(0, Math.min(x, x + w)); // (a negative size reaches the other way, as a canvas has it)
-    const x1 = Math.min(this.width, Math.max(x, x + w));
-    const y1 = Math.min(this.height, Math.max(y, y + h));
-    const { px, width } = this;
-    const c = abgr(color);
-    for (let row = Math.max(0, Math.min(y, y + h)); row < y1; row++) {
-      const from = row * width + x0;
-      const to = row * width + x1;
-      if (to - from > 8) px.fill(c, from, to);
-      else for (let i = from; i < to; i++) px[i] = c; // (a call for a few pixels costs more than they do)
-    }
-  }
-
-  /** Boxes of `scale` pixels a side at each of `points` (x, y, x, y..., in boxes) from (x, y): a line of text. */
-  dots(points: Int16Array, x: number, y: number, scale: number, color: HudColor): void {
-    const { px, width, height } = this;
-    const c = abgr(color);
-    for (let i = 0; i < points.length; i += 2) {
-      const left = x + points[i]! * scale;
-      const top = y + points[i + 1]! * scale;
-      for (let row = Math.max(0, top); row < Math.min(height, top + scale); row++) for (let col = Math.max(0, left); col < Math.min(width, left + scale); col++) px[row * width + col] = c;
-    }
-  }
-}
-
-/** A colour as the bytes of a picture hold it (red first, opaque). */
-function abgr(color: HudColor): number {
-  const hex = typeof color === 'number' ? color : PALETTE[color];
-  return (0xff000000 | ((hex & 0xff) << 16) | (hex & 0xff00) | ((hex >> 16) & 0xff)) >>> 0;
 }

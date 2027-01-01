@@ -54,7 +54,7 @@ const sceptre = weapon('sceptre', 1, 'caster', ['melee', 'attack']);
 
 export const WEAPON_BASES: readonly ItemBase[] = [
   // swords: crit multiplier implicit
-  sword({ id: 'rusted-blade', name: 'Rusted Blade', level: 1, base: { physical: [6, 11], aps: 1.5, crit: 0.05, range: 1.6 }, implicit: [flat('crit.multi', 0.1)] }),
+  sword({ id: 'rusted-blade', name: 'Rusted Blade', level: 1, base: { physical: [4, 9], aps: 1.5, crit: 0.05, range: 1.6 }, implicit: [flat('crit.multi', 0.1)] }),
   sword({ id: 'arming-sword', name: 'Arming Sword', level: 12, base: { physical: [9, 20], aps: 1.5, crit: 0.05, range: 1.6 }, implicit: [flat('crit.multi', 0.15)] }),
   sword({ id: 'ember-sabre', name: 'Ember Sabre', level: 28, base: { physical: [16, 34], aps: 1.55, crit: 0.055, range: 1.6 }, implicit: [flat('crit.multi', 0.2)] }),
   sword({ id: 'riftsteel-blade', name: 'Riftsteel Blade', level: 50, base: { physical: [26, 55], aps: 1.6, crit: 0.06, range: 1.7 }, implicit: [flat('crit.multi', 0.25)] }),
@@ -62,25 +62,25 @@ export const WEAPON_BASES: readonly ItemBase[] = [
   sword2({ id: 'greatsword', name: 'Greatsword', level: 30, base: { physical: [34, 70], aps: 1.25, crit: 0.05, range: 2.2 }, implicit: [flat('crit.multi', 0.3)] }),
   sword2({ id: 'starforged-claymore', name: 'Starforged Claymore', level: 55, base: { physical: [56, 116], aps: 1.3, crit: 0.055, range: 2.3 }, implicit: [flat('crit.multi', 0.4)] }),
   // axes: no implicit, highest damage
-  axe({ id: 'hatchet', name: 'Hatchet', level: 2, base: { physical: [6, 13], aps: 1.4, crit: 0.05, range: 1.5 } }),
+  axe({ id: 'hatchet', name: 'Hatchet', level: 2, base: { physical: [5, 11], aps: 1.4, crit: 0.05, range: 1.5 } }),
   axe({ id: 'bearded-axe', name: 'Bearded Axe', level: 22, base: { physical: [14, 33], aps: 1.4, crit: 0.05, range: 1.5 } }),
   axe({ id: 'cinder-cleaver', name: 'Cinder Cleaver', level: 45, base: { physical: [26, 58], aps: 1.45, crit: 0.05, range: 1.6 } }),
   axe2({ id: 'woodsplitter', name: 'Woodsplitter', level: 6, base: { physical: [14, 27], aps: 1.2, crit: 0.05, range: 2.0 } }),
   axe2({ id: 'executioner-axe', name: 'Executioner Axe', level: 35, base: { physical: [44, 90], aps: 1.2, crit: 0.05, range: 2.1 } }),
   axe2({ id: 'gravewell-reaver', name: 'Gravewell Reaver', level: 60, base: { physical: [70, 140], aps: 1.25, crit: 0.05, range: 2.2 } }),
   // maces: knockback implicit
-  mace({ id: 'club', name: 'Club', level: 1, base: { physical: [6, 10], aps: 1.4, crit: 0.05, range: 1.5 }, implicit: [inc('knockback', 0.2)] }),
+  mace({ id: 'club', name: 'Club', level: 1, base: { physical: [5, 8], aps: 1.4, crit: 0.05, range: 1.5 }, implicit: [inc('knockback', 0.2)] }),
   mace({ id: 'flanged-mace', name: 'Flanged Mace', level: 20, base: { physical: [14, 26], aps: 1.4, crit: 0.05, range: 1.5 }, implicit: [inc('knockback', 0.3)] }),
   mace({ id: 'stormhammer', name: 'Stormhammer', level: 48, base: { physical: [28, 50], aps: 1.4, crit: 0.05, range: 1.6 }, implicit: [inc('knockback', 0.4)] }),
   mace2({ id: 'maul', name: 'Maul', level: 8, base: { physical: [16, 30], aps: 1.15, crit: 0.05, range: 2.0 }, implicit: [inc('area', 0.1)] }),
   mace2({ id: 'war-hammer', name: 'War Hammer', level: 32, base: { physical: [44, 82], aps: 1.15, crit: 0.05, range: 2.0 }, implicit: [inc('area', 0.15)] }),
   mace2({ id: 'collapse-maul', name: 'Collapse Maul', level: 58, base: { physical: [72, 134], aps: 1.2, crit: 0.05, range: 2.1 }, implicit: [inc('area', 0.2)] }),
   // daggers: crit chance implicit
-  dagger({ id: 'shiv', name: 'Shiv', level: 1, base: { physical: [4, 12], aps: 1.6, crit: 0.065, range: 1.3 }, implicit: [inc('crit.chance', 0.3)] }),
+  dagger({ id: 'shiv', name: 'Shiv', level: 1, base: { physical: [3, 10], aps: 1.6, crit: 0.065, range: 1.3 }, implicit: [inc('crit.chance', 0.3)] }),
   dagger({ id: 'kris', name: 'Kris', level: 18, base: { physical: [8, 28], aps: 1.6, crit: 0.07, range: 1.3 }, implicit: [inc('crit.chance', 0.4)] }),
   dagger({ id: 'gloomfang', name: 'Gloomfang', level: 42, base: { physical: [16, 54], aps: 1.65, crit: 0.075, range: 1.3 }, implicit: [inc('crit.chance', 0.5)] }),
   // bows
-  bow({ id: 'short-bow', name: 'Short Bow', level: 1, base: { physical: [5, 14], aps: 1.4, crit: 0.05, range: 14 } }),
+  bow({ id: 'short-bow', name: 'Short Bow', level: 1, base: { physical: [4, 12], aps: 1.4, crit: 0.05, range: 14 } }),
   bow({ id: 'recurve-bow', name: 'Recurve Bow', level: 16, base: { physical: [11, 32], aps: 1.35, crit: 0.06, range: 15 } }),
   bow({ id: 'galebow', name: 'Galebow', level: 38, base: { physical: [22, 62], aps: 1.4, crit: 0.06, range: 16 }, implicit: [inc('projectile.speed', 0.2)] }),
   bow({ id: 'riftstring-longbow', name: 'Riftstring Longbow', level: 62, base: { physical: [38, 104], aps: 1.35, crit: 0.065, range: 18 }, implicit: [flat('projectiles', 1)] }),
@@ -89,11 +89,11 @@ export const WEAPON_BASES: readonly ItemBase[] = [
   staff({ id: 'quarterstaff', name: 'Quarterstaff', level: 24, base: { physical: [22, 44], aps: 1.25, crit: 0.06, range: 2.0 }, implicit: [flat('block.chance', 0.15), inc('damage', 0.25, ['spell'])] }),
   staff({ id: 'stormspire-staff', name: 'Stormspire Staff', level: 52, base: { physical: [40, 80], aps: 1.25, crit: 0.065, range: 2.1 }, implicit: [flat('block.chance', 0.18), inc('damage', 0.4, ['spell'])] }),
   // wands: spell damage implicit
-  wand({ id: 'driftwood-wand', name: 'Driftwood Wand', level: 1, base: { physical: [4, 8], aps: 1.4, crit: 0.07, range: 12 }, implicit: [inc('damage', 0.1, ['spell'])] }),
+  wand({ id: 'driftwood-wand', name: 'Driftwood Wand', level: 1, base: { physical: [3, 6], aps: 1.4, crit: 0.07, range: 12 }, implicit: [inc('damage', 0.1, ['spell'])] }),
   wand({ id: 'bone-wand', name: 'Bone Wand', level: 20, base: { physical: [8, 15], aps: 1.4, crit: 0.07, range: 12 }, implicit: [inc('damage', 0.18, ['spell'])] }),
   wand({ id: 'prism-wand', name: 'Prism Wand', level: 46, base: { physical: [15, 28], aps: 1.45, crit: 0.075, range: 13 }, implicit: [inc('damage', 0.26, ['spell'])] }),
   // sceptres: elemental damage implicit, attack or cast
-  sceptre({ id: 'stone-sceptre', name: 'Stone Sceptre', level: 4, base: { physical: [7, 12], aps: 1.3, crit: 0.06, range: 1.5 }, implicit: [inc('fire.damage', 0.1), inc('cold.damage', 0.1), inc('lightning.damage', 0.1)] }),
+  sceptre({ id: 'stone-sceptre', name: 'Stone Sceptre', level: 4, base: { physical: [6, 10], aps: 1.3, crit: 0.06, range: 1.5 }, implicit: [inc('fire.damage', 0.1), inc('cold.damage', 0.1), inc('lightning.damage', 0.1)] }),
   sceptre({ id: 'crystal-sceptre', name: 'Crystal Sceptre', level: 26, base: { physical: [16, 26], aps: 1.3, crit: 0.06, range: 1.5 }, implicit: [inc('fire.damage', 0.16), inc('cold.damage', 0.16), inc('lightning.damage', 0.16)] }),
   sceptre({ id: 'riftlight-sceptre', name: 'Riftlight Sceptre', level: 54, base: { physical: [30, 48], aps: 1.35, crit: 0.065, range: 1.6 }, implicit: [inc('fire.damage', 0.22), inc('cold.damage', 0.22), inc('lightning.damage', 0.22)] }),
 ];

@@ -65,7 +65,6 @@ export {
   lootToSave,
   pickUp,
   spendGold,
-  stow,
   transfer,
   unequip,
   writeSave,
@@ -74,10 +73,8 @@ export {
   type LootState,
   type Placed,
 } from './inventory';
-export { again, finish, lay, lift, type Move, type Owned, type Place } from './move';
-export { askingPrice, buy, buyPrice, sell, sellPrice, vendorStock, type VendorKind } from './vendor';
+export { buy, buyPrice, sell, sellPrice, vendorStock, type VendorKind } from './vendor';
 export { cloneSheet, compareEquip, diffEquipment, type StatDelta } from './compare';
-export { evaluate, verdict, type Verdict, type Worth } from './worth';
-export { LOOT_FILTER, RARITY_COLOURS, bestFirst, filterTier, itemClass, itemColour, matchRule, type FilterRule, type FilterTier } from './filter';
+export { LOOT_FILTER, RARITY_COLOURS, filterTier, itemClass, itemColour, matchRule, type FilterRule, type FilterTier } from './filter';
 export { PERCENT_STATS, STAT_NAMES, describeItemMod, describeItemMods } from './stats';
-export { WorldLoot, type GroundDrop, type WorldLootOptions } from './world';
+export { PointLightPool, WorldLoot, type GroundDrop, type LightHandle, type LightPool, type WorldLootOptions } from './world';

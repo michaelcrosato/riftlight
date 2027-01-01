@@ -1,4 +1,3 @@
-import { didYouMean, warnOnce } from '../names';
 import { pow } from '../math';
 import { noteSound, parseSong, type ParsedSong, type Song } from './music';
 import { SFX } from './sfx';
@@ -172,21 +171,11 @@ export class AudioManager {
     if (!AudioManager.supported || !target) return;
     this.target = target;
     this.armUnlock();
-    // Leaving the tab rests the sound with the game. Coming back (iOS also suspends / 'interrupts'
-    // audio on calls and backgrounding): try to resume; if the browser wants a gesture, the
-    // listeners wait for it.
+    // Coming back to the tab (iOS also suspends / 'interrupts' audio on calls and
+    // backgrounding): try to resume; if the browser wants a gesture, the listeners wait for it.
     if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', () => (AudioManager.hidden ? this.rest() : this.resume()), { signal: this.lifetime.signal });
+      document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && this.resume(), { signal: this.lifetime.signal });
     }
-  }
-
-  private static get hidden(): boolean {
-    return typeof document !== 'undefined' && document.visibilityState === 'hidden';
-  }
-
-  /** The tab is hidden, so no frame runs: a loop nobody steers would hum on over the game standing still. */
-  private rest(): void {
-    this.context?.suspend().catch(() => {}); // closed meanwhile
   }
 
   /** Web Audio exists in this environment. */
@@ -263,11 +252,7 @@ export class AudioManager {
     if (!ctx || this.disposed) return;
     if (!ctx.onstatechange) {
       // iOS 'interrupted', or a browser suspending audio: wait for the next gesture again.
-      ctx.onstatechange = () => {
-        if (ctx.state !== 'running') this.armUnlock();
-        else if (AudioManager.hidden) this.rest(); // someone else gave it back (52in1's companion lifts its hush) while nobody looks
-        else this.disarmUnlock();
-      };
+      ctx.onstatechange = () => (ctx.state === 'running' ? this.disarmUnlock() : this.armUnlock());
     }
     if (ctx.state === 'running') return this.disarmUnlock();
     this.armUnlock();
@@ -286,15 +271,10 @@ export class AudioManager {
 
   /**
    * Play a sound effect by name (built-in SFX, `register`ed or `load`ed) or directly from a
-   * SoundDef. Returns false when nothing could be heard (locked, muted, no Web Audio, no such sound:
-   * a name nothing has is warned about once, and not counted).
+   * SoundDef. Returns false when nothing could be heard (locked, muted, no Web Audio).
    */
   play(sound: string | SoundDef, options: PlayOptions = {}): boolean {
     const name = typeof sound === 'string' ? sound : 'custom';
-    if (typeof sound === 'string' && !this.knows(sound)) {
-      this.missing('play', sound);
-      return false; // nor counted: a test that asks whether it played should hear no
-    }
     this.counts[name] = (this.counts[name] ?? 0) + 1;
     this.log.push({ name, at: typeof performance !== 'undefined' ? performance.now() : 0 }); // real time: when it was asked for (a tooling log)
     if (this.log.length > 64) this.log.shift();
@@ -308,8 +288,7 @@ export class AudioManager {
       if (!buffer && def) buffer = this.bufferFor(def);
     } else buffer = this.bufferFor(sound);
     if (!buffer) return false;
-    const src = this.start(buffer, bus, ctx.currentTime, options);
-    if (options.bus === 'music') this.isMusic(src);
+    this.start(buffer, bus, ctx.currentTime, options);
     // how long it sounds (its pitch plays it faster or slower): `speakerPlaying`
     if (options.bus === 'speaker') this.speakerUntil = Math.max(this.speakerUntil, ctx.currentTime + buffer.length / ctx.sampleRate / pow(2, (options.pitch ?? 0) / 12));
     return true;
@@ -346,7 +325,10 @@ export class AudioManager {
     if (voice.nodes || voice.stopped || !ctx || !bus || ctx.state !== 'running') return;
     const buffer = typeof voice.sound === 'string' ? (this.files.get(voice.sound) ?? (this.sounds.get(voice.sound) ? this.bufferFor(this.sounds.get(voice.sound)!) : undefined)) : this.bufferFor(voice.sound);
     if (!buffer) {
-      if (typeof voice.sound === 'string' && !this.knows(voice.sound)) this.missing('loop', voice.sound);
+      if (typeof voice.sound === 'string' && !this.loading.has(voice.sound) && !voice.warned) {
+        voice.warned = true;
+        console.warn(`[audio] loop: no sound named "${voice.sound}" (yet): it starts when one is registered or loaded`);
+      }
       return;
     }
     const src = ctx.createBufferSource();
@@ -363,15 +345,6 @@ export class AudioManager {
     voice.nodes = { src, filter, gain, panner };
     voice.apply(ctx, true);
     src.start();
-  }
-
-  /** Whether a sound has this name, or a file on its way does. */
-  private knows(name: string): boolean {
-    return this.sounds.has(name) || this.files.has(name) || this.loading.has(name) || this.pendingFiles.has(name);
-  }
-
-  private missing(what: 'play' | 'loop', name: string): void {
-    warnOnce(`[audio] ${what}: no sound named "${name}"${didYouMean(name, [...this.sounds.keys(), ...this.files.keys()])}: register() or load() it${what === 'loop' ? ', and it starts then' : ' first'}`);
   }
 
   /** @internal A voice stopped (its nodes still set while it fades). */
@@ -411,7 +384,6 @@ export class AudioManager {
     this.songName = name;
   }
 
-  /** Stop the song, and any music playing from a file (`play('theme', { bus: 'music' })`). */
   stopMusic(): void {
     for (const s of this.musicSources) {
       try {
@@ -546,7 +518,9 @@ export class AudioManager {
           buffer = this.toBuffer(def);
           song.cache.set(key, buffer);
         }
-        this.isMusic(this.start(buffer, bus, when, {}));
+        const src = this.start(buffer, bus, when, {});
+        this.musicSources.add(src);
+        src.onended = () => this.musicSources.delete(src);
       }
       song.nextStep++;
     }
@@ -635,12 +609,6 @@ export class AudioManager {
     return src;
   }
 
-  /** `src` stops with the music (`stopMusic`), until it ends by itself. */
-  private isMusic(src: AudioBufferSourceNode): void {
-    this.musicSources.add(src);
-    src.onended = () => this.musicSources.delete(src);
-  }
-
   private bufferFor(def: SoundDef): AudioBuffer {
     let buffer = this.buffers.get(def);
     if (!buffer) {
@@ -680,6 +648,8 @@ export class AudioManager {
 class LoopVoice implements Voice {
   readonly settings: Required<VoiceSettings> = { volume: 1, pan: 0, muffle: 0, pitch: 0 };
   stopped = false;
+  /** Told once that its sound does not exist. */
+  warned = false;
   nodes: { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; panner: StereoPannerNode | null } | null = null;
 
   constructor(

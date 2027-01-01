@@ -47,7 +47,7 @@ export const SANDBOX: RoomDef = {
   try: ['Spawn some CRATES and stack them (a click or a finger drags; {key:hold} carries)', 'Drag a ball and let go mid-swing: a throw', 'SAVE, wreck it all, LOAD'],
   spawn: [0, 0, 6],
   facing: Math.PI,
-  mood: 'golden',
+  background: 'sand',
   guide: {
     what: 'A yard with a drop point, pads that spawn props, and pads that save, load and clear the layout.',
     how: [

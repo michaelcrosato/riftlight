@@ -6,7 +6,6 @@
 import { StatQuery } from '../combat/stats';
 import { flat, inc, type Mod, more, StatSheet } from '../core/mods';
 import { RANK, SCALING } from '../core/scaling';
-import { DEFAULT_RES_MAX } from '../combat/damage';
 import { WIRE_TUNING } from './tuning';
 
 const T = WIRE_TUNING.hero;
@@ -40,9 +39,9 @@ export function monsterBase(depth: number, scale = 1, add = false): Record<strin
     'life.regen': 0,
     mana: 0,
     'mana.regen': 0,
-    'res.max.fire': M.resMax - DEFAULT_RES_MAX,
-    'res.max.cold': M.resMax - DEFAULT_RES_MAX,
-    'res.max.lightning': M.resMax - DEFAULT_RES_MAX,
+    'res.max.fire': M.resMax,
+    'res.max.cold': M.resMax,
+    'res.max.lightning': M.resMax,
   };
 }
 

@@ -1,4 +1,4 @@
-import { BatchedMesh, type BufferGeometry, type DirectionalLight, type InstancedMesh, type Material, type Mesh, type Object3D, type Scene, type SkinnedMesh, type Texture } from 'three/webgpu';
+import type { BufferGeometry, Material, Mesh, Object3D, Scene, SkinnedMesh, Texture } from 'three/webgpu';
 
 /**
  * Level lifecycle helpers. Objects marked `userData.engineOwned` (lights, the particle
@@ -7,11 +7,9 @@ import { BatchedMesh, type BufferGeometry, type DirectionalLight, type Instanced
  */
 
 /**
- * Free the GPU resources of `root` and its children: what the renderer keeps for each object it
- * drew (render/bookkeeping.ts), geometry, materials, the textures they reference (as properties such
- * as `map`, or inside TSL node graphs such as `colorNode = texture(t)`), skinned meshes' bone textures
- * and lights' shadow maps. A `dispose()` a game's own class has is the game's to call (it may take
- * the object out of the scene, or end what goes on without it).
+ * Free the GPU resources of `root` and its children: geometry, materials, the textures
+ * they reference (as properties such as `map`, or inside TSL node graphs such as
+ * `colorNode = texture(t)`), and skinned meshes' bone textures.
  */
 export function disposeObject(root: Object3D): void {
   const seen = new Set<object>();
@@ -20,11 +18,7 @@ export function disposeObject(root: Object3D): void {
     seen.add(tex);
     tex.dispose();
   };
-  // all of them first: what hears one go may change the tree
-  const all: Object3D[] = [];
-  root.traverse((obj) => void all.push(obj));
-  for (const obj of all) {
-    freeOwn(obj);
+  root.traverse((obj) => {
     const mesh = obj as Mesh;
     const geometry = mesh.geometry as BufferGeometry | undefined;
     if (geometry && !seen.has(geometry) && !geometry.userData?.shared) {
@@ -47,15 +41,7 @@ export function disposeObject(root: Object3D): void {
       }
       m.dispose();
     }
-  }
-}
-
-/** What three keeps for an object besides its geometry and material: the renderer's records of it (a shared material or geometry never tells that it left), and what its own classes hold. */
-function freeOwn(obj: Object3D): void {
-  if ((obj as BatchedMesh).isBatchedMesh) return BatchedMesh.prototype.dispose.call(obj);
-  (obj as { dispatchEvent(event: { type: string }): void }).dispatchEvent({ type: 'dispose' });
-  (obj as InstancedMesh).morphTexture?.dispose();
-  (obj as DirectionalLight).shadow?.dispose();
+  });
 }
 
 interface NodeLike {

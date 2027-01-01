@@ -12,7 +12,7 @@ import * as THREE from 'three/webgpu';
 import { describe, expect, it, vi } from 'vitest';
 import { guideBlocks, startsEngine } from '../scripts/bundle/guide.mjs';
 import * as bundle from './bundle';
-import { CAMERA_PRESETS, FILTER_IDS, IMPACTS, LOOK_PRESETS, MOOD_NAMES, PALETTE, PARTICLES, SFX, optionsFromUrl } from './engine';
+import { CAMERA_PRESETS, FILTER_IDS, LOOK_PRESETS, PALETTE, PARTICLES, SFX, optionsFromUrl } from './engine';
 import { nodeAssets } from './engine/node';
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -73,10 +73,6 @@ describe('docs/GUIDE.md', () => {
     expect(sfx).toEqual(Object.keys(SFX));
     const particles = guide.match(/ctx\.particles\.burst\('dust', at\);\s+\/\/ built-in: (.*)/)![1]!.split(' ');
     expect(particles).toEqual(Object.keys(PARTICLES));
-    /** The names a line's comment goes on with, on the line under it. */
-    const under = (code: string) => guide.slice(guide.indexOf(code)).match(/\n\s+\/\/\s+([\w ]+)/)![1]!.trim().split(' ');
-    expect(under("ctx.engine.setMood('dusk');")).toEqual([...MOOD_NAMES]);
-    expect(under("ctx.engine.impact('heavy', hitPoint);")).toEqual(Object.keys(IMPACTS));
     const cameras = [...section('Camera').matchAll(/^\| `(\w+)`(?:, `(\w+)`)? \|/gm)].flatMap((m) => m.slice(1).filter(Boolean));
     expect(cameras).toEqual([...CAMERA_PRESETS]);
     // the built-in models are public/assets' GLBs (scripts/bundle.mjs)
@@ -123,10 +119,10 @@ describe('docs/GUIDE.md', () => {
             engine.input.noteDevice(device);
             engine.step(2);
             const [x, , items] = legend.mock.calls.at(-1)!;
-            const drawn = legend.mock.results.at(-1)!.value as number;
+            const right = x + (legend.mock.results.at(-1)!.value as number);
             legend.mockRestore();
             // drawn whole inside the HUD's 6-pixel margin, with WALK and JUMP at least
-            seen.push(`${shape} ${device}: ${x + drawn <= engine.hud.width - 6 && drawn >= engine.hud.legendWidth(items.slice(0, 2)) ? 'fits' : `to ${x + drawn} of ${engine.hud.width}`}`);
+            seen.push(`${shape} ${device}: ${right <= engine.hud.width - 6 && items.length >= 2 ? 'fits' : `${items.length} items to ${right} of ${engine.hud.width}`}`);
           }
         } finally {
           engine.dispose();

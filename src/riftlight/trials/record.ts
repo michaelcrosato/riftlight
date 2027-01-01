@@ -1,6 +1,5 @@
 /** What the player's save keeps of trials played from the board: the best result of each, its medal, and what a better one pays. */
 import type { SaveData } from '../core/types';
-import { TRIALS } from './table';
 import type { TrialKind, TrialResult, TrialSpec } from './types';
 
 /** None, bronze, silver, gold. */
@@ -28,15 +27,11 @@ export function medalOf(trial: TrialSpec, r: TrialResult): Medal {
   return r.seconds <= trial.seconds / 2 ? 3 : r.seconds <= trial.seconds * 0.75 ? 2 : 1;
 }
 
-/**
- * Is `a` the better of two results of trial `id`, in a run and in what the player keeps for good
- * (`mergeProfile`): the better medal, then the quicker goal, else the higher score (and for a trial
- * this build doesn't have).
- */
-export function betterTrial(id: string, a: TrialRecord, b: TrialRecord): boolean {
+/** Is `a` the better of two results: the better medal, then the quicker goal, else the higher score. */
+function better(trial: TrialSpec, a: TrialRecord, b: TrialRecord): boolean {
   if (a.medal !== b.medal) return a.medal > b.medal;
-  const aim = TRIALS.has(id) ? TRIALS.get(id).aim.is : 'gold';
-  return a.medal > 0 && aim !== 'gold' && aim !== 'survive' ? a.seconds < b.seconds : a.score > b.score;
+  if (a.medal > 0 && trial.aim.is !== 'gold' && trial.aim.is !== 'survive') return a.seconds < b.seconds;
+  return a.score > b.score;
 }
 
 export interface TrialOutcome {
@@ -64,7 +59,7 @@ export function recordTrial(save: SaveData, trial: TrialSpec, r: TrialResult): T
   const record: TrialRecord = { score: r.score, seconds: Math.round(r.seconds * 10) / 10, medal: medalOf(trial, r) };
   const kept = (save.trials ??= {});
   const was = kept[trial.id];
-  const improved = was ? betterTrial(trial.id, record, was) : record.medal > 0 || record.score > 0; // nothing at all is no best
+  const improved = was ? better(trial, record, was) : record.medal > 0 || record.score > 0; // nothing at all is no best
   const gold = Math.round(Math.max(0, record.medal - (was?.medal ?? 0)) * PAY[trial.kind] * (1 + save.deepest * 0.5));
   if (improved || !was) kept[trial.id] = record;
   save.hero.gold += gold;

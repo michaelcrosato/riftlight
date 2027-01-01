@@ -21,9 +21,11 @@ import {
   Matrix4,
   Mesh,
   MeshBasicNodeMaterial,
+  type Object3D,
+  PointLight,
   Vector3,
 } from 'three/webgpu';
-import type { GameContext, LightHandle, PaletteColor } from '../../engine';
+import type { GameContext, PaletteColor } from '../../engine';
 import { buildModel } from '../../engine/model';
 import { setLookLayer } from '../../engine/render/lookLayer';
 import { toonMaterial } from '../../engine/render/toon';
@@ -37,7 +39,47 @@ import { LOOT_SOUNDS } from './data/sounds';
 import { filterTier, type FilterRule, type FilterTier, GOLD_COLOUR, itemClass, itemColour, LOOT_FILTER } from './filter';
 import { goldLabel, itemLabel } from './names';
 import { rollDrops } from './generate';
-import { baseOf, modelOf } from './itemMods';
+import { baseOf } from './itemMods';
+
+/** A dynamic light lent by a light pool (the levels system may provide one). */
+export interface LightHandle {
+  release(): void;
+}
+export interface LightPool {
+  /** Ask for a light at `at`; null when the pool is exhausted. */
+  request(at: Vector3, color: number, intensity: number, distance: number): LightHandle | null;
+}
+
+/** Fallback pool: a few three PointLights created up front (adding lights later would recompile every material). */
+export class PointLightPool implements LightPool {
+  readonly lights: PointLight[] = [];
+  private readonly used = new Set<PointLight>();
+  constructor(parent: Object3D, size = 3) {
+    for (let i = 0; i < size; i++) {
+      const l = new PointLight(0xffffff, 0, 4, 2);
+      l.castShadow = false;
+      l.position.set(0, -100, 0);
+      parent.add(l);
+      this.lights.push(l);
+    }
+  }
+  request(at: Vector3, color: number, intensity: number, distance: number): LightHandle | null {
+    const l = this.lights.find((x) => !this.used.has(x));
+    if (!l) return null;
+    this.used.add(l);
+    l.color.setHex(color);
+    l.intensity = intensity;
+    l.distance = distance;
+    l.position.copy(at);
+    return {
+      release: () => {
+        l.intensity = 0;
+        l.position.set(0, -100, 0);
+        this.used.delete(l);
+      },
+    };
+  }
+}
 
 export interface WorldLootOptions {
   events: GameEventBus;
@@ -52,6 +94,7 @@ export interface WorldLootOptions {
   /** Put an item in the inventory; return false when it doesn't fit (it stays on the ground). */
   onPickup: (item: Item) => boolean;
   onGold: (amount: number) => void;
+  lights?: LightPool;
   /** Walk over currency to collect it. Default true. */
   autoLootCurrency?: boolean;
   filter?: readonly FilterRule[];
@@ -113,8 +156,6 @@ export interface WorldLootState {
 
 const ARC_TIME = 0.5;
 const ARC_HEIGHT = 1.1;
-/** Gold drawn to the hero (`pull`): metres a second as it lifts off, and how much faster each metre nearer than `far`; how high it flies, and how fast it comes down when let go. */
-const PULL = { slow: 5, gain: 4, far: 4, high: 0.8, there: 0.45, fall: 3 } as const;
 const GOLD_RADIUS = 0.9;
 const INTERACT_RADIUS = 2.2;
 const CLICK_RADIUS = 3;
@@ -132,6 +173,7 @@ export class WorldLoot {
   private readonly offs: (() => void)[] = [];
   private readonly geometries = new Map<string, BufferGeometry>();
   private readonly beamMaterials = new Map<number, MeshBasicNodeMaterial>();
+  private readonly lights: LightPool;
   private readonly abort = new AbortController();
   private pending: GroundDrop | null = null;
   private readonly tmp = new Vector3();
@@ -143,6 +185,7 @@ export class WorldLoot {
     this.root.name = 'WorldLoot';
     setLookLayer(this.root, 'actors'); // loot on the ground is an object
     ctx.scene.add(this.root);
+    this.lights = opts.lights ?? new PointLightPool(this.root);
     for (const [id, def] of Object.entries(LOOT_SOUNDS)) ctx.audio.register(id, def);
     ctx.particles.register('loot-burst', {
       count: [8, 12], life: [0.3, 0.6], speed: [1.2, 2.6], spread: 70, gravity: 3, drag: 2, size: [2, 1], colors: ['white', 'sand'], radius: 0.1,
@@ -266,21 +309,6 @@ export class WorldLoot {
     if (this.pending === drop) this.pending = null;
   }
 
-  /**
-   * A landed drop flies toward `to` for `dt` seconds, low over the ground and faster the nearer it
-   * is. True once it is there (the caller takes it).
-   */
-  pull(d: GroundDrop, to: Vector3, dt: number): boolean {
-    if (d.t < 1) return false;
-    const left = flatDist(to, d.to);
-    if (left <= PULL.there) return true;
-    const step = Math.min(left, (PULL.slow + PULL.gain * Math.max(0, PULL.far - left)) * dt);
-    d.to.x += ((to.x - d.to.x) / left) * step;
-    d.to.z += ((to.z - d.to.z) / left) * step;
-    d.mesh.position.set(d.to.x, d.to.y + PULL.high * Math.max(0, 1 - left / PULL.far), d.to.z);
-    return left - step <= PULL.there;
-  }
-
   /** Try to pick up a drop now (ignores distance). Returns true when it left the ground. */
   pickup(drop: GroundDrop): boolean {
     if (drop.item) {
@@ -355,7 +383,7 @@ export class WorldLoot {
         d.mesh.position.y = d.from.y + (d.to.y - d.from.y) * t + Math.sin(Math.PI * t) * ARC_HEIGHT;
         d.mesh.rotation.x = (1 - t) * 6;
         if (d.t >= 1) this.land(d);
-      } else if (d.mesh.position.y > d.to.y) d.mesh.position.y = Math.max(d.to.y, d.mesh.position.y - PULL.fall * dt); // gold the hero outran comes down (`pull` lifts what still flies)
+      }
       d.mesh.visible = this.isVisible(d);
       if (d.beam) d.beam.visible = d.mesh.visible;
     }
@@ -397,7 +425,7 @@ export class WorldLoot {
   }
 
   private lightFor(d: GroundDrop, item: Item): LightHandle | null {
-    return this.ctx.lights.request({ position: this.tmp.copy(d.to).setY(d.to.y + 0.8), color: itemColour(item), intensity: item.rarity === 'unique' ? 6 : 4, radius: 4, priority: 2, name: 'loot beam' });
+    return this.lights.request(this.tmp.copy(d.to).setY(d.to.y + 0.8), itemColour(item), item.rarity === 'unique' ? 6 : 4, 4);
   }
 
   private drawLabels(): void {
@@ -502,12 +530,8 @@ export class WorldLoot {
         g.add(weaponOnGround(look, colour));
         break;
       case 'shield':
-        g.add(weaponOnGround(modelOf(item) === 'shield' ? 'round-shield' : modelOf(item), colour));
-        break;
-      case 'quiver':
-        g.add(weaponOnGround('quiver', colour));
-        break;
       case 'focus':
+      case 'quiver':
         this.box(g, 0.4, 0.06, 0.4, PALETTE.mist);
         this.box(g, 0.16, 0.08, 0.16, colour);
         break;

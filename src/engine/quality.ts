@@ -3,9 +3,9 @@
  *
  * The pixel pipeline is cheap by design (the scene and every art-pixel filter render at
  * the art resolution), so quality trades the shadow map size and the number of dynamic
- * point lights (`ctx.lights`, render/lights.ts). `auto` picks `low` on phones/tablets and `medium`
- * elsewhere, and judges it by the frames of play (`FrameLog`, `judgeQuality`): after the first
- * seconds, and as each long load begins, where a change of shaders is not seen.
+ * point lights (`ctx.lights`, render/lights.ts). `auto` picks `low` on
+ * phones/tablets and `medium` elsewhere, then lowers it once if the first seconds of play
+ * run well below the frame-rate target.
  */
 export type QualityLevel = 'low' | 'medium' | 'high';
 export type QualityOption = QualityLevel | 'auto';
@@ -34,54 +34,14 @@ export function defaultQuality(env: { coarsePointer: boolean }): QualityLevel {
   return env.coarsePointer ? 'low' : 'medium';
 }
 
-/** The frames of play since `auto` last judged: how long they took, and how much of that was the page's own work. */
-export class FrameLog {
-  /** Frames by their length in whole milliseconds; the last slot holds longer ones too. */
-  private readonly lengths = new Uint32Array(101);
-  private took = 0;
-  private worked = 0;
-
-  /** A frame `ms` long, `work` ms of it the page's script (the rest waits for the display or the graphics chip). */
-  add(ms: number, work: number): void {
-    this.lengths[Math.max(0, Math.min(100, Math.round(ms)))]!++;
-    this.took += ms;
-    this.worked += Math.min(ms, work);
-  }
-
-  clear(): void {
-    this.lengths.fill(0);
-    this.took = this.worked = 0;
-  }
-
-  get seconds(): number {
-    return this.took / 1000;
-  }
-
-  /** The share of the time that was the page's own work, 0 to 1. */
-  get busy(): number {
-    return this.took > 0 ? this.worked / this.took : 0;
-  }
-
-  /** The length three frames in four stay within (ms): a fight's in a level with fights, and no hitch's. */
-  get typical(): number {
-    const n = this.lengths.reduce((a, b) => a + b, 0);
-    let seen = 0;
-    for (let ms = 0; ms < this.lengths.length; ms++) if ((seen += this.lengths[ms]!) >= 0.75 * n) return ms;
-    return 0;
-  }
-}
-
 /**
- * The level `auto` goes on with after the frames in `log`: one lower where they run below 75% of the
- * target frame rate (straight to `low` below 40%), unless it is the page's own work that takes the
- * time, which fewer lamps and a smaller shadow map don't shorten; one higher, up to `most`, where
- * they keep up with half the time to spare.
+ * The one-shot `auto` adjustment after the startup measurement: one level down below 75%
+ * of the target frame rate, straight to `low` below 40%. Never raises quality.
  */
-export function judgeQuality(level: QualityLevel, log: Pick<FrameLog, 'typical' | 'busy'>, targetFps: number, most: QualityLevel = level): QualityLevel {
+export function qualityForFps(level: QualityLevel, fps: number, targetFps: number): QualityLevel {
   const i = QUALITY_LEVELS.indexOf(level);
-  const fps = 1000 / Math.max(1, log.typical);
-  if (fps < 0.75 * targetFps) return log.busy > 0.7 ? level : fps < 0.4 * targetFps ? 'low' : QUALITY_LEVELS[Math.max(0, i - 1)]!;
-  if (fps > 0.93 * targetFps && log.busy < 0.5 && i < QUALITY_LEVELS.indexOf(most)) return QUALITY_LEVELS[i + 1]!;
+  if (fps < 0.4 * targetFps) return 'low';
+  if (fps < 0.75 * targetFps) return QUALITY_LEVELS[Math.max(0, i - 1)]!;
   return level;
 }
 

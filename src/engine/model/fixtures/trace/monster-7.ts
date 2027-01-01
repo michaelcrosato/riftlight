@@ -1,10 +1,10 @@
 import { around, model } from '../..';
 
 /**
- * Generated monster seed 7, a swarm's (src/riftlight/monsters), traced in primitives, at its game scale.
+ * Generated monster seed 7 (src/riftlight/monsters) traced in primitives, at its game scale.
  *
- *   npm run model -- trace monster-7 --against monster:7:swarm --reference
- *   npm run model -- trace src/engine/model/fixtures/trace/monster-7.ts --against monster:7:swarm
+ *   npm run model -- trace monster-7 --against monster:7 --reference
+ *   npm run model -- trace src/engine/model/fixtures/trace/monster-7.ts --against monster:7
  *
  * The shape passed from the first scoring (a ball, six feet round it, the face's exact boxes from
  * the reference, its hidden inner glow cross left out). Colour is the hard part: the source's faces

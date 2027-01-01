@@ -49,8 +49,7 @@ export const FOLIAGE: RoomDef = {
       {
         title: 'Blades part around a pusher',
         file: 'src/engine/render/grass.ts',
-        src: `const near = length(vec2(dist, max(P.y.sub(tipY), 0))) as any;
-const push = max(float(1).sub(near.div(max(P.w, 1e-3))), 0) as any;
+        src: `const push = max(float(1).sub(dist.div(max(P.w, 1e-3))), 0) as any;
 off = off.add(vec3(dir.x.mul(push).mul(0.5), push.mul(-0.55), dir.y.mul(push).mul(0.5)));`,
       },
     ],
@@ -109,9 +108,9 @@ off = off.add(vec3(dir.x.mul(push).mul(0.5), push.mul(-0.55), dir.y.mul(push).mu
 
     const setWind = () => wind.set(Math.cos(dir) * speed, Math.sin(dir) * speed);
     setWind();
-    WINDS.forEach((w, i) => kit.pad([-9 + i * 2.2, 0, 8.5], { label: w.label, color: 'sky', group: 'wind', initial: w.speed === 1.8, note: `Wind ${w.speed}: the lean, the flutter and the gusts all scale with it.`, apply: () => ((speed = w.speed), setWind()) }));
+    WINDS.forEach((w, i) => kit.pad([-9 + i * 2.2, 0, 9.4], { label: w.label, color: 'sky', group: 'wind', initial: w.speed === 1.8, note: `Wind ${w.speed}: the lean, the flutter and the gusts all scale with it.`, apply: () => ((speed = w.speed), setWind()) }));
     for (const [i, n] of [2000, 6000, 12000].entries())
-      kit.pad([3 + i * 2.2, 0, 8.5], { label: `${n / 1000}K BLADES`, color: 'lime', group: 'blades', initial: n === 6000, note: `${n} blades (and ${Math.round(n / 30)} flowers): still one draw call each.`, apply: () => ((blades = n), plant()) });
+      kit.pad([3 + i * 2.2, 0, 9.4], { label: `${n / 1000}K BLADES`, color: 'lime', group: 'blades', initial: n === 6000, note: `${n} blades (and ${Math.round(n / 30)} flowers): still one draw call each.`, apply: () => ((blades = n), plant()) });
     kit.light({ position: [0, 5, 0], color: PALETTE.sand, intensity: 3, radius: 16, flicker: 'none' });
 
     const knobs: Knob[] = [

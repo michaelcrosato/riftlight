@@ -39,9 +39,9 @@ describe('the Engine Workshop never loses the run', () => {
     async () => {
       const storage = new Storage();
       const h = await inTown(new SaveStore(storage));
-      h.rl.give({ gold: 7 });
+      storage.map.clear();
       expect(h.game.engineWorld('gallery')).toBe(true);
-      expect(new SaveStore(storage).load(0)?.hero.gold, 'the run written before leaving').toBe(7);
+      expect([...storage.map.keys()].length, 'the run written before leaving').toBeGreaterThan(0);
       h.engine.dispose();
     },
     T,

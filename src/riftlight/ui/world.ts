@@ -4,9 +4,9 @@
  * art pixels every frame.
  */
 import { type Camera, Vector3 } from 'three/webgpu';
-import { type PaletteColor, wrapText } from '../../engine';
+import type { PaletteColor } from '../../engine';
 import type { ControlAction } from '../game/controls';
-import { clip, miniCovers, miniWidth, type UiCanvas, wrap, wrapEven } from './kit';
+import { clip, type UiCanvas, wrap } from './kit';
 import type { Box, HudLayout } from './layout';
 
 const v = new Vector3();
@@ -89,7 +89,7 @@ export class Floaters {
 
   add(at: Vector3, text: string, color: PaletteColor, crit: boolean, dx: number, o: { key?: number; value?: number } = {}): void {
     if (o.key !== undefined && o.value !== undefined && !crit) {
-      const same = this.list.find((f) => f.key === o.key && f.value !== undefined && !f.crit && f.t < Floaters.MERGE && f.color === color);
+      const same = this.list.find((f) => f.key === o.key && !f.crit && f.t < Floaters.MERGE && f.color === color);
       if (same) {
         same.value = (same.value ?? 0) + o.value;
         same.text = String(Math.round(same.value));
@@ -102,12 +102,6 @@ export class Floaters {
     if (o.key !== undefined) for (const f of this.list) if (f.key === o.key && f.t < 0.45) row = Math.max(row, f.row + 1);
     if (this.list.length > 40) this.list.shift();
     this.list.push({ at: at.clone(), text, color, t: 0, crit, dx, key: o.key, value: o.value, row: row % 4 });
-  }
-
-  /** A word over a target ("Evaded"): once while it shows, however many blows it answers. */
-  say(at: Vector3, text: string, color: PaletteColor, key: number): void {
-    if (this.list.some((f) => f.key === key && f.text === text && f.t < 0.6)) return;
-    this.list.push({ at: at.clone(), text, color, t: 0, crit: false, dx: 0, key, row: 0 });
   }
 
   update(dt: number): void {
@@ -194,64 +188,11 @@ export function bubble(ui: UiCanvas, camera: Camera, at: Vector3, text: string, 
   return { x, y, w, h: h + 3 };
 }
 
-/** What a couch guest plays, on the card by their hero (`choiceCard`). */
-export interface Choice {
-  readonly name: string;
-  /** Every name it can turn to: the card is as wide for all, so its arrows stay where they are. */
-  readonly names: readonly string[];
-  /** What it does, under the name. */
-  readonly note: string;
-  /** The seat's colour (0xrrggbb): the card's frame. */
-  readonly color: number;
-}
-
-/** A card's arrow to the left, art pixels (the one to the right is its mirror). */
-const TURN = ['...#', '..##', '.###', '####', '.###', '..##', '...#'] as const;
-const TURN_BACK = TURN.map((r) => [...r].reverse().join(''));
-
-/**
- * A couch guest's card by their hero (`hero`: its box on screen, feet to seat tag): what they play, between
- * the two ways to turn it, and what that does. Over the hero or under its feet, as near as is off the HUD,
- * the other cards and every hero (`avoid`), whose weapons show what the cards say. With no room for that,
- * the name alone; and always there: nobody else waits on it.
- */
-export function choiceCard(ui: UiCanvas, hero: Box, c: Choice, layout: HudLayout, avoid: readonly Box[]): Box {
-  const most = Math.min(ui.w - 4, 126);
-  const small = miniCovers(c.note);
-  const measure = small ? miniWidth : (s: string) => ui.measure(s);
-  const notes = wrapText(c.note, most - 8, measure);
-  const names = Math.max(...c.names.map((n) => ui.measure(n))) + 2 * (TURN[0].length + 4);
-  const place = (rows: readonly string[]): Box | null => {
-    const w = Math.min(most, Math.max(names, ...rows.map(measure)) + 8);
-    const h = 13 + (rows.length ? rows.length * (small ? 7 : 9) + 1 : 0);
-    const x = Math.round(Math.max(2, Math.min(ui.w - w - 2, hero.x + hero.w / 2 - w / 2)));
-    const over = { x, y: hero.y - h - 2, w, h };
-    const under = { x, y: hero.y + hero.h + 4, w, h };
-    const up = layout.find(over, { dir: -1, step: 2, tries: 60, avoid });
-    const down = layout.find(under, { dir: 1, step: 2, tries: 60, avoid });
-    const at = up && (!down || over.y - up.y <= down.y - under.y) ? up : down;
-    layout.reserve(at);
-    return at;
-  };
-  const full = place(notes);
-  const r = full ?? place([]) ?? { x: Math.round(Math.max(2, Math.min(ui.w - names - 10, hero.x + hero.w / 2 - names / 2 - 4))), y: Math.max(2, hero.y - 15), w: names + 8, h: 13 };
-  ui.rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2, 'ink');
-  ui.rect(r.x, r.y, r.w, r.h, c.color);
-  ui.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 'night');
-  ui.sprite(r.x + 4, r.y + 3, TURN, { '#': 'white' });
-  ui.sprite(r.x + r.w - 4 - TURN[0].length, r.y + 3, TURN_BACK, { '#': 'white' });
-  ui.text(r.x + r.w / 2, r.y + 3, c.name, { align: 'center', color: 'sand' });
-  if (full) notes.forEach((n, i) => (small ? ui.mini(r.x + Math.floor(r.w / 2), r.y + 13 + i * 7, n, 'white', 'center') : ui.text(r.x + r.w / 2, r.y + 13 + i * 9, n, { align: 'center', color: 'white' })));
-  return r;
-}
-
 /**
  * A loot label on the ground (rarity colour). The loot filter's tier frames `loud` drops
  * (uniques, valuable orbs) and greys `dim` ones. With a `HudLayout` it is placed around the
- * HUD, the banner and the labels already placed this frame (stepping up a row at a time), off
- * `avoid` too (the heroes on screen), and skipped when there is no room. The focused one (what the
- * interact button picks up) takes a second row before that, and before a name is cut; it should be
- * placed first.
+ * HUD, the banner and the labels already placed this frame (stepping up a row at a time), and
+ * skipped when there is no room; the focused label should be placed first.
  */
 export function lootLabel(
   ui: UiCanvas,
@@ -262,27 +203,20 @@ export function lootLabel(
   focus: boolean,
   tier: 'loud' | 'show' | 'dim' = 'show',
   layout?: HudLayout,
-  avoid?: readonly Box[],
 ): { x: number; y: number; w: number; h: number } | null {
   const p = project(at, camera, ui);
   if (!p) return null;
-  const measure = (s: string) => ui.measure(s);
-  const room = ui.w - 10; // a narrow screen (a phone) cuts long names
-  const one = [clip(text, room, measure)];
-  for (const rows of focus ? [...(measure(text) <= room ? [one] : []), wrapEven(text, 2, measure), one] : [one]) {
-    const w = Math.max(...rows.map(measure)) + 6;
-    const h = rows.length * 9 + 1;
-    if (w > ui.w - 2) continue;
-    const want = { x: Math.max(1, Math.min(ui.w - w - 1, Math.round(p.x - w / 2))), y: p.y - 4 - h, w, h };
-    const r = layout ? layout.place(want, { tries: focus ? 10 : 6, step: 11, avoid }) : want;
-    if (!r) continue;
-    const { x, y } = r;
-    ui.rect(x, y, w, h, focus ? 'night' : 'ink');
-    if (focus || tier === 'loud') ui.outline(x - 1, y - 1, w + 2, h + 2, focus ? 'white' : color);
-    rows.forEach((row, k) => ui.text(x + 3, y + 2 + k * 9, row, { color: tier === 'dim' && !focus ? 'slate' : color, shadow: false }));
-    return { x, y, w, h };
-  }
-  return null;
+  // a narrow screen (a phone) cuts long names
+  const label = clip(text, ui.w - 10, (s) => ui.measure(s));
+  const w = ui.measure(label) + 6;
+  const want = { x: Math.max(1, Math.min(ui.w - w - 1, Math.round(p.x - w / 2))), y: p.y - 14, w, h: 10 };
+  const r = layout ? layout.place(want, { tries: focus ? 10 : 6, step: 11 }) : want;
+  if (!r) return null;
+  const { x, y } = r;
+  ui.rect(x, y, w, 10, focus ? 'night' : 'ink');
+  if (focus || tier === 'loud') ui.outline(x - 1, y - 1, w + 2, 12, focus ? 'white' : color);
+  ui.text(x + 3, y + 2, label, { color: tier === 'dim' && !focus ? 'slate' : color, shadow: false });
+  return { x, y, w, h: 10 };
 }
 
 /** Dev: a ring for an actor's radius. */
@@ -329,30 +263,25 @@ function arrowBox(tx: number, ty: number, dx: number, dy: number): Box {
  * at the screen's edge toward the spot (or beside the HUD over it), stepped in toward the centre
  * until it is clear of the HUD's zones (`layout`). The chevron or the arrow takes its place in the
  * layout, so labels and damage numbers keep off it: place it before them. Drawn in art pixels with
- * an ink edge, big enough to read from across a room. `height`: what stands there is this tall
- * (metres: a townsperson, the portal), and the chevron bobs over its head.
+ * an ink edge, big enough to read from across a room.
  */
-export function beacon(ui: UiCanvas, camera: Camera, at: Vector3, radius: number, color: PaletteColor, time: number, layout?: HudLayout, height = 0): void {
+export function beacon(ui: UiCanvas, camera: Camera, at: Vector3, radius: number, color: PaletteColor, time: number, layout?: HudLayout): void {
   const p = project(at, camera, ui, { x: 0, y: 0 });
   if (!p) return;
-  // the chevron's tip: over the ring, or over the head of what stands there
-  const tip = height > 0 ? (project(head.copy(at).setY(at.y + height), camera, ui, { x: 0, y: 0 })?.y ?? p.y) - 4 : p.y - 17;
   const m = BEACON_MARGIN;
   if (p.x >= m && p.x <= ui.w - m && p.y >= m && p.y <= ui.h - m) {
     for (const r of [radius, radius * (0.6 + 0.15 * Math.sin(time * 4))]) {
       for (let i = 0; i < 32; i++) {
         const a = (i / 32) * Math.PI * 2;
         const q = project(v.set(at.x + Math.cos(a) * r, at.y + 0.05, at.z + Math.sin(a) * r), camera, ui);
-        if (!q) continue;
-        ui.rect(q.x, q.y + 1, 2, 1, 'ink'); // it shows on a bright path too
-        ui.rect(q.x, q.y, 2, 1, color);
+        if (q) ui.rect(q.x, q.y, 2, 1, color);
       }
     }
     // the chevron (its bob and ink edge in its box), when the HUD leaves it room
-    const chevron = { x: p.x - 6, y: tip - 8, w: 13, h: 11 };
+    const chevron = { x: p.x - 6, y: p.y - 25, w: 13, h: 11 };
     if (chevron.y >= 1 && (!layout || layout.free(chevron))) {
       layout?.reserve(chevron);
-      const y = tip - 5 + Math.round(Math.sin(time * 5) * 2);
+      const y = p.y - 22 + Math.round(Math.sin(time * 5) * 2);
       for (let i = 0; i < 5; i++) ui.rect(p.x - 6 + i, y + i - 1, 13 - i * 2, 2, 'ink');
       ui.rect(p.x - 1, y + 5, 3, 1, 'ink');
       for (let i = 0; i < 5; i++) ui.rect(p.x - 5 + i, y + i, 11 - i * 2, 1, color);

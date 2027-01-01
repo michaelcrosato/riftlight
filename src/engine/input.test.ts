@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { applyDeadzone, type DualSenseInput, GAMEPAD_BUTTONS, GAMEPAD_DEADZONE, type GamepadLike, HOME_BUTTON, Input, type InputFrame, MOTION_AIM, newShout, SHOUT, type ShoutState, shoutLevels, shoutStep, SWIPE_KEYS, swipeDirection, TOUCHPAD_KEYS, TWIN_SECONDS, VOICE_KEYS, type VoiceInput, type WheelState, wheelTicks } from './input';
+import { describe, expect, it } from 'vitest';
+import { applyDeadzone, type DualSenseInput, GAMEPAD_BUTTONS, GAMEPAD_DEADZONE, type GamepadLike, HOME_BUTTON, Input, type InputFrame, MOTION_AIM, newShout, SHOUT, type ShoutState, shoutLevels, shoutStep, SWIPE_KEYS, swipeDirection, TOUCHPAD_KEYS, TWIN_SECONDS, VOICE_KEYS, type VoiceInput } from './input';
 import { VOICE_SENSITIVITY } from './settings';
 
 const target = () => new EventTarget() as unknown as Window;
@@ -16,14 +16,10 @@ describe('Input presses', () => {
     input.setKey('Space', true);
     input.beginFrame(1.1, 0.1, []);
     expect(input.consumePress('Space')).toBe(true); // 100 ms old: still valid
-    const tap = () => (input.setKey('Space', false), input.setKey('Space', true));
-    tap();
+    input.setKey('Space', false);
+    input.setKey('Space', true);
     input.beginFrame(1.3, 0.2, []);
-    expect(input.consumePress('Space'), 'made since the frame before, however long this one is').toBe(true);
-    tap();
-    input.beginFrame(1.5, 0.2, []); // no fixed step asked for it
-    input.beginFrame(1.52, 0.02, []);
-    expect(input.consumePress('Space'), '220 ms old: expired').toBe(false);
+    expect(input.consumePress('Space')).toBe(false); // 200 ms old: expired
     expect(input.queuedPresses).toEqual([]);
   });
 
@@ -208,34 +204,6 @@ describe('Gamepad', () => {
     expect([input.wasPressed('PadY'), input.isDown('PadY')]).toEqual([true, true]);
   });
 
-  it('a button held on through reset() (a level loads) or setState() (a restore) is held, and no new press: it went down before', () => {
-    const cross = [pad([0, 0, 0, 0], [0], { index: 0 }), pad([0, 0, 0, 0], [0], { index: 1 })]; // player 1's, and a couch guest's
-    const rest = [pad([0, 0, 0, 0], [], { index: 0 }), pad([0, 0, 0, 0], [], { index: 1 })];
-    for (const through of ['reset', 'setState'] as const) {
-      const input = new Input(null);
-      input.padPlayers = true;
-      input.joined.add(1);
-      let t = 0;
-      const poll = (pads: GamepadLike[]) => {
-        input.beginFrame((t += 1 / 60), 1 / 60, pads);
-        const seen = [input, input.player(1)].map((p) => `${p.isDown('PadA') ? 'down' : 'up'}${p.wasPressed('PadA') ? ', pressed' : ''}${p.consumePress('PadA') ? ', queued' : ''}`);
-        input.endFrame();
-        return seen;
-      };
-      poll(rest);
-      const before = input.state();
-      const both = (s: string) => [s, s];
-      expect(poll(cross)).toEqual(both('down, pressed, queued')); // "Start" on the title, "Load" in a pause menu
-      if (through === 'reset') input.reset();
-      else input.setState(before, t, true); // the player's hands are where they are
-      expect(input.isDown('PadA')).toBe(false);
-      expect([poll(cross), poll(cross)], through).toEqual([both('down'), both('down')]);
-      expect([poll(rest), poll(cross)], through).toEqual([both('up'), both('down, pressed, queued')]);
-      input.setState(before, t); // a tool's: the moment itself, before it went down
-      expect(poll(cross), through).toEqual(both('down, pressed, queued'));
-    }
-  });
-
   it('release() centres a stick still leaning until it goes back inside its deadzone: a run held into a menu never steps it', () => {
     const input = new Input(target());
     const frame = (i: number, axes: number[]) => {
@@ -271,30 +239,6 @@ describe('Gamepad', () => {
     b.setState(JSON.parse(JSON.stringify(a.state())), 3.05);
     b.beginFrame(3.25, 0.2, []);
     expect(b.consumePress('KeyJ')).toBe(false); // 0.25 s old: gone, as in `a`
-  });
-
-  it('a save-state knows which held codes were a pad\'s: restored, a pad that no longer holds them lets them go, and a key stays down', () => {
-    const a = new Input(null);
-    a.setKey('KeyW', true);
-    a.setKey('ArrowRight', true);
-    a.beginFrame(1, 1 / 60, [pad([0, 0, 0, 0], [7, 15])]); // R2, and the d-pad on what a key holds too
-    a.endFrame();
-    const s = JSON.parse(JSON.stringify(a.state())) as ReturnType<Input['state']>;
-    expect([s.held, s.padHeld]).toEqual([['ArrowRight', 'KeyW', 'PadRT'], ['PadRT']]);
-    const b = new Input(null);
-    b.setState(s, 1);
-    expect([b.isDown('PadRT'), b.isDown('KeyW')], 'the moment').toEqual([true, true]);
-    b.beginFrame(1.1, 1 / 60, [pad([0, 0, 0, 0], [7])]); // still held: carried on, not pressed
-    expect([b.isDown('PadRT'), b.wasPressed('PadRT')]).toEqual([true, false]);
-    b.beginFrame(1.2, 1 / 60, [pad()]);
-    expect([b.isDown('PadRT'), b.isDown('KeyW'), b.moveAxis().x > 0]).toEqual([false, true, true]);
-    b.setState(s, 1); // what both hold is the pad's too: let go of now, it reads as up until the pad lets go
-    b.release();
-    b.beginFrame(1.1, 1 / 60, [pad([0, 0, 0, 0], [7, 15])]);
-    expect([b.isDown('ArrowRight'), b.isDown('PadRT')]).toEqual([false, false]);
-    b.setState({ ...s, padHeld: undefined, polls: undefined }, 1); // one from before it was kept: keys, all of them
-    b.beginFrame(1.1, 1 / 60, [pad()]);
-    expect(b.isDown('PadRT')).toBe(true);
   });
 
   it('data sent and not yet delivered is part of the moment: kept by a snapshot, dropped by a restore', () => {
@@ -434,9 +378,9 @@ describe('The device used last', () => {
     played.noteDevice('pad'); // live, before the replay
     played.playing = true;
     expect(played.device).toBe('keyboard'); // a level loading in a replay reads the recording's device, not the live one
-    played.playFrom({ device: 'touch' }); // the device the recorded level began with
+    played.playFrom('touch'); // the device the recorded level began with
     expect(played.device).toBe('touch');
-    played.playFrom({}); // a recording without one: the keyboard
+    played.playFrom(undefined); // a recording without one: the keyboard
     expect(played.device).toBe('keyboard');
     t.dispatchEvent(key('keydown', 'KeyW'));
     played.noteTouch();
@@ -618,165 +562,20 @@ describe('the device in use and typing', () => {
     const t = target();
     const input = new Input(t);
     input.noteDevice('touch');
-    const typed = (o: { code?: string; key?: string; keyCode?: number; isComposing?: boolean; target?: object }) => {
-      const e = Object.assign(new Event('keydown'), { code: o.code ?? 'KeyA', key: o.key ?? 'a', keyCode: o.keyCode ?? 65, isComposing: o.isComposing ?? false, repeat: false });
+    const typed = (o: { key?: string; keyCode?: number; isComposing?: boolean; target?: object }) => {
+      const e = Object.assign(new Event('keydown'), { code: 'KeyA', key: o.key ?? 'a', keyCode: o.keyCode ?? 65, isComposing: o.isComposing ?? false, repeat: false });
       if (o.target) Object.defineProperty(e, 'target', { value: o.target });
       t.dispatchEvent(e);
       t.dispatchEvent(Object.assign(new Event('keyup'), { code: 'KeyA' }));
       return input.device;
     };
     expect(typed({ key: 'Unidentified', keyCode: 229 })).toBe('touch'); // Android's soft keyboard composing
-    expect(typed({ key: 'Unidentified', code: '', keyCode: 0 })).toBe('touch');
     expect(typed({ keyCode: 229 })).toBe('touch');
     expect(typed({ isComposing: true })).toBe('touch');
     expect(typed({ target: { tagName: 'INPUT' } })).toBe('touch'); // the tree's search box
     expect(typed({ target: { tagName: 'TEXTAREA' } })).toBe('touch');
     expect(typed({ target: { tagName: 'DIV', isContentEditable: true } })).toBe('touch');
     expect(typed({ target: { tagName: 'CANVAS' } })).toBe('keyboard'); // a key on the game: the keyboard
-    input.noteDevice('touch');
-    expect(typed({ key: 'Unidentified' }), 'a key its layout has no symbol for is still that key').toBe('keyboard');
-  });
-
-  it("a text field over the game keeps its keys: Space and the arrows work in it, and nothing typed plays", () => {
-    const t = target();
-    const input = new Input(t);
-    input.preventKeys.add('Tab');
-    /** A key pressed over `over`: whether the page's own use of it was stopped. */
-    const down = (code: string, over: object) => {
-      const e = Object.assign(new Event('keydown', { cancelable: true }), { code, repeat: false });
-      Object.defineProperty(e, 'target', { value: over });
-      t.dispatchEvent(e);
-      return e.defaultPrevented;
-    };
-    const field = { tagName: 'INPUT', type: 'text' };
-    expect(['Space', 'ArrowLeft', 'Tab', 'KeyW'].map((c) => down(c, field))).toEqual([false, false, false, false]);
-    expect([input.isDown('Space', 'ArrowLeft', 'Tab', 'KeyW'), input.queuedPresses]).toEqual([false, []]);
-    // a key let go in the field that was pressed before it: let go
-    down('KeyD', { tagName: 'CANVAS' });
-    t.dispatchEvent(Object.assign(new Event('keyup'), { code: 'KeyD' }));
-    expect(input.isDown('KeyD')).toBe(false);
-    // nothing is typed into a checkbox or a slider: the game's keys are the game's over those
-    for (const type of ['checkbox', 'range', 'button']) expect(down('Space', { tagName: 'INPUT', type }), type).toBe(true);
-    expect(input.consumePress('Space')).toBe(true);
-  });
-
-  it('Cmd let go lets go of the keys a Mac never said were (it sends no keyup while Cmd is down); the mouse stays held', () => {
-    const t = target();
-    const input = new Input(t);
-    t.dispatchEvent(key('keydown', 'KeyW'));
-    input.setButtons(1);
-    t.dispatchEvent(key('keydown', 'MetaLeft'));
-    expect(input.isDown('KeyW')).toBe(true);
-    t.dispatchEvent(key('keyup', 'MetaLeft'));
-    expect([input.isDown('KeyW'), input.isDown('MouseLeft')]).toEqual([false, true]);
-    t.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyD', repeat: true })); // still held: it repeats
-    expect([input.isDown('KeyD'), input.wasPressed('KeyD')]).toEqual([true, false]);
-  });
-});
-
-describe('the wheel (input.wheel)', () => {
-  /** The ticks a run of `n` events of `px` pixels adds, `every` ms apart, from a state. */
-  const run = (s: WheelState, n: number, px: number, every = 16, pinch = false) => {
-    let ticks = 0;
-    for (let i = 0; i < n; i++) ticks += wheelTicks(s, px, s.at === -Infinity ? 0 : s.at + every, pinch);
-    return ticks;
-  };
-  const still = (): WheelState => ({ rest: 0, at: -Infinity, notch: 0 });
-
-  it("a mouse's notch is a tick, whatever its system and the page's zoom make of it; several in one event are several", () => {
-    // as measured, a notch every 100 ms: Chromium 153 on Linux at 100%, 250%, 80%, 75% and 67%, Firefox 155 at several
-    for (const px of [120, 48, 150, 160, 180, 138, 132, 144, -150]) expect(run(still(), 6, px, 100), `${px} px`).toBe(6 * Math.sign(px));
-    // spun fast: every 40 ms, or the first and then the other three in one event
-    for (const px of [53, 66.7, 80, 100, 120, 180, -100]) expect(run(still(), 5, px, 40), `${px} px`).toBe(5 * Math.sign(px));
-    for (const px of [120, 150, 138]) {
-      const s = still();
-      expect(run(s, 1, px) + run(s, 1, 3 * px, 1), `${px} px, then ${3 * px}`).toBe(4);
-      expect(run(s, 1, 2 * px, 500), 'and nothing of it is left later').toBe(1);
-    }
-    // a Mac's wheel turned slowly: notches of a few pixels, 8 a second
-    expect(run(still(), 6, 4, 125)).toBe(6);
-  });
-
-  it("a touchpad's scroll is a tick as it starts and one every 100 px after, not one an event; turned round, it scrolls back at once", () => {
-    const s = still();
-    expect(run(s, 30, 4)).toBe(2); // a gentle 120 px flick: one an event would zoom all the way out
-    expect(run(s, 100, 5)).toBe(5);
-    expect(run(s, 16, 5)).toBe(0); // 80 px more: not yet
-    expect(run(s, 20, -5)).toBe(-1);
-    expect(run(s, 1, -1), 'its last event, a hair the other way').toBe(0);
-    expect(run(s, 10, 1, 120), 'a finger that creeps').toBe(0);
-    const flung = still(); // 698 px in 13 events, some as large as a notch
-    const ticks = [2, 10, 30, 60, 90, 120, 110, 90, 70, 50, 40, 20, 6].reduce((sum, px, i) => sum + wheelTicks(flung, px, 16 * i), 0);
-    expect(ticks).toBeGreaterThan(5);
-    expect(ticks).toBeLessThan(11);
-    const slanted = still();
-    expect([0, 4, 4, 0, 4].map((px, i) => wheelTicks(slanted, px, 16 * i)), 'one that starts sideways').toEqual([0, 1, 0, 0, 0]);
-  });
-
-  it("a touchpad's pinch zooms about as far as the fingers spread", () => {
-    // 1.12 a tick (camera.ts): fingers to twice as far apart, ln 2 × 100 px of it
-    const zoom = Math.pow(1.12, run(still(), 35, 2, 16, true));
-    expect(zoom).toBeGreaterThan(1.7);
-    expect(zoom).toBeLessThan(2.4);
-    expect(run(still(), 1, 100, 16, true), 'a notch with Ctrl held').toBe(1);
-  });
-});
-
-describe('the canvas (input.attachPointer)', () => {
-  /** An Input on a stand-in page and canvas; `on(el, type, …)` sends the canvas an event. */
-  const page = () => {
-    const win = new EventTarget();
-    const canvas = () => Object.assign(new EventTarget(), { style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 100 }), setPointerCapture: () => {} });
-    const on = (el: EventTarget, type: string, o: object = {}) => el.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { pointerId: 1, pointerType: 'mouse', button: -1, buttons: 0, clientX: 50, clientY: 50, movementX: 0, movementY: 0, ...o }));
-    return { win, input: new Input(win as unknown as Window), canvas, on };
-  };
-  // the page's document: no pointer lock but the one asked for
-  const doc = Object.assign(new EventTarget(), { pointerLockElement: null });
-  const g = globalThis as { document?: unknown };
-  beforeEach(() => void (g.document = doc));
-  afterEach(() => void delete g.document);
-
-  it('counts a wheel event by its pixels, lines or pages', () => {
-    const { input, canvas, on } = page();
-    const el = canvas();
-    input.attachPointer(el as unknown as HTMLElement);
-    on(el, 'wheel', { deltaY: 3, deltaMode: 1 }); // Firefox: 3 lines a notch
-    on(el, 'wheel', { deltaY: -1, deltaMode: 2 });
-    on(el, 'wheel', { deltaY: 100, deltaMode: 0 });
-    expect([input.wheel, input.device]).toEqual([1, 'keyboard']);
-    for (let i = 0; i < 10; i++) on(el, 'wheel', { deltaY: 4, deltaMode: 0 });
-    expect(input.wheel).toBe(1); // 40 px of a touchpad's
-  });
-
-  it('a new canvas (the GPU device was lost mid-drag) is the only one heard, and nothing stays held from the old one', () => {
-    const { win, input, canvas, on } = page();
-    const [old, fresh] = [canvas(), canvas()];
-    input.attachPointer(old as unknown as HTMLElement);
-    on(old, 'pointerdown', { button: 0, buttons: 1 });
-    on(win, 'pointermove', { clientX: 60, buttons: 1 });
-    expect([input.isDown('MouseLeft'), input.mouseDelta.x]).toEqual([true, 10]);
-    input.endFrame();
-    input.attachPointer(fresh as unknown as HTMLElement);
-    expect([input.isDown('MouseLeft'), input.buttonEvents.map((e) => e.down)]).toEqual([false, [false]]);
-    on(win, 'pointermove', { clientX: 90 });
-    on(old, 'pointerdown', { button: 0, buttons: 1 });
-    expect([input.mouseDelta.x, input.isDown('MouseLeft')]).toEqual([0, false]);
-    on(fresh, 'pointerdown', { button: 0, buttons: 1 });
-    expect(input.isDown('MouseLeft')).toBe(true);
-    input.dispose();
-    on(fresh, 'pointerdown', { button: 2, buttons: 3 });
-    expect(input.isDown('MouseRight')).toBe(false);
-  });
-
-  it('a pointer lock the browser refuses is no error', async () => {
-    const { input, canvas, on } = page();
-    let asked = 0;
-    const el = Object.assign(canvas(), { requestPointerLock: () => (asked++, Promise.reject(new DOMException('The user has exited the lock', 'SecurityError'))) });
-    input.attachPointer(el as unknown as HTMLElement);
-    input.wantsPointerLock = true;
-    on(el, 'pointerdown', { button: 0, buttons: 1 });
-    await new Promise((r) => setTimeout(r, 5)); // an unhandled rejection fails the run
-    expect(asked).toBe(1);
   });
 });
 
@@ -1456,24 +1255,6 @@ describe('couch co-op: each pad on its own (input.player)', () => {
     expect([input.isDown('PadA'), input.player(0).isDown('PadA'), input.player(0).connected]).toEqual([true, false, false]);
   });
 
-  it('joinOnly: with player 1 on the keys too, a pad that has not joined drives nothing; else the first one used is player 1’s', () => {
-    for (const only of [false, true]) {
-      const { input, frame } = couch();
-      input.joinWith = ['PadA'];
-      input.joinOnly = only;
-      frame([pad()]);
-      const f = frame([pad([0.9, 0, 0, 0])]);
-      expect([f.p1.device, f.p1.move.x > 0.5, f.joined], `joinOnly ${only}`).toEqual(only ? ['keyboard', false, []] : ['pad', true, []]);
-      input.dispose();
-    }
-    const { input, frame } = couch();
-    input.joinWith = ['PadA'];
-    input.joinOnly = true;
-    frame([pad()]);
-    frame([pad([0.9, 0, 0, 0])]);
-    expect(frame([pad([0, 0, 0, 0], [0])]).joined, 'and Cross joins it').toEqual([0]);
-  });
-
   it('joinWith: another pad pressing Cross joins before the press reaches anything; player 1’s pad in use never does', () => {
     const { input, frame } = couch();
     input.joinWith = ['PadA'];
@@ -1508,74 +1289,6 @@ describe('couch co-op: each pad on its own (input.player)', () => {
     frame([pad(), pad()]);
     f = frame([pad(), pad([0, 0, 0, 0], [0])]);
     expect([f.joined, f.p1.a]).toEqual([[], true]);
-  });
-
-  it('player 1’s pad gone, nobody joins: the next pad used is player 1’s, the same one under another number too, as 52in1 hands pads on', () => {
-    /** The pads as a page gets them through a host: new objects at every poll, behind a proxy, and only those there (their place in the list is not their number). */
-    const relayed = (pads: Readonly<Record<number, GamepadLike>>) => Object.entries(pads).map(([index, p]) => new Proxy({ ...p, index: Number(index), connected: true }, {}));
-    const { input } = couch();
-    input.joinWith = ['PadA'];
-    let t = 0;
-    /** Cross on `slot`, held past a join's wait, the other pads at rest: what joined, and whether player 1 pressed it. */
-    const cross = (slot: number, others: readonly number[]) => {
-      let mine = false;
-      const joined: number[] = [];
-      for (let n = 0; n <= WAIT + 1; n++) {
-        const down = n <= WAIT;
-        t += 1 / 60;
-        input.beginFrame(t, 1 / 60, relayed({ ...Object.fromEntries(others.map((o) => [o, pad()])), [slot]: pad([0, 0, 0, 0], down ? [0] : []) }));
-        mine ||= input.wasPressed('PadA');
-        joined.push(...input.joinedNow);
-        input.endFrame();
-      }
-      return { joined, mine, on: [input.device, input.padIndex] };
-    };
-    const rest = (...slots: number[]) => {
-      for (let n = 0; n < WINDOW; n++) {
-        input.beginFrame((t += 1 / 60), 1 / 60, relayed(Object.fromEntries(slots.map((s) => [s, pad()]))));
-        input.endFrame();
-      }
-    };
-    input.beginFrame((t += 1 / 60), 1 / 60, relayed({ 1: pad([0, 0, 0, 0], [3]) })); // player 1 picks up pad 1
-    input.endFrame();
-    expect([input.device, input.padIndex]).toEqual(['pad', 1]);
-    // it comes back as pad 0
-    rest();
-    expect(cross(0, []), 'the same pad, number 0 now').toEqual({ joined: [], mine: true, on: ['pad', 0] });
-    // pad 2 was there all along: with pad 0 gone its Cross is player 1's
-    rest(0, 2);
-    rest(2);
-    expect(cross(2, []), 'another pad').toEqual({ joined: [], mine: true, on: ['pad', 2] });
-    // player 1 has a pad again: another joins, and is still itself when player 1's goes
-    rest(0, 2);
-    expect(cross(0, [2])).toEqual({ joined: [0], mine: false, on: ['pad', 2] });
-    rest(0);
-    expect(cross(0, []), 'a guest’s pad is the guest’s').toEqual({ joined: [], mine: false, on: ['pad', 2] });
-    // player 1 on the keyboard needs no pad: another joins at once
-    input.noteDevice('keyboard');
-    expect(cross(3, [0])).toEqual({ joined: [3], mine: false, on: ['keyboard', 2] });
-  });
-
-  it('while player 1 is on a pad and others may join, a newcomer’s stick and buttons neither move player 1 nor make the pad player 1’s: Cross joins, whatever came first', () => {
-    const { input, frame } = couch();
-    input.joinWith = ['PadA'];
-    frame([pad([0, 0, 0, 0], [3]), pad()]);
-    frame([pad(), pad()]);
-    const f = frame([pad(), pad([0.9, 0, 0.9, 0], [1, 13])]);
-    expect([f.p1.move, f.p1.look, input.isDown('PadB', 'ArrowDown'), input.padIndex]).toEqual([{ x: 0, y: 0 }, { x: 0, y: 0 }, false, 0]);
-    frame([pad(), pad()]);
-    const joined = Array.from({ length: WAIT + 1 }, () => frame([pad(), pad([0, 0, 0, 0], [0])]).joined).flat();
-    expect(joined).toEqual([1]);
-    // nor does player 1 holding Cross (an attack held through a fight) keep others from joining with it
-    input.joined.clear();
-    frame([pad(), pad()]);
-    for (let n = 0; n < WINDOW; n++) frame([pad([0, 0, 0, 0], [0]), pad()]);
-    expect(Array.from({ length: WAIT + 1 }, () => frame([pad([0, 0, 0, 0], [0]), pad([0, 0, 0, 0], [0])]).joined).flat()).toEqual([1]);
-    // where nobody may join, any pad still drives player 1
-    input.joined.clear();
-    input.joinWith = null;
-    frame([pad(), pad()]);
-    expect([frame([pad(), pad([0.9, 0, 0, 0])]).p1.move.x > 0.8, input.padIndex]).toEqual([true, 1]);
   });
 
   it('a controller seen twice (a virtual pad beside the real one: DS4Windows, Steam Input) never joins its own twin: a Cross player 1’s pad pressed in the same poll', () => {
@@ -1714,15 +1427,6 @@ describe('couch co-op: each pad on its own (input.player)', () => {
     expect(input.device).toBe('pad');
     expect(poll([pad(), pad([0, 0, 0, 0], [0])], true)).toEqual([]);
     expect([poll([pad(), pad([0, 0, 0, 0], [0])], false), poll([pad(), pad([0, 0, 0, 0], [0])], false), poll([pad(), pad([0, 0, 0, 0], [0])], true), [...input.joined], input.isDown('PadA')]).toEqual([[], [], [], [], false]);
-  });
-
-  it('what a pad pressed before it joined is not its player\'s: a guest who mashes Circle, then Cross, does not dodge at once', () => {
-    const { input, frame } = couch();
-    input.joinWith = ['PadA'];
-    frame([pad(), pad([0, 0, 0, 0], [1])]);
-    input.noteDevice('keyboard');
-    frame([pad(), pad([0, 0, 0, 0], [0, 2])]); // Cross joins; Square with it is the guest's own
-    expect([[...input.joined], input.player(1).consumePress('PadB'), input.player(1).consumePress('PadA'), input.player(1).consumePress('PadX')]).toEqual([[1], false, false, true]);
   });
 
   it('records each joined pad on its own, and only those: player 1’s pad is in the merged input already', () => {

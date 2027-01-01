@@ -6,12 +6,12 @@
  * Pure; `render/water.ts` draws it, `Buoyancy` floats bodies on it. Unit-tested.
  *
  *   const ripples = new RippleField({ size: [12, 8], cells: [96, 64], center: [0, 0] });
- *   ripples.splash(x, z, 0.3, 0.06);      // radius (m), and how hard
+ *   ripples.splash(x, z, 0.3, 0.6);       // radius, strength (m)
  *   ripples.step(dt);                      // per fixed step
  *   const h = waterHeight(WAVES_CALM, x, z, t) + ripples.heightAt(x, z);
  */
 
-import { pow, sq } from '../math';
+import { pow } from '../math';
 
 /** One travelling wave: direction (unit x, z), wavelength (m), amplitude (m), speed (m/s). */
 export interface Wave {
@@ -126,11 +126,7 @@ export class RippleField {
     return (h[r0 * W + c0]! * (1 - fu) + h[r0 * W + c1]! * fu) * (1 - fv) + (h[r1 * W + c0]! * (1 - fu) + h[r1 * W + c1]! * fu) * fv;
   }
 
-  /**
-   * Push the surface down (strength > 0) in a disc: a splash, a footstep, a raindrop. `strength` is the
-   * push, not the depth: the middle goes down that many metres at once and on from there for a few
-   * steps, to about 2 times as deep for a small disc (0.3 m) and 6 for a wide one (1 m and more).
-   */
+  /** Push the surface down (strength > 0) in a disc: a splash, a footstep, a raindrop. */
   splash(x: number, z: number, radius: number, strength: number): void {
     const g = this.toGrid(x, z);
     if (!g) return;
@@ -158,11 +154,11 @@ export class RippleField {
 
   step(dt: number): void {
     if (dt <= 0) return;
-    const sub = Math.max(1, Math.ceil((this.speed * dt) / (this.cell * 0.6)));
+    const cell = this.cell;
+    const sub = Math.max(1, Math.ceil((this.speed * dt) / (cell * 0.6)));
     const h = dt / sub;
-    // along each side by its own cell: a ring is round on oblong ones too
-    const kx = sq((this.speed * h * this.cols) / this.width);
-    const kz = sq((this.speed * h * this.rows) / this.depth);
+    const c2 = (this.speed * h) / cell;
+    const k = c2 * c2;
     const keep = pow(this.damping, h);
     const W = this.cols;
     const H = this.rows;
@@ -178,9 +174,8 @@ export class RippleField {
           const rt = c < W - 1 ? cur[i + 1]! : cur[i]!;
           const u = r > 0 ? cur[i - W]! : cur[i]!;
           const d = r < H - 1 ? cur[i + W]! : cur[i]!;
-          const across = l + rt - 2 * cur[i]!;
-          const along = u + d - 2 * cur[i]!;
-          nxt[i] = (2 * cur[i]! - old[i]! + kx * across + kz * along) * keep;
+          const lap = l + rt + u + d - 4 * cur[i]!;
+          nxt[i] = (2 * cur[i]! - old[i]! + k * lap) * keep;
         }
       // rotate buffers: prev ← cur, cur ← next
       this.prev = cur;

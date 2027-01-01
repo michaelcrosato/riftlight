@@ -11,7 +11,6 @@
  *   physics.explode([0, 0.5, 0], { radius: 4, impulse: 12 });
  */
 import type RAPIER_TYPE from '@dimforge/rapier3d';
-import { warnOnce } from '../names';
 
 type Vec3 = readonly [number, number, number];
 
@@ -92,7 +91,6 @@ export class ForceFields {
   }
 
   add(o: FieldOptions): Field {
-    if (!o.box && o.sphere === undefined) warnOnce(`[physics] fields.add: the field${o.name ? ` "${o.name}"` : ''} at (${o.at.join(', ')}) has neither a box (half extents) nor a sphere (radius): it reaches nothing`);
     const f: Field = {
       ...o,
       enabled: o.enabled ?? true,

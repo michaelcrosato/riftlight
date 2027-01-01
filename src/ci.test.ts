@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { evidenceFolder, protocolRuns, runTimeout } from '../scripts/e2e-hub.mjs';
+import { evidenceFolder, protocolRuns } from '../scripts/e2e-hub.mjs';
 import { registerHooksApi } from '../scripts/trace/hooks';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -66,9 +66,6 @@ describe('CI', () => {
         const names = runs.map((q, i) => evidenceOf(i, q));
         expect(new Set(names).size, `${full ? 'the hub’s' : 'the suite’s'} ${runs.length} runs, ${names.length} names`).toBe(runs.length);
         expect(names.every((n) => dirname(n) === dir)).toBe(true);
-        // the one that plays every challenge in turn has the time for them all
-        for (const q of runs) expect(runTimeout(`http://localhost:1/harness.html?game=riftlight.html&${q}&auto=1`), q).toBe(q.endsWith('scenario=every') ? 900_000 : 300_000);
-        expect(runs.some((q) => q.endsWith('scenario=every'))).toBe(full);
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });

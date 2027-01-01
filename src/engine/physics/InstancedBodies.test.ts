@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Color, Matrix4, Scene, Vector3 } from 'three/webgpu';
-import { PALETTE } from '../palette';
+import { Matrix4, Scene, Vector3 } from 'three/webgpu';
 import { InstancedBodies } from './InstancedBodies';
 import { Physics } from './Physics';
 
@@ -46,47 +45,5 @@ describe('InstancedBodies', () => {
     shots.dispose();
     expect(p.counts().bodies).toBe(0);
     expect(scene.children).not.toContain(shots.mesh);
-  });
-
-  it('a body removed with physics.remove() takes its instance along, and the rest go on (a crate shot out of a pile)', async () => {
-    const p = await Physics.create();
-    const crates = new InstancedBodies(p, new Scene(), { shape: 'box', size: 0.5, capacity: 4 });
-    const colors = [PALETTE.red, PALETTE.lime, PALETTE.blue, PALETTE.white];
-    const all = colors.map((color, i) => crates.add([i, 3, 0], { color })!);
-    p.update(DT + 1e-9);
-    crates.sync(1);
-    p.remove(all[1]!);
-    expect([crates.count, crates.mesh.count, crates.bodies.includes(all[1]!)]).toEqual([3, 3, false]);
-    const m = new Matrix4();
-    const c = new Color();
-    const drawn = () => crates.bodies.map((_, i) => (crates.mesh.getMatrixAt(i, m), crates.mesh.getColorAt(i, c), [Math.round(new Vector3().setFromMatrixPosition(m).x), c.getHex()]));
-    // at once, also while no step runs (a hitstop); and each keeps its own colour
-    expect(drawn()).toEqual([[0, PALETTE.red], [2, PALETTE.blue], [3, PALETTE.white]]);
-    p.update(DT * 2 + 1e-9);
-    crates.sync(1);
-    expect(drawn()).toEqual([[0, PALETTE.red], [2, PALETTE.blue], [3, PALETTE.white]]);
-    for (const b of crates.bodies) p.remove(b); // every one, though each leaves the list as it goes
-    expect([crates.count, crates.mesh.count, p.counts().bodies]).toEqual([0, 0, 0]);
-    crates.add([0, 3, 0]);
-    crates.clear();
-    expect([crates.count, crates.mesh.count, p.counts().bodies]).toEqual([0, 0, 0]);
-    crates.add([0, 3, 0]);
-    p.clear(); // and when the level's own clear has taken the bodies already
-    crates.clear();
-    expect([crates.count, crates.mesh.count]).toEqual([0, 0]);
-  });
-
-  it('spawn() reuses the one added or reused longest ago, whatever was removed or cleared meanwhile', async () => {
-    const p = await Physics.create();
-    const shots = new InstancedBodies(p, new Scene(), { shape: 'ball', size: 0.1, capacity: 3 });
-    const shoot = () => shots.spawn([0, 9, 0]);
-    for (let round = 0; round < 2; round++) {
-      const [a, b, c] = [shoot(), shoot(), shoot()];
-      expect(shoot()).toBe(a);
-      p.remove(b); // it hit something
-      const d = shoot();
-      expect([shoot(), shoot(), shoot(), shoot()].map((s) => [a, c, d].indexOf(s))).toEqual([1, 0, 2, 1]);
-      shots.clear();
-    }
   });
 });

@@ -20,7 +20,7 @@ export { SONGS, SOUNDS } from './game/audio';
 export { Town, TOWN_LAYOUT } from './town/Town';
 export { NPCS } from './town/npcs';
 export { NPC_CLIPS } from './town/npcClips';
-export { RIFTLIGHT_HUB_TOUCH_BUTTONS, RIFTLIGHT_TOUCH_BUTTONS, riftlightTouchButtons, TOUCH_LAYOUT, TOUCH_CODES } from './game/touch';
+export { HUB_WAKE, RIFTLIGHT_HUB_TOUCH_BUTTONS, RIFTLIGHT_TOUCH_BUTTONS, riftlightTouchButtons, TOUCH_LAYOUT, TOUCH_CODES } from './game/touch';
 
 /**
  * Engine options the game is designed for: the iso preset at an ARPG angle and zoom, the

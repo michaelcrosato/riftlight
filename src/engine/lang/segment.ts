@@ -5,7 +5,7 @@
  */
 const made = new Map<string, Intl.Segmenter | null>();
 
-export function segmenter(lang: string | undefined, granularity: 'grapheme' | 'word' | 'sentence'): Intl.Segmenter | null {
+export function segmenter(lang: string | undefined, granularity: 'grapheme' | 'word'): Intl.Segmenter | null {
   if (typeof Intl.Segmenter !== 'function') return null;
   const key = `${lang ?? ''}|${granularity}`;
   let s = made.get(key);
@@ -20,8 +20,8 @@ export function segmenter(lang: string | undefined, granularity: 'grapheme' | 'w
   return s;
 }
 
-/** The pieces of `text` at `granularity` in `lang` (whole letters, words or sentences), or null without a segmenter. */
-export function segmentsOf(text: string, lang: string | undefined, granularity: 'grapheme' | 'word' | 'sentence'): string[] | null {
+/** The pieces of `text` at `granularity` in `lang` (whole letters, or words), or null without a segmenter. */
+export function segmentsOf(text: string, lang: string | undefined, granularity: 'grapheme' | 'word'): string[] | null {
   const s = segmenter(lang, granularity);
   return s ? [...s.segment(text)].map((x) => x.segment) : null;
 }

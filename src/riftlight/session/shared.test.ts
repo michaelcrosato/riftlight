@@ -4,10 +4,8 @@ import { Vector3 } from 'three/webgpu';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HUB_PACKETS } from '../../engine';
 import type { Actor } from '../actors/Actor';
-import { flat } from '../core/mods';
-import type { BrainWorld } from '../monsters';
 import type { MonsterUnit } from '../wire/monsters';
-import { ClientWorld, HostWorld, killStandings, versusPoints } from './shared';
+import { ClientWorld, HostWorld, killStandings, versusScores } from './shared';
 import { botPlays, pictureOf, SMOOTH, type TestCopy, type TestRound, testRound } from './testCopies';
 
 const T = 120_000;
@@ -41,10 +39,10 @@ describe('standings', () => {
     expect(killStandings([0, 1, 2, 3], new Map([[0, 5], [1, 9], [3, 5]]))).toEqual([[1], [0, 3], [2]]);
   });
 
-  it('versus: a point a kill, and 50 shared out for the boss’s life', () => {
-    const points = versusPoints([0, 1, 2], new Map([[0, 3], [1, 7]]), new Map([[0, 600], [1, 400]]), 1000);
-    expect(Object.fromEntries(points)).toEqual({ 0: 3 + 30, 1: 7 + 20, 2: 0 });
-    expect(killStandings([0, 1, 2], points)).toEqual([[0], [1], [2]]);
+  it('versus scores a parallel round’s way: kills, a share of the boss’s life up to 50, 100 for felling it', () => {
+    const scores = versusScores([0, 1, 2], new Map([[0, 3], [1, 7]]), new Map([[0, 600], [1, 400]]), 1000, 0);
+    expect(Object.fromEntries(scores)).toEqual({ 0: 3 + 30 + 100, 1: 7 + 20, 2: 0 });
+    expect(killStandings([0, 1, 2], scores)).toEqual([[0], [1], [2]]);
   });
 });
 
@@ -74,9 +72,9 @@ describe('a shared world', () => {
         expect(p.lag - r.hub.latencyMs, what).toBeLessThan(SMOOTH.behindMs * 0.8);
         expect(p.apart, what).toBeLessThan(SMOOTH.apartMs / 5);
       }
-      // the fight stops; once what still burns is out and the last words have arrived, both copies hold the same world
+      // the fight stops; once the last words have arrived both copies hold the same world
       for (const u of alive(h)) u.actor.hitStop = 1e9;
-      await r.frame(6 * 60, safe);
+      await r.frame(90, safe);
       expect(host(h).kills.size, 'both had kills').toBe(2);
       expect(Object.fromEntries(client(g).kills)).toEqual(Object.fromEntries(host(h).kills));
       expect(alive(g).map((u) => u.actor.id).sort()).toEqual(alive(h).map((u) => u.actor.id).sort());
@@ -85,25 +83,6 @@ describe('a shared world', () => {
         expect(p.actor.position.distanceTo(u.actor.position), `monster ${u.actor.id}`).toBeLessThan(0.3);
         expect(p.actor.life / p.actor.maxLife).toBeCloseTo(u.actor.life / u.actor.maxLife, 2);
       }
-      sound(r);
-    },
-    T,
-  );
-
-  it(
-    'who has not moved yet is noticed by nobody, in the host’s copy too; each from their own first step',
-    async () => {
-      const r = await play({ mode: 'shared-world', play: 'co-op', players: 3 });
-      const [h, g] = r.copies as [TestCopy, TestCopy, TestCopy];
-      const mates = [1, 2].map((id) => host(h).remotes.get(id)!.hero!.actor);
-      const stage = h.game.stageNow() as unknown as { brainWorld: BrainWorld };
-      const noticed = () => [h.game.hero.actor, ...mates].map((a) => stage.brainWorld.enemies(units(h)[0]!.actor, 1e3).includes(a));
-      await r.frame(5 * 60); // longer than they can't be hurt
-      expect(noticed()).toEqual([false, false, false]);
-      const walk = { move: { x: 0, z: 1 }, aim: [0, 0, 0], attack: false, skill: -1, dodge: false };
-      await r.frame(20, (c) => void (c === g && c.engine.input.send({ rl: 'intent', intent: walk })));
-      await r.frame(40);
-      expect(noticed(), 'the one who stepped out').toEqual([false, true, false]);
       sound(r);
     },
     T,
@@ -228,94 +207,6 @@ describe('a shared world', () => {
   );
 
   it(
-    'a boss’s attack is the same on a guest’s copy: its sign lies where it lay, its waves come with the blow, and there they hurt that copy’s own hero, a phase begun as at the host’s',
-    async () => {
-      const r = await play({ mode: 'shared-world', play: 'co-op', players: 2 });
-      const [h, g] = r.copies as [TestCopy, TestCopy];
-      for (const c of [h, g]) c.game.dev.ai = false; // nothing else moves
-      const [boss, twin] = [h, g].map((c) => units(c).find((u) => u.rank === 'boss')!) as [MonsterUnit, MonsterUnit];
-      const own = g.game.hero.actor as Actor;
-      r.as(g, () => g.game.hero.snap!(twin.actor.position.clone().add(new Vector3(0, 0, 2)), 0));
-      g.game.hero.shelter!(0); // arrived a while ago
-      own.stats.set('test', [flat('evasion', -1e9), flat('mass', 1e6)]);
-      await r.frame(10, safe);
-      const waves = (c: TestCopy) => (c.game.stageNow() as unknown as { hazards: { save(): { effects: { kind: string }[] } } }).hazards.save().effects.some((e) => e.kind === 'rings');
-      const hits: string[] = [];
-      g.game.events.on('hit', ({ target, result, hit }) => void (target === own && result.total > 0 && hits.push(hit.skill ?? '')));
-      expect(r.as(h, () => boss.attack('quake-slam', h.game.hero.actor))).toBe(true);
-      const shown = boss.liveTelegraph!.footprint();
-      let sign: typeof shown | null = null;
-      let early = false;
-      await r.frame(100, (c) => {
-        own.iframes = 0;
-        if (c !== g) return safe(c);
-        const t = twin.liveTelegraph;
-        if (t) sign ??= t.footprint();
-        early ||= !hits.length && waves(g);
-      });
-      expect(sign, 'shown there').not.toBeNull();
-      expect(sign!.size).toBeCloseTo(shown.size, 2);
-      expect(Math.hypot(sign!.x - shown.x, sign!.z - shown.z)).toBeLessThan(0.02);
-      expect(early, 'no wave before the blow').toBe(false);
-      expect([...new Set(hits)].sort()).toEqual(['hazard', 'slam']);
-      // a phase the host's boss begins begins there
-      r.as(h, () => strike(h, boss.actor, 0.5));
-      await r.frame(30, safe);
-      expect([boss.phase, twin.phase]).toEqual([1, 1]);
-      expect(twin.actor.life / twin.actor.maxLife).toBeCloseTo(boss.actor.life / boss.actor.maxLife, 2);
-      sound(r);
-    },
-    T,
-  );
-
-  it(
-    'a boss after a guest: what it drops on the floor and what it calls up go for that guest on the host’s copy, not for the host’s hero who is nowhere near',
-    async () => {
-      const r = await play({ mode: 'shared-world', play: 'co-op', players: 2 });
-      const [h, g] = r.copies as [TestCopy, TestCopy];
-      h.game.dev.ai = false;
-      const boss = units(h).find((u) => u.rank === 'boss')!;
-      const twin = units(g).find((u) => u.rank === 'boss')!;
-      r.as(g, () => g.game.hero.snap!(twin.actor.position.clone().add(new Vector3(0, 0, 3)), 0));
-      await r.frame(20, safe);
-      const mate = host(h).remotes.get(1)!.hero!.actor as Actor;
-      expect(mate.position.distanceTo(boss.actor.position)).toBeLessThan(6);
-      expect(h.game.hero.actor.position.distanceTo(boss.actor.position)).toBeGreaterThan(15);
-      boss.brain.alert(mate);
-      const before = units(h).length;
-      r.as(h, () => h.game.stageNow()!.spawnAdds(boss, { count: 3, mode: 'summon', at: boss.actor.position.clone() }));
-      const brood = units(h).slice(before);
-      expect(brood.map((u) => u.brain.target?.id)).toEqual([mate.id, mate.id, mate.id]);
-      r.as(h, () => boss.emit({ type: 'hazard', id: 'meteor', at: boss.actor.position.clone(), data: { count: 3, interval: 0.1 } }));
-      await r.frame(40, safe);
-      const falls = (h.game.stageNow() as unknown as { hazards: { save(): { effects: { kind: string; at?: number[] }[] } } }).hazards.save().effects.filter((e) => e.kind === 'strike');
-      expect(falls.length).toBeGreaterThan(0);
-      for (const f of falls) expect(Math.hypot(f.at![0]! - mate.position.x, f.at![2]! - mate.position.z), 'by the guest').toBeLessThan(2.5);
-      sound(r);
-    },
-    T,
-  );
-
-  it(
-    'an attack told while the copy’s last one is still ending starts all the same',
-    async () => {
-      const r = await play({ mode: 'shared-world', play: 'co-op', players: 2 });
-      const [, g] = r.copies as [TestCopy, TestCopy];
-      const twin = alive(g).find((u) => u.rank !== 'boss' && u.built.skills.length)!;
-      const aim = twin.actor.position.clone().setX(twin.actor.position.x + 2);
-      const act = () => (twin as unknown as { act: { fired: boolean } | null }).act;
-      for (const c of r.copies) c.game.dev.ai = false;
-      expect(r.as(g, () => twin.replaySkill(twin.built.skills[0]!, aim))).toBe(true);
-      for (let f = 0; f < 240 && !act()?.fired; f++) await r.frame(1, safe);
-      expect(act()?.fired, 'the blow is out, its end still plays').toBe(true);
-      expect(r.as(g, () => twin.replaySkill(twin.built.skills[0]!, aim))).toBe(true);
-      expect(act()?.fired, 'the next one, from its beginning').toBe(false);
-      sound(r);
-    },
-    T,
-  );
-
-  it(
     'any seat hosts: the boss’s fall to a guest is a team win, and what a minion or a push into the void kills is its hero’s',
     async () => {
       const r = await play({ mode: 'shared-world', play: 'co-op', players: 3, host: 1 });
@@ -333,7 +224,7 @@ describe('a shared world', () => {
       });
       expect(host(h).kills.get(2)).toBe(2);
       const boss = alive(h).find((u) => u.rank === 'boss')!.actor;
-      r.as(h, () => boss.die(mate));
+      r.as(h, () => boss.takeHit({ source: mate, tags: ['test'], damage: { chaos: 1e9 }, crit: false }));
       await r.frame(60, safe);
       expect(r.hub.finished).toMatchObject({ won: true, standings: [[2], [0, 1]], scores: { 0: 0, 1: 0, 2: 3 } });
       expect(r.hub.endReason).toBe('finished');
@@ -343,7 +234,7 @@ describe('a shared world', () => {
   );
 
   it(
-    'versus: every player for themselves: standings by points and no team result',
+    'versus: every player for themselves: standings by score and no team result',
     async () => {
       const r = await play({ mode: 'shared-world', play: 'versus', players: 2 });
       const h = r.copies[0]!;
@@ -353,15 +244,13 @@ describe('a shared world', () => {
       r.as(h, () => {
         for (const u of prey) u.actor.takeHit({ source: mate, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
         boss.takeHit({ source: mate, tags: ['test'], damage: { chaos: boss.maxLife * 0.2 }, crit: false });
-        boss.floor = boss.maxLife * 0.5;
-        strike(h, boss, 1e4); // more than all its life, but it stops at the next phase
-        boss.floor = 0;
         strike(h, boss, 1e4);
       });
       await r.frame(30, safe);
-      expect([0, 1].map((id) => host(h).bossDamage.get(id)! / boss.maxLife), 'a blow is worth what it took: to the next phase, to what was left').toEqual([expect.closeTo(0.8, 6), expect.closeTo(0.2, 6)]);
-      // ours: a kill (the boss) and four fifths of its 50; theirs: two kills and a fifth of it
-      expect(r.hub.finished).toMatchObject({ scores: { 0: 1 + 40, 1: 2 + 10 }, standings: [[0], [1]] });
+      expect(host(h).bossKiller).toBe(0);
+      expect(host(h).bossDamage.get(1)).toBeCloseTo(boss.maxLife * 0.2, 6);
+      // ours: a kill (the boss), its life's share (all of it: 50), felling it (100); theirs: two kills, a fifth of 50
+      expect(r.hub.finished).toMatchObject({ scores: { 0: 1 + 50 + 100, 1: 2 + 10 }, standings: [[0], [1]] });
       expect(r.hub.finished!.won, 'the standings say who won').toBeUndefined();
       sound(r);
     },

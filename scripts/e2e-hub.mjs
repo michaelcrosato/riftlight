@@ -262,9 +262,6 @@ async function capture(page, debug, { consoleLines, seen, crashed, error, since 
   if (!crashed && !closed) await within(page.screenshot({ path: `${evidence}.png`, timeout: BOUNDS.picture - 2000 }), BOUNDS.picture, null);
 }
 
-/** How long a run of the harness may take (ms): five minutes, or fifteen for every challenge one after another (29 take six on a GPU). */
-export const runTimeout = (url) => (/[?&]scenario=every(&|$)/.test(url) ? 900_000 : 300_000);
-
 /**
  * One run of the harness at `url` (harness.html?game=...&auto=1): whether the hub's checks pass, and
  * the failed ones; `stalls`, the harness page's longest gap between frames and longest task (its
@@ -275,7 +272,7 @@ export const runTimeout = (url) => (/[?&]scenario=every(&|$)/.test(url) ? 900_00
  * the page lives), when given (`capture`). A browser that is gone (`isConnected()` false) fails the
  * run with its error: it never throws.
  */
-export async function harness(browser, url, { timeout = runTimeout(url), evidence = null } = {}) {
+export async function harness(browser, url, { timeout = 300_000, evidence = null } = {}) {
   const since = Date.now();
   const consoleLines = [];
   const note = (line) => {

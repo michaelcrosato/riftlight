@@ -25,7 +25,6 @@ export const GRAVEWELL: LevelMechanicDef = {
   name: 'Gravewell',
   tags: ['force', 'cosmic', 'grouping'],
   color: 0x9a7aff,
-  element: 'well',
   description: 'Gravity wells pull actors toward their core in pulses.',
   bypass: 'Avoid the wells: they never reach the main road.',
   exploit: 'Let wells group packs for area skills; kills inside a well stack gravity shards (more area).',

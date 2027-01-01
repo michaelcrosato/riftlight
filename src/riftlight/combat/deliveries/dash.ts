@@ -1,7 +1,6 @@
 import { Vector3 } from 'three/webgpu';
 import type { Actor } from '../../actors/Actor';
 import type { Vec } from '../../core/saved';
-import { covers } from '../footprint';
 import { resumeMotion, type SavedMotion, saveMotion } from './slam';
 import { EffectBase, type CastContext, type CombatEffect, type EffectState, vec } from './types';
 
@@ -105,13 +104,12 @@ class Dash extends EffectBase {
     return { ...this.saved(), age: this.age, done: this.done, hit: [...this.hitIds], start: vec(this.start), motion: saveMotion(this.caster, !this.done) };
   }
 
-  /** Hit enemies the caster passes through (once each; a charge that showed its line, those on it). */
+  /** Hit enemies the caster passes through (once each). */
   private along(a: Actor, width: number): void {
     const c = this.c;
-    const shown = c.opts.within;
     if (Math.floor(this.age * 60) % 2 === 0) c.combat.burst(this.look.trail, new Vector3(a.position.x, a.position.y + 0.1, a.position.z));
     if (width <= 0 || !c.skill.damage) return;
-    for (const t of c.combat.actors.query(a.position, width / 2 + 0.3, this.near, (x) => x.alive && a.hostileTo(x) && (!shown || covers(shown, x.position, x.radius)))) {
+    for (const t of c.combat.actors.query(a.position, width / 2 + 0.3, this.near, (x) => x.alive && a.hostileTo(x))) {
       if (this.hitIds.has(t.id)) continue;
       this.hitIds.add(t.id);
       // knocked aside and forward, out of the way

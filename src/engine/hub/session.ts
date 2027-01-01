@@ -79,8 +79,7 @@ export type HubEvent =
   | { readonly type: 'start'; readonly in: number }
   | { readonly type: 'message'; readonly data: unknown; readonly from: number }
   | { readonly type: 'leave'; readonly id: number; readonly reason: string }
-  /** `at`: `time()` as it was called, so a game can tell the whole time from a round cut short (left out by older recordings). */
-  | { readonly type: 'time-up'; readonly graceMs: number; readonly at?: number }
+  | { readonly type: 'time-up'; readonly graceMs: number }
   | { readonly type: 'end'; readonly reason: string; readonly standings: readonly (readonly number[])[] | null };
 
 /** A player's own outcome, in parallel and ghost; in moments, how their challenge went (`won`, `score` of `target`, when). */
@@ -110,7 +109,7 @@ export interface HubFinish {
   readonly awards?: readonly { readonly id: number; readonly title: string; readonly detail?: string }[];
 }
 
-/** The hub's limits on what one copy sends (its welcome may change them); `LocalHub` keeps the same. */
+/** The hub's limits on what one copy sends (its welcome may change them). */
 export interface HubLimits {
   /** Bytes of one message's JSON. */
   readonly maxBytes: number;
@@ -118,15 +117,12 @@ export interface HubLimits {
   readonly ratePerS: number;
   /** Messages at once. */
   readonly burst: number;
-  /** Bytes a second of all messages together, on average, and at once: past them the hub drops a message without a word to the game. */
-  readonly bytesPerS: number;
-  readonly byteBurst: number;
 }
 
-export const HUB_LIMITS: HubLimits = { maxBytes: 16_384, ratePerS: 60, burst: 120, bytesPerS: 327_680, byteBurst: 655_360 };
+export const HUB_LIMITS: HubLimits = { maxBytes: 16_384, ratePerS: 60, burst: 120 };
 
 /** A ghost race's: 30 messages a second is the most a copy sends, as well as the least. */
-export const HUB_GHOST_LIMITS: HubLimits = { ...HUB_LIMITS, ratePerS: 30, burst: 60 };
+export const HUB_GHOST_LIMITS: HubLimits = { maxBytes: 16_384, ratePerS: 30, burst: 60 };
 
 /** The hub's limits in `mode`. */
 export const hubLimitsFor = (mode: HubMode): HubLimits => (mode === 'ghost' ? HUB_GHOST_LIMITS : HUB_LIMITS);
@@ -139,7 +135,7 @@ export const HUB_PACKETS = {
   cardHz: 10,
   /** Bytes of JSON an unreliable message holds at most: one packet between two browsers. */
   bytes: 1_100,
-  /** Bytes a second to each other copy, at most, while the round plays: what a poor line carries (`HubLimits.bytesPerS` is the hub's own ceiling, for a level sent at the start). */
+  /** Bytes a second to each other copy, at most. */
   bytesPerS: 66_000,
   /** Packets each `step` goes out in: at one lost in twenty, one step in 160,000 is lost. */
   repeat: 4,
@@ -274,11 +270,11 @@ export function hubEvents(commands: readonly unknown[]): HubEvent[] {
 /** A number the hub can rank: finite, and a number (as the client checks it). */
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-/** Would the hub take this as a result: a time over 0 or a finite score; in moments a finite time, with `won` (true or false) or a score. */
+/** Would the hub take this as a result: a finite time or score; in moments a finite time, with `won` (true or false) or a score. */
 export function validResult(o: HubResult | null | undefined, mode?: HubMode): boolean {
   if (!o || typeof o !== 'object') return false;
   if (mode === 'moments') return finite(o.time) && (typeof o.won === 'boolean' || (o.won === undefined && finite(o.score)));
-  return (finite(o.time) && o.time > 0) || finite(o.score);
+  return finite(o.time) || finite(o.score);
 }
 
 /**
@@ -306,54 +302,17 @@ export function challengeProblems(o: HubResult, { early = false } = {}): string[
   return out;
 }
 
-/**
- * Why the hub would ignore a finish with these `standings`, in its words (round.js `checkStandings`),
- * or null when it takes them: every player still in the round (`present`) placed, nobody twice, nobody
- * who is not of the round (`all`). One who left may be left out.
- */
-export function standingsProblem(standings: unknown, present: readonly number[], all: readonly number[]): string | null {
-  if (!Array.isArray(standings)) return 'standings is not an array';
-  const placed = new Set<unknown>();
-  for (const id of standings.flat() as unknown[]) {
-    if (!all.includes(id as number)) return `unknown player id ${JSON.stringify(id)}`;
-    if (placed.has(id)) return `player ${String(id)} is placed twice`;
-    placed.add(id);
-  }
-  const missing = present.filter((id) => !placed.has(id));
-  return missing.length ? `standings leave out player${missing.length > 1 ? 's' : ''} ${missing.join(', ')}` : null;
+/** Would the hub take this as a finish: standings, an array of arrays of player ids. */
+export function validFinish(o: HubFinish | null | undefined): boolean {
+  return !!o && Array.isArray(o.standings) && o.standings.every((s) => Array.isArray(s) && s.every((id) => Number.isInteger(id)));
 }
 
-/** So much at once, and so much more by the second: what may still be sent of something the hub counts (bridge.js). */
-export class Allowance {
-  left: number;
-
-  constructor(
-    private readonly perS: number,
-    private readonly most: number,
-    private at: number,
-  ) {
-    this.left = most;
-  }
-
-  /** `left` at `now`, ms. */
-  refill(now: number): number {
-    this.left = Math.min(this.most, this.left + (Math.max(0, now - this.at) / 1000) * this.perS);
-    this.at = now;
-    return this.left;
-  }
-}
-
-/** What a session hands the engine: commands in, and a way to go still, deaf and quiet at the end. */
+/** What a session hands the engine: commands in, and a way to go still and quiet at the end. */
 export interface HubHost {
-  /** `close`: at the end the players are heard no more (the `end` itself still comes). */
-  readonly input: { send(command: unknown): void; close?(): void };
+  readonly input: { send(command: unknown): void };
   readonly audio?: { persist: boolean; setMuted(muted: boolean): void };
-  /** Game speed: 0 at the end (frames still run, so the game reads the end; nothing moves). */
+  /** Game speed: 0 at the end (frames still run, so the game reads the end; nothing moves, presses are dropped). */
   timeScale?: number;
-  /** Seconds a frame stands for at most: more in a round (`LONGEST_FRAME`). */
-  longestFrame?: number;
-  /** The page's touch controls, gone at the end: they do nothing any more. */
-  readonly touch?: { show(on: boolean): void } | null;
   /** A DualSense's outputs (`engine.dualsense`): at the end the triggers go and the light bar is the hub's again. */
   readonly dualsense?: { close(): void };
   /** What runs on every display frame (`engine.everyFrame`): a page busy drawing starves timers, so packets leave from here too. */
@@ -418,7 +377,7 @@ interface Bundle {
   readonly b: unknown[];
 }
 
-/** A bundle waiting for the hub's limits to allow it (it takes more items while it has room). */
+/** A bundle waiting for the rate to allow it (it takes more items while it has room). */
 interface Pending {
   readonly items: unknown[];
   bytes: number;
@@ -439,14 +398,8 @@ function offeredModes(mode: HubMode | readonly HubMode[] | null | undefined): Hu
   return list;
 }
 
-/**
- * Seconds a frame of a round stands for at most (`Engine.longestFrame`): a round is played by one clock,
- * so down to four frames a second a copy plays as much game as the others, in longer frames.
- */
-const LONGEST_FRAME = 0.25;
-
-/** Bytes of `send`'s items kept while the hub's limits hold them back, some fourteen seconds of them: past it `send` says no. */
-const MAX_WAITING = 4_000_000;
+/** The longest queue of bundles kept per destination while the rate holds them back (then the oldest go). */
+const MAX_PENDING = 64;
 
 /** The key of a destination's queue: everyone, or one player. */
 const ALL = -1;
@@ -457,12 +410,8 @@ const SHARE = 0.9;
 /** Messages kept back from packets, so what must arrive always has room at once. */
 const RESERVE = 4;
 
-/** Bytes kept back from what must arrive, so the packets go on beside a level on its way. */
-const PACKET_RESERVE = 4 * HUB_PACKETS.bytes;
-
-/** Bytes a packet's own keys and numbers take, beside its steps and its state; and a bundle's, beside its items. */
+/** Bytes a packet's own keys and numbers take, beside its steps and its state. */
 const PACKET_KEYS = 50;
-const BUNDLE_KEYS = 8;
 
 /**
  * Which page a packet comes from: a player's page that reloads mid-round counts its packets from 1
@@ -507,16 +456,13 @@ export class HubSession {
   private early: HubEvent[] = [];
   private outbox: unknown[] = [];
   private direct = new Map<number, unknown[]>();
-  /** Bundles waiting, per destination (`ALL`, or a player's id); sent round-robin as the limits allow. */
+  /** Bundles waiting, per destination (`ALL`, or a player's id); sent round-robin as the rate allows. */
   private pending = new Map<number, Pending[]>();
-  /** Bytes of the items `send` took that have not left yet. */
-  private waiting = 0;
   private turn = 0;
-  /** What the hub still takes now, our share of it: messages and their bytes. */
-  private readonly messages: Allowance;
-  private readonly bytes: Allowance;
-  /** Bytes a poor line to another copy still carries now (`HUB_PACKETS.bytesPerS`). */
-  private readonly line: Allowance;
+  private tokens: number;
+  /** Bytes a copy may still be sent this moment (`HUB_PACKETS.bytesPerS`). */
+  private byteTokens: number = HUB_PACKETS.bytesPerS;
+  private refilled: number;
   /** When the next packet is due, on `clock`. */
   private nextAt = -Infinity;
   private packets = 0;
@@ -529,10 +475,10 @@ export class HubSession {
   /**
    * What to report when time is called and no frame runs to say it: a page in a hidden tab draws
    * none, and one that is starved may miss the grace. Asked half way through the grace while
-   * nothing is reported, with `time()` as it was called; it reports from how things stand and changes
-   * nothing of the game (it is not in a recording). Only in a page.
+   * nothing is reported; it reports from how things stand and changes nothing of the game (it is
+   * not in a recording). Only in a page.
    */
-  lastWord: ((at: number) => void) | null = null;
+  lastWord: (() => void) | null = null;
   private warned = false;
   private readied = false;
   private reported = false;
@@ -561,7 +507,7 @@ export class HubSession {
       send: () => true,
       fail: quiet,
     };
-    return new HubSession(client, info, { mode: info.mode, seats: [1, 4], autoFlush: false }, true);
+    return new HubSession(client, info, { mode: info.mode, seats: [1, 4], autoFlush: false });
   }
 
   /**
@@ -578,13 +524,7 @@ export class HubSession {
     return new HubSession(client, welcome, options);
   }
 
-  private constructor(
-    client: HubClient,
-    welcome: Partial<HubInfo> & { limits?: Partial<HubLimits> },
-    options: JoinOptions,
-    /** No hub behind it (`offline`): nobody to ignore what it reports. */
-    private readonly hubless = false,
-  ) {
+  private constructor(client: HubClient, welcome: Partial<HubInfo> & { limits?: Partial<HubLimits> }, options: JoinOptions) {
     this.client = client;
     const players = (welcome.players ?? []).map((p, i) => ({ id: Number(p.id), name: String(p.name ?? `Player ${i + 1}`), color: String(p.color ?? HUB_COLORS[i % 4]) }));
     // the hub's pick, when it is one the game offered; else the game's first (its default); a
@@ -609,15 +549,13 @@ export class HubSession {
     };
     const given = welcome.limits ?? {};
     const limit = (k: keyof HubLimits) => (Number(given[k]) > 0 ? Number(given[k]) : hubLimitsFor(mode)[k]);
-    this.limits = { maxBytes: limit('maxBytes'), ratePerS: limit('ratePerS'), burst: limit('burst'), bytesPerS: limit('bytesPerS'), byteBurst: limit('byteBurst') };
+    this.limits = { maxBytes: limit('maxBytes'), ratePerS: limit('ratePerS'), burst: limit('burst') };
     this.mode = mode;
     this.players = [...players];
     this.sendHz = Math.max(1, Math.min(this.limits.ratePerS, options.sendHz ?? HUB_PACKETS.hz));
     this.clock = options.clock ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now())); // real time: the hub's send rate (never gameplay)
-    const now = this.clock();
-    this.messages = new Allowance(this.limits.ratePerS, Math.floor(this.limits.burst * SHARE), now);
-    this.bytes = new Allowance(this.limits.bytesPerS * SHARE, this.limits.byteBurst * SHARE, now);
-    this.line = new Allowance(HUB_PACKETS.bytesPerS * SHARE, HUB_PACKETS.bytesPerS, now);
+    this.tokens = Math.floor(this.limits.burst * SHARE);
+    this.refilled = this.clock();
     const auto = options.autoFlush ?? typeof window !== 'undefined';
     const on = (type: string, fn: (...args: never[]) => void) => this.offs.push(client.on(type, fn));
     on('card', (card: HubCard) => this.deliver({ type: 'card', card }));
@@ -633,11 +571,10 @@ export class HubSession {
     on('time-up', (t: { graceMs: number }) => {
       if (this.phase !== 'ended') this.phase = 'time-up';
       const graceMs = Number(t?.graceMs ?? 0);
-      const at = Math.round(this.time());
-      this.deliver({ type: 'time-up', graceMs, at });
+      this.deliver({ type: 'time-up', graceMs });
       if (auto)
         this.lateTimer ??= setTimeout(() => {
-          if (!this.reported && !this.ended) this.lastWord?.(at);
+          if (!this.reported && !this.ended) this.lastWord?.();
         }, graceMs / 2);
     });
     on('end', (e: { reason: string; standings: number[][] | null }) => this.end(String(e?.reason ?? 'finished'), e?.standings ?? null));
@@ -671,7 +608,7 @@ export class HubSession {
     return this.reported;
   }
 
-  /** Bundles waiting for the hub's limits to allow them. */
+  /** Bundles waiting for the rate to allow them. */
   get backlog(): number {
     let n = 0;
     for (const q of this.pending.values()) n += q.length;
@@ -680,13 +617,11 @@ export class HubSession {
 
   /**
    * Route the hub's events into the engine as input commands (`{ hub }`), from now on and every
-   * one that came before. The engine keeps the round's clock on a slow device too (`longestFrame`); at
-   * `end` it stands still (speed 0), takes no more input, its sound stops and the DualSense's light bar
-   * and triggers go back to the hub.
+   * one that came before; at `end` the engine stands still (speed 0), its sound stops and the
+   * DualSense's light bar and triggers go back to the hub.
    */
   attach(host: HubHost): this {
     this.host = host;
-    if (host.longestFrame !== undefined) host.longestFrame = LONGEST_FRAME;
     if (this.timer && !this.ended) host.everyFrame?.add(this.onFrame);
     const early = this.early;
     this.early = [];
@@ -748,28 +683,19 @@ export class HubSession {
   }
 
   /**
-   * This player's round is over: in parallel and ghost a `time` over 0 or a `score`; in moments,
-   * whether they cleared it (`won`) and the hub's `time()` then. The hub takes one, and none before
-   * the start: false for what it would ignore, which uses nothing up (real time, as `time()`: never
-   * gate gameplay on it).
+   * This player's round is over: in parallel and ghost a finite `time` or `score`; in moments,
+   * whether they cleared it (`won`) and the hub's `time()` then. Once: false when not taken.
    */
   result(outcome: HubResult): boolean {
     if (this.ended || this.reported || this.mode === 'shared-world' || !validResult(outcome, this.mode)) return false;
-    if (this.phase === 'card' && !this.hubless) return false;
     this.reported = true;
-    const { time, ...rest } = outcome;
-    this.client.result(this.mode !== 'moments' && !(time! > 0) ? rest : outcome); // a time of nothing is none: its score counts
+    this.client.result(outcome);
     return true;
   }
 
-  /**
-   * A shared world's host: the round is over, `standings` placing every player still in it once
-   * (`standingsProblem`). The hub takes one, and none before play has begun: false for what it would
-   * ignore, as `result`.
-   */
+  /** A shared world's host: the round is over (`standings` of player ids). Once: false when not taken. */
   finish(outcome: HubFinish): boolean {
-    if (this.ended || this.reported || this.mode !== 'shared-world' || !this.isHost) return false;
-    if (!this.hubless && (!(this.time() >= 0) || standingsProblem(outcome?.standings, this.players.map((p) => p.id), this.info.players.map((p) => p.id)))) return false;
+    if (this.ended || this.reported || this.mode !== 'shared-world' || !this.isHost || !validFinish(outcome)) return false;
     this.reported = true;
     this.client.finish(outcome);
     return true;
@@ -785,22 +711,12 @@ export class HubSession {
    * Reliable and in order for each destination (broadcast and direct ones may interleave), bundled,
    * so a game can call it as often as it likes; it leaves with the next packet. A message lost on
    * the way holds up the ones after it for a few hundred milliseconds, so keep it for what happens
-   * once and rarely (a spawn, a death); `step` and `stream` hold nothing up. More than the hub takes
-   * at once (`limits`) waits its turn. False, and nothing sent, in parallel and moments (copies send
-   * nothing), after the end, to nobody (yourself, an id not of the round), and for data that isn't
-   * JSON, that one message can't hold, or behind more than some seconds of sending (`backlog`).
+   * once and rarely (a spawn, a death); `step` and `stream` hold nothing up. Ignored in parallel and
+   * moments (copies send nothing), after the end, and for data that isn't JSON (false).
    */
   send(data: unknown, to?: number): boolean {
     const copy = this.outgoing(data);
-    if (copy === undefined || !this.reaches(to)) return false;
-    const bytes = JSON.stringify(copy).length + 1;
-    const fits = bytes <= this.bundleBytes - BUNDLE_KEYS;
-    if (!fits || this.waiting + bytes > MAX_WAITING) {
-      this.sent.dropped++;
-      this.warn(fits ? `send: ${this.waiting} bytes wait for the hub's limits already: send less, or later` : `send: ${bytes} bytes don't fit one message (${this.bundleBytes}): send it in parts`);
-      return false;
-    }
-    this.waiting += bytes;
+    if (copy === undefined) return false;
     if (to === undefined) this.outbox.push(copy);
     else {
       const list = this.direct.get(to) ?? [];
@@ -866,7 +782,7 @@ export class HubSession {
     this.flush();
   }
 
-  /** Send now what the hub's limits allow: everything `send` was given, then a packet of steps and streams. */
+  /** Send now what the rate allows: everything `send` was given, then a packet of steps and streams. */
   flush(): void {
     if (this.ended) return;
     if (this.outbox.length) this.bundle(this.outbox, ALL);
@@ -874,17 +790,16 @@ export class HubSession {
     for (const [to, items] of this.direct) if (items.length) this.bundle(items, to);
     this.direct.clear();
     const now = this.clock();
-    for (const a of [this.messages, this.bytes, this.line]) a.refill(now);
-    // one bundle per destination in turn, while the hub takes them
-    while (this.messages.left >= 1) {
+    const passed = Math.max(0, now - this.refilled) / 1000;
+    this.tokens = Math.min(Math.floor(this.limits.burst * SHARE), this.tokens + passed * this.limits.ratePerS);
+    this.byteTokens = Math.min(HUB_PACKETS.bytesPerS, this.byteTokens + passed * HUB_PACKETS.bytesPerS * SHARE);
+    this.refilled = now;
+    // one bundle per destination in turn, while the rate allows
+    while (this.tokens >= 1) {
       const keys = [...this.pending.keys()].filter((k) => this.pending.get(k)!.length);
       if (!keys.length) break;
-      const key = keys[this.turn % keys.length]!;
-      const queue = this.pending.get(key)!;
-      if (this.bytes.left < queue[0]!.bytes + PACKET_RESERVE) break;
-      this.turn++;
-      const p = queue.shift()!;
-      this.waiting -= p.bytes - BUNDLE_KEYS;
+      const key = keys[this.turn++ % keys.length]!;
+      const p = this.pending.get(key)!.shift()!;
       if (!this.post({ b: p.items } satisfies Bundle, { reliable: true, ...(key === ALL ? {} : { to: key }) }, p.bytes)) this.sent.dropped += p.items.length;
     }
     for (const [k, q] of this.pending) if (!q.length) this.pending.delete(k);
@@ -911,11 +826,6 @@ export class HubSession {
     return this.mode === 'ghost' || this.mode === 'shared-world';
   }
 
-  /** Is there another copy `to` in the round (a player's, or the one that hosts it with no player of its own), or everyone. */
-  private reaches(to: number | undefined): boolean {
-    return to === undefined || (to !== this.me && (to === this.info.host || this.info.players.some((p) => p.id === to)));
-  }
-
   /** JSON the copies may be sent, copied; undefined where nothing is sent, or for data that isn't JSON. */
   private outgoing(data: unknown): unknown {
     if (this.ended || !this.connected) return undefined;
@@ -927,11 +837,10 @@ export class HubSession {
     }
   }
 
-  /** One message out through the hub's client, counted against the limits. */
+  /** One message out through the hub's client, counted against the rate. */
   private post(message: Bundle | Packet, opts: { reliable: boolean; to?: number }, bytes: number): boolean {
-    this.messages.left -= 1;
-    this.bytes.left -= bytes;
-    this.line.left -= bytes;
+    this.tokens -= 1;
+    this.byteTokens -= bytes;
     if (!this.client.send(message, opts)) return false;
     this.sent.messages++;
     this.sent.bytes += bytes;
@@ -942,8 +851,7 @@ export class HubSession {
   private sendPackets(): void {
     if (!this.connected) return;
     const first = this.streams.find((s) => !s.extra);
-    const room = () => this.messages.left > RESERVE && this.bytes.left >= HUB_PACKETS.bytes;
-    if (room() && (first || this.steps.length)) {
+    if (this.tokens > RESERVE && (first || this.steps.length)) {
       // steps: those not sent yet always, the ones before them again while they fit half the packet
       const most = HUB_PACKETS.bytes - PACKET_KEYS;
       let from = this.steps.findIndex((s) => s.sent === 0);
@@ -967,7 +875,7 @@ export class HubSession {
     for (const s of this.streams) {
       if (s === first) continue;
       // an extra stream leaves half the burst for what matters more, and the bytes a poor line can carry
-      if (!room() || (s.extra && (this.messages.left < this.limits.burst / 2 || this.line.left < HUB_PACKETS.bytes))) continue;
+      if (this.tokens <= RESERVE || (s.extra && (this.tokens < this.limits.burst / 2 || this.byteTokens < HUB_PACKETS.bytes))) continue;
       const state = s.fill(HUB_PACKETS.bytes - PACKET_KEYS);
       if (state !== undefined) this.packet({ p: this.page, n: ++this.packets, k: s.k, d: state });
     }
@@ -1014,23 +922,23 @@ export class HubSession {
     } else this.deliver({ type: 'message', data, from });
   }
 
-  /** The most a bundle of `send`'s items holds. */
-  private get bundleBytes(): number {
-    return Math.floor(this.limits.maxBytes * SHARE);
-  }
-
   /** Items onto a destination's queue: into its last waiting bundle while it has room, else a new one. */
   private bundle(items: unknown[], to: number): void {
-    const max = this.bundleBytes;
+    const max = Math.floor(this.limits.maxBytes * SHARE);
     let queue = this.pending.get(to);
     if (!queue) this.pending.set(to, (queue = []));
     for (const item of items) {
       const size = JSON.stringify(item).length + 1;
+      if (size > max - 8) {
+        this.sent.dropped++;
+        continue;
+      }
       let last = queue.at(-1);
-      if (!last || last.bytes + size > max) queue.push((last = { items: [], bytes: BUNDLE_KEYS }));
+      if (!last || last.bytes + size > max) queue.push((last = { items: [], bytes: 8 }));
       last.items.push(item);
       last.bytes += size;
     }
+    while (queue.length > MAX_PENDING) this.sent.dropped += queue.shift()!.items.length;
   }
 
   private deliver(e: HubEvent): void {
@@ -1046,7 +954,6 @@ export class HubSession {
     this.outbox = [];
     this.direct.clear();
     this.pending.clear();
-    this.waiting = 0;
     this.steps = [];
     this.stopTimers();
     this.quiet();
@@ -1056,14 +963,11 @@ export class HubSession {
   /**
    * After the end the game takes no input, its sound stops and a DualSense's light bar and
    * triggers are the hub's again: the hub shows its results over it.
-   * Speed 0, not a pause, so frames still run and the game reads the `end` command (a replay of them
-   * stops there too: `Engine.startFrame`).
+   * Speed 0, not a pause, so frames still run and the game reads the `end` command.
    */
   private quiet(): void {
     const host = this.host;
     if (!host) return;
-    host.input.close?.();
-    host.touch?.show(false);
     if (host.audio) {
       host.audio.persist = false;
       host.audio.setMuted(true);

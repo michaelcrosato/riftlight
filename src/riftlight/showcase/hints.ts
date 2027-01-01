@@ -54,14 +54,14 @@ export function hintRows(names: readonly HintName[], width: number, separator = 
  * The phone's controls on screen in art pixels, for a showcase screen's HUD: where the page lays
  * them out, or without a page where their data puts them (headless, a replay of a phone's
  * recording: `TouchPad.zones`); none while they step aside for a pad or the keyboard. `shows`:
- * only the buttons it keeps (`PHOTO_BUTTONS`: photo mode's).
+ * only the buttons it keeps (`STAGE_BUTTONS`: what a mode that never offers its own interact shows).
  */
 export function controlBoxes(game: Riftlight, shows?: (code: string) => boolean): Box[] {
   return game.touchPad.zones((x, y) => game.pointer.toArt(x, y), shows);
 }
 
-/** The buttons photo mode shows beside the stick: ≡ alone (`Showcase.touch`, `TouchPad.sync`). */
-export const PHOTO_BUTTONS = (code: string): boolean => code === TOUCH_CODES.menu;
+/** The buttons a showcase mode shows when it offers no interact of its own (photo mode): attack, jump and ≡ (`TouchPad.sync`). */
+export const STAGE_BUTTONS = (code: string): boolean => code === TOUCH_CODES.attack || code === TOUCH_CODES.dodge || code === TOUCH_CODES.menu;
 
 /** The font a row of hints is drawn in: the normal font (a TV's, a desktop's) or the 3×5 mini font (a phone's). */
 export type HintFont = 'text' | 'mini';
@@ -185,7 +185,7 @@ export function touchFloor(engine: Engine, x0: number, x1: number): number {
   const c = touch.rects();
   let floor = h;
   for (const b of [c.stick, ...c.buttons.filter((x) => !x.hidden).map((x) => x.rect)]) {
-    // the controls along the bottom (≡ is by the top left of the HUD, not its floor)
+    // the controls along the bottom (the top-left ≡ GO ? are over the HUD's top, not its floor)
     if (!b || b.top < r.top + r.height / 3) continue;
     const left = ((b.left - r.left) / r.width) * w;
     const right = ((b.right - r.left) / r.width) * w;

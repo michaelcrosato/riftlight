@@ -2,8 +2,8 @@
 // browser globals. Nothing here stubs `window`, `document`, `location` or `ProgressEvent`: the
 // engine must not need them (a grep in this file's last test keeps it so).
 import { readFileSync } from 'node:fs';
-import { Mesh, Vector3 } from 'three/webgpu';
-import { describe, expect, it, vi } from 'vitest';
+import { Mesh } from 'three/webgpu';
+import { describe, expect, it } from 'vitest';
 import { Playground } from '../game/playground';
 import { setAssetReader } from './assets';
 import { Engine, type Game, type GameContext } from './Engine';
@@ -11,7 +11,6 @@ import { nodeAssets } from './node';
 import { GpuSwarm } from './render/gpuSwarm';
 import type { HeadlessView } from './render/headlessView';
 import { drawSheet } from './render/sprites';
-import { settle } from './node';
 import type { Recording } from './replay';
 
 const T = 30_000;
@@ -51,105 +50,6 @@ class Dice implements Game {
 }
 
 describe('Engine.headless', () => {
-  it('auto quality is judged by the play after a long work (`hold`), not by its few frames', async () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
-    /** The level a page's loop comes to: half a second of play, `ms` of work drawn 7 times a second, then play at `fps`. */
-    const after = async (ms: number, fps: number) => {
-      const engine = await Engine.headless(new Dice(), { quality: 'auto' });
-      const loop = engine as unknown as { tick(ms: number): void; autoMeasured: boolean };
-      engine.manual = false;
-      let now = 0;
-      const frames = (n: number, each: number) => {
-        for (let i = 0; i < n; i++) loop.tick((now += each));
-      };
-      frames(30, 1000 / 60);
-      let done = () => {};
-      const level = new Promise<void>((resolve) => (done = resolve));
-      const work = engine.hold(() => level);
-      frames(Math.round(ms / 140), 140);
-      const early = loop.autoMeasured;
-      done();
-      await work;
-      frames(5 * fps, 1000 / fps);
-      const seen = [engine.quality, early, loop.autoMeasured];
-      engine.dispose();
-      return seen;
-    };
-    expect(await after(2000, 60), 'a level opened at start-up, on a fast device').toEqual(['medium', false, true]);
-    expect(await after(8000, 60), 'one that takes longer than the judging').toEqual(['medium', false, true]);
-    expect(await after(2000, 20), 'a slow device is still found out').toEqual(['low', false, true]);
-    info.mockRestore();
-  }, T);
-
-  describe('a level that waits for a long work (`hold`) in the middle of play', () => {
-    /** Counts its updates; at the tenth it waits for `work`, and notes the update it was told at. */
-    class Waits implements Game {
-      name = 'Waits';
-      n = 0;
-      told = 0;
-      constructor(private readonly work: () => Promise<unknown>) {}
-      setup(): void {}
-      update(ctx: GameContext): void {
-        if (++this.n === 10) void ctx.engine.hold(this.work).then(() => (this.told = this.n));
-      }
-      cameraTarget = () => new Vector3();
-      fingerprint = () => `${this.n}:${this.told}`;
-    }
-    const nap = () => new Promise((done) => setTimeout(done, 20));
-
-    it('stands still in `step()` until it is done, and a replay of it waits as the run did', async () => {
-      const engine = await Engine.headless(new Waits(nap));
-      engine.step(30);
-      const game = engine.game as Waits;
-      expect(game.n, 'no frame while it works').toBe(10);
-      await nap();
-      await settle();
-      engine.step(20);
-      expect([game.n, game.told]).toEqual([30, 10]);
-      const [rec, print] = [JSON.parse(JSON.stringify(engine.recording())) as Recording, engine.fingerprint()];
-      const again = new Waits(nap);
-      await engine.replay(rec, () => engine.loadGame(again));
-      expect([again.n, again.told]).toEqual([30, 10]);
-      expect(engine.fingerprint()).toBe(print);
-      engine.dispose();
-    }, T);
-
-    it('left meanwhile, holds nothing up: the next level runs at once, and the old work’s end is nothing to it', async () => {
-      let finish = () => {};
-      const engine = await Engine.headless(new Waits(() => new Promise<void>((done) => (finish = done))));
-      engine.step(10);
-      const next = new Waits(nap);
-      await engine.loadGame(next);
-      engine.step(5);
-      expect(next.n).toBe(5);
-      finish();
-      await settle();
-      engine.step(10);
-      expect(next.n, 'its own hold still counts').toBe(10);
-      engine.dispose();
-    }, T);
-  });
-
-  it('waits for no page to draw during a long work (`hold`), and runs on after it', async () => {
-    const engine = await Engine.headless(new Dice());
-    try {
-      engine.step(3);
-      const { time, frame } = engine;
-      const seen = await engine.hold(async (breathe) => {
-        for (let i = 0; i < 3; i++) await breathe();
-        return [engine.time - time, engine.frame - frame];
-      });
-      expect(seen).toEqual([0, 0]);
-      engine.step(2);
-      expect(engine.frame - frame).toBe(2);
-      await expect(engine.hold(() => Promise.reject(new Error('no level')))).rejects.toThrow('no level');
-      engine.step(1);
-      expect(engine.frame - frame, 'and after one that failed').toBe(3);
-    } finally {
-      engine.dispose();
-    }
-  }, T);
-
   it(
     'boots the Playground, moves and jumps the hero by input, and replays the recording',
     async () => {
@@ -212,37 +112,6 @@ describe('Engine.headless', () => {
     },
     T,
   );
-
-  it('a restore happens whole or not at all: a save-state with something missing is refused before the game hears of it', async () => {
-    let told = 0;
-    const engine = await Engine.headless(Object.assign(new Dice(), { beforeRestore: () => void told++ }), { seed: 3 });
-    engine.timeScale = 0.5;
-    engine.step(1);
-    const moment = await engine.snapshot();
-    engine.timeScale = 1;
-    engine.shake.add(1);
-    engine.step(30);
-    const { world } = engine.physics;
-    const now = () => JSON.stringify([engine.fingerprint(), engine.timeScale, engine.shake.state(), engine.camera.state(), engine.input.state(), engine.recording()!.frames.length]);
-    const before = now();
-    for (const part of ['physics', 'clock', 'camera', 'shake', 'input'] as const) {
-      for (const field of Object.keys(moment[part]).filter((f) => !['wanted', 'device', 'polls'].includes(f))) {
-        for (const wrong of [undefined, null, 'x', [3]]) {
-          if (wrong === 'x' && ['world', 'preset'].includes(field)) continue; // text, as they are: refused further on
-          if (field === 'outbox' && Array.isArray(wrong)) continue;
-          const broken = { ...moment, [part]: { ...moment[part], [field]: wrong } } as unknown as typeof moment;
-          await expect(engine.restore(broken), `${part}.${field}: ${String(wrong)}`).rejects.toThrow(new RegExp(`Engine.restore: .*${part} ${field}`));
-        }
-      }
-    }
-    expect([told, now(), engine.physics.world === world]).toEqual([0, before, true]);
-    // what only Rapier can tell
-    await expect(engine.restore({ ...moment, physics: { ...moment.physics, world: 'x' } })).rejects.toThrow();
-    expect([now(), engine.physics.world === world]).toEqual([before, true]);
-    await engine.restore(moment);
-    expect([engine.timeScale, engine.time]).toEqual([0.5, moment.time]);
-    engine.dispose();
-  });
 
   it('fills the whole window by default, at every shape the 52in1 hub checks', async () => {
     const engine = await Engine.headless(new Dice());
@@ -501,192 +370,6 @@ describe('Engine.headless', () => {
     engine.input.noteDevice('keyboard');
     await engine.loadGame(new SetupDevice());
     expect(engine.recording()!.device, 'left out for the keyboard').toBeUndefined();
-    engine.dispose();
-  });
-
-  it('a level begins where the one before left it, and so does its replay: pads joined in a lobby, the pointer, the zoom, a shake', async () => {
-    /** Seats a player for each pad that joined in the lobby, and aims through the pointer (a blast shakes the camera). */
-    class Arena implements Game {
-      readonly name = 'Arena';
-      setupSaw = '';
-      readonly log: string[] = [];
-      private slots: number[] = [];
-      private readonly at = [new Vector3(), new Vector3()] as const;
-      setup(ctx: GameContext): void {
-        const i = ctx.input;
-        this.slots = [...i.joined];
-        this.setupSaw = JSON.stringify([this.slots, i.gamepadConnected, i.pointer, i.device]);
-      }
-      update(ctx: GameContext): void {
-        if (ctx.input.wasPressed('KeyX')) ctx.engine.shake.add(1);
-        const { x, y } = ctx.input.pointer;
-        ctx.camera.rayAt(x, y, ...this.at);
-        this.log.push([this.at[0].x, this.at[0].z, ...this.slots.map((s) => ctx.input.player(s).moveAxis().x)].join());
-      }
-      cameraTarget = () => new Vector3();
-      fingerprint = () => this.log.join('\n');
-    }
-    const lobby: Game = { name: 'Lobby', setup: (ctx) => void Object.assign(ctx.input, { padPlayers: true, joinWith: ['PadA'] }), cameraTarget: () => new Vector3() };
-    const pad = (index: number, x = 0, down: number[] = []) => ({ connected: true, mapping: 'standard', index, axes: [x, 0, 0, 0], buttons: Array.from({ length: 18 }, (_, i) => ({ pressed: down.includes(i) })) });
-    const engine = await Engine.headless(lobby);
-    engine.input.setGamepads([null, pad(1)]);
-    engine.step(40);
-    engine.input.setGamepads([null, pad(1, 0, [0])]);
-    engine.input.setPointer(0.4, 0.2);
-    engine.input.addPointer(0, 0, 3); // zoomed out
-    engine.step(1);
-    const arena = new Arena();
-    await engine.loadGame(arena);
-    engine.input.setGamepads([null, pad(1, 1)]);
-    engine.step(5);
-    engine.input.setKey('KeyX', true);
-    engine.step(20);
-    engine.input.addPointer(0, 0, -5);
-    engine.step(5);
-    expect(arena.setupSaw).toBe('[[1],true,{"x":0.4,"y":0.2,"over":true,"touch":false},"keyboard"]');
-    const live = engine.fingerprint();
-    const rec = JSON.parse(JSON.stringify(engine.recording())) as Recording;
-    engine.dispose();
-    // on this engine or on a fresh one, as `npm run replay` plays it
-    const fresh = await Engine.headless(new Dice());
-    const again = new Arena();
-    await fresh.replay(rec, () => fresh.loadGame(again));
-    expect([again.setupSaw, fresh.fingerprint()]).toEqual([arena.setupSaw, live]);
-    expect(again.log).toEqual(arena.log);
-    fresh.dispose();
-  });
-
-  it('a guest unplugged after a save-state is unplugged in the replay of what followed it', async () => {
-    class Couch extends Dice {
-      readonly held: string[] = [];
-      override setup(ctx: GameContext): void {
-        super.setup(ctx);
-        ctx.input.padPlayers = true;
-        ctx.input.joined.add(1);
-      }
-      override update(ctx: GameContext): void {
-        this.held.push(String(ctx.input.player(1).isDown('PadB')));
-      }
-      override fingerprint = () => this.held.join();
-    }
-    const guest = { connected: true, mapping: 'standard', index: 1, axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, (_, i) => ({ pressed: i === 1 })) };
-    const engine = await Engine.headless(new Couch());
-    engine.input.setGamepads([null, guest]);
-    engine.step(3);
-    const moment = await engine.snapshot();
-    await engine.restore(moment);
-    engine.input.setGamepads([]);
-    engine.step(3);
-    expect((engine.game as Couch).held).toEqual(['true', 'true', 'true', 'false', 'false', 'false']);
-    const again = new Couch();
-    await engine.replay(engine.recording()!, () => engine.loadGame(again));
-    expect(again.held).toEqual(['false', 'false', 'false']);
-    engine.dispose();
-  });
-
-  it('what the player did and sent since the last frame is part of a save-state: the next frame reads it, once, in a run played on, restored or replayed', async () => {
-    /** Keeps what each frame could read, and opens a menu (letting go of everything) on the first press of Space. */
-    class Reader implements Game {
-      readonly name = 'Reader';
-      seen: string[] = [];
-      setup(): void {}
-      update({ input }: GameContext): void {
-        const { x, y } = input.moveAxis();
-        this.seen.push(`${input.isDown('Space') ? 'held' : ''}${input.wasPressed('Space') ? ' pressed' : ''} ${input.buttonEvents.length} ${input.wheel} ${x},${y} ${input.commands}`.trim());
-        if (this.seen.length === 1 && input.wasPressed('Space')) input.release();
-        if (input.commands.includes('ask')) input.send('answer');
-      }
-      cameraTarget = () => new Vector3();
-      fingerprint = () => this.seen.join('|');
-      snapshot = () => [...this.seen];
-      restore(_ctx: GameContext, state: unknown): void {
-        this.seen = [...(state as string[])];
-      }
-    }
-    const engine = await Engine.headless(new Reader());
-    const seen = () => (engine.game as Reader).seen;
-    const replay = (rec: Recording) => engine.replay(JSON.parse(JSON.stringify(rec)) as Recording, () => engine.loadGame(new Reader()));
-    const { input } = engine;
-    input.setKey('Space', true);
-    input.setPointer(0.2, 0.4, true);
-    input.addPointer(0, 0, 2);
-    input.analog.x = 0.55;
-    input.send('ask');
-    const moment = JSON.parse(JSON.stringify(await engine.snapshot())) as Awaited<ReturnType<Engine['snapshot']>>;
-    const expected = ['held pressed 1 2 0.55,0 ask', '0 0 0,0 answer', '0 0 0,0'];
-    engine.step(3);
-    expect(seen(), 'played on').toEqual(expected);
-    await engine.restore(moment);
-    engine.step(3);
-    expect(seen(), 'restored').toEqual(expected);
-    // the recording starts at the save-state, and its frames have what was waiting: it is not delivered again after them
-    const rec = engine.recording()!;
-    await replay(rec);
-    expect(seen(), 'replayed').toEqual(expected);
-    engine.step(1);
-    expect(seen().at(-1)).toBe('0 0 0,0');
-    // stopped right after the frame that sent the answer, and played on: the answer still comes
-    await replay({ ...rec, frames: rec.frames.slice(0, 1) });
-    engine.step(1);
-    expect(seen()).toEqual(expected.slice(0, 2));
-    // a key let go and pressed again between two frames, after the game let go of everything
-    await engine.loadGame(new Reader());
-    input.setKey('Space', true);
-    engine.step(1);
-    input.setKey('Space', false);
-    input.setKey('Space', true);
-    engine.step(2);
-    const live = [...seen()];
-    expect(live).toEqual(['held pressed 0 0 0,0', 'held pressed 0 0 0,0', 'held 0 0 0,0']);
-    await replay(engine.recording()!);
-    expect(seen()).toEqual(live);
-    engine.dispose();
-  });
-
-  it('a frame lasts 0 to 1 second: step() refuses any other, before anything runs', async () => {
-    const engine = await Engine.headless(new Dice());
-    for (const dt of [NaN, -1 / 60, 5, Infinity]) expect(() => engine.step(1, dt)).toThrow(/a frame lasts 0 to 1 second/);
-    expect([engine.time, engine.frame]).toEqual([0, 0]);
-    engine.step(1, 1);
-    engine.step(1, 0);
-    await engine.replay(engine.recording()!, () => engine.loadGame(new Dice())); // what it records it plays back
-    expect(engine.time).toBe(1);
-    engine.dispose();
-  });
-
-  it('a replay that cannot begin (its camera is no state of this one) leaves the input to the player', async () => {
-    const engine = await Engine.headless(new Dice());
-    engine.step(3);
-    const rec = engine.recording()!;
-    const edited = { ...rec, camera: { preset: engine.camera.preset } } as unknown as Recording;
-    await expect(engine.replay(edited, () => engine.loadGame(new Dice()))).rejects.toThrow();
-    expect(engine.input.playing).toBe(false);
-    engine.input.setKey('Space', true);
-    expect(engine.input.isDown('Space')).toBe(true);
-    await engine.replay(rec, () => engine.loadGame(new Dice()));
-    engine.dispose();
-  });
-
-  it('a start that fails takes down what it had made: the world, the listeners, the game', async () => {
-    let made: Engine | null = null;
-    let disposed = 0;
-    const broken: Game = {
-      name: 'Broken',
-      setup(ctx) {
-        made = ctx.engine;
-        ctx.physics.addDynamicBox({ position: [0, 1, 0], halfExtents: [1, 1, 1] });
-        throw new Error('no such model');
-      },
-      cameraTarget: () => new Vector3(),
-      dispose: () => void disposed++,
-    };
-    await expect(Engine.headless(broken)).rejects.toThrow('no such model');
-    expect(disposed).toBe(1);
-    expect(() => made!.physics.counts(), 'its world is freed').toThrow();
-    await expect(made!.loadGame(new Dice())).rejects.toThrow(/disposed/);
-    const engine = await Engine.headless(new Dice()); // "Try again"
-    engine.step(3);
-    expect(engine.errors).toEqual([]);
     engine.dispose();
   });
 

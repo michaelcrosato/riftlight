@@ -1,15 +1,13 @@
 /**
- * Presses a menu, a card or a panel took, kept from the hero while they stay held: the shell's
- * panels, the showcase's pause, the Hall's card and photo mode, the arcade's pause, Engine World's
- * panels. The Circle that closed one never rolls or crouches the hero, and the Cross or Space that
- * chose a row never swings or jumps.
+ * Presses a menu, a card or a panel took, kept from the hero while they stay held: the showcase's
+ * pause, the Hall's card and photo mode, the arcade's pause, Engine World's panels. The Circle that
+ * closed one never crouches the hero, and the Cross or Space that chose a row never jumps.
  *
  *   presses.take(input)                 every frame one of them owned (its presses are its own)
  *   presses.mask(input, move, KEYMAP)   the hero's move input, before the hero steps
  *   presses.held(input, codes)          any other held read (the car's handbrake)
  *
- * State is input-derived only (the codes still held), so a replay rebuilds it from its frames; a
- * save-state keeps it (`save`, `load`).
+ * State is input-derived only (the codes still held), so a replay rebuilds it from its frames.
  */
 import type { Input, MoveInput } from '../../engine';
 
@@ -24,24 +22,16 @@ export interface HeldKeys {
 export class HeldPresses {
   private readonly codes = new Set<string>();
   private readonly watch: Set<string>;
-  /** The last frame something on top owned (`Input.commands`: an array of its own each frame). */
-  private owned: unknown = null;
 
   /** `watch`: the codes the hero (or the game under the menu) reads held; `held` adds the ones it is asked about. */
   constructor(watch: readonly string[]) {
     this.watch = new Set(watch);
   }
 
-  /**
-   * A frame something on top owned: its presses are its own (queued ones dropped, held ones kept from
-   * the hero until they let go). `alone`: the world ran on under it, so a couch guest's presses are
-   * still that guest's play, and only the watched codes of player 1 are dropped.
-   */
-  take(input: Input, alone = false): void {
-    this.owned = input.commands;
+  /** A frame something on top owned: its presses are its own (queued ones dropped, held ones kept from the hero until they let go). */
+  take(input: Input): void {
     for (const c of this.watch) if (input.wasPressed(c) && input.isDown(c)) this.codes.add(c);
-    if (alone) input.clearQueued(...this.watch);
-    else input.clearQueued();
+    input.clearQueued();
   }
 
   /** Any of `codes` held, but not one still held from a press something on top took (`codes` are watched from now on). */
@@ -80,18 +70,8 @@ export class HeldPresses {
     return this.codes.size;
   }
 
-  save(): string[] {
-    return [...this.codes];
-  }
-
-  load(codes: readonly string[]): void {
-    this.codes.clear();
-    for (const c of codes) this.codes.add(c);
-  }
-
-  /** The ones let go are the hero's again, and those pressed anew within a frame that nothing on top owned. */
+  /** The ones let go are the hero's again. */
   private free(input: Input): void {
-    if (input.commands === this.owned) return;
-    for (const c of this.codes) if (!input.isDown(c) || input.wasPressed(c)) this.codes.delete(c);
+    for (const c of this.codes) if (!input.isDown(c)) this.codes.delete(c);
   }
 }

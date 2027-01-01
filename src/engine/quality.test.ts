@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultQuality, FrameLimiter, FrameLog, judgeQuality, QUALITY, QUALITY_LEVELS } from './quality';
+import { FrameLimiter, QUALITY, QUALITY_LEVELS, defaultQuality, qualityForFps } from './quality';
 
 /** Run a limiter against a display refreshing at `hz` for `seconds`; returns frames run. */
 function simulate(limiter: FrameLimiter, hz: number, seconds: number, jitterMs = 0): number {
@@ -19,34 +19,12 @@ describe('quality presets', () => {
     expect(defaultQuality({ coarsePointer: true })).toBe('low');
   });
 
-  /** A log of `n` frames of `ms`, `work` ms of each the page's own. */
-  const log = (...runs: [n: number, ms: number, work: number][]) => {
-    const l = new FrameLog();
-    for (const [n, ms, work] of runs) for (let i = 0; i < n; i++) l.add(ms, work);
-    return l;
-  };
-
-  it('is a level lower where most frames are slow, straight to low where they crawl; a hitch says nothing of the rest', () => {
-    expect(judgeQuality('medium', log([300, 16.7, 4]), 60)).toBe('medium');
-    expect(judgeQuality('high', log([300, 25, 4]), 60)).toBe('medium');
-    expect(judgeQuality('high', log([100, 90, 4]), 60)).toBe('low');
-    expect(judgeQuality('low', log([100, 400, 4]), 60)).toBe('low');
-    expect(judgeQuality('medium', log([250, 16.7, 4], [12, 700, 600]), 60), 'a dozen hitches').toBe('medium');
-    expect(judgeQuality('medium', log([200, 16.7, 4], [120, 33, 5]), 60), 'its fights are slow').toBe('low');
-    expect(judgeQuality('medium', log([300, 33, 4]), 30), 'capped at 30').toBe('medium');
-  });
-
-  it('stays where the page’s own work is what takes the time: fewer lamps would not shorten it', () => {
-    expect(judgeQuality('medium', log([300, 40, 36]), 60)).toBe('medium');
-    expect(judgeQuality('medium', log([300, 40, 20]), 60)).toBe('low');
-  });
-
-  it('is a level higher, never above the one given, where frames keep up with time to spare', () => {
-    expect(judgeQuality('low', log([300, 16.7, 4]), 60, 'medium')).toBe('medium');
-    expect(judgeQuality('low', log([300, 16.7, 12]), 60, 'medium'), 'no time to spare').toBe('low');
-    expect(judgeQuality('low', log([300, 20, 4]), 60, 'medium'), 'not quite keeping up').toBe('low');
-    expect(judgeQuality('medium', log([300, 16.7, 4]), 60, 'medium')).toBe('medium');
-    expect(judgeQuality('medium', log([300, 16.7, 4]), 60)).toBe('medium');
+  it('lowers quality once on a slow start, never raises it', () => {
+    expect(qualityForFps('medium', 58, 60)).toBe('medium');
+    expect(qualityForFps('high', 40, 60)).toBe('medium');
+    expect(qualityForFps('high', 12, 60)).toBe('low');
+    expect(qualityForFps('low', 5, 60)).toBe('low');
+    expect(qualityForFps('low', 60, 60)).toBe('low');
   });
 });
 

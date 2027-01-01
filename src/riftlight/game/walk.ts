@@ -47,7 +47,7 @@ export class HeroWalk {
   private route: NavPoint[] = [];
   /** The level's steering (the bot's grid route), made on the first step in a level. */
   private nav: PlaytestBot | null = null;
-  private readonly scratch: BotIntent = { move: { x: 0, z: 0 }, aim: new Vector3(), attack: false, skill: -1, dodge: false, flask: false, interact: false };
+  private readonly scratch: BotIntent = { move: { x: 0, z: 0 }, aim: new Vector3(), attack: false, skill: -1, dodge: false, interact: false };
 
   /** A walk from `from` (the hero's position now). */
   constructor(from: Vector3) {

@@ -26,10 +26,10 @@ Some registries take a wider type of their own: `SKILLS` `SkillGem` and `SUPPORT
 ## Difficulty
 
 The difficulty sliders (`game/difficulty.ts`): each is a `Mod` source on its side, so it takes the
-same StatSheet path as every other bonus. Pause → **Difficulty**: hero damage / life / speed and enemy
+same StatSheet path as every other bonus. Pause → **Tuning**: hero damage / life / speed and enemy
 damage / life / speed, each 0.25×–4× on a log scale (1.0 in the middle; ←/→ nudge 0.05 below 1×, 0.1 to 2×, 0.25 above), presets Story,
 Normal, Hard, Nightmare, and Reset. `difficultyMods(t, side)` turns them into `more` mods
 (`damage`; `life` + `es`; `move.speed` + `attack.speed` + `cast.speed`) applied as the
 `difficulty` source of the hero and of every monster at spawn; moving a slider re-applies it to
-live monsters and keeps their life fraction. Saved per slot and shown in the HUD corner by the
-preset's name (Custom for sliders of the player's own; nothing at Normal).
+live monsters and keeps their life fraction. Saved per slot and shown in the HUD corner
+("E.LIFE 1.50X") whenever a slider isn't 1.0.

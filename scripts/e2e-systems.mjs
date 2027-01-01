@@ -11,12 +11,7 @@
 //              connected pad is not a use, a press is, a mouse move gives it back); rumble
 //   pause      game time and presses freeze while paused (the live loop); nothing fires on resume
 //   keys       engine hotkeys are configurable (engine.debugKeys)
-//   lifecycle  what the GPU holds (engine.state().memory) comes back to its baseline: between two
-//              games ×3, after meshes only taken out of the scene (put back, they draw again),
-//              after instanced meshes that share a geometry, after every look preset twice; a frame
-//              works out the scene once and leaves out a culled body it can't see; a long work
-//              (engine.hold) holds the game and not the page; a
-//              level seen before compiles no shader again;
+//   lifecycle  engine.loadGame between two games ×5: GPU geometries/textures back to baseline;
 //              the sandbox's textured toon floor and its textured model (brick-wall), built and
 //              merged, show their textures; the first frame after a slow load; dispose() frees
 //              the canvases and UI
@@ -115,7 +110,6 @@ export async function runSystems(h) {
       const f = e.game.hero.feet;
       e.particles.burst('sparkle', [f.x + 1.5, f.y + 1, f.z + 1.5], { count: 40, scale: 2 });
       e.particles.burst('impact', [f.x - 1.5, f.y, f.z + 1.5]);
-      e.particles.burst({ count: 1, max: 1, life: 2, speed: 0, size: [4, 4], colors: ['white'] }, [f.x, f.y + 2, f.z]); // a pool of one draws like any other
       e.step(8);
     });
     const withParticles = await freshCapture(page, `systems-${tag}-particles.png`);
@@ -185,7 +179,7 @@ export async function runSystems(h) {
     const replayed = await E(async () => {
       const e = window.__PIXEL_ENGINE__;
       e.input.playing = true;
-      e.input.playFrom({ device: 'pad' }); // what a pad recording's level began with
+      e.input.playFrom('pad'); // what a pad recording's level began with
       await window.__T.frames(2);
       const r = { device: e.controls.device, cursor: getComputedStyle(e.renderer.renderer.domElement).cursor };
       e.input.playing = false;
@@ -253,20 +247,11 @@ export async function runSystems(h) {
     });
 
     // ---------------------------------------------------------------- level lifecycle
-    /** What the GPU holds. Not the kept shaders (`keptShaders`, `programs`, `mb`): those fill up to their limit. */
-    const held = () => E(() => {
-      const { renderObjects, uniformBuffers, buffers, geometries, textures, renderTargets } = window.__PIXEL_ENGINE__.state().memory;
-      return { renderObjects, uniformBuffers, buffers, geometries, textures, renderTargets };
-    });
-    /** What changed between two of them, as `name before → after`, or ''. */
-    const grown = (before, after) => Object.keys(before).filter((k) => before[k] !== after[k]).map((k) => `${k} ${before[k]} → ${after[k]}`).join(', ');
-    const compiled = () => E(() => window.__compiled);
-    await E(() => {
-      const { caches } = window.__PIXEL_ENGINE__.renderer.renderer._pipelines;
-      const set = caches.set.bind(caches);
-      window.__compiled = 0;
-      caches.set = (...a) => (window.__compiled++, set(...a));
-    });
+    const probe = () => {
+      const e = window.__PIXEL_ENGINE__;
+      const mem = e.renderer.renderer.info.memory;
+      return { game: e.game.name, geometries: mem.geometries, textures: mem.textures };
+    };
     const load = async (name) => {
       await E(async (n) => {
         const e = window.__PIXEL_ENGINE__;
@@ -274,102 +259,15 @@ export async function runSystems(h) {
         await e.loadGame(window.__PIXEL_GAMES__[n]());
       }, name);
       await waitFrames(page, 10); // render a few frames so GPU resources are (re)created
-      return held();
+      return E(probe);
     };
-    // the first visits compile and fill the kept shaders: from the second on, every count is the same
     const seen = { playground: [], sandbox: [] };
-    for (const name of ['sandbox', 'playground', 'sandbox', 'playground']) seen[name].push(await load(name));
-    const before = await compiled();
-    for (const name of ['sandbox', 'playground']) seen[name].push(await load(name));
-    for (const [name, [, second, third]] of Object.entries(seen)) check(second.renderObjects > 50 && !grown(second, third), `${name}: what the GPU holds returns to its baseline (${JSON.stringify(second)}${grown(second, third) && `, then ${grown(second, third)}`})`);
-    check((await compiled()) === before, `levels seen before compile no shader again (${(await compiled()) - before})`);
-
-    // Meshes only taken out of the scene give everything back, and draw again once put back.
-    const out = await E(async () => {
-      const e = window.__PIXEL_ENGINE__;
-      const hero = e.game.hero.feet;
-      const coin = e.scene.getObjectByName('Coin_Face');
-      window.__things = Array.from({ length: 6 }, (_, i) => {
-        const m = new coin.constructor(coin.geometry.clone(), coin.material);
-        m.geometry.userData = {}; // the coin's own is shared
-        m.position.set(hero.x - 4 + i * 1.6, hero.y + 2.5, hero.z);
-        m.scale.setScalar(3);
-        return m;
-      });
-      return window.__things.length;
-    });
-    const drawn = async (name) => {
-      await waitFrames(page, 3);
-      return [await freshCapture(page, `systems-${tag}-${name}.png`), await held()];
-    };
-    const [without0, held0] = await drawn('things-0');
-    await E(() => window.__PIXEL_ENGINE__.scene.add(...window.__things));
-    const [with1, held1] = await drawn('things-in');
-    await E(() => window.__PIXEL_ENGINE__.scene.remove(...window.__things));
-    const [, held2] = await drawn('things-out');
-    await E(() => window.__PIXEL_ENGINE__.scene.add(...window.__things));
-    const [with3, held3] = await drawn('things-back');
-    await E(() => window.__PIXEL_ENGINE__.scene.remove(...window.__things));
-    check(out === 6 && held1.geometries === held0.geometries + 6 && !grown(held0, held2) && !grown(held1, held3), `meshes taken out of the scene give back what they held (${grown(held0, held1)}; out: ${grown(held0, held2) || 'as before'}; back in: ${grown(held1, held3) || 'as in the first time'})`);
-    check(meanDiff(without0, with1) > 0.3 && meanDiff(with1, with3) < meanDiff(without0, with1) / 4, `and are drawn again once put back (${meanDiff(without0, with1).toFixed(2)}, then ${meanDiff(with1, with3).toFixed(2)})`);
-
-    // A frame works out where things are once for all its renders, and nothing of a body it can't see.
-    const frames = await E(async () => {
-      const e = window.__PIXEL_ENGINE__;
-      const { renderer, scene } = e;
-      const [body] = window.__things;
-      e.manual = true; // no frames but these
-      let walks = 0;
-      scene.updateMatrixWorld = function (force) {
-        walks++;
-        Object.getPrototypeOf(this).updateMatrixWorld.call(this, force);
-      };
-      const frame = async () => {
-        walks = 0;
-        await renderer.capture();
-        return [walks, body.visible];
-      };
-      scene.add(body);
-      const stop = renderer.cull(body, 2);
-      const near = await frame();
-      body.position.x += 500;
-      const far = await frame();
-      const off = renderer.onBeforeRender(() => {});
-      const listened = await frame();
-      off();
-      stop();
-      const stopped = body.visible;
-      renderer.cull(body, 2);
-      await e.loadGame(window.__PIXEL_GAMES__.playground()); // the level's culls go with it
-      const left = (await frame())[1];
-      body.position.x -= 500;
-      scene.remove(body);
-      delete scene.updateMatrixWorld;
-      e.manual = false;
-      return { near, far, listened, stopped, left };
-    });
-    check(JSON.stringify(frames) === '{"near":[1,true],"far":[1,false],"listened":[2,false],"stopped":true,"left":true}', `a frame walks the scene once (again after listeners), and leaves out a culled body it can't see (${JSON.stringify(frames)})`);
-
-    // Long work holds the game, not the page: the frame that asked is drawn before it begins, more are
-    // between its steps, and to the game (its time, its recording) none of it happened.
-    const long = await E(async () => {
-      const e = window.__PIXEL_ENGINE__;
-      const at = () => ({ drawn: e.frame, time: e.time, recorded: e.recording().frames.length });
-      const seen = { draws: 0 };
-      await e.hold(async (breathe) => {
-        seen.began = at();
-        for (let i = 0; i < 4; i++) {
-          const until = performance.now() + 120;
-          while (performance.now() < until);
-          await breathe();
-        }
-        seen.ended = at();
-      }, () => seen.draws++);
-      const [a, b] = [seen.began, seen.ended];
-      return { before: seen.draws - (b.drawn - a.drawn), between: b.drawn - a.drawn, time: b.time - a.time, recorded: b.recorded - a.recorded };
-    });
-    await waitFrames(page, 3);
-    check(long.before >= 1 && long.between >= 4 && long.time === 0 && long.recorded === 0 && (await E(() => window.__PIXEL_ENGINE__.time)) > 0, `a long work holds the game and not the page (${JSON.stringify(long)})`);
+    for (const name of ['sandbox', 'playground', 'sandbox', 'playground', 'sandbox', 'playground']) seen[name].push(await load(name));
+    for (const name of ['playground', 'sandbox']) {
+      const [first, ...rest] = seen[name];
+      const same = rest.every((p) => JSON.stringify(p) === JSON.stringify(first));
+      check(same && first.game.length > 0, `${name} ×${seen[name].length}: GPU geometries and textures return to baseline ${JSON.stringify(first)}${same ? '' : ' → ' + JSON.stringify(rest)}`);
+    }
 
     // Sandbox: textured floor + vertex-colored pillar through toonify.
     await load('sandbox');
@@ -430,11 +328,10 @@ export async function runSystems(h) {
       await Promise.allSettled([e.loadGame(G.sandbox()), e.loadGame(G.playground())]);
     });
     await waitFrames(page, 10);
-    const both = await held();
-    const base = seen.playground[2];
-    // (fewer is fine: what the camera has not seen yet)
-    const more = Object.keys(both).filter((k) => both[k] > base[k]);
-    check((await state(page)).game === 'Move Playground' && !more.length, `concurrent loadGame(sandbox) + loadGame(playground): the GPU holds nothing of the sandbox (${more.length ? more.map((k) => `${k} ${base[k]} → ${both[k]}`).join(', ') : JSON.stringify(both)})`);
+    const both = await E(probe);
+    const base = seen.playground[0];
+    // GPU counts can only be lower (the sandbox never rendered), never higher.
+    check(both.game === base.game && both.geometries <= base.geometries && both.textures <= base.textures, `concurrent loadGame(sandbox) + loadGame(playground): no GPU resources of the sandbox left (${JSON.stringify(both)})`);
     checkClean(await state(page), logs, 'concurrent loads: ');
 
     // A hotkey pressed while a level loads does not fire once it runs (hotkeys are the live loop's),
@@ -459,22 +356,6 @@ export async function runSystems(h) {
     });
     check(loadInput.mode, 'a hotkey (P) pressed while loading does nothing once the level runs');
     check(loadInput.firstSteps <= 1, `the first frame after loading is one 1/60 s step, not a stale-clock catch-up (${loadInput.firstSteps} physics steps)`);
-
-    // Looks: more of them than the renderer keeps built (8), their textures and glows freed as they go.
-    const looks = [];
-    for (let round = 0; round < 3; round++) {
-      await E(async () => {
-        const e = window.__PIXEL_ENGINE__;
-        const names = ['dream', 'home_computer', 'sketchbook', 'arcade', 'vhs_rental', 'neon_nights', 'night_ops', 'found_footage', 'comic_book', 'pico_world', 'none'];
-        for (const n of names) {
-          if (!e.lookPresets[n]) throw new Error(`no look ${n}`);
-          e.setLook(e.lookPresets[n]);
-          for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
-        }
-      });
-      looks.push(await held());
-    }
-    check(!grown(looks[1], looks[2]), `eleven looks, again and again: ${looks[2].renderTargets} render targets, ${looks[2].textures} textures${grown(looks[1], looks[2]) && `; another round: ${grown(looks[1], looks[2])}`}`);
 
     // dispose() while a load is in flight: the canvases and the UI go.
     const disposed = await E(async () => {

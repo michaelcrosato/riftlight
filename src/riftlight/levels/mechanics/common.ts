@@ -1,11 +1,10 @@
 import { BoxGeometry, type BufferGeometry, type Material, Mesh, OctahedronGeometry, PlaneGeometry, Vector3 } from 'three/webgpu';
-import { FEET } from '../../combat/footprint';
 import { StatSheet, type StatSheetState } from '../../core/mods';
 import type { Rng } from '../../core/rng';
 import { SCALING } from '../../core/scaling';
 import type { Vec } from '../../core/saved';
 import type { ActorLike, Faction, Hit, HitResult, LevelRuntimeContext } from '../../core/types';
-import { type Cell, FLOOR, flood, type Layout, type Room, WALL } from '../layout/grid';
+import { type Cell, FLOOR, flood, type Layout, WALL } from '../layout/grid';
 import { pathCorridor } from '../layout/generate';
 import type { ElementInit, MechanicElement, MechanicLevel, PlaceContext } from './types';
 
@@ -143,24 +142,6 @@ export function bypassReachable(layout: Layout, blocked: Uint8Array): boolean {
   return seen[layout.exit.z * W + layout.exit.x] === 1;
 }
 
-/** The rooms no way leads to from the start, over `walkable` cells. */
-export function roomsShut(layout: Layout, walkable: (cell: number) => boolean): readonly Room[] {
-  const W = layout.width;
-  const seen = flood(W, layout.height, layout.start, walkable);
-  return layout.rooms.filter((r) => {
-    for (let z = r.z; z < r.z + r.h; z++) for (let x = r.x; x < r.x + r.w; x++) if (seen[z * W + x] && layout.roomOf[z * W + x] === r.id) return false;
-    return true;
-  });
-}
-
-/** Floor there is a way to from the start, and none once the cells in `solid` are walls: what stands on it is out of reach. */
-export function floorShut(layout: Layout, solid: ReadonlySet<number>): number {
-  const from = (walkable: (i: number) => boolean) => flood(layout.width, layout.height, layout.start, walkable);
-  const open = from((i) => layout.cells[i] === FLOOR);
-  const left = from((i) => layout.cells[i] === FLOOR && !solid.has(i));
-  return open.reduce((n, x, i) => n + (x && !left[i] && !solid.has(i) ? 1 : 0), 0);
-}
-
 /** Solid elements turn their cells into walls (pylons, braziers, altars): call after placement. */
 export function solidify(layout: Layout, elements: readonly MechanicElement[]): void {
   for (const e of elements) if (e.block === 'solid') for (const i of e.cells) layout.cells[i] = WALL;
@@ -197,15 +178,6 @@ export function mechanicDamage(depth: number, base: number): number {
 /** Damage that kills-or-nearly-kills a normal monster of that depth (explosions, shatters). */
 export function monsterScaleDamage(depth: number, base: number): number {
   return Math.round(base * SCALING.monsterLife(depth));
-}
-
-/**
- * Whether a blast at `at`, drawn `radius` wide, reaches `a`: nobody a wall stands before, a hero with
- * their feet inside it, a monster with any of its body (the player's to blow up).
- */
-export function inBlast(level: MechanicLevel, at: Vector3, radius: number, a: ActorLike): boolean {
-  const reach = radius + a.radius - (a.faction === 'hero' ? FEET : 0);
-  return Math.hypot(a.position.x - at.x, a.position.z - at.z) <= reach && level.wall(at, a.position) === null;
 }
 
 // ------------------------------------------------------------------ mechanic affixes

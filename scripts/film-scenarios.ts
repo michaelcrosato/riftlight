@@ -31,10 +31,6 @@ export const SCENARIOS: Record<string, string> = {
   'ramp-run': 'place 2 0 10 90; hold D 110; wait 40',
   ledge: 'place 4.8 0 0 90; down D; tap SPACE; until hang 90; up D; wait 30; down D; until idle 120; up D; wait 20',
   climb: 'place 8 0 -6.9 180; down W; wait 150; up W; wait 20',
-  // a crouch slide off the 3 m block at the back: it falls, out of the slide pose
-  'slide-off': 'place -2.6 3 -9 90; down D; wait 62; down C; wait 40; up C+D; until grounded 90; wait 40',
-  // off the tower at a walk, then a kick with the stick let go: a jump kick on the way down
-  'jump-kick': 'place -12 7 -8.4 0; down S+SHIFT; until fall 120; up S+SHIFT; wait 20; tap J; until grounded 120; wait 60',
   'hard-land': 'place -12 7 -9.2 180; down W; until hardLand 200; up W; until idle 90; wait 20',
   // in the wall-kick chimney: jump at a wall, slide down it, kick off to the other one
   'wall-slide': 'place -5.6 0 -9 90; down D; tap SPACE; until wallSlide 90; wait 6; tap SPACE; up D; until grounded 120; wait 20',

@@ -61,8 +61,7 @@ as much as the game's: a round replays from its recording).
 4. Play: no menus or panels (the hub starts and ends rounds); a fallen hero rises at the level's
    start after `RESPAWN_SECONDS` instead of the recap and town (in a trial, a fall misses it).
 5. The boss's death clears it (`cleared()`: the banner `round.cleared`; no portal, no town); at
-   `end` the engine stands still, hears no player any more (the map's key included) and goes quiet,
-   and the touch controls go.
+   `end` the engine stands still and goes quiet.
 
 ## Modes
 
@@ -71,29 +70,18 @@ round (a trial is a stretch of one).
 
 | Mode | Each copy | Sends | Reports |
 | --- | --- | --- | --- |
-| `parallel` | its own copy of the round, from the same seed | nothing | `progress(kills, "N kills")`; `result({ time })` when the boss falls, `result({ score: kills })` at time-up |
+| `parallel` | its own copy of the round, from the same seed | nothing | `progress(score, "N kills")`; `result({ time })` when the boss falls, `result({ score })` at time-up |
 | `ghost` | its own copy, showing the other players' heroes | its hero | as parallel |
 | `shared-world` co-op | one level, its monsters run by the host's copy | its hero; the host also the monsters | the host: `finish({ standings, scores, won })`: a team win when the boss falls, a loss at time-up; standings by kills |
-| `shared-world` versus | the same one level, every player for themselves (no damage between heroes: a race for points) | as co-op | the host: `finish({ standings, scores })` by points (`versusPoints`), no team result |
+| `shared-world` versus | the same one level, every player for themselves (no damage between heroes: a race for the score) | as co-op | the host: `finish({ standings, scores })` by score (`versusScores`), no team result |
 | `moments` | its own copy of one trial, a fresh load each | nothing | `result({ won, time, score, target, label })`, once |
 
-In every mode the hub's clock says when something was done, so a slow or stalled copy gains nothing,
-and the game keeps its pace down to four frames a second, so it loses nothing either
-(docs/engine/hub.md *The round's clock*). What lasts, a trial's seconds, counts on the game's own clock:
-docs/game/trials.md *Whose clock*.
-
-**What the hub's card says is what decides the round** (`CARD` in `scripts/hub/riftlight.mjs`: a player
-reads one line before it; `session/card.test.ts` plays each). Racing alone or with ghosts: the boss first,
-by its time; else the most kills, and nothing else. Versus: a point per kill and up to 50 for the share of
-the boss's life a player took, whoever's blow was the last. Co-op: the boss slain in time, together. A rule
-that changes here changes there. Stats carry the kills, and in parallel and ghost the deaths
+The score is kills, half a hundred for the boss's lost life and a hundred for the clear
+(`SessionRound.score`); in versus each player's kills, their share of the boss's life (up to 50)
+and a hundred for whoever fells it. Stats carry the kills, and in parallel and ghost the deaths
 and the depth, named through lines (`round.stat.*`: the hub shows them as written, in the
-reporting copy's language).
-
-Copies that play alone (parallel, ghost, moments) start the same to the last bit: every hero on the
-level's start, whatever its seat, the ghosts standing in it, their names one over another. In a shared
-world each seat has a spot of its own by the start (`seatSpot`), the same on every copy. Whoever leaves
-while the level is still being built is not in the round: its modes are made of who is left.
+reporting copy's language). Each seat starts at its own spot by the level's start (`seatSpot`),
+the same on every copy.
 
 ### A hero between copies (`session/remote.ts`)
 
@@ -131,17 +119,14 @@ after three seconds without a step; a player who leaves takes their ghost along.
   their brains ask of the world (an elite's nova, a boss's pattern). An add with its genome and a death go
   reliably. When the boss falls it reports the round, at time-up too: in co-op a team win (`won: true`)
   or loss, standings by kills (`killStandings`); in versus (`info.play`) no team result, standings by
-  points (`versusPoints`: kills, and the share of the boss's life it tracks per player).
+  score (`versusScores`: kills, the share of the boss's damage it tracks per player, the boss's feller).
 - **A client** (`ClientWorld`) builds the same level from the same seed (the same monsters with the
   same ids), then makes every monster a **puppet** (`MonsterUnit.makePuppet`: no brain; it walks to
   the host's pose and starts what the host starts, so wind-ups, telegraphs and projectiles are the
   host's). They land here, on this copy's hero alone: what a player sees is what hits them, and a dodge
   that worked on their screen worked. Its hero's hits show at once (a puppet returns the damage it
   would take, flashes, and shows the number) and take life when the host says so. An add the host makes
-  joins by its genome (`LevelStage.spawnPuppet`); a puppet makes none itself. An attack
-  told while the copy's last one is still ending starts all the same (`replaySkill`). On the host a boss's
-  patterns and its brood go for the hero it is after (`MonsterUnit.quarry`), another copy's too; on the
-  other copies what a boss drops falls by that copy's own hero.
+  joins by its genome (`LevelStage.spawnPuppet`); a puppet makes none itself.
 - **A server** (the hub's copy with no player of its own) is a host whose own hero sits the round
   out (hidden, out of the fight); its camera follows the first player.
 - In a shared world nobody gains experience (the host's hero would outgrow the others'), and

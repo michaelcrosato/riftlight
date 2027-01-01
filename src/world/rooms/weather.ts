@@ -3,9 +3,9 @@
  * the sky with its colour and shadows; lamps come on at dusk; rain (and a storm with
  * lightning), snow that settles on the ground, and ground fog, all live.
  */
-import { Mesh, PlaneGeometry, Vector3 } from 'three/webgpu';
-import { float, floor, fract, hash, positionWorld, screenCoordinate, uniform } from 'three/tsl';
-import { applySky, groundFog, type LightHandle, PALETTE, Precipitation, skyAt, toonMaterial } from '../../engine';
+import { Mesh, MeshBasicNodeMaterial, PlaneGeometry, Vector3 } from 'three/webgpu';
+import { color, float, floor, fract, hash, positionWorld, screenCoordinate, uniform } from 'three/tsl';
+import { applySky, groundFog, type LightHandle, PALETTE, Precipitation, skyAt } from '../../engine';
 import type { Knob, RoomDef, Vec3 } from '../types';
 
 const TIMES: { label: string; hour: number }[] = [
@@ -23,11 +23,11 @@ const clock = (h: number) => {
 };
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- TSL operators aren't typed on Node */
-/** A sheet over the floor that shows `amount` of its pixels: snow (speckled by world cell) or wet (by an ordered dither), lit like the floor. */
-function coverSheet(size: readonly [number, number], hex: number, kind: 'snow' | 'wet') {
+/** A sheet over the ground that shows `amount` of its pixels: snow (speckled by world cell) or wet (by an ordered dither). */
+function coverSheet(size: number, hex: number, kind: 'snow' | 'wet') {
   const amount = uniform(0);
-  const m = toonMaterial(hex).clone();
-  m.userData.shared = false; // its own: freed with the room
+  const m = new MeshBasicNodeMaterial();
+  m.colorNode = color(hex);
   m.polygonOffset = true;
   m.polygonOffsetFactor = -1;
   m.polygonOffsetUnits = -1;
@@ -42,10 +42,8 @@ function coverSheet(size: readonly [number, number], hex: number, kind: 'snow' |
     const bayer = b2(floor(a.mul(0.5))).mul(0.25).add(b2(a)) as any;
     m.maskNode = bayer.lessThan(float(amount).mul(0.4));
   }
-  const mesh = new Mesh(new PlaneGeometry(...size).rotateX(-Math.PI / 2), m);
-  mesh.name = kind;
+  const mesh = new Mesh(new PlaneGeometry(size, size).rotateX(-Math.PI / 2), m);
   mesh.position.y = 0.01;
-  mesh.receiveShadow = true;
   return { mesh, amount };
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -115,8 +113,8 @@ const height = Math.max(0.12, Math.sin(angle) * 0.92);`,
       kit.box([x, 2.95, z], [0.35, 0.35, 0.35], 'sand', { ghost: true });
       lamps.push(kit.light({ position: [x, 2.9, z], color: PALETTE.sand, intensity: 0, radius: 7, flicker: 'candle' }));
     }
-    const snow = coverSheet([26, 22], PALETTE.white, 'snow'); // the floor inside the walls
-    const wet = coverSheet([26, 22], PALETTE.navy, 'wet');
+    const snow = coverSheet(26, PALETTE.white, 'snow');
+    const wet = coverSheet(26, PALETTE.navy, 'wet');
     ctx.scene.add(snow.mesh, wet.mesh);
     const rain = new Precipitation({ kind: 'rain', count: 3500, area: [26, 14, 26] });
     const flakes = new Precipitation({ kind: 'snow', count: 3500, area: [26, 12, 26] });
@@ -148,12 +146,12 @@ const height = Math.max(0.12, Math.sin(angle) * 0.92);`,
       flakes.intensity = w === 'snow' ? 1 : 0;
       rain.speed = w === 'storm' ? 22 : 16;
     };
-    TIMES.forEach((t) => kit.pad([-6 + TIMES.indexOf(t) * 2.2, 0, 7.4], { label: t.label, color: 'sand', group: 'time', initial: t.hour === 12, note: `${clock(t.hour)}: the sun's direction, colour and strength, the ambient light and the sky, blended from keyframes.`, apply: () => ((hour = t.hour), (cycle = false)) }));
-    kit.pad([3, 0, 7.4], { label: 'CYCLE', color: 'orange', group: 'time', note: 'A day in about 30 seconds: one hour every 1.25 s.', apply: () => (cycle = true) });
+    TIMES.forEach((t) => kit.pad([-6 + TIMES.indexOf(t) * 2.2, 0, 8.5], { label: t.label, color: 'sand', group: 'time', initial: t.hour === 12, note: `${clock(t.hour)}: the sun's direction, colour and strength, the ambient light and the sky, blended from keyframes.`, apply: () => ((hour = t.hour), (cycle = false)) }));
+    kit.pad([3, 0, 8.5], { label: 'CYCLE', color: 'orange', group: 'time', note: 'A day in about 30 seconds: one hour every 1.25 s.', apply: () => (cycle = true) });
     (['clear', 'rain', 'storm', 'snow'] as const).forEach((w, i) =>
-      kit.pad([-6 + i * 2.2, 0, 9.5], { label: w.toUpperCase(), color: w === 'snow' ? 'white' : w === 'clear' ? 'sky' : 'blue', group: 'weather', initial: w === 'clear', note: w === 'clear' ? 'Clear skies: the snow melts and the ground dries.' : w === 'storm' ? 'Heavy rain, wind and lightning.' : w === 'rain' ? 'Rain: 3500 drops in one instanced draw, falling in the vertex shader.' : 'Snow: flakes drift and sway; the ground whitens cell by cell.', apply: () => setWeather(w) }),
+      kit.pad([-6 + i * 2.2, 0, 10.6], { label: w.toUpperCase(), color: w === 'snow' ? 'white' : w === 'clear' ? 'sky' : 'blue', group: 'weather', initial: w === 'clear', note: w === 'clear' ? 'Clear skies: the snow melts and the ground dries.' : w === 'storm' ? 'Heavy rain, wind and lightning.' : w === 'rain' ? 'Rain: 3500 drops in one instanced draw, falling in the vertex shader.' : 'Snow: flakes drift and sway; the ground whitens cell by cell.', apply: () => setWeather(w) }),
     );
-    kit.pad([3, 0, 9.5], {
+    kit.pad([3, 0, 10.6], {
       label: 'FOG',
       color: 'mist',
       note: 'Ground mist and distance haze in the sky\'s colour (scene.fogNode).',
@@ -219,8 +217,6 @@ const height = Math.max(0.12, Math.sin(angle) * 0.92);`,
         time: (h: number) => ((hour = h), (cycle = false), applyTime()),
         weather: (w: Weather) => setWeather(w),
         fog: (on: boolean) => (fogOn = on),
-        /** This share of the ground under snow, at once (settling takes a quarter of a minute). */
-        settle: (share: number) => (snow.amount.value = share),
         state: () => ({ hour, weather, snow: snow.amount.value as number, wet: wet.amount.value as number, fog: mist.amount.value as number, lamps: lamps.map((l) => l.intensity), sun: e.sun.intensity, bolts }),
       },
     };

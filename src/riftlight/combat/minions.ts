@@ -7,7 +7,7 @@ import { Actor, type ActorWorld, type Brain } from '../actors/Actor';
 import { buildSkill } from '../skills/build';
 import { loadSkill, type SavedSkill, saveSkill } from '../skills/saved';
 import type { ResolvedSkill, SkillGem } from '../skills/types';
-import { chest, type Combat, type SummonRequest } from './Combat';
+import type { Combat, SummonRequest } from './Combat';
 import { glow } from './visuals';
 
 /** Minion base stats by genome (the monster system supplies real genomes). */
@@ -83,28 +83,6 @@ const part = (g: BoxGeometry | ConeGeometry, color: number, x: number, y: number
   return m;
 };
 
-/** How a minion looks: its object, moved with it, and what its body does each frame. */
-export interface MinionBody {
-  readonly root: Object3D;
-  /** `speed`: metres a second it walks; `swing`: 1 as a blow or a bolt goes off, down to 0. */
-  update(dt: number, now: { readonly speed: number; readonly swing: number; readonly clock: number }): void;
-}
-
-/** A body of boxes, where nobody gives a better one (`CombatOptions.minionBody`): its bob, and a lunge as it swings. */
-function boxMinion(genome: string): MinionBody {
-  const { root, model } = minionBody(genome);
-  const floats = genome === 'spectre';
-  return {
-    root,
-    update(_dt, { speed, swing, clock }) {
-      const moving = speed > 0.7;
-      model.position.y = floats ? 0.25 + Math.sin(clock * 3) * 0.08 : moving ? Math.abs(Math.sin(clock * 12)) * 0.08 : 0;
-      model.rotation.x = swing * 0.5 + (moving ? 0.12 : 0);
-      model.position.z = swing * 0.2;
-    },
-  };
-}
-
 /** A chunky skeleton (genome 'minion') or a floating hooded spectre ('spectre'). */
 export function minionBody(genome: string): { root: Object3D; model: Object3D } {
   const root = new Group();
@@ -141,19 +119,14 @@ export function minionBody(genome: string): { root: Object3D; model: Object3D } 
   return { root, model };
 }
 
-/** Seconds a minion stands behind a wall from its owner before it steps to their side. */
-const LOST = 1.2;
-
 /**
- * Minion AI: follow the owner, fight the nearest enemy it can see (melee swings, or bolts for
- * casters), and step to the owner's side when left far behind or behind a wall.
+ * Minion AI: follow the owner, fight the nearest enemy (melee swings, or bolts for casters),
+ * catch up by teleporting when left far behind.
  */
 export class MinionBrain implements Brain {
   private cooldown = 0;
   private sync = 1;
   private swing = 0;
-  /** Seconds a wall has stood between it and its owner. */
-  private lost = 0;
   /** The body's bob clock (its look). */
   bob = 0;
   constructor(
@@ -163,15 +136,14 @@ export class MinionBrain implements Brain {
   ) {}
 
   /** Its timers and its attack as data (save-states: the attack keeps the numbers it was made with). */
-  save(): { cooldown: number; sync: number; swing: number; lost: number; bob: number; attack: SavedSkill } {
-    return { cooldown: this.cooldown, sync: this.sync, swing: this.swing, lost: this.lost, bob: this.bob, attack: saveSkill(this.attack) };
+  save(): { cooldown: number; sync: number; swing: number; bob: number; attack: SavedSkill } {
+    return { cooldown: this.cooldown, sync: this.sync, swing: this.swing, bob: this.bob, attack: saveSkill(this.attack) };
   }
 
   load(s: ReturnType<MinionBrain['save']>): void {
     this.cooldown = s.cooldown;
     this.sync = s.sync;
     this.swing = s.swing;
-    this.lost = s.lost;
     this.bob = s.bob;
     this.attack = loadSkill(s.attack);
   }
@@ -187,15 +159,12 @@ export class MinionBrain implements Brain {
     this.swing = Math.max(0, this.swing - dt);
     const owner = a.owner;
     a.velocity.set(0, 0, 0);
-    this.lost = owner && owner.alive && !this.combat.sees(a, owner) ? this.lost + dt : 0;
-    if (owner && owner.alive && (this.lost > LOST || a.position.distanceTo(owner.position) > 14)) {
-      // to where the owner stands: floor for sure (bodies push each other apart)
-      a.mover.teleport(owner.position.x, owner.position.y, owner.position.z);
+    if (owner && owner.alive && a.position.distanceTo(owner.position) > 14) {
+      a.mover.teleport(owner.position.x + 1, owner.position.y, owner.position.z + 1);
       a.position.copy(a.mover.position);
-      this.lost = 0;
       return;
     }
-    const target = world.nearest(a.position, this.ranged ? 9 : 7, (x) => x.alive && a.hostileTo(x) && this.combat.sees(a, x));
+    const target = world.nearest(a.position, this.ranged ? 9 : 7, (x) => x.alive && a.hostileTo(x));
     if (target) {
       const dx = target.position.x - a.position.x;
       const dz = target.position.z - a.position.z;
@@ -229,23 +198,23 @@ export class MinionBrain implements Brain {
   }
 }
 
-/** The default summon factory: skeletons and spectres with MinionBrain, in the bodies the combat was given (`minionBody`), else of boxes. */
-export function raiseMinion(req: SummonRequest): Actor {
-  const body = req.combat.minionBody?.(req.genome) ?? boxMinion(req.genome);
+/**
+ * The default summon factory: placeholder skeletons and spectres built from boxes, with
+ * MinionBrain. The monster system can replace it (`combat.summonFactory = ...`) to raise
+ * real genomes.
+ */
+export function placeholderMinion(req: SummonRequest): Actor {
+  const { root, model } = minionBody(req.genome);
   const ranged = req.genome === 'spectre';
   const mods = [...req.mods];
-  // raised in a wall or past one (its body counts), it stands with its owner
-  const past = req.at.clone().add(req.at.clone().sub(req.owner.position).setY(0).setLength(0.6));
-  const at = req.combat.wall(chest(req.owner.position), chest(past)) === null ? req.at : req.owner.position.clone();
-  const actor: Actor = new Actor({
+  const actor = new Actor({
     faction: req.owner.faction,
     name: req.genome,
     base: MINION_BASE[req.genome] ?? MINION_BASE.minion,
     mods: { summoner: mods, owner: ownerMinionMods(req.owner.stats), level: minionLevelMods(req.skill.level, req.owner.level) },
     level: req.owner.level,
-    body: body.root,
-    at,
-    mover: req.combat.mover?.(at, 0.3, () => actor.impulse.lengthSq() > 25),
+    body: root,
+    at: req.at,
     order: 1,
     radius: 0.4,
     tags: ['minion', req.skill.id],
@@ -259,7 +228,13 @@ export function raiseMinion(req: SummonRequest): Actor {
   const brain = new MinionBrain(req.combat, attack, ranged);
   actor.brain = brain;
   brain.bob = req.index * 0.7;
-  actor.animate = (_a, dt) => body.update(dt, { speed: actor.velocity.length(), swing: brain.swingAmount, clock: (brain.bob += dt) });
+  actor.animate = (_a, dt) => {
+    const t = (brain.bob += dt);
+    const moving = actor.velocity.lengthSq() > 0.5;
+    model.position.y = ranged ? 0.25 + Math.sin(t * 3) * 0.08 : moving ? Math.abs(Math.sin(t * 12)) * 0.08 : 0;
+    model.rotation.x = brain.swingAmount * 0.5 + (moving ? 0.12 : 0);
+    model.position.z = brain.swingAmount * 0.2;
+  };
   return actor;
 }
 

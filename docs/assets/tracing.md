@@ -74,7 +74,7 @@ tool's count for the whole run):
 | obelisk | town:obelisk | 0.989 | 0.989 | 0.029 | 3 | ~890 | 120k |
 | coin | asset:coin | 1.000 | 0.999 | 0.001 | 2 | ~330 | 82k |
 | vorgath | monster:vorgath | 0.956 | 0.957 | 0.097 (0.074) | 4 | ~1,510 | 187k |
-| monster-7 | monster:7:swarm | 0.891 | 0.918 | 0.113 (0.082) | 7 | ~550 | 127k |
+| monster-7 | monster:7 | 0.891 | 0.918 | 0.113 (0.082) | 7 | ~550 | 127k |
 
 A median of ~110k agent tokens a trace (82k–187k), ~900 tokens a def. What it showed:
 

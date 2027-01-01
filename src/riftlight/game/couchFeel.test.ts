@@ -78,7 +78,6 @@ describe('couch co-op with a DualSense', () => {
     await settle();
     engine.step(3);
     const guest = game.coop.guests[0]!.hero!.actor;
-    engine.step(60 * 4); // nothing hurts one who has just come into a level
     const foe = game.level!.monsters().find((m) => m.actor.alive)!.actor;
     const theirs = vi.spyOn(engine.input.player(1), 'rumble');
     const p1s = vi.spyOn(engine.input, 'rumble');

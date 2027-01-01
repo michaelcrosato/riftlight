@@ -2,23 +2,21 @@
  * Item tooltips: a pure layout (`tooltipLines`) and a painter (`drawTooltip`), shared by
  * the in-game windows and the `npm run loot -- tooltip` PNG renderer.
  *
- * Order: name (rarity colour) and base, what wearing it would do to the hero's damage and toughness,
- * the price, base stats (locally modified values in blue) · requirements, implicit mods, explicit
- * mods (Alt: affix tier and prefix/suffix) · corrupted, unique flavour, "compared to equipped" deltas
- * (green/red, the most telling first). Every word is a line (lang/items.ts) in the player's language;
- * lines wrap at the width as drawn.
+ * Order: name (rarity colour) and base, base stats (locally modified values in blue) ·
+ * requirements, implicit mods, explicit mods (Alt: affix tier and prefix/suffix) ·
+ * corrupted, unique flavour, price, "compared to equipped" deltas (green/red). Every word is a
+ * line (lang/items.ts) in the player's language; lines wrap at the width as drawn.
  */
 import type { Item } from '../../core/types';
 import { lang, t } from '../../lang';
 import { type StatDelta } from '../../loot/compare';
 import { CURRENCY, GEMS, UNIQUES } from '../../loot/content';
 import { itemClass, itemColour } from '../../loot/filter';
-import { baseOf, defenceStats, isEitherHanded, requiredLevel, weaponStats } from '../../loot/itemMods';
+import { baseOf, defenceStats, requiredLevel, weaponStats } from '../../loot/itemMods';
 import { tagWord } from '../../lang/mods';
 import { affixDef, affixName, baseName, className, currencyDescription, damageName, gemDescription, itemName, listText, uniqueFlavour } from '../../loot/names';
 import { gemProgress } from '../../loot/sockets';
 import { describeItemMods } from '../../loot/stats';
-import { mostTelling, type Verdict } from '../../loot/worth';
 import { LINE_H, type Painter, panel, textWidth, UI, wrap } from './paint';
 
 export interface TipLine {
@@ -32,10 +30,8 @@ export interface TipLine {
 export interface TooltipOptions {
   /** Alt held: show affix tiers. */
   showTiers?: boolean;
-  /** Deltas from `compareEquip` ("compared to equipped"): the `COMPARED` most telling, all of them with Alt. */
+  /** Deltas from `compareEquip` ("compared to equipped"). */
   compare?: readonly StatDelta[];
-  /** What wearing it would do to the hero's damage and toughness (`verdict`), said right under its name. */
-  verdict?: Verdict | null;
   /** Hero level: requirements above it show red. */
   heroLevel?: number;
   /** A price line: what the vendor asks ('buy') or pays ('sell'). */
@@ -53,13 +49,8 @@ export interface TooltipOptions {
 /** Widest tooltip line in art pixels (36 letters of the pixel font). */
 export const TIP_W = 216;
 
-/** Most lines of the comparison with the gear worn (how many more there are is said under them). */
-export const COMPARED = 10;
-
 const fmt = (v: number, o?: Intl.NumberFormatOptions) => lang().formatNumber(v, o);
 const pct = (v: number) => fmt(v, { style: 'percent', maximumFractionDigits: 1 });
-/** A change as whole percent with its sign: +18%, -4%. */
-const change = (v: number) => fmt(v, { style: 'percent', maximumFractionDigits: 0, signDisplay: 'exceptZero' });
 /** 950, 9,500, 12.4K, 3.1M: compact from ten thousand, in the language's way. */
 const shortNum = (v: number) => (v >= 1e4 ? fmt(v, { notation: 'compact', maximumFractionDigits: 1 }) : fmt(Math.round(v)));
 
@@ -81,14 +72,6 @@ export function tooltipLines(item: Item, opts: TooltipOptions = {}): TipLine[] {
     add(q > 1 ? t('item.tip.stack', { name: itemName(item), count: q }) : itemName(item), colour, true);
     if ((item.rarity === 'rare' || item.rarity === 'unique') && itemClass(item) !== 'currency') add(baseName(base.id), colour, true);
   }
-  // is it better? (what rounds to no change is left out)
-  if (opts.verdict) {
-    const { damage, toughness } = opts.verdict;
-    const told = ([['item.tip.damage_change', damage], ['item.tip.toughness_change', toughness]] as const).filter(([, v]) => Math.abs(v) >= 0.005);
-    for (const [id, v] of told) add(t(id, { change: change(v) }), v > 0 ? UI.better : UI.worse, true);
-    if (!told.length) add(t('item.tip.no_change'), UI.dim, true);
-  }
-  if (opts.price) add(t(opts.price.kind === 'buy' ? 'item.tip.buy' : 'item.tip.sell', { count: opts.price.gold }), opts.price.affordable === false ? UI.bad : UI.gold, true);
   sep();
 
   // --- currency / gem bodies
@@ -122,7 +105,7 @@ export function tooltipLines(item: Item, opts: TooltipOptions = {}): TipLine[] {
   const w = weaponStats(item);
   const tag = (base.tags ?? []).find((x) => ['onehand', 'twohand'].includes(x));
   const kind = className(base.look ?? base.slot);
-  add(tag ? t(tag === 'twohand' ? 'item.tip.two_handed' : isEitherHanded(item) ? 'item.tip.either_hand' : 'item.tip.one_handed', { class: kind }) : kind, UI.dim);
+  add(tag ? t(tag === 'twohand' ? 'item.tip.two_handed' : 'item.tip.one_handed', { class: kind }) : kind, UI.dim);
   if (w) {
     for (const [type, r] of Object.entries(w.damage)) {
       const modded = type === 'physical' ? w.modified.physical : w.modified.elemental;
@@ -173,13 +156,14 @@ function finish(lines: TipLine[], opts: TooltipOptions, sep: () => void, add: (t
     sep();
     for (const e of opts.extra) add(e.text, e.color);
   }
+  if (opts.price) {
+    sep();
+    add(t(opts.price.kind === 'buy' ? 'item.tip.buy' : 'item.tip.sell', { count: opts.price.gold }), opts.price.affordable === false ? UI.bad : UI.gold, true);
+  }
   if (opts.compare?.length) {
     sep();
     add(t('item.tip.compared'), UI.dim);
-    const deltas = mostTelling(opts.compare);
-    const shown = opts.showTiers || deltas.length <= COMPARED ? deltas : deltas.slice(0, COMPARED - 1); // a line for how many more
-    for (const d of shown) add(d.text, d.better ? UI.better : UI.worse);
-    if (shown.length < deltas.length) add(t('item.tip.more', { count: deltas.length - shown.length }), UI.dim);
+    for (const d of opts.compare.slice(0, 12)) add(d.text, d.better ? UI.better : UI.worse);
   }
   if (opts.hint) add(opts.hint, UI.dim, true);
   return lines;

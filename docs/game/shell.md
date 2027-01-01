@@ -1,6 +1,6 @@
 # Game shell (`src/riftlight/game/`)
 
-The HUD, gem icons and the look studio: docs/game/ui.md; a phone: docs/game/touch.md. The real ports' wiring:
+The HUD, touch layout, gem icons and the look studio: docs/game/ui.md. The real ports' wiring:
 docs/game/wire.md. The town: docs/game/town.md.
 
 `Riftlight` (`src/riftlight/game/Riftlight.ts`) is the one `Game` the page runs at `/`. It owns
@@ -20,8 +20,8 @@ new Riftlight({ monsters: myMonsters }); // the real game with one port replaced
 title (town at dusk behind the logo) ─ Continue / New Run (slot) / Load·Import / Settings
   └▶ town (Emberfall): talk to Vex at the obelisk ─▶ rift menu (every cleared depth + the next)
        └▶ level: name card "III · GALE" ─▶ fight ─▶ the boss dead = clear (time, autosave)
-            ├▶ portal ─▶ loot window (what's still on the floor, the best first: take, to the stash, take all / leave) ─▶ town
-            └▶ death ─▶ recap (killer, the last seconds' causes, what would have helped, penalty) ─▶ town
+            ├▶ portal ─▶ loot window (what's still on the floor: take all / leave) ─▶ town
+            └▶ death ─▶ recap (killer, damage by type, worst enemies, tip, penalty) ─▶ town
 ```
 
 - **Stages swap inside the game**, not through `engine.loadGame`: the town is built once and
@@ -32,13 +32,7 @@ title (town at dusk behind the logo) ─ Continue / New Run (slot) / Load·Impor
   it for the shell): the hero's lantern, level props, projectiles, loot beams and hit flashes
   all borrow from it by priority, and no system adds a runtime `PointLight`, so toon materials
   never recompile when stages swap or a fight gets busy.
-- **The end of a level** (`game/clear.ts` `LevelEnd`): the boss's fall has `CLEAR.beat` seconds to
-  itself (the camera leans to it, the music stops), then the card: the time against the best, and the
-  level that opens. The portal, marked on screen or at its edge, takes the hero home when they walk
-  in, not in the first `CLEAR.portal` seconds, and after its window was closed only once they have
-  stepped out; F takes it any time. The gold left comes along; the town's card says what was found.
-  A round (52in1, a trial) has its own end.
-- **Pause**: modal panels (pause, difficulty, tree, codex, recap, loot window) freeze the world
+- **Pause**: modal panels (pause, tuning, tree, codex, recap, loot window) freeze the world
   inside the game (`worldPaused`); the vendor, stash and inventory leave the town running.
 - **Death penalty** (`progress.ts` `DEATH_PENALTY`): 10% of the XP into the current level and
   15% of carried gold; never a level. **Run progression**: `deepest` cleared depth unlocks the
@@ -52,9 +46,8 @@ title (town at dusk behind the logo) ─ Continue / New Run (slot) / Load·Impor
 - **On a controller** (`game/controls.ts`): Options pauses from any screen of play (closing an item
   window, the sheet, the codex or a townsperson's menu first) and resumes from the pause menu, as
   Circle does; Esc stays back first, then pause. The pause menu reaches
-  every screen a pad has no button for (inventory, skills, tree, character, codex), lists the
-  controls of the device in use (`ui/controlsPage.ts`) and, in a level, leads home for free (asked
-  first; what was found is kept); Dev shows only with the developer tools on (`?debug=1`). Tab / M / R3 / the DualSense's
+  every screen a pad has no button for (inventory, skills, tree, character, codex); Dev shows only
+  with the developer tools on (`?debug=1`). Tab / M / R3 / the DualSense's
   touchpad press open the level's map (`drawMap`: the world runs under it; in a round too, a
   Map button where a phone's corner map takes no tap).
   Shift+Tab is the tab before in the item windows. The character screens are one ring (`PAGES`:
@@ -80,9 +73,7 @@ title (town at dusk behind the logo) ─ Continue / New Run (slot) / Load·Impor
   (`worldAt`), so one where the mouse came to rest (its label gone) still goes there. A pad keeps
   the proximity prompts. A window on top (an item window, the character sheet, a menu) takes the
   d-pad, the left stick, WASD and the arrows for its focus and holds the hero still (the world runs
-  on under the item windows and the sheet). **What is pressed under a panel is the panel's** and no
-  play, then or while it stays held after (`showcase/held.ts`: the Circle that closes the pause rolls
-  nobody; only a direction still held walks the hero on); while the world stands still under it, no couch guest's press is play either. The stash, the vendor and the bench close once the
+  on under the item windows and the sheet); the stash, the vendor and the bench close once the
   hero is out of their reach.
 - **What the controller says back** (`game/padFeel.ts`, outputs only: nothing headless, in a
   replay or off the pad): `RUMBLE` pulses on a hit taken (by its share of life), a crit dealt, a
@@ -123,7 +114,7 @@ wide) and clamps every panel to the screen; menus then put labels above their co
 character sheet moves its explain column under the list. On a phone the codex is a list of
 tall rows that opens one entry at a time (with a back row), the death recap stacks its columns
 over a full-width button, and the loot window breaks its summary between parts, with tall rows
-that scroll and stacked buttons: every tap target is at least 14 art pixels (42 CSS pixels at 3×). A panel's
+and stacked buttons: every tap target is at least 14 art pixels (42 CSS pixels at 3×). A panel's
 close box takes presses around it too; the passive tree has one in its top bar.
 
 ## Saves and settings
@@ -216,7 +207,7 @@ Necromancer elites) are fought before the adds they keep calling.
 **In town** (`game/botTown.ts`, `bot.town()` in the agent API) the bot plays like a player:
 `townVisit(save, { sheet, points, depth, visit })` works on the save through the loot, socket and
 tree functions the windows use, judging every choice on a clone of the hero's StatSheet
-(`loot/worth.ts` `evaluate`: log DPS of the bar, weighted by slot, with pack reach and mana sustain, plus log
+(`evaluate`: log DPS of the bar, weighted by slot, with pack reach and mana sustain, plus log
 effective life against the depth's hits). It sockets better skill gems of the same role and the
 best fitting supports, equips upgrades slot by slot (level requirements, two hands, a melee main
 skill keeps a melee weapon), sells everything left in the bag, buys gems (honed ones too) and gear
@@ -233,6 +224,6 @@ death (the game's penalty) a farming run of the depth before, then another try; 
 deaths (and who killed it), hero level, gem levels, gear score, DPS and effective life, gold and
 the items found by rarity, as `.scratch/playtest/campaign.json` and `campaign.png`, and writes the
 save after every depth (`campaign-save-NN.json`, for `--resume`). `--difficulty` takes a preset
-or `enemyLife=1.5,playerDamage=0.8` and is applied like the Difficulty menu (both modes). A
+or `enemyLife=1.5,playerDamage=0.8` and is applied like the Tuning panel (both modes). A
 campaign to the wall (~depth 21) takes about 12 minutes; exit 1 when it does not clear the 12
 designed levels.

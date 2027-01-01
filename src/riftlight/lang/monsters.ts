@@ -15,9 +15,7 @@ import { PARTS } from '../monsters/parts';
 import { PLANS } from '../monsters/plans';
 import { type LineArea, lineKey } from './area';
 import { lang, t } from './index';
-import { textLocale } from '../../engine';
 import type { Lang } from '../../engine/lang/lang';
-import { segmentsOf } from '../../engine/lang/segment';
 
 /** Every monster line (a function: the registries are read when the list is made). */
 export function MONSTERS(): LineArea {
@@ -93,17 +91,7 @@ export function bossNameShown(boss: Pick<BossDef, 'id' | 'name'> | string): stri
   return parts ? t('monster.boss.name', { name: parts.name, epithet: t(lineKey('monster.boss.epithet', parts.epithet)) }) : name;
 }
 
-/** A boss's name as shown without its epithet: "Vorgath, the Ember Tyrant" is "Vorgath" (each language's own comma). */
-export const bossShortName = (shown: string): string => shown.split(/[,،፣，、]/)[0]!.trim();
-
-/** A hint's first sentence and the rest on a line each: where a banner has room for one alone it is the last, the advice. */
-export function hintLines(hint: string): string {
-  const [first = '', ...rest] = segmentsOf(hint, textLocale(), 'sentence') ?? [hint];
-  return [first, rest.join('')].map((s) => s.trim()).filter(Boolean).join('\n');
-}
-
-/** A designed boss's short name and the line on how to beat it (`BossDef.flavour`: the death recap, a first meeting); null for a rift's. */
-export function bossHint(id: string): { boss: string; hint: string } | null {
-  const boss = DESIGNED_BOSSES.find((b) => b.id === id);
-  return boss ? { boss: bossShortName(bossNameShown(boss)), hint: t(lineKey('monster.boss', id, 'flavour')) } : null;
+/** A designed boss's flavour line; a rift boss's (never shown) as it is. */
+export function bossFlavour(boss: Pick<BossDef, 'id' | 'flavour'>): string {
+  return DESIGNED_BOSSES.some((b) => b.id === boss.id) ? t(lineKey('monster.boss', boss.id, 'flavour')) : boss.flavour;
 }

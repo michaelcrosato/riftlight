@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DataTexture, Matrix4, OrthographicCamera, Scene, Vector3 } from 'three/webgpu';
+import { DataTexture, OrthographicCamera, Scene, Vector3 } from 'three/webgpu';
 import { RippleField, WAVES_CALM, waterHeight } from '../physics/water';
 import { Decals } from './decals';
 import { GrassField } from './grass';
@@ -64,17 +64,6 @@ describe('Trail', () => {
 });
 
 describe('Decals', () => {
-  it('a footprint turned by facing + π has its toes where the hero faces', () => {
-    const decals = new Decals(new Scene());
-    const m = new Matrix4();
-    for (const facing of [0, Math.PI / 2, 2.4, -1]) {
-      const at = decals.add('footprint', { x: 3, y: 0, z: 1 }, { x: 0, y: 1, z: 0 }, { rotation: facing + Math.PI });
-      decals.meshes.get('footprint')!.getMatrixAt(at, m);
-      const toes = new Vector3(0, 1, 0).transformDirection(m); // the shape's top
-      expect(toes.distanceTo(new Vector3(Math.sin(facing), 0, Math.cos(facing))), `facing ${facing}`).toBeLessThan(1e-6);
-    }
-  });
-
   it('lays marks per shape, reuses the oldest when full, and fades them after their life', () => {
     const scene = new Scene();
     const decals = new Decals(scene, { capacity: 3 });

@@ -34,7 +34,7 @@ export const LOOT_FILTER: readonly FilterRule[] = [
   { id: 'rares', when: { rarity: ['rare'] }, tier: 'show' },
   { id: 'jewellery', when: { slot: ['ring', 'amulet', 'belt'] }, tier: 'show' },
   { id: 'late-magic', when: { rarity: ['magic'], minDepth: 16 }, tier: 'dim' },
-  { id: 'late-normal', when: { rarity: ['normal'], minDepth: 4 }, tier: 'hide' },
+  { id: 'late-normal', when: { rarity: ['normal'], minDepth: 6 }, tier: 'hide' },
   { id: 'early-normal', when: { rarity: ['normal'] }, tier: 'dim' },
   { id: 'default', when: {}, tier: 'show' },
 ];

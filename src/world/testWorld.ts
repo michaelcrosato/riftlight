@@ -1,7 +1,7 @@
-// Engine World headless, for tests: one engine at a time (its shell is the running engine's), rooms
-// loaded one after another with `__WORLD__.goto`, as a page does. Node only: imports node.ts.
+// Engine World headless, for tests: one engine per test file (the World shell is one per process),
+// rooms loaded one after another with `__WORLD__.goto`, as a page does. Node only: imports node.ts.
 import { expect } from 'vitest';
-import { type Engine, type HeadlessOptions, hudPlace } from '../engine';
+import type { Engine, HeadlessOptions } from '../engine';
 import { headlessGame } from '../riftlight/headless';
 import { worldApi, WORLD_OPTIONS, worldGame } from './index';
 import type { RoomGame } from './shell';
@@ -42,25 +42,6 @@ export function stick(engine: Engine, dx: number, dz: number): void {
 /** Let go of the stick. */
 export function release(engine: Engine): void {
   engine.input.analog.x = engine.input.analog.y = 0;
-}
-
-/** The words the next frame puts on the HUD, and where (art pixels). */
-export function hudTexts(engine: Engine): { text: string; x: number; y: number; w: number; h: number }[] {
-  const { hud } = engine;
-  const draw = hud.text;
-  const seen: ReturnType<typeof hudTexts> = [];
-  hud.text = (x, y, text, o = {}) => {
-    const m = hud.measure(text, o.scale);
-    const [px, py] = hudPlace(x, y, m.width, m.height, o.anchor ?? 'top-left', hud);
-    seen.push({ text, x: px, y: py, w: m.width, h: m.height });
-    draw.call(hud, x, y, text, o);
-  };
-  try {
-    engine.step(1);
-  } finally {
-    hud.text = draw;
-  }
-  return seen;
 }
 
 /** What the Atrium holds (physics counts, scene objects): taken at boot, compared after a wing's rooms. */

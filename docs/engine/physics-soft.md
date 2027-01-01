@@ -66,16 +66,15 @@ ripples.splash(x, z, 0.4, 0.06);                 // a footstep, a raindrop, a sp
 water.setWaves(WAVES_CHOPPY);
 ```
 
-`physics/water.ts` (pure, unit-tested) sums travelling waves (`waterHeight`) and runs the 2D wave
-equation on a grid (`RippleField`: dents spread as rings, bounce off the edges, die away).
-`WaterSurface` moves a grid of vertices by the same waves in its vertex shader (up to four, as
-uniforms) plus the ripple heights (a small float texture), lights them from the waves' own slopes,
-lightens crests, puts foam on the highest and hard pixel sun glints, and can be see-through by an
-ordered dither (`opacity`, a uniform: no blending, no sorting). `Floaters` (`physics/buoyancy.ts`)
-splits each body into eight octants: each one under the surface pushes up, at its centre, by the
-weight of the water it displaces (how deep its own turned height is in; water density 1 in world
-mass units), so bodies tilt with the waves, right themselves and float whichever way up they land;
-water drag slows them; `onSplash` fires when one comes down into the water fast. The octants and the
-volume come from the body's first collider, where it sits in the body: any solid shape (a box, a
-barrel, a hull); one without a volume throws. A splash's strength is a push, not a depth: the dent
-ends about 2 times as deep for a small disc and 6 for a wide one.
+`physics/water.ts` (pure, unit-tested) sums travelling waves (`waterHeight`) and runs the 2D
+wave equation on a grid (`RippleField`: dents spread as rings, bounce off the edges, die
+away). `WaterSurface` moves a grid of vertices by the same waves in its vertex shader (up to
+four, as uniforms) plus the ripple heights (a small float texture), lights them from the
+waves' own slopes, lightens crests, puts foam on the highest and hard pixel sun glints, and
+can be see-through by an ordered dither (`opacity`, a uniform: no blending, no sorting).
+`Floaters` (`physics/buoyancy.ts`) splits each body into eight octants: each one under the
+surface pushes up, at its centre, by the weight of the water it displaces (how deep its own
+turned height is in; water density 1 in world mass units), so bodies tilt with the waves,
+right themselves and float whichever way up they land; water drag slows them; `onSplash`
+fires when one comes down into the water fast. The volume comes from the collider's shape (box,
+ball, capsule, cylinder or cone).

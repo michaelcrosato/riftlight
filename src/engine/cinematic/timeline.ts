@@ -16,7 +16,7 @@
  *   });
  *   scene.play();
  *   scene.update(dt);                       // per frame: fires the cues it passes
- *   const shot = scene.camera();            // { position, target, fov } (fov: `shotFov(fov, aspect)`)
+ *   const shot = scene.camera();            // { position, target, fov }
  *   scene.skip();                           // to the end: cues that matter still fire
  *
  * Pure (no three.js): unit-tested.
@@ -54,15 +54,6 @@ export interface Line {
   text: string;
   /** Who is speaking (shown before the text). */
   who?: string;
-}
-
-/**
- * The vertical field of view (degrees) that shows a shot on a screen of this aspect (width /
- * height): the shot's own, and on an upright screen (a phone held up) the one that makes it `fov`
- * across, so who stands at the sides of the shot stays in the picture.
- */
-export function shotFov(fov: number, aspect: number): number {
-  return aspect >= 1 ? fov : (Math.atan(Math.tan((fov * Math.PI) / 360) / aspect) * 360) / Math.PI;
 }
 
 export interface CameraShot {

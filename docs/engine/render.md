@@ -25,13 +25,6 @@ everything but the final copy.
   and skipped, the frame's render target put back. Screens
   and mirrors sit on `SCREEN_LAYER` (2), which the main camera always sees and the views never
   do. Each extra camera also renders the shadow map again.
-- **What a frame works out** (`render/sight.ts`). The scene's world matrices are worked out once a
-  frame, before its first render (again after the listeners, if there are any), not once per render.
-  A thing with `visible = false` is still worked out, all of it: call `restWhileHidden(root)` once on
-  a large part of the world that spends time hidden (Riftlight's town behind a level). For a crowd
-  spread over a level call `engine.renderer.cull(body, radius)` once a body: while a ball of `radius`
-  round it is out of the camera's sight nothing of it is drawn or worked out, where three's own
-  culling looks at every mesh of it after working out every joint. Riftlight does it for each monster.
 - **One renderer, WebGPU only.** `PixelRenderer` owns a single `WebGPURenderer` and a single
   `RenderPipeline`, on WebGPU and nothing else (docs/DOCTRINE.md, principle 6). Without it (no
   `navigator.gpu`, no adapter, or three falling back to its WebGL 2 backend) `PixelRenderer.create`
@@ -70,24 +63,19 @@ everything but the final copy.
   characters. Every color comes from `PALETTE` (Sweetie 16). The shadow box follows the
   camera and scales with the view: ortho presets cover the visible ground (zooming out keeps
   shadows), perspective presets a box reaching ~29 units ahead of the camera. It moves in
-  whole shadow texels. `render/sunShadow.ts` reads the map: a slope-scaled depth bias in texels,
-  so every map size is acne-free, the four texels round its own where the light only grazes a
-  surface (a roof under a low sun), and for the ground a lookup as much further down the light as
-  the bias takes, so a wall's shadow starts at its foot (the bias alone leaves a lit line there).
-  Depth textures are read through their sampler (`.compare`), never `textureLoad`: lint says why.
+  whole shadow texels, with a slope-scaled depth bias in texels so every map size is
+  acne-free.
 - **Dynamic lights.** `ctx.lights` is a fixed pool of `PointLight`s shared by any number of
   light requests (docs/engine/lights.md).
 - **Screen effects.** Every output graph (Pixel and Raw, every look) ends with the same small
   stage: retro transitions, a flash and up to four shockwave rings, all uniforms
   (`engine.screen`, docs/engine/effects.md *Screen effects*).
-- **Quality** (`EngineOptions.quality`, `?quality=`, `engine.useQuality()`): the shadow map
+- **Quality** (`EngineOptions.quality`, `?quality=`, `engine.setQuality()`): the shadow map
   size, `low` 256² · `medium` 512² · `high` 1024², and the dynamic light pool, `low` 4 ·
   `medium` 8 · `high` 16 point lights. At the iso art scale 512² is about one
   shadow texel per art pixel. `auto` (default) starts `low` on touch devices and `medium`
-  elsewhere, and judges itself by the frames of play (`judgeQuality`): after the first seconds, and as
-  a later load or `engine.hold` begins. It goes a level down where three frames in four aren't within
-  75% of the frame-rate target's rate (straight to `low` below 40%) and it is the graphics chip they
-  wait for; back up, once, to no more than the device's own level. `engine.quality` is the level in use.
+  elsewhere, then lowers once if the first ~3 s of play run below 75% of the frame-rate
+  target (straight to `low` below 40%). `engine.quality` is the level in use.
 - **Frame cap** (`EngineOptions.maxFps`, default 60, `?fps=`, 0 = display rate). The render
   loop skips whole display frames (`FrameLimiter`), so a 120 Hz phone runs the pipeline 60
   times a second, not 120. Physics keeps its fixed 60 Hz step; the next frame sees the full
@@ -108,8 +96,7 @@ everything but the final copy.
 - **Start-up.** `Game.assets` lists the models `setup` loads; `Engine.start` begins those
   downloads, the renderer (adapter/device) and Rapier's wasm in parallel, behind a
   pixel-styled loading bar (`LoadingScreen`; `index.html` ships its first frame). The scene
-  passes are precompiled (`compileAsync`) before the first frame, and the bar stays until that frame
-  is drawn: it builds the rest (shadows, particles, the output). Evicted filter graphs
+  passes are precompiled (`compileAsync`) before the first frame. Evicted filter graphs
   dispose their render targets. Filter graphs themselves still compile on first use.
 - **Pixel alignment is presentation only.** Orthographic camera presets snap their own
   position to whole art pixels in the view plane (both modes, so toggling never moves the
@@ -160,7 +147,7 @@ init compute places every particle from a hash of its index, a step compute adds
 swirl and a noise flow, drag, a floor bounce; one instanced `Sprite` draw reads the same buffer
 (`positions.toAttribute()`), so nothing goes back to the CPU (`read()` does, for tests).
 `dispose()` (or disposing
-its material, as a level unload does) frees both compute shaders and the storage buffers too. `seed` varies the layout
+its material, as a level unload does) frees both compute shaders too. `seed` varies the layout
 and the flow; whatever it is, each swarm's shaders carry a literal of their own, so two swarms
 never share a compiled program. `PixelRenderer.onBeforeRender(f)` runs
 before each frame (and capture), outside the pipeline: `render/renderView.ts` (`RenderView`)
@@ -174,33 +161,6 @@ pipeline's own (colour is linear there: 8 bits would band the darks). Each view 
 render at its size plus another shadow-map render; `capture()` runs the listeners too. `render/shaders.ts` holds TSL
 materials computed per pixel (noise, Worley cells, rim from the view normal), banded into
 palette steps; the see-through ones dither with `bayer4()` instead of blending.
-
-## What the GPU holds
-
-`engine.state().memory` counts it (`GpuMemory`, null headless): `renderObjects` (three's records of
-what was drawn, one per object per pass), uniform and vertex buffers, geometries, textures, render
-targets, compiled shaders, megabytes. A level left and entered again gives the same counts; one that
-grows is a leak (e2e `systems`, `world` and `riftlight-levels` compare them).
-
-`render/bookkeeping.ts` keeps three's books the way a game that swaps levels needs them:
-
-- **Out of the scene is enough.** What is removed (`removeFromParent()`: a spent projectile, a broken
-  crate) gives back its uniform buffers, its instance buffers and its geometry's within two seconds,
-  and so does a geometry a mesh no longer uses. Put back, it draws again. A `userData.shared`
-  geometry stays on the GPU.
-- **Materials and textures are yours.** One you made for something that is gone goes with
-  `disposeObject(root)`, which frees everything under `root` at once, as a level unload does. (A
-  display node in a filter that samples its input gets it from `fx.texture`, so its look can free it.)
-- **Shaders wait.** The last `KEPT_SHADERS` (96) nothing draws with stay compiled, so going back to a
-  level compiles nothing. A shader written with a number that differs per level (a fog distance) is
-  another shader: make it a uniform.
-- **Instanced meshes share shaders.** Their matrices are vertex buffers at any count (three's own
-  uniform buffer, up to 1,024, gives each mesh a shader compiled for it alone), as long as the mesh's
-  own attributes leave one of the eight a shader reads free.
-- **The same on WebGL.** 52in1 draws a game through three's WebGL half on a device without WebGPU.
-  There a deleted buffer stays as long as a vertex state or a transform feedback has it, and three
-  keeps those for good: each goes with its buffers. (`memory` counts what three counts, not these:
-  only a count of the context's own calls shows them.)
 
 ## The sun
 

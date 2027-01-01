@@ -107,7 +107,7 @@ export const STEALTH: RoomDef = {
   try: ['Reach the GOAL in the far corner unseen', 'Get spotted on purpose, then break line of sight', 'Crouch ({key:crouch}) to sneak: you are seen more slowly'],
   spawn: [-11.5, 0, 6], // the bottom-left corner; the goal is the top-right
   facing: Math.PI,
-  mood: 'night',
+  background: 'night',
   guide: {
     what: 'A walled warehouse on a grid, crates to hide behind, four guards (three on patrol, one on watch) with vision cones, a detection mark over each guard and the alarm on the HUD.',
     how: [

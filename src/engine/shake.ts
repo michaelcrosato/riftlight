@@ -49,9 +49,8 @@ export class CameraShake {
     this.applied.fromArray(s.applied);
   }
 
-  /** Add trauma (0..1). Nothing below zero, and no NaN: it would switch the shake off for good. */
   add(amount: number): void {
-    if (amount > 0) this.trauma = Math.min(1, this.trauma + amount);
+    this.trauma = Math.min(1, this.trauma + Math.max(0, amount));
   }
 
   /** Advance and compute `offset`. */
@@ -76,9 +75,8 @@ export class CameraShake {
     this.applied.copy(this.offset);
   }
 
-  /** Still, and its clock at 0 again: a level's shakes are the same whatever ran before it (its replay's too). */
   reset(): void {
-    this.trauma = this.t = 0;
+    this.trauma = 0;
     this.offset.set(0, 0, 0);
     this.applied.set(0, 0, 0);
   }

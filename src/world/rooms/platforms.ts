@@ -182,7 +182,7 @@ this.movers.step((this.steps + 1) * FIXED_DT);`,
     };
     const beltCrates = [0, 1, 2, 3].map((i) => kit.crate([4.6 + i * 2.4, 0.7, i % 2 ? 9 : 6], { size: 0.7, color: i % 2 ? 'sky' : 'orange', side: 'white' }));
     kit.label([9, 1.3, 7.5], 'CONVEYORS', { color: 'sand', range: 9 });
-    kit.pad([9, 0, 10.6], {
+    kit.pad([9, 0, 11.4], {
       label: 'BELTS: REVERSE',
       color: 'slate',
       note: 'physics.conveyor(collider, velocity): the belts never move, they set what touches them moving.',
@@ -191,7 +191,7 @@ this.movers.step((this.steps + 1) * FIXED_DT);`,
         setBelts();
       },
     });
-    kit.pad([-9, 0, 10.6], {
+    kit.pad([-9, 0, 11.4], {
       label: 'SPIN: REVERSE',
       color: 'plum',
       note: 'The turntable turns the other way (its angle stays continuous).',
