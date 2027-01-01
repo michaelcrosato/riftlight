@@ -890,7 +890,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   /** Something came of an event on the way: who was let out of a cage will remember it in town (town/favours.ts). */
   private happened(event: string): void {
     const [id, what = ''] = event.split(':');
-    if (id !== 'captive' || !FAVOURS.has(what) || this.round) return;
+    if (id !== 'captive' || !FAVOURS.has(what)) return;
     rescued(this.save, what);
     this.stepForward();
   }

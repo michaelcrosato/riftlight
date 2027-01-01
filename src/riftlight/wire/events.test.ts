@@ -31,8 +31,6 @@ afterEach(() => {
   open = null;
 });
 
-const thiefOf = (s: TestLevel) => s.stage.units().find((u) => u.brain instanceof HoarderBrain)!.actor;
-
 interface Scene extends TestLevel {
   /** What came of it so far, as the level says it on the bus. */
   readonly said: string[];
@@ -615,12 +613,6 @@ it('who leaves by an event’s word leaves nothing behind: no kill, no body, not
   expect(on()).not.toContain(u!.actor.id);
   expect(stage.progress().killed).toBe(killed);
   expect(ground(s)).toEqual([]);
-}, T);
-
-it('an id nobody has is nobody: no asking round in circles', async () => {
-  const s = await scene('hoarder', 3);
-  expect(s.stage.actorById(987_654)).toBeNull();
-  expect(s.stage.actorById(thiefOf(s).id)).toBe(thiefOf(s));
 }, T);
 
 it('what an event will draw is drawn behind the loading screen already, each kind once in plain sight', async () => {

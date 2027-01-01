@@ -144,6 +144,14 @@ describe('Riftlight save-states in the middle of an event', () => {
     expect(d.e.errors).toEqual([]);
   }, T);
 
+  it('an id nobody has is nobody, in a level put back too: the level and the shell do not ask each other round in circles', async () => {
+    await enter('hoarder', 4);
+    await d.e.restore(await d.take());
+    expect(d.level!.actorById(987_654)).toBeNull();
+    const { id } = d.level!.units()[0]!.actor;
+    expect(d.level!.actorById(id)?.id).toBe(id);
+  }, T);
+
   it('the Hoarder: its sack bursting', async () => {
     await enter('hoarder', 4);
     beside(4);
