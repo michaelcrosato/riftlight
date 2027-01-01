@@ -301,6 +301,24 @@ export const SCOPES: Readonly<Record<string, string>> = {
   charge: 'charges',
 };
 
+/** Bonuses that count things, one or several more of them: whole lines of their own, since a count bends its noun. */
+export const COUNTED: Readonly<Record<string, { readonly one: string; readonly other: string }>> = {
+  projectiles: { one: '+{count} projectile', other: '+{count} projectiles' },
+  chain: { one: 'chains {count} more time', other: 'chains {count} more times' },
+  fork: { one: 'forks {count} more time', other: 'forks {count} more times' },
+  pierce: { one: 'pierces {count} more enemy', other: 'pierces {count} more enemies' },
+  repeats: { one: 'repeats {count} more time', other: 'repeats {count} more times' },
+  minions: { one: '+{count} minion', other: '+{count} minions' },
+  'totem.count': { one: '+{count} totem', other: '+{count} totems' },
+  'trap.count': { one: '+{count} trap', other: '+{count} traps' },
+  'curse.count': { one: '+{count} curse at a time', other: '+{count} curses at a time' },
+  'flask.charges': { one: '+{count} draught in your flask', other: '+{count} draughts in your flask' },
+  'endurance.max': { one: '+{count} maximum endurance charge', other: '+{count} maximum endurance charges' },
+  'frenzy.max': { one: '+{count} maximum frenzy charge', other: '+{count} maximum frenzy charges' },
+  'power.max': { one: '+{count} maximum power charge', other: '+{count} maximum power charges' },
+  'pylon.chain': { one: 'pylons chain {count} more time', other: 'pylons chain {count} more times' },
+};
+
 /** The words of skill and support tags, shown in gem tooltips ("attack, melee, area"). */
 export const TAG_WORDS: Readonly<Record<string, string>> = {
   area: 'area',
@@ -413,11 +431,15 @@ const NOTES: Readonly<Record<string, string>> = {
 
 /** Every mod line (the mods area: lang/mods.ts `MODS`). */
 export function modLines(): LineArea {
-  const lines: Record<string, string> = { ...SHAPES };
+  const lines: Record<string, LineArea['lines'][string]> = { ...SHAPES };
   const notes: Record<string, string> = { ...NOTES };
   for (const [stat, name] of Object.entries(STAT_NAMES)) {
     lines[lineKey('stat', stat)] = name;
     if (/^[a-z]/.test(name) && stat !== name) notes[lineKey('stat', stat)] = `A stat's name, inside mod lines ("+{value} {stat}", "{value}% increased {stat}"): lowercase.${isPercentStat(stat) ? ' Counted in percent.' : ''}`;
+  }
+  for (const [stat, line] of Object.entries(COUNTED)) {
+    lines[lineKey('mod.count', stat)] = line;
+    notes[lineKey('mod.count', stat)] = `A bonus of {count} more, a whole line of its own like "+12 maximum life" (an item, a passive, a gem, a shrine). What it counts: ${STAT_NAMES[stat]}.`;
   }
   for (const [tag, scope] of Object.entries(SCOPES)) lines[lineKey('mod.scope', tag)] = scope;
   for (const [tag, word] of Object.entries(TAG_WORDS)) {
@@ -522,6 +544,8 @@ export function modText(m: Mod, l: In = modLanguage()): string {
     case 'flag':
       return scoped(stat, m, l);
     case 'flat': {
+      const counted = lineKey('mod.count', canonicalStat(m.stat));
+      if (m.value > 0 && Number.isInteger(m.value) && l.has(counted)) return scoped(l.t(counted, { count: m.value }), m, l);
       const pct = isPercentStat(m.stat);
       const id = pct ? (up ? 'mod.flat.percent' : 'mod.flat.percent_minus') : up ? 'mod.flat' : 'mod.flat.minus';
       return scoped(l.t(id, { value: pct ? modPercent(Math.abs(m.value)) : modNumber(Math.abs(m.value)), stat }), m, l);
