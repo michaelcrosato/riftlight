@@ -3,7 +3,7 @@ import RenderObject from 'three/src/renderers/common/RenderObject.js';
 import { AnimationMixer, type Mesh, type SkinnedMesh, Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { disposeObject } from '../../engine';
-import { analyzeClip, validateClip } from '../../engine/animation';
+import { analyzeClip, compileClip, validateClip } from '../../engine/animation';
 import { BodyFx } from '../actors/bodyFx';
 import { StatSheet } from '../core/mods';
 import { levelSpec } from '../levels/rift';
@@ -17,6 +17,7 @@ import {
   bossSkills,
   buildBoss,
   buildMonster,
+  clearMonsterCache,
   contrast,
   createTelegraph,
   crossover,
@@ -28,6 +29,7 @@ import {
   genomeBudget,
   genomeCost,
   MONSTER_SKILLS,
+  monsterCache,
   MonsterBrain,
   MonsterRuntime,
   MonsterSkins,
@@ -730,6 +732,27 @@ describe('bosses', () => {
     expect(shapes.size).toBe(4);
     for (const [shape, n] of shapes) expect(n / 900, shape).toBeGreaterThan(0.2);
     expect(openings.size).toBeGreaterThan(40);
+  });
+});
+
+describe('the clips kept ready', () => {
+  it('are a level’s shapes and some, the last used, without the poses they were baked from; asked for again those are the same', () => {
+    clearMonsterCache();
+    const first = buildMonster(generateGenome(new Rng(0), { depth: 20 }), { eager: true });
+    const name = first.clipNames[0]!;
+    const clip = first.clip(name);
+    const made = monsterCache();
+    expect([made.shapes, made.clips, made.baked]).toEqual([1, first.clipNames.length, 0]);
+    const def = first.clipDef(name);
+    expect(def).toEqual(first.clipDef(name));
+    expect(compileClip(def!, first.rig, first.rest).tracks.map((x) => [x.name, [...x.values]])).toEqual(clip!.tracks.map((x) => [x.name, [...x.values]]));
+    for (let i = 1; i < 90; i++) {
+      buildMonster(generateGenome(new Rng(i), { depth: 20 }));
+      if (i % 10 === 0) buildMonster(generateGenome(new Rng(0), { depth: 20 })); // (still in use)
+    }
+    expect(monsterCache().shapes).toBeLessThanOrEqual(48);
+    expect(buildMonster(generateGenome(new Rng(0), { depth: 20 })).clip(name), 'what is in use stays').toBe(clip);
+    clearMonsterCache();
   });
 });
 
