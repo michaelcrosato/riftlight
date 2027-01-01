@@ -996,7 +996,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     if (from.puppet) return;
     const alive = this.list.filter((u) => u.add && u.actor.alive).length;
     const n = Math.min(o.count, MAX_ADDS - alive);
-    const hero = this.heroActor();
+    const hero = from.quarry();
     for (let i = 0; i < n; i++) {
       const a = (i / Math.max(1, n)) * Math.PI * 2 + this.rng.range(-0.4, 0.4);
       let at: Vector3 | null = null;

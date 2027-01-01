@@ -1,6 +1,6 @@
 // A couch starts a trial together, headless (docs/game/coop.md, docs/game/trials.md): four heroes stand
 // side by side where the trial puts player 1, in the picture from the countdown's first frame, on floor
-// each can walk to the others on and nobody on anybody's spot, in a corridor as in a hall, and again at
+// each can walk to the others on, no part of them in a wall or over a pit, and nobody on anybody's spot, in a corridor as in a hall, and again at
 // every stage of a long one.
 import { afterEach, expect, it } from 'vitest';
 import { type HeadlessRiftlight, headlessRiftlight, stepUntil } from '../headless';
@@ -24,6 +24,8 @@ function together({ game, engine }: HeadlessRiftlight, when: string): void {
     const d = p.distanceTo(all[0]!);
     expect(d, `${when}: player ${i + 1} from player 1`).toBeLessThan(COOP.below + 0.3);
     expect(nav.walkableLine(all[0]!, p), `${when}: the way from player 1 to player ${i + 1}`).toBe(true);
+    // (the trial itself puts player 1)
+    if (i) for (let k = 0; k < 8; k++) expect(nav.isWalkable(p.x + Math.cos((k * Math.PI) / 4) * 0.34, p.z + Math.sin((k * Math.PI) / 4) * 0.34), `${when}: floor under all of player ${i + 1}, ${k}`).toBe(true);
     for (const q of all.slice(0, i)) expect(p.distanceTo(q), `${when}: player ${i + 1} from the others`).toBeGreaterThan(0.7);
     for (const y of [0, HEAD]) {
       const at = p.clone().setY(p.y + y).project(cam);
@@ -32,7 +34,7 @@ function together({ game, engine }: HeadlessRiftlight, when: string): void {
   }
 }
 
-it.each(['hollow-star', 'gale-escape', 'thorn-fire', 'duel-korrak', 'boss-rush'])(
+it.each(['hollow-star', 'gale-escape', 'thorn-fire', 'duel-korrak', 'boss-rush', 'vorgath', 'duel-aurelion'])(
   '%s: four start it side by side, in the picture from the countdown on',
   async (id) => {
     h = await headlessRiftlight({ seed: 5 });

@@ -48,8 +48,9 @@ export const COOP = {
   beside: 1.4,
   /** Metres seat 4 is put below player 1 on screen: far enough that its body and tag cover nothing of player 1's, its ring either. */
   below: 3.2,
-  /** Metres guests put beside player 1 are from each other at least, where there is room. */
+  /** Metres guests put beside player 1 are from each other at least, where there is room, and from a wall or a pit's edge (a hero is 0.35 m round). */
   apart: 0.9,
+  body: 0.4,
   /** Seconds of play a guest's card (what they play: `Guest.choosing`) stays open after they last turned it, and how many of them, the last, it says how to open it again. */
   choose: 8,
   again: 2.5,

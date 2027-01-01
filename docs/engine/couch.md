@@ -40,7 +40,9 @@ for (const slot of ctx.input.joinedNow) seat(slot); // the pads that joined this
   drives player 1 again.
 - **Player 1 keeps their place.** While player 1 is on a pad and others may join, a pad that hasn't
   drives nothing: a newcomer's stick neither moves player 1 nor makes the newcomer's pad player 1's,
-  so Cross joins whatever came before it. While player 1's pad is gone (unplugged, its battery flat)
+  so Cross joins whatever came before it. With player 1 on the keys or a touch screen the first pad
+  used is theirs, unless `joinOnly` says the pads are others' (a co-op menu is open, a seat waits for
+  its player's): then it drives nothing either until it joins. While player 1's pad is gone (unplugged, its battery flat)
   nobody joins: the next pad used is player 1's, whether another or the same one under another
   number, as a browser may list it (on the keyboard or a touch screen player 1 misses none). A joined
   pad that is gone reads `connected` false (recorded) and keeps its slot: back in that slot it plays

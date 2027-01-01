@@ -291,11 +291,7 @@ export class OtherHeroes implements RoundMode {
   }
 
   leave(id: number): void {
-    const r = this.remotes.get(id);
-    // a player who leaves takes their hero along: down first, so nothing goes on chasing it
-    const a = r?.hero?.actor as Actor | undefined;
-    if (a?.alive) a.die(null, true);
-    r?.dispose();
+    this.remotes.get(id)?.dispose(); // a player who leaves takes their hero along
     this.remotes.delete(id);
   }
 

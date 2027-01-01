@@ -269,6 +269,53 @@ describe('a shared world', () => {
   );
 
   it(
+    'a boss after a guest: what it drops on the floor and what it calls up go for that guest on the host’s copy, not for the host’s hero who is nowhere near',
+    async () => {
+      const r = await play({ mode: 'shared-world', play: 'co-op', players: 2 });
+      const [h, g] = r.copies as [TestCopy, TestCopy];
+      h.game.dev.ai = false;
+      const boss = units(h).find((u) => u.rank === 'boss')!;
+      const twin = units(g).find((u) => u.rank === 'boss')!;
+      r.as(g, () => g.game.hero.snap!(twin.actor.position.clone().add(new Vector3(0, 0, 3)), 0));
+      await r.frame(20, safe);
+      const mate = host(h).remotes.get(1)!.hero!.actor as Actor;
+      expect(mate.position.distanceTo(boss.actor.position)).toBeLessThan(6);
+      expect(h.game.hero.actor.position.distanceTo(boss.actor.position)).toBeGreaterThan(15);
+      boss.brain.alert(mate);
+      const before = units(h).length;
+      r.as(h, () => h.game.stageNow()!.spawnAdds(boss, { count: 3, mode: 'summon', at: boss.actor.position.clone() }));
+      const brood = units(h).slice(before);
+      expect(brood.map((u) => u.brain.target?.id)).toEqual([mate.id, mate.id, mate.id]);
+      r.as(h, () => boss.emit({ type: 'hazard', id: 'meteor', at: boss.actor.position.clone(), data: { count: 3, interval: 0.1 } }));
+      await r.frame(40, safe);
+      const falls = (h.game.stageNow() as unknown as { hazards: { save(): { effects: { kind: string; at?: number[] }[] } } }).hazards.save().effects.filter((e) => e.kind === 'strike');
+      expect(falls.length).toBeGreaterThan(0);
+      for (const f of falls) expect(Math.hypot(f.at![0]! - mate.position.x, f.at![2]! - mate.position.z), 'by the guest').toBeLessThan(2.5);
+      sound(r);
+    },
+    T,
+  );
+
+  it(
+    'an attack told while the copy’s last one is still ending starts all the same',
+    async () => {
+      const r = await play({ mode: 'shared-world', play: 'co-op', players: 2 });
+      const [, g] = r.copies as [TestCopy, TestCopy];
+      const twin = alive(g).find((u) => u.rank !== 'boss' && u.built.skills.length)!;
+      const aim = twin.actor.position.clone().setX(twin.actor.position.x + 2);
+      const act = () => (twin as unknown as { act: { fired: boolean } | null }).act;
+      for (const c of r.copies) c.game.dev.ai = false;
+      expect(r.as(g, () => twin.replaySkill(twin.built.skills[0]!, aim))).toBe(true);
+      for (let f = 0; f < 240 && !act()?.fired; f++) await r.frame(1, safe);
+      expect(act()?.fired, 'the blow is out, its end still plays').toBe(true);
+      expect(r.as(g, () => twin.replaySkill(twin.built.skills[0]!, aim))).toBe(true);
+      expect(act()?.fired, 'the next one, from its beginning').toBe(false);
+      sound(r);
+    },
+    T,
+  );
+
+  it(
     'any seat hosts: the boss’s fall to a guest is a team win, and what a minion or a push into the void kills is its hero’s',
     async () => {
       const r = await play({ mode: 'shared-world', play: 'co-op', players: 3, host: 1 });

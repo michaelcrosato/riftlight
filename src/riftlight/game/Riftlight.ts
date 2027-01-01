@@ -743,7 +743,6 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     } else if (m?.rl === 'away') this.pauseLeft();
     else if (m?.rl === 'pad' && typeof m.gone === 'boolean') {
       this.padGone = m.gone;
-      if (m.gone) this.pauseLeft(); // the fight waits for a controller, as it does for a player who left the page
     }
     else if (m?.rl === 'touch' && typeof m.hub === 'boolean') {
       this.touchPad.hub = m.hub; // a replay lays the touch controls out as the recorded page had them
@@ -1335,8 +1334,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   /**
    * Where a couch guest of `seat` stands beside `p`, as the screen shows it (seat 2 to the right,
    * 3 to the left, 4 below, `COOP.below` down so that neither its body nor its tag covers player
-   * 1's), on ground a hero can walk to from there and where no one else stands (`taken`); else nearer or
-   * the other side, else anywhere near that is (a corridor), else `p` itself.
+   * 1's), on ground a hero can walk to from there, with room for its body, and where no one else stands
+   * (`taken`); else nearer or the other side, else anywhere near that is (a corridor), else `p` itself.
    */
   besideSpot(p: Vector3, seat: number, taken: readonly Vector3[] = []): Vector3 {
     const stage = this.stageNow();
@@ -1347,8 +1346,12 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     // seat 4 nearer than `COOP.below` would cover player 1: above them instead (player 1 then covers nothing of it but its feet)
     const own = (seat === 4 ? [COOP.below, -COOP.below] : [COOP.beside, COOP.beside * 0.6, -COOP.beside]).map((r) => spot(r));
     const around = [1, -1, 2, -2, 3, -3].map((k) => spot(COOP.beside, (k * Math.PI) / 4));
-    const open = [...own, ...around].filter((at) => (this.screen === 'level' ? !stage || stage.nav.walkableLine(p, at) : this.town.wall(p, at) === null));
-    return open.find((at) => !taken.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < COOP.apart)) ?? open[0] ?? p.clone();
+    const reached = (at: Vector3) => (this.screen === 'level' ? !stage || stage.nav.walkableLine(p, at) : this.town.wall(p, at) === null);
+    /** No wall or pit's edge within its body (and a little, so that it stands clear of it). */
+    const clear = (at: Vector3) => Array.from({ length: 8 }, (_, k) => (k * Math.PI) / 4).every((a) => reached(new Vector3(at.x + Math.cos(a) * COOP.body, at.y, at.z + Math.sin(a) * COOP.body)));
+    const free = (at: Vector3) => !taken.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < COOP.apart);
+    const open = [...own, ...around].filter(reached);
+    return open.find((at) => clear(at) && free(at)) ?? open.find(free) ?? open.find(clear) ?? open[0] ?? p.clone();
   }
 
   /** A damage number over a spot (a shared world's client shows the host's). */
@@ -1584,9 +1587,16 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (!this.ctx.engine.paused) this.ctx.input.send({ rl: 'away' }); // (no frame runs until they are back)
   };
 
-  /** The player left the page (another tab, another app) in a level: the pause menu waits for them, not the fight. Other players' rounds play on. */
-  private pauseLeft(): void {
-    if (this.screen !== 'level' || this.layer.top || this.showcase.active || this.dead) return;
+  /**
+   * The player left the page (another tab, another app) in a level: the pause menu waits for them, not the
+   * fight. Other players' rounds play on. A window they had open is there as they left it; `shut`: it is
+   * shut instead (their controller is gone: nobody could close it, and the fight goes on under it).
+   */
+  private pauseLeft(shut = false): void {
+    if (this.screen !== 'level' || this.layer.modal || this.showcase.active || this.dead) return;
+    if (this.round && !(this.round.local && this.round.playing)) return; // (a countdown, or the hub's round)
+    if (this.layer.top && !shut) return;
+    this.layer.closeAll();
     if (this.round) this.pauseTrial();
     else this.openPanel('pause');
   }
@@ -2436,6 +2446,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.watchMotion(ctx);
     for (const c of ctx.input.commands) this.command(c);
     this.watchPad(ctx); // (after the commands: what it said last has arrived)
+    if (this.padGone) this.pauseLeft(true); // the fight waits for a controller, as it does for a player who left the page, from the first frame it can
     this.round?.update(ctx.input.commands, this.round.local && this.layer.modal ? 0 : dt); // a trial waits while its pause menu is open, the word on how it went too
     this.time += dt;
     const ui = this.ui;
@@ -2576,6 +2587,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const town = this.screen === 'town' && !this.layer.top && !this.dead && input.device === 'pad';
     const anew = this.coop.open && this.couchOffered && (this.layer.has('coop') || town);
     input.joinWith = anew || this.coop.away ? KEYS.join : null;
+    // the menu asks for a pad, or a seat waits for its player's: one that turns up is theirs, though player 1 is on the keys
+    input.joinOnly = this.layer.has('coop') || !!this.coop.away;
   }
 
   /** The town says how to join (`menu.coop.join`): couch co-op offered, player 1 on a pad, a seat free, and a pad that isn't player 1's connected. */
@@ -2715,9 +2728,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       return it ? { verb: it.verb, name: it.name } : null;
     }
     if (this.screen === 'level' && this.level) {
-      const near = this.nearestLoot(1.8);
+      const near = this.atHand();
       if (near) return { verb: t('touch.verb.take'), name: near.label };
-      if (this.level.exitOpen && p.distanceTo(this.level.exit) < 2.4) return { verb: t('touch.verb.go'), name: t('touch.portal') };
+      if (this.atExit()) return { verb: t('touch.verb.go'), name: t('touch.portal') };
     }
     return null;
   }
@@ -2774,9 +2787,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       return it ? this.interactWith(it) : false;
     }
     if (this.screen === 'level' && this.level) {
-      const near = this.nearestLoot(1.8);
+      const near = this.atHand();
       if (near) return this.tryPickup(near);
-      if (this.level.exitOpen && p.distanceTo(this.level.exit) < 2.4) {
+      if (this.atExit()) {
         this.atPortal();
         return true;
       }
@@ -2879,14 +2892,25 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     return this.pickup(l);
   }
 
-  private nearestLoot(radius: number, items = true): WorldLoot | null {
+  /** The open portal is in reach. */
+  private atExit(): boolean {
+    return !!this.level?.exitOpen && this.hero.actor.position.distanceTo(this.level.exit) < 2.4;
+  }
+
+  /** The item F picks up here: the nearest in reach; by the open portal only one the bag has room for, or it would keep the hero from going home. */
+  private atHand(): WorldLoot | null {
+    const near = this.nearestLoot(1.8);
+    return near && this.atExit() && this.ports.loot.room?.(near).bag === false ? this.nearestLoot(1.8, true, (l) => this.ports.loot.room!(l).bag) : near;
+  }
+
+  private nearestLoot(radius: number, items = true, fits: (l: WorldLoot) => boolean = () => true): WorldLoot | null {
     const p = this.hero.actor.position;
     let best: WorldLoot | null = null;
     let bd = radius;
     for (const l of this.ports.loot.ground()) {
       if (l.filtered || (items && l.drop.kind !== 'item')) continue;
       const d = Math.hypot(l.position.x - p.x, l.position.z - p.z);
-      if (d < bd) {
+      if (d < bd && fits(l)) {
         bd = d;
         best = l;
       }
@@ -3156,7 +3180,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     }
     this.lootFocus = null;
     if (this.screen === 'level' && this.level) {
-      const near = this.nearestLoot(1.8);
+      const near = this.atHand();
       const p = this.hero.actor.position;
       // (a finger's taps: the thing's own label, lit, and the interact button say what the prompt would)
       if (near) void (this.geometry().touch || this.prompt(t('prompt.pick_up', { item: near.label })));

@@ -607,6 +607,20 @@ export class MonsterUnit implements MonsterHandle {
 
   // ------------------------------------------------------------- MonsterHandle
 
+  /**
+   * The hero it is after: its target, or whose skeleton or totem that is; after nobody, the nearest one
+   * standing. A puppet's brain is its host's, and what it is told falls here on this copy's own hero.
+   */
+  quarry(): Actor | null {
+    const own = this.host.heroActor();
+    if (this.puppet) return own;
+    const target = this.brain.target instanceof Actor ? this.brain.target.root : null;
+    const heroes = this.host.world.heroActors;
+    if (target?.alive && heroes.includes(target)) return target;
+    const from = (h: Actor) => h.position.distanceTo(this.actor.position);
+    return heroes.filter((h) => h.alive).reduce<Actor | null>((a, h) => (a && from(a) <= from(h) ? a : h), null) ?? own;
+  }
+
   attack(skill: string, target: ActorLike): boolean {
     return this.brain.command(skill, this.host.brainWorld, target);
   }
@@ -747,7 +761,7 @@ export class MonsterUnit implements MonsterHandle {
    */
   replaySkill(id: string, aim: Vector3): boolean {
     if (!MONSTER_SKILLS.has(id) || !this.actor.alive) return false;
-    if (this.act && !this.act.fired) this.act = null;
+    this.act = null; // the host's has begun the next: what this one still had to play is over there
     this.cds.delete(id);
     this.actor.endMotion(true);
     return this.useSkill(id, aim);

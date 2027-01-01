@@ -122,7 +122,6 @@ export const BLOODMOON: LevelMechanicDef = {
     return {
       update() {
         const t = level.time();
-        const hero = level.hero();
         for (let i = blasts.length - 1; i >= 0; i--) {
           const b = blasts[i]!;
           b.sign.update(1 - (b.due - t) / FUSE);
@@ -131,18 +130,18 @@ export const BLOODMOON: LevelMechanicDef = {
             explode(b);
           }
         }
-        if (hero)
-          for (const al of altars) {
-            if (al.used || Math.hypot(hero.position.x - al.at.x, hero.position.z - al.at.z) > 1.6) continue;
-            al.used = true;
-            al.pool.visible = false;
-            al.light?.update({ intensity: 0.8 });
-            st.pactUntil = t + PACT;
-            level.buff(hero, 'mechanic:bloodmoon:pact', [inc('damage', 0.2), flat('life.onKill', Math.max(1, hero.stats.get('life') * 0.02))], PACT);
-            level.burst('blood', al.at, { count: 16 });
-            level.sound('shrine');
-            level.emit('bloodmoon', 'pact', al.at);
-          }
+        for (const al of altars) {
+          const hero = al.used ? undefined : level.heroes().find((h) => Math.hypot(h.position.x - al.at.x, h.position.z - al.at.z) <= 1.6);
+          if (!hero) continue;
+          al.used = true;
+          al.pool.visible = false;
+          al.light?.update({ intensity: 0.8 });
+          st.pactUntil = t + PACT;
+          level.buff(hero, 'mechanic:bloodmoon:pact', [inc('damage', 0.2), flat('life.onKill', Math.max(1, hero.stats.get('life') * 0.02))], PACT);
+          level.burst('blood', al.at, { count: 16 });
+          level.sound('shrine');
+          level.emit('bloodmoon', 'pact', al.at);
+        }
       },
       save() {
         const l = st.lastBlast;
