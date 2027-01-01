@@ -47,6 +47,31 @@ export interface PlayOptions {
   bus?: AudioBus;
 }
 
+/** One sound the game asked for (`AudioManager.heard`). */
+export interface HeardSound {
+  /** Its name (`custom`: a SoundDef played directly; a song's own). */
+  readonly name: string;
+  readonly kind: 'sound' | 'loop' | 'music';
+  /** How many times it was asked for. */
+  readonly times: number;
+  /**
+   * The loudest it left the game, 0..1 of full scale: its samples' peak × the loudest volume asked for
+   * it × its bus and master volume. Null for an audio file not decoded yet (before the first input).
+   */
+  readonly peak: number | null;
+}
+
+/** A sound, loop or song the game asked for: how often, and the loudest volume. */
+interface Asked {
+  readonly name: string;
+  readonly kind: HeardSound['kind'];
+  sound: string | SoundDef | Song;
+  bus: AudioBus;
+  times: number;
+  volume: number;
+}
+const louder = (asked: Asked, volume: number): void => void (asked.volume = Math.max(asked.volume, volume));
+
 export interface VoiceSettings {
   /** 0..1 (default 1). */
   volume?: number;
@@ -129,6 +154,8 @@ export class AudioManager {
   readonly log: { name: string; at: number }[] = [];
   /** How many times each sound was requested. */
   readonly counts: Record<string, number> = {};
+  /** What was asked for, by kind and name (`heard`). */
+  private readonly asked = new Map<string, Asked>();
   context: AudioContext | null = null;
   private master: GainNode | null = null;
   private buses: Partial<Record<AudioBus, GainNode>> = {};
@@ -298,6 +325,7 @@ export class AudioManager {
     this.counts[name] = (this.counts[name] ?? 0) + 1;
     this.log.push({ name, at: typeof performance !== 'undefined' ? performance.now() : 0 }); // real time: when it was asked for (a tooling log)
     if (this.log.length > 64) this.log.shift();
+    louder(this.ask('sound', name, sound, options.bus ?? 'sfx'), options.volume ?? 1);
     const ctx = this.context;
     const bus = this.buses[options.bus ?? 'sfx'];
     if (!ctx || !bus || this.settings.muted || ctx.state !== 'running') return false;
@@ -323,10 +351,52 @@ export class AudioManager {
    * plays on `music`.
    */
   loop(sound: string | SoundDef, settings: VoiceSettings & { bus?: AudioBus } = {}): Voice {
-    const voice = new LoopVoice(typeof sound === 'string' ? sound : 'custom', sound, this, settings, settings.bus ?? 'sfx');
+    const name = typeof sound === 'string' ? sound : 'custom';
+    const bus = settings.bus ?? 'sfx';
+    const voice = new LoopVoice(name, sound, this, settings, bus, this.ask('loop', name, sound, bus));
     this.voices.add(voice);
     this.startVoice(voice);
     return voice;
+  }
+
+  /** One more ask for a sound, a loop or a song: its entry, whose volume the caller raises. */
+  private ask(kind: HeardSound['kind'], name: string, sound: Asked['sound'], bus: AudioBus): Asked {
+    const key = `${kind} ${name}`;
+    let entry = this.asked.get(key);
+    if (!entry) this.asked.set(key, (entry = { kind, name, sound, bus, times: 0, volume: 0 }));
+    Object.assign(entry, { sound, bus });
+    entry.times++;
+    return entry;
+  }
+
+  /**
+   * Every sound, loop and song asked for so far and the loudest each left the game (`HeardSound.peak`),
+   * worked out from its data: no Web Audio and no ears needed, headless too. Muted counts as not muted.
+   */
+  heard(): HeardSound[] {
+    const { master } = this.settings;
+    const { sfx, music } = this.levels;
+    return [...this.asked.values()].map(({ kind, name, sound, bus, times, volume }) => {
+      const peak = this.peakOf(sound);
+      return { name, kind, times, peak: peak === null ? null : peak * volume * master * (bus === 'music' ? music : sfx) };
+    });
+  }
+
+  /** The loudest sample of a sound as made (a song's loudest track, by its longest note); null for a file with no samples yet. */
+  private peakOf(sound: Asked['sound']): number | null {
+    const loudest = (samples: Float32Array) => samples.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    if (typeof sound === 'string') {
+      const file = this.files.get(sound);
+      if (file) return Math.max(...Array.from({ length: file.numberOfChannels }, (_, i) => loudest(file.getChannelData(i))));
+      const def = this.sounds.get(sound);
+      return def ? loudest(renderSound(def)) : null;
+    }
+    if (!('tracks' in sound)) return loudest(renderSound(sound));
+    const { notes, stepTime } = parseSong(sound);
+    return Object.entries(sound.tracks).reduce((m, [track, instrument]) => {
+      const note = notes.filter((n) => n.track === track).sort((a, b) => b.steps - a.steps)[0];
+      return note ? Math.max(m, loudest(renderSound(noteSound(instrument, note.freq, note.steps * stepTime)))) : m;
+    }, 0);
   }
 
   /** Voices playing or waiting to (tooling and tests). */
@@ -409,6 +479,7 @@ export class AudioManager {
     if (!song) return;
     this.song = { def: song, parsed: parseSong(song), start: -1, nextStep: 0, cache: new Map() };
     this.songName = name;
+    louder(this.ask('music', name, song, 'music'), 1);
   }
 
   /** Stop the song, and any music playing from a file (`play('theme', { bus: 'music' })`). */
@@ -688,6 +759,7 @@ class LoopVoice implements Voice {
     private readonly manager: AudioManager,
     settings: VoiceSettings,
     readonly bus: AudioBus,
+    private readonly asked: Asked,
   ) {
     this.assign(settings);
   }
@@ -731,6 +803,7 @@ class LoopVoice implements Voice {
     o.pan = c(s.pan, -1, 1, o.pan);
     o.muffle = c(s.muffle, 0, 1, o.muffle);
     o.pitch = c(s.pitch, -48, 48, o.pitch);
+    louder(this.asked, o.volume);
   }
 
   /** Push the settings to the nodes: at once when starting, gliding after. */

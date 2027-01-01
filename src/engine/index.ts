@@ -116,6 +116,7 @@ export {
   SFX,
   noteFrequency,
   type AudioSettings,
+  type HeardSound,
   type HubVolumes,
   type Instrument,
   type PlayOptions,
