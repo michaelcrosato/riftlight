@@ -6,7 +6,7 @@ import { getTheme, type LevelTheme } from './themes/themes';
 
 /**
  * The 12 designed levels (docs/game/levels.md). Each introduces one mechanic and is named after
- * it; levels 7–12 bring back an earlier mechanic. Seeds, styles, sizes, themes and archetypes
+ * it; levels 7 and 9–12 bring back an earlier mechanic. Seeds, styles, sizes, themes and archetypes
  * are hand-tuned here; `boss` is a placeholder (`LevelSpec.boss`: the game's designed bosses are
  * the monsters system's `designedBoss(depth)`). Archetype ids are the monsters system's (strings).
  */

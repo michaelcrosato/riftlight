@@ -6,3 +6,6 @@ export function manual(fileUrl: string | URL): string;
 
 /** Print the file's manual and exit 0 when the command line asks for it (see wantsHelp). */
 export function helpExit(fileUrl: string | URL, argv?: string[]): void;
+
+/** `word` is no command of `npm run <tool>`: say which there are, and exit 2. */
+export function noCommand(tool: string, word: string | undefined, commands: readonly string[]): never;

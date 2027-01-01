@@ -1,4 +1,5 @@
 import type { ActorIndex } from '../../core/saved';
+import type { ActorLike } from '../../core/types';
 import { MonsterBrain, type BrainOptions, type MonsterBrainState } from '../brains/brain';
 import { MONSTER_SKILLS } from '../brains/skills';
 import type { BrainWorld } from '../brains/types';
@@ -83,6 +84,13 @@ export class BossBrain extends MonsterBrain {
       }
     }
     super.update(dt, world);
+  }
+
+  /** One of its script's attacks (`BOSS_ATTACKS`), else a skill as any monster's. */
+  override command(id: string, world: BrainWorld, target: ActorLike): boolean {
+    if (!BOSS_ATTACKS.has(id)) return super.command(id, world, target);
+    this.alert(target);
+    return !this.body.busy() && this.fire(id, world);
   }
 
   private enterPhase(p: number, world: BrainWorld): void {

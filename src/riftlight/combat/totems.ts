@@ -62,7 +62,11 @@ export function totemRange(skill: ResolvedSkill): number {
       return d.radius;
     case 'beam':
       return d.length;
-    default:
+    case 'slam':
+    case 'dash':
+    case 'summon':
+    case 'trap':
+    case 'curse':
       return skill.def.target === 'aim' ? Math.min(AIM_RANGE, 10) : 4;
   }
 }

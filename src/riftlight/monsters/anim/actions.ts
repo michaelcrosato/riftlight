@@ -505,6 +505,3 @@ export function spawnClip(ctx: BakeContext): MonsterClipDef {
   ];
   return bake(ctx, { name: 'Spawn', frames: 26, keys, notes: 'Bursts up out of the ground, roars, settles.' }, { kind: 'spawn', feet: sk.legs.length ? plantedFeet(sk) : undefined });
 }
-
-export const ACTION_NAMES = Object.keys(ACTIONS);
-

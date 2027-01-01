@@ -11,7 +11,8 @@ Must not break (docs/GAME.md *The design language*):
 - Gameplay is data: content is a `Registry` entry (`id`, `tags`, `weight`); generators query by tags.
 - Every bonus is a `Mod` through a `StatSheet`; stat names are canonical (`core/stats.ts`).
 - Seeds all the way down: `Rng` forked by purpose, never `Math.random`.
-- Depth scaling lives in `core/scaling.ts` only.
+- Depth curves live in `core/scaling.ts`, new ones too; a few small ramps sit with their system
+  (docs/GAME.md rule 4).
 - The shell reaches gameplay only through ports (`game/ports.ts`), implemented on the real systems in `wire/`.
 - Lights are requests to the engine's pool; no runtime `PointLight`.
 - Every system keeps a saved state (`save`/`load` beside its code); `Riftlight.snapshot` / `restore`
@@ -27,5 +28,5 @@ combat.md · `actors/` → actors.md · `monsters/` → monsters.md, monster-par
 levels.md; `levels/themes/`, `levels/mechanics/` → mechanics.md · `tree/` → tree.md · `loot/`,
 `ui/items/` → loot.md · `balance/` → balance.md · `game/` → shell.md (`save.ts`, `settings.ts`: saves.md; snapshots: save-states.md) ·
 `ui/` → ui.md · `wire/` → wire.md · `town/` → town.md · `showcase/` → showcase.md · `session/` →
-session.md · `trials/` → trials.md · `lang/` → lang.md · the 52in1 package
+session.md · `trials/` → trials.md · `game/coop.ts` → coop.md · `lang/` → lang.md · the 52in1 package
 (`scripts/hub/package.mjs`) → hub.md.

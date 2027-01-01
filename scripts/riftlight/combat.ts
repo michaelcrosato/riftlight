@@ -26,7 +26,7 @@ import type { Defender } from '../../src/riftlight/combat/damage';
 import { ACTOR_BASE } from '../../src/riftlight/combat/tuning';
 import { round, skillDps, type DpsReport as Report } from '../../src/riftlight/balance/dps';
 import { SKILLS, SUPPORTS, buildSkill, supportsFor, type SupportLink } from '../../src/riftlight/skills';
-import { helpExit } from '../manual.mjs';
+import { helpExit, noCommand } from '../manual.mjs';
 
 helpExit(import.meta.url);
 
@@ -74,7 +74,7 @@ if (cmd === 'supports') {
   process.exit(0);
 }
 
-if (cmd !== 'dps') fail(`unknown command "${cmd}"`);
+if (cmd !== 'dps') noCommand('combat', cmd, ['dps <skill> [support ...]', 'list', 'supports <skill>']);
 const skillId = rest[0] ?? fail('which skill? (npm run combat -- list)');
 if (!SKILLS.has(skillId)) fail(`no skill "${skillId}" (npm run combat -- list)`);
 const links: SupportLink[] = rest.slice(1).map((s) => {

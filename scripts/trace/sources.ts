@@ -4,7 +4,7 @@
 //
 //   <file.glb|.gltf>          a file, read by the importer's reader (files beside a .gltf only)
 //   pack:<pack>/<model>       a model in public/packs/<pack>.json (an import)
-//   gate-a:<file>             a Gate A model in src/engine/model/fixtures/gate-a/: a Kit
+//   gate-a:<file>             a model in src/engine/model/fixtures/gate-a/: a Kit
 //                             `build(kit)` or a ModelDef
 //   town:<building>           a Riftlight town building (src/riftlight/town/Town.ts), in its own
 //                             frame: smithy, market, tent, stash, obelisk, plaza, house (house-red,

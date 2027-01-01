@@ -34,9 +34,9 @@ that still fails part way (a level that loads differently from its plan) leaves 
 title, never half a moment.
 
 A snapshot is taken in town or in a level, mid-fight included (effects in flight, telegraphs
-winding up, hazards staged, adds and minions out, loot on the ground), with no panel open and
-nobody talked to; the title, loading, the showcase and a 52in1 round (its state is the hub's as
-much as the game's: a round replays from its recording) are refused, saying so.
+winding up, hazards staged, adds and minions out, loot on the ground), with no panel open, nobody
+talked to and no couch guest; the title, loading, the showcase and a 52in1 round (its state is the
+hub's as much as the game's: a round replays from its recording) are refused, saying so.
 
 **A level is built again, then loaded.** Entering a level is deterministic from the save, the
 run's random stream and the id counters, so `snapshot()` keeps what it was built from
@@ -66,54 +66,32 @@ restores one of each in the browser for its frames) and the unit tests that
 round-trip each part (`actors/saved.test.ts`, `town/saved.test.ts`, `combat/saved.test.ts`,
 `wire/monsters-saved.test.ts`, `levels/saveState.test.ts`, `wire/levelSave.test.ts`).
 
-**Combat in a save-state** (`combat/Combat.ts`, `wire/world.ts` `CombatWorld`). `Combat.save()`
-is `CombatState`: the clock, counters, random stream, shake and the damage numbers on screen
-(kept, not rebuilt), every running effect in order and the queued repeats (multistrike, spell
-echo: data, `{ at, op: 'repeat', caster, skill, aim, opts }`, run by `fixedUpdate`), the short
-flashes still lit, and the actors combat made. Each effect class saves `{ kind, cast, ...its
-own }` (the cast: caster by id, the skill as `SavedSkill`, aim, direction, options) and
-`RESTORE` (`deliveries/index.ts`) makes it again from that: its state and meshes, its light
-asked for again, a dash's or leap's motion linked back onto its caster, none of its start-up
-(no hits, sounds or bursts). A cast's closures are wiring: `held` is saved as what it tests
-(`CastOptions.hold`, the hero's key name) and `aimNow` as a flag, and the caster's owner makes
-them again (`Combat.wire(actor, wiring)`; the hero controller registers its own). A trap no
-longer holds a closure: a sprung Trap-support trap calls `Combat.spring`. Minions and totems
-come back by their construction arguments (genome, owner, spot, skill, time; recorded with
-`Combat.adopt`) and their actor, mover and brain states; trap stand-ins (`proxyOf`) by owner
-and spot while an effect or an ailment still points at them; an actor gone from the world that
-an effect, a queued repeat, an owner, an ailment or a curse still points at (a monster that
-crumbled while its flame wall burns) comes back bare as a *ghost* so that reference holds. A
-restore is three steps after the stage rebuilt its own actors: `world.make(s)` (combat's
-actors with their saved ids: `setActorIds(id)` right before each, the counter put back after),
-every other actor's state loaded through `world.index()`, then `world.load(s)` last (actors
-that are not in the state leave quietly; what ran goes without a sound; everything above comes
-back). Status visuals follow the actors' state; a body's flash and ragdoll are in `ActorState`
-(a corpse leaves when its ragdoll ends). Refused, saying why: a cast held by a closure with no
-`hold`, a cast whose closures nothing wires again, a minion whose brain or mover keeps no
-state, a summon factory that does not build exactly one actor with the id asked for.
-`combat/saved.test.ts` plays a scripted fight with every delivery and saves it at 30 moments;
+## Adding to one
+
+Each part's `save` / `load` sits beside its code. The rules they share:
+
+- **A combat effect** (`combat/deliveries/`) saves `{ kind, cast, ...its own }`, the cast as data (caster
+  by id, the skill as `SavedSkill`, aim, direction, options). `RESTORE` (`deliveries/index.ts`) makes it
+  again: state, meshes, its light asked for again, a dash's motion linked back onto its caster, and
+  none of its start-up (no hits, sounds or bursts).
+- **A closure is wiring, not state.** A cast's `held` is saved as what it tests (`CastOptions.hold`, the
+  hero's key name) and `aimNow` as a flag; the caster's owner makes them again (`Combat.wire(actor,
+  wiring)`). What waits (a queued repeat, a delayed hazard) is data run by a dispatcher (`LaterOp`).
+- **What points at an actor** saves its id. Minions, totems and trap stand-ins come back by their
+  construction arguments (`Combat.adopt`, `proxyOf`). An actor that is gone but still pointed at (a
+  monster that crumbled while its flame wall burns) comes back bare, as a *ghost*.
+- **Order**: the stage builds its own actors, `world.make(s)` makes combat's with their saved ids
+  (`setActorIds(id)` right before each), every other actor's state loads through `world.index()`, and
+  `world.load(s)` comes last.
+- **Monsters** (`LevelStage.saveUnits()`) keep what they were made from when the level's build didn't make
+  them (an add, a split, a clone, a dev spawn), the action and telegraph in progress, brain, mover and
+  clip. **The level** (`Level.save()`, `saveRuntime()`) keeps the clock, packs, chests, shrines, the
+  explored map, random streams, props, and each mechanic's runtime (`install()` returns it).
+- **Pictures are drawn again**, never saved: decals from their owner's progress, status visuals from
+  the actors' state.
+- **What can't be kept is refused, saying why**, before anything changes: a cast held by a closure with
+  no `hold` or that nothing wires again, a minion whose brain or mover keeps no state, a level built
+  differently (pack count, mechanics, prop or actor ids).
+
+`combat/saved.test.ts` plays a scripted fight with every delivery and saves it all through (`SAVES`);
 each comes back the same in a fresh world, mid-fight, and loaded twice.
-
-**Monsters and hazards in a save-state** (`wire/monsters.ts`, `wire/hazards.ts`, `monsters/`).
-`LevelStage.saveUnits()` keeps each unit in the level's list (alive or a corpse still lying
-there) by its actor's id, with what it was made from when the level's build didn't make it (an
-add, a split, a clone, a dev spawn: genome, place), its pack and its state: the action and its
-telegraph in progress, cooldowns, the brain's (target by id, timers, its random stream), the
-boss's phase and attack schedule, its mover and animation; also the units out of the list
-something still points at (the boss bar, a hazard's source), the level's own monsters gone
-since, the packs, the add genome cache, the stage's and the brains' random streams, and every
-staged hazard. A hazard is a small class holding its arguments and clocks, and a delayed one is
-data (`LaterOp`) run by a dispatcher in the same order as before, reading positions when it
-fires; loading replaces what is staged without side effects. Telegraph decals are pictures:
-their owner keeps the progress and draws them again.
-
-**The level runtime in a save-state** (`levels/Level.ts`, `levels/mechanics/`, `wire/globes.ts`,
-`loot/world.ts`). `Level.save()` keeps the clock, cleared and exited, the portal, each pack's
-spawn and actors by id, ranks, timed buffs, opened chests and used shrines, the last safe spot,
-the explored map, the light environment, both random streams, the flow field and the props, and
-each of the twelve mechanics' runtime (`install()` returns it with `save` / `load`: embers'
-relight timers, gale's gusts, frostglass's shatter stream, collapse's falling cells...).
-`saveRuntime()` adds the stage's counters and warm-up, the globes on the floor and each prop's
-combat actor; the loot on the ground is the loot port's (`WorldLoot`: item or gold, arc, tier,
-beam, light, label, the drop a click is walking to). A level built differently (another pack
-count, mechanic list, prop or actor ids) is refused before anything changes.

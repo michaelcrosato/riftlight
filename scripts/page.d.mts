@@ -13,8 +13,8 @@ export interface Server {
   stop(): void;
 }
 
-/** Start vite (`dev`, or `preview` of dist/) on `port` with --strictPort; refuses a port that already answers (see page.mjs). */
-export function startServer(o: { port: number; mode?: 'dev' | 'preview'; env?: Record<string, string>; probe?: string; timeout?: number; portEnv?: string }): Promise<Server>;
+/** Start vite (`dev`, or `preview` of dist/ or `dir`) on `port` with --strictPort; refuses a port that already answers (see page.mjs). */
+export function startServer(o: { port: number; mode?: 'dev' | 'preview'; env?: Record<string, string>; probe?: string; timeout?: number; portEnv?: string; dir?: string }): Promise<Server>;
 
 /** Collect a page's errors (and warnings, with `warnings`) as `error: …` / `pageerror: …` / `warning: …` lines. */
 export function watchConsole(page: Page, o?: { warnings?: boolean; allow?: RegExp[]; fresh?: boolean }): string[];

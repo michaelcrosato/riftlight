@@ -29,7 +29,7 @@ ctx.lights.describe();   // every request with its score, slot and fade level
 - **No pops.** A light changes hands only after its old owner has **faded out**
   (`fadeOut`, default 0.2 s, twice as fast while a new request waits); the new owner
   **fades in** (`fadeIn`, 0.25 s). Fades are smoothstepped; levels never jump by more than
-  `dt / fade` per frame (unit-tested).
+  `dt / fade` per frame, twice that fading out for a waiting request (unit-tested).
 - **Priority** puts important lights first: the hero's light 8, a projectile 3, a loot beam 2,
   a torch 1. `lifetime` releases flashes by themselves. `follow` + `offset` track an object.
 - **Engine-owned.** The pool is created on first use of `ctx.lights` and stays in the scene

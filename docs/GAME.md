@@ -29,9 +29,11 @@ Five rules, applied to every system:
    purpose: `rng.fork('level:7').fork('room:3')`. The same seed gives the same level,
    monsters and loot, which agents, tests and bug reports rely on. Never use `Math.random`.
 4. **Generators take a budget.** A generator receives a *power budget* (from depth or tier)
-   and spends it on parts: more affixes, bigger bodies, extra mechanics, elite mods. The
-   scaling formulas live in one place (`core/scaling.ts`), so the endless game stays
-   balanced in one file.
+   and spends it on parts: more affixes, bigger bodies, extra mechanics, elite mods. The depth
+   curves (life, damage, XP, gold, budgets, density, rarity) live in `core/scaling.ts`; smaller
+   ramps sit with their system, such as armour and the first bosses (`wire/progression.ts`), elite
+   and chest odds (`levels/plan.ts`), rift size (`levels/rift.ts`) and rift bosses' pace
+   (`monsters/bosses/index.ts`).
 5. **Every system has an inspector.** If an agent can't see it, it can't build it. Each
    system ships a CLI that writes PNG and JSON to `.scratch/<system>/`, plus a browser lab
    page where that's useful (docs/game/balance.md *Agent tools*).
@@ -57,6 +59,7 @@ Folders are under `src/riftlight/`. Read only the topic file you need.
 | `wire/` | the real ports: combat worlds, hero, levels, monsters, loot, sockets, tree | docs/game/wire.md |
 | `town/` | Emberfall: layout, kit, outskirts, walking, townsfolk and their clips | docs/game/town.md |
 | `showcase/` | a side-scroller, a first-person gallery and photo mode inside Riftlight, as templates | docs/game/showcase.md |
+| `game/coop.ts` | couch co-op: guests' pads and heroes, the shared view, falling and getting up | docs/game/coop.md |
 | labs | `/monster-lab.html` (`src/labs/monster-lab/`), `/tree.html`, `?game=arena`, `?game=lootlab`, `?game=levellab` | the system's doc |
 | `packs.ts` | the imported Kenney packs Riftlight loads before building the town and levels | docs/assets/importing.md |
 | `session/` | 52in1 sessions: a round with friends in parallel, ghost, one shared world (co-op or versus) or a challenge; the page built for the hub | docs/game/session.md |

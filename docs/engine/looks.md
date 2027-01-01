@@ -58,7 +58,7 @@ environment → pixel art or clean (full resolution, no outlines) + world filter
 ```
 
 ```ts
-engine.setLook(engine.lookPresets.pixel_heroes);   // clean world, pixel-art characters
+engine.setLook(engine.lookPresets.pixel_heroes!);  // clean world, pixel-art characters
 engine.setLook({
   scene: [{ id: 'vignette' }],
   actors: { pixel: { size: 1, outline: 0.45, crease: 0.08 }, filters: [{ id: 'nes', params: { dither: 0.2 } }] },

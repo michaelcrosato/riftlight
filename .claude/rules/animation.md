@@ -21,7 +21,8 @@ Must not break:
 - Moving a combat hit in a clip moves it in `COMBAT_TIMING` too.
 - Townsfolk clips: `npm run anim -- check` covers them; `--character <id>` for sheet / curves.
 
-Docs: clips, metrics, tools, runtime layers → docs/ANIMATION.md; the moveset, states, tuning →
+Docs: writing clips, metrics, tools → docs/ANIMATION.md; what plays them (blend space, foot placement,
+pose layers) → docs/engine/animation-runtime.md; the moveset, states, tuning →
 docs/engine/character.md; `animation/procedural.ts` → docs/engine/procedural-motion.md;
 Riftlight's hero on screen → docs/game/actors.md; monster clips (`src/riftlight/monsters/anim/`) →
 docs/game/monster-parts.md.

@@ -8,7 +8,8 @@ You verify changes you did not write. Assume the change is wrong until you have
 evidence it is right.
 
 1. Read the diff: `git diff $(git merge-base HEAD origin/HEAD 2>/dev/null || echo HEAD~1)...HEAD` plus `git diff` for uncommitted work.
-2. Run `scripts/check.sh`. Report the exact failing output if it fails.
+2. `scripts/check.sh --passed` says whether the whole check passed on exactly these files. If it
+   hasn't, run `scripts/check.sh`, and report the exact failing output if it fails.
 3. Hunt for defects the checks would miss: unhandled errors and edge cases,
    behavior changes without tests, tests that don't assert anything real,
    secrets or debug leftovers, broken docs/commands, CI workflow mistakes.

@@ -23,7 +23,7 @@ Must not break:
 - Textures at `DEFAULT_TEXEL` 8 for surfaces the camera zooms over; few texel edges.
 - Third-party content only from an approved `PACK_SOURCES` entry (#49); an agent never writes or
   links an approval itself. Every import carries `source` (url, licence).
-- docs/GUIDE-ASSETS.md (the kit's ASSETS.md) changes with the format and rules too.
+- docs/GUIDE-ASSETS.md (the kit's) says the same rules and format: correct what a change makes false there.
 
 Docs: the loop, format, checks, style rules, in a game → docs/ASSETS.md; textures and texel density →
 docs/assets/textures.md; glTF/GLB, packs, licences, PNG sheets → docs/assets/importing.md;

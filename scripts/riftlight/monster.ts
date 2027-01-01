@@ -41,15 +41,10 @@ import {
   type Genome,
   type GenomeOptions,
 } from '../../src/riftlight/monsters';
-import { encodePng } from '../png';
-import { helpExit } from '../manual.mjs';
+import { encodePng } from '../png.mjs';
+import { helpExit, noCommand } from '../manual.mjs';
 
 helpExit(import.meta.url);
-
-process.stdout.on('error', (e: NodeJS.ErrnoException) => {
-  if (e.code === 'EPIPE') process.exit(0);
-  throw e;
-});
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const argv = process.argv.slice(2);
@@ -65,7 +60,7 @@ for (let i = 0; i < argv.length; i++) {
     if (VALUED.includes(k)) i++;
   } else args.push(a);
 }
-const command = args.shift() ?? 'help';
+const command = args.shift();
 const json = flags.has('json');
 const outDir = resolve(ROOT, String(flags.get('out') ?? '.scratch/monsters'));
 
@@ -228,14 +223,8 @@ function main(): void {
       return;
     }
     default:
-      console.log(
-        readFileHeader()
-      );
+      noCommand('monster', command, ['gen <seed>', 'sheet <seed>', 'zoo <n>', 'check [n]', 'boss <level>', 'bosses']);
   }
-}
-
-function readFileHeader(): string {
-  return `npm run monster -- gen <seed> | sheet <seed> | zoo <n> | check [n] | boss <level> (see scripts/riftlight/monster.ts)`;
 }
 
 try {

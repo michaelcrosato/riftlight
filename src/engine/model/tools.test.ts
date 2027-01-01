@@ -4,7 +4,7 @@ import { buildModel, checkModel, compileParts, expandModel, MODEL_LIBRARY, valid
 import { diffLines, diffModels, modelFingerprint } from './diff';
 import { oklab } from './oklab';
 import { bakeTexture, meanColour, textureDef, TextureCatalog } from '../texture';
-import { flatTriangles, GAME_VIEW, gamePxPerMetre, renderJudge, renderModelSheet, upscale } from './sheet';
+import { flatTriangles, GAME_VIEW, gamePxPerMetre, renderModelSheet, upscale } from './sheet';
 
 const def = (parts: Part[], extra: Partial<ModelDef> = {}): ModelDef => ({ id: 'tool-test', about: 'a test model', tags: [], palette: { a: 'orange', b: 'slate', c: 'red' }, parts, ...extra });
 const warnings = (d: ModelDef) => validateModel(d).warnings;
@@ -200,6 +200,5 @@ describe('sheets', () => {
     expect(magenta(plain)).toBe(0);
     const before = version(def([{ box: [1.4, 0.4, 0.4], at: [0, 0.2, 0] }]));
     expect(magenta(renderModelSheet({ ...input, previous: flatTriangles(before.compiled, before.model.palette) }))).toBeGreaterThan(100);
-    expect(renderJudge(buildModel('crate').object).width).toBeGreaterThan(1000);
   });
 });

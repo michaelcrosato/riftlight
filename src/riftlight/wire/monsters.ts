@@ -9,9 +9,9 @@ import { StatQuery } from '../combat/stats';
 import { flat, more, type Mod } from '../core/mods';
 import { Rng } from '../core/rng';
 import { type ActorIndex, type ActorRef, refOf, type Vec } from '../core/saved';
-import { type Rank, RANK, SCALING } from '../core/scaling';
-import { type ActorLike, asDamageType, type DamageType, type Genome, type HitResult } from '../core/types';
-import type { MonsterBuildOptions, MonsterHandle, MonsterPort, ShellServices, Telegraph } from '../game/ports';
+import { type Rank, SCALING } from '../core/scaling';
+import { type ActorLike, asDamageType, type DamageType, type Delivery, type Genome, type HitResult } from '../core/types';
+import type { MonsterBuildOptions, MonsterHandle, MonsterKind, MonsterPort, ShellServices, Telegraph } from '../game/ports';
 import {
   ARCHETYPES,
   type BossDef,
@@ -21,6 +21,7 @@ import {
   buildMonster,
   type BuiltMonster,
   createTelegraph,
+  ELITE_MODS,
   generateBoss,
   generateGenome,
   MONSTER_SKILLS,
@@ -148,6 +149,25 @@ export function monsterGem(def: MonsterSkillDef): SkillGem {
   } as SkillGem;
   gems.set(def.id, g);
   return g;
+}
+
+/** Seconds between an attack's release and its landing (its warning stays that long): a shot's flight, a charge's run. */
+function landsAfter(d: Delivery, dist: number, castTime: number): number {
+  switch (d.kind) {
+    case 'projectile':
+      return Math.min(d.range, dist) / Math.max(1, d.speed);
+    case 'dash':
+      return castTime * 0.8;
+    case 'strike':
+    case 'slam':
+    case 'nova':
+    case 'beam':
+    case 'summon':
+    case 'aura':
+    case 'trap':
+    case 'curse':
+      return 0.05;
+  }
 }
 
 /** The damage type a monster skill mostly deals (telegraph colour). */
@@ -493,6 +513,10 @@ export class MonsterUnit implements MonsterHandle {
 
   // ------------------------------------------------------------- MonsterHandle
 
+  attack(skill: string, target: ActorLike): boolean {
+    return this.brain.command(skill, this.host.brainWorld, target);
+  }
+
   telegraph(): Telegraph | null {
     if (this.tele) return this.tele;
     const a = this.act;
@@ -765,8 +789,7 @@ export class MonsterUnit implements MonsterHandle {
       // keep warning while it flies: a shot's travel time, a charge's run
       const d = def.delivery;
       const dist = Math.hypot(act.aim.x - a.position.x, act.aim.z - a.position.z);
-      const extra = d.kind === 'projectile' ? Math.min(d.range, dist) / Math.max(1, d.speed) : d.kind === 'dash' ? def.castTime * 0.8 : 0.05;
-      this.tele.total = Math.max(this.tele.total, this.tele.t + extra);
+      this.tele.total = Math.max(this.tele.total, this.tele.t + landsAfter(d, dist, def.castTime));
     }
     if (def.role === 'summon') {
       const d = def.delivery;
@@ -1007,10 +1030,11 @@ export const MECHANIC_TAGS: Readonly<Record<string, readonly string[]>> = {
 export class RealMonsters implements MonsterPort {
   constructor(private readonly worlds: Worlds) {}
 
-  genome(seed: number, depth: number, rank: Rank, archetypes?: readonly string[]): Genome {
+  genome(seed: number, depth: number, rank: Rank, archetypes?: readonly string[], kind: MonsterKind = {}): Genome {
     const rng = new Rng(seed);
     const pool = (archetypes ?? []).filter((a) => ARCHETYPES.has(a));
-    return generateGenome(rng.fork('genome'), { depth, rank, archetype: pool.length ? rng.fork('archetype').pick(pool) : undefined });
+    for (const id of kind.elite ?? []) ELITE_MODS.get(id); // the generator takes them as they are
+    return generateGenome(rng.fork('genome'), { depth, rank, ...kind, archetype: kind.archetype ?? (pool.length ? rng.fork('archetype').pick(pool) : undefined) });
   }
 
   build(genome: Genome, o: MonsterBuildOptions): MonsterUnit {
@@ -1029,11 +1053,6 @@ export class RealMonsters implements MonsterPort {
     world!.actors.add(unit.actor);
     return unit;
   }
-}
-
-/** XP a kill is worth (the shell's formula), for tools. */
-export function killXpOf(level: number, rank: Rank): number {
-  return Math.round(SCALING.monsterXp(level) * RANK[rank].xp);
 }
 
 /** Palette colour for a rank (labels, minimap). */

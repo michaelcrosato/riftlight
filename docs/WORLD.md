@@ -42,49 +42,34 @@ fires by itself on a phone. There is no DOM ⚙: the menu's Tweak and settings h
 
 ## Rooms
 
-| Wing | Room | Shows |
-| --- | --- | --- |
-| Movement & Feel | `moves` Moveset Playground | the platformer controller: a station for every move |
-| | `feel` Game Feel Lab | hitstop, screen shake, flash, particles, game speed, a shockwave slam |
-| | `cameras` Camera Bench | seven camera presets over one course, zoom, shake |
-| Physics Lab | `bodies` Rigid Body Yard | a crate tower to blast or shoot down, friction ramps, restitution balls, a stress pit of 1000 instanced bodies that fall asleep |
-| | `joints` Joints & Ropes | a rope bridge that sags (cut it), a wrecking ball on a chain, a seesaw, spring pads, saloon doors you shove open, bead curtains |
-| | `soft` Cloth & Soft Bodies | flags in the wind (let them go), a curtain to walk through, sheets that drape, ropes, jelly blobs |
-| | `platforms` Moving Platforms | a Ferris wheel, a pendulum, a lift and a shuttle around a pit, a turntable, conveyor belts |
-| | `destruction` Destruction | walls that shatter where you punch them, a crumbling bridge, explosive barrels |
-| | `fields` Forces & Fields | a wind tunnel, updrafts to float on, a gravity well, launch pads |
-| Animation Lab | `clips` Clip Gallery | the hero's clips as data, on mannequins, by family |
-| | `secondary` Secondary Motion | a scarf, a tail and an antenna on spring chains, slimes that squash and stretch |
-| | `legs` Procedural Legs | a six-legged walker that follows you up steps, a crab and a robot: planted feet, stepping gaits, two-bone IK |
-| | `ragdolls` Ragdolls | dummies that go limp when hit, tumble down stairs, get knocked over by a cannon, then blend into a get-up clip |
-| | `sprites` Pixel Sprites | pixel-art critters, trees and torches as camera-facing sprites drawn in code, a crowd of 300 in three draws |
-| Visual Effects | `lights` Lights & Shadows | the light pool, flicker presets, RGB mixing, a moving lantern, the sun dial, quality |
-| | `particles` Particle Garden | every particle effect, built in and registered as data |
-| | `water` Water & Buoyancy | waves and ripples drawn by the vertex shader, floating crates and a raft, rain rings, dithered see-through water |
-| | `weather` Weather & Sky | a day and night cycle, rain, a storm with lightning, snow that settles, ground fog |
-| | `foliage` Grass & Wind | thousands of instanced blades that lean, ripple with gusts and part round the hero; swaying trees |
-| | `trails` Trails & Decals | footprints, fist and kick ribbons, a comet, paint splats, cracks, scorch marks |
-| Looks & Filters | `consoles` Retro Consoles | whole-screen stacks copying old hardware |
-| | `layers` Mix & Match | looks per layer: characters vs environment |
-| | `filters` Filter Bench | every filter on a pad; build a stack |
-| | `transitions` Screen Transitions | nine transitions, a flash, a shockwave |
-| | `gallery` Asset Gallery | every library model and texture and every imported pack, one at a time on a turntable: Q/E step, comma/period change shelf, `&asset=<id>` opens one (docs/ASSETS.md, *Finding assets*) |
-| Genre Wing | `stealth` Stealth | guards on patrol with vision cones that stop at walls; seen too long, they all chase you along A* paths |
-| | `flocks` Flocks & Herds | birds, a school of fish and a pen of sheep as boids; they scatter from the hero |
-| | `drift` Drift Track | get in a car on a ray-cast vehicle: suspension, grip, a handbrake drift, skid marks |
-| | `bullets` Bullet Hell | a turret firing six seeded patterns (hundreds of bullets, one draw call); dodge, graze, punch back |
-| Workshop | `sandbox` Sandbox | spawn props, grab and throw them with the mouse, save and load the layout as JSON |
-| | `workshop` Asset Workshop | every library model and texture and every pack in a picker on the HUD (the wheel over it or Q/E scroll, comma/period change shelf, a click picks); Enter, the SPAWN pad or a click on the floor places the pick, a right click or Backspace takes one away, Tab shows what it is made of; pads at the back explain models, textures, packs and search (docs/ASSETS.md, *Finding assets*) |
-| | `rewind` Time Lab | dominoes, a pyramid and a ball; hold R and everything plays backwards (the hero glides back the way it came) |
-| Procedural | `terrain` Terrain Lab | a land from a seed: fractal or ridged noise, droplet erosion, trees placed by rules, a heightfield you walk on |
-| | `dungeon` Dungeon Forge | wave function collapse from ten 3 × 3 tiles: watch it collapse, walk the halls; a flood fill finds sealed rooms |
-| | `plants` Plant Lab | a bush, a fern, a weed and a tree grown from L-systems, their rules on the plinths, drawn branch by branch |
-| Rendering Lab | `swarm` GPU Swarm | 32,768 particles moved by a TSL compute shader, never touching the CPU; they follow you |
-| | `views` Mirrors & Monitors | two security cameras rendered to textures on monitors, and a mirror that reflects you, in the iso view |
-| | `shaders` Shader Gallery | hologram, force field, lava, marble, wood and crystal: TSL materials with no textures, see-through by dither |
-| AI & Direction | `robots` Robot Yard | four robots on behaviour trees: flee the hero, recharge, carry crystals, wander; one robot's tree drawn live |
-| | `cutscene` Cutscene Stage | a scene on a timeline: camera keys on a curve and cuts, actors on cues, subtitles, bars; skip it and the world still ends right |
-| | `sounds` Sound Garden | four looping sounds placed in the world: falloff with distance, stereo pan, muffled behind a wall (a ray cast) |
+Each room is a technique to copy from: its guide says how the engine does it, its file
+(`src/world/rooms/<id>.ts`) is the code. Open one with `?game=world&room=<id>`.
+
+- **Movement & Feel**: `moves` a station for every move · `feel` hitstop, shake, flash, game speed, a
+  shockwave · `cameras` seven presets over one course.
+- **Physics Lab**: `bodies` crates, friction, bounce, 1000 instanced bodies · `joints` a rope bridge, a
+  wrecking ball, springs, doors · `soft` flags, curtains, ropes, jelly · `platforms` a Ferris wheel,
+  lifts, a turntable, conveyors · `destruction` walls that shatter, barrels that blow · `fields` wind,
+  updrafts, a gravity well, launch pads.
+- **Animation Lab**: `clips` the hero's clips on mannequins · `secondary` spring chains, slimes ·
+  `legs` walkers with planted feet (two-bone IK) · `ragdolls` limp, then back into a clip · `sprites`
+  pixel sprites drawn in code, 300 in three draws.
+- **Visual Effects**: `lights` the light pool, flicker, the sun dial · `particles` every effect as data ·
+  `water` waves, ripples, floating things · `weather` day and night, rain, lightning, snow, fog ·
+  `foliage` grass that parts, swaying trees · `trails` footprints, ribbons, splats, scorch marks.
+- **Looks & Filters**: `consoles` old hardware · `layers` characters against environment · `filters` each on
+  a pad · `transitions` nine, a flash, a shockwave · `gallery` every model, texture and pack, one at a time
+  (docs/ASSETS.md, *Finding assets*).
+- **Genre Wing**: `stealth` vision cones, A* chases · `flocks` birds, fish, sheep (boids) · `drift` a
+  ray-cast vehicle, skid marks · `bullets` seeded patterns, hundreds in one draw call.
+- **Workshop**: `sandbox` spawn, grab, throw, save the layout as JSON · `workshop` place any library asset
+  (docs/ASSETS.md, *Finding assets*) · `rewind` hold R and everything plays backwards.
+- **Procedural**: `terrain` noise, erosion, a heightfield · `dungeon` wave function collapse · `plants`
+  L-systems.
+- **Rendering Lab**: `swarm` 32,768 particles in a compute shader · `views` security cameras, a mirror ·
+  `shaders` TSL materials with no textures.
+- **AI & Direction**: `robots` behaviour trees · `cutscene` a timeline: camera keys, cues, subtitles ·
+  `sounds` falloff, pan, muffled behind a wall.
 
 ## How it is built (`src/world/`)
 

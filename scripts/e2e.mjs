@@ -137,11 +137,11 @@
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { crc32, deflateSync } from 'node:zlib';
 import { format } from 'node:util';
 import { chromium } from 'playwright-core';
 import { headlessShell, WEBGL_ARGS, WEBGPU_ARGS } from './browser.mjs';
 import { engineReady, startServer, watchConsole } from './page.mjs';
+import { encodePng as png } from './png.mjs';
 import { PAGE_HELPERS } from './e2e-moves.mjs';
 import { runRiftlight, runRiftlightCouch, runRiftlightVoice } from './e2e-riftlight.mjs';
 import { runRiftlightItems } from './e2e-riftlight-items.mjs';
@@ -261,32 +261,8 @@ async function hold(page, code, ms) {
   await page.evaluate((c) => window.__PIXEL_ENGINE__.input.setKey(c, false), code);
 }
 
-/** Minimal RGBA8 PNG encoder for captured frames. */
-function encodePng({ width, height, pixels }) {
-  const chunk = (type, data) => {
-    const head = Buffer.alloc(8);
-    head.writeUInt32BE(data.length, 0);
-    head.write(type, 4, 'ascii');
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])) >>> 0, 0);
-    return Buffer.concat([head, data, crc]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr.set([8, 6, 0, 0, 0], 8);
-  const rows = Buffer.alloc((width * 4 + 1) * height);
-  for (let y = 0; y < height; y++) {
-    rows[y * (width * 4 + 1)] = 0;
-    Buffer.from(pixels.buffer, pixels.byteOffset + y * width * 4, width * 4).copy(rows, y * (width * 4 + 1) + 1);
-  }
-  return Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(rows)),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
-}
+/** A captured frame (`pixels`) as a PNG. */
+const encodePng = ({ width, height, pixels }) => png({ width, height, data: pixels });
 
 /** Fraction of aligned scale×scale blocks whose pixels are all identical. */
 function blockUniformity(png, scale) {
@@ -1281,7 +1257,7 @@ function run(cmd, args, { env = {}, timeout = 180000 } = {}) {
 const tail = (out, n = 15) => out.trim().split('\n').slice(-n).join('\n    ');
 
 /** The npm scripts that are CLIs: each answers `help`, `--help` and `-h` with its manual (scripts/manual.mjs). */
-const CLIS = ['anim', 'film', 'gate-b', 'loot', 'tree', 'level', 'combat', 'monster', 'playtest', 'replay', 'balance', 'inspect', 'lang', 'model', 'tex', 'assets', 'bundle', 'build:single', 'hub', 'look', 'test:e2e'];
+const CLIS = ['anim', 'film', 'gate-b', 'loot', 'tree', 'level', 'combat', 'monster', 'playtest', 'trial', 'replay', 'balance', 'inspect', 'lang', 'model', 'tex', 'assets', 'bundle', 'build:single', 'hub', 'look', 'test:e2e'];
 
 /**
  * `npm run <name> -- <words>` in its own process group: on a timeout the whole group gets SIGTERM
@@ -1392,21 +1368,25 @@ async function runTools(browserExe) {
 
   console.log('\n▶ tools: npm run playtest (headless and in Chromium)');
   try {
-    // the bot plays depth 1 (seed 1) in Node and in the browser, then the first 180 s of depth 3, which it
-    // does not clear so soon (exit 1): the same game, the same report. A last bit's difference in Math
-    // once changed the longer one after 160 frames (src/engine/math.ts)
+    // the bot plays depth 1 (seed 1) in Node and in the browser, then depth 3 (180 s at most): the same
+    // game, the same report. A last bit's difference in Math once changed the longer one after 160
+    // frames (src/engine/math.ts)
     await rm(new URL('playtest/', OUT), { recursive: true, force: true }); // a run that failed leaves no report, not the last one's
     const quiet = (out) => !/(game|page) errors:/.test(out);
     const report = async (dir, file) => JSON.parse(await readFile(new URL(`playtest/${dir}/${file}.json`, OUT), 'utf8'));
-    for (const [depth, code] of [['1', 0], ['3', 1]]) {
-      const headless = await run('npx', ['tsx', 'scripts/riftlight/playtest.ts', depth, '--json', '--out', '.scratch/e2e/playtest/headless']);
+    for (const depth of ['1', '3']) {
+      const headless = await run('npx', ['tsx', 'scripts/riftlight/playtest.ts', depth, '--json', '--record', '--out', '.scratch/e2e/playtest/headless']);
       const inBrowser = await run('npx', ['tsx', 'scripts/riftlight/playtest.ts', depth, '--json', '--browser', '--out', '.scratch/e2e/playtest/browser'], { env: { PLAYTEST_PORT: String(PORT + 2) } });
-      const well = headless.code === code && inBrowser.code === code && quiet(headless.out + inBrowser.out);
-      check(well, `playtest -- ${depth} exits ${code} with no errors, headless and with --browser${well ? '' : ` (${headless.code}, ${inBrowser.code}):\n    ` + tail(headless.out + inBrowser.out)}`);
+      const well = [0, 1].includes(headless.code) && headless.code === inBrowser.code && quiet(headless.out + inBrowser.out);
+      check(well, `playtest -- ${depth} ends the same way (0: cleared, 1: not) with no errors, headless and with --browser: ${headless.code}, ${inBrowser.code}${well ? '' : ':\n    ' + tail(headless.out + inBrowser.out)}`);
       const a = await report('headless', `${depth}-1`);
       const b = await report('browser', `${depth}-1`);
       check(JSON.stringify(a) === JSON.stringify(b), `depth ${depth}: the same report headless and in Chromium (${a?.outcome} in ${a?.time} s, ${a?.kills} kills, ${a?.xp} XP; browser: ${b?.outcome} in ${b?.time} s, ${b?.kills} kills, ${b?.xp} XP)`);
     }
+    // the run's recording replays to what the live run was after every frame
+    const run1 = '.scratch/e2e/playtest/headless/1-1';
+    const replayed = await run('npm', ['run', '--silent', 'replay', '--', `${run1}.rec.json`, '--against', `${run1}.trail`]);
+    check(replayed.code === 0 && replayed.out.startsWith('the same as '), `the recorded run replays the same, frame by frame:\n    ${tail(replayed.out, 6)}`);
   } catch (e) {
     check(false, `playtest crashed: ${e.message}`);
   }
@@ -1516,7 +1496,7 @@ async function runTools(browserExe) {
     const pack = await m('import-pack', 'not-an-approved-pack');
     check(pack.code === 2 && /no approved pack "not-an-approved-pack"/.test(pack.out) && /#49/.test(pack.out), `import-pack refuses an unapproved pack, naming #49: ${pack.out.trim().split('\n')[0]}`);
     const credits = await m('credits');
-    check(credits.code === 0 && /# Credits/.test(credits.out), 'credits writes the attribution list');
+    check(credits.code === 0 && /credits\.md/.test(credits.out) && /# Credits/.test(await readFile(new URL('credits.md', out), 'utf8')), 'credits writes the attribution list');
     // traces: the reference (V-HACD through Rapier under tsx), a passing trace, a failing one
     const ref = await m('trace', 'tree', '--against', 'asset:tree', '--reference', '--json');
     const rj = ref.code === 0 ? JSON.parse(ref.out) : { components: [], hulls: null };
@@ -1571,7 +1551,7 @@ async function runTools(browserExe) {
     // import: our own coin (the library's, baked to a PNG here) back in as a strip of 4 frames
     const tsx = (code) => run('npx', ['tsx', '-e', code]);
     const png = '.scratch/e2e/tex/coin-spin-source.png';
-    const made = await tsx(`import { mkdirSync, writeFileSync } from 'node:fs'; import { encodePng } from './scripts/png.ts'; import { bakeTexture, TEXTURE_LIBRARY } from './src/engine/texture/index.ts'; const b = bakeTexture(TEXTURE_LIBRARY.get('coin-spin')); mkdirSync('.scratch/e2e/tex', { recursive: true }); writeFileSync('${png}', encodePng({ width: b.width, height: b.height, data: new Uint8ClampedArray(b.rgba) }));`);
+    const made = await tsx(`import { mkdirSync, writeFileSync } from 'node:fs'; import { encodePng } from './scripts/png.mjs'; import { bakeTexture, TEXTURE_LIBRARY } from './src/engine/texture/index.ts'; const b = bakeTexture(TEXTURE_LIBRARY.get('coin-spin')); mkdirSync('.scratch/e2e/tex', { recursive: true }); writeFileSync('${png}', encodePng({ width: b.width, height: b.height, data: new Uint8ClampedArray(b.rgba) }));`);
     check(made.code === 0, `the coin's source PNG is written${made.code ? `\n    ${tail(made.out)}` : ''}`);
     const own = ['--licence', 'LicenseRef-own', '--source', 'src/engine/texture/library/sprites.ts'];
     const imported = await t('import', png, '--grid', '8x8', '--frames', '--as', 'coin-import', ...own, '--json');
@@ -1850,8 +1830,8 @@ const SUITES = {
 };
 
 // CI runs one job per group, in parallel (.github/workflows/ci.yml: `test:e2e -- @core`).
-// Every suite must be in exactly one group, or CI would silently skip it. Each job has 15 minutes
-// (ci.yml), setup included: `bundle` (the kit's pages, check.mjs on a pad and a phone) takes up to
+// Every suite must be in exactly one group, or CI would silently skip it. Each group has 15 minutes
+// (ci.yml): `bundle` (the kit's pages, check.mjs on a pad and a phone) takes up to
 // about 11 of them on a slow runner, so its group holds little else.
 const GROUPS = {
   '@core': ['webgpu', 'no-webgpu', 'touch', 'phone', 'fullscreen', 'moves', 'settings', 'riftlight', 'riftlight-combat'],

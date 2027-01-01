@@ -54,6 +54,3 @@ export const LEVEL_SOUNDS = {
   shrine: { wave: 'triangle', freq: 523.25, arp: [0, 7, 12, 19], arpRate: 0.08, vibrato: { depth: 0.2, rate: 5 }, attack: 0.01, sustain: 0.35, decay: 0.5, volume: 0.25 },
   'portal-open': { wave: 'square', duty: 0.25, freq: 220, freqEnd: 880, arp: [0, 7, 12], arpRate: 0.09, attack: 0.02, sustain: 0.4, decay: 0.6, volume: 0.22 },
 } satisfies Record<string, SoundDef>;
-
-export type LevelParticle = keyof typeof LEVEL_PARTICLES;
-export type LevelSound = keyof typeof LEVEL_SOUNDS;

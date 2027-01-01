@@ -12,7 +12,7 @@ const scene = new Timeline({
   onEnd: () => backToPlay(),
 });
 scene.play(); scene.update(dt);          // per frame: fires the cues it passes
-const shot = scene.camera();             // { position, target, fov }: put a camera there
+const shot = scene.camera();             // { position, target, fov }: put a camera there (null without shots)
 scene.line(); scene.bars();              // the subtitle now; letterbox 0..1 (in at the start, out at the end)
 scene.skip();                            // to the end: every cue up to the end not yet fired runs, except cosmetic ones
 ```

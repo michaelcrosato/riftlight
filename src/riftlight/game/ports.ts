@@ -295,8 +295,8 @@ export interface LevelHandle extends StageWorld {
   telegraphs(): readonly Telegraph[];
   /** Live monsters (handles carry names, ranks and telegraphs). */
   monsters(): readonly MonsterHandle[];
-  /** Dev / agent API: spawn a monster from a genome seed. */
-  spawn(seed: number, at: Vector3, rank?: Rank): MonsterHandle;
+  /** Dev / agent API: spawn a monster from a genome seed, of the kinds the level has or the one asked for. */
+  spawn(seed: number, at: Vector3, rank?: Rank, kind?: MonsterKind): MonsterHandle;
   /** Optional: healing pickups lying in the level (health globes), world positions. */
   pickups?(): readonly Vector3[];
   /** Optional: the level's music (its theme's arrangement of the shell's songs). */
@@ -329,10 +329,17 @@ export interface MonsterBuildOptions {
   readonly mods: Readonly<Record<string, readonly Mod[]>>;
 }
 
+/** What to pin of a monster's genome, by registry id; the seed decides the rest. */
+export interface MonsterKind {
+  readonly archetype?: string;
+  readonly plan?: string;
+  readonly elite?: readonly string[];
+}
+
 export interface MonsterPort {
   init?(services: ShellServices): void;
-  /** generateGenome: a seed + depth + rank becomes a genome (pure). */
-  genome(seed: number, depth: number, rank: Rank, archetypes?: readonly string[]): Genome;
+  /** generateGenome: a seed + depth + rank becomes a genome (pure). `kind` pins parts of it (an unknown id throws). */
+  genome(seed: number, depth: number, rank: Rank, archetypes?: readonly string[], kind?: MonsterKind): Genome;
   /** buildMonster: a genome becomes a live monster in the stage. */
   build(genome: Genome, options: MonsterBuildOptions): MonsterHandle;
 }
@@ -347,6 +354,8 @@ export interface MonsterHandle {
   readonly pack?: number;
   /** The attack it is winding up, if any. */
   telegraph(): Telegraph | null;
+  /** Dev / agent API: attack `target` now with a skill (or a boss attack) by id. False when it can't yet. */
+  attack?(skill: string, target: ActorLike): boolean;
   fixedUpdate(dt: number, ai: { hero: ActorLike; enabled: boolean }): void;
   update(dt: number): void;
   dispose(): void;

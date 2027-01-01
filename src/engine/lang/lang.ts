@@ -176,7 +176,7 @@ export function pageBlock<T>(id: string): T | null {
   }
 }
 
-/** Write a block's JSON for a page: every `<` as <, so no line can end the block early. */
+/** Write a block's JSON for a page: every `<` as `\u003c`, so no line can end the block early. */
 export function blockJson(data: unknown, space?: number): string {
   return JSON.stringify(data, null, space).replace(/</g, '\\u003c');
 }

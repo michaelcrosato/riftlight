@@ -10,7 +10,7 @@
 //   --every 2            capture an image every N frames (data is logged every frame)
 //   --cols 12            filmstrip columns
 //   --mode pixel|raw     render mode (default pixel = what the player sees)
-//   --look <preset>      post filters (e.g. snes, ps1)
+//   --look <preset>      a look (engine.lookPresets: noir, sixteen_bit, ...)
 //   --gif                also write an animated GIF (for humans to watch)
 //   --preview            serve the production build (npm run build) instead of the dev server
 //   --game arena         film another level (?game=); `arena-*` scenarios do this themselves
@@ -43,8 +43,9 @@ import { openPage, startServer } from './page.mjs';
 import { GLYPH_H, textWidth } from '../src/engine/animation/font';
 import { BAD, Canvas, CELL_BG, CONTACT, DIM, GRID, GROUND, LEFT, RIGHT, TEXT, WARN, type RGB } from '../src/engine/animation/raster';
 import { encodeGif } from './gif';
-import { encodePng } from './png';
+import { encodePng } from './png.mjs';
 import { helpExit } from './manual.mjs';
+import { LOOK_PRESETS, lookPresetName } from '../src/engine/render/look';
 import { type Cmd, KEYS, parse, SCENARIO_GAME, SCENARIOS } from './film-scenarios';
 
 helpExit(import.meta.url);
@@ -73,11 +74,24 @@ if (!target || target === 'list') {
   console.log('\nOr pass a script: npm run film -- "place 0 0 4 90; tap SPACE; until land; wait 20"');
   process.exit(0);
 }
+function stop(message: string): never {
+  console.error(`film: ${message}`);
+  process.exit(2);
+}
 // several scenario names (or `all`) run in one browser session; anything else is a script
 const names = positional.includes('all') ? Object.keys(SCENARIOS).filter((n) => SCENARIO_GAME(n) === (flags.has('game') ? opt('game', '') : null)) : positional;
 const jobs: { name: string; script: string }[] = names.every((n) => SCENARIOS[n])
   ? names.map((n) => ({ name: n, script: SCENARIOS[n]! }))
   : [{ name: opt('name', 'custom'), script: target }];
+// a script that doesn't parse, a scenario mistyped: said now, not once a browser is up
+for (const job of jobs) {
+  try {
+    parse(job.script);
+  } catch (e) {
+    stop(`${(e as Error).message}: neither a scenario (npm run film -- list) nor a script (npm run film -- help)`);
+  }
+}
+if (flags.has('look') && !lookPresetName(opt('look', ''))) stop(`there is no look "${opt('look', '')}": ${Object.keys(LOOK_PRESETS).join(', ')}`);
 const view = opt('view', 'side');
 const every = Math.max(1, Math.round(Number(opt('every', '2'))) || 2);
 const outDir = resolve(ROOT, opt('out', '.scratch/film'));
@@ -284,7 +298,7 @@ async function main(): Promise<void> {
     // count from the last load (the dev server may reload the page while it bundles)
     const { page, logs } = await openPage(browser, `${server.url}?${q}`, { viewport: raw ? { width: 960, height: 540 } : { width: 480, height: 270 }, timeout: 90000, fresh: true });
     page.on('console', (m) => flags.has('verbose') && console.log(`  [page] ${m.text()}`));
-    const errors = logs.filter((l) => l.startsWith('pageerror'));
+    const errors = logs.filter((l) => l.startsWith('pageerror') || l.includes('[page] ?game='));
     const hero = await page.evaluate(() => !!(window as unknown as { __PIXEL_ENGINE__: { game: { hero?: unknown } } }).__PIXEL_ENGINE__.game.hero);
     if (errors.length || !hero) throw new Error(`game did not start${hero ? '' : ` (game "${game}" has no hero to film)`}:\n${errors.join('\n')}`);
     log('game ready');

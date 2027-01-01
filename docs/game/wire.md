@@ -117,5 +117,5 @@ the loot filter setting (show all / hide normal gear / rares only; currency and 
 show) on top of loot's filter rules; Alt shows everything. Gold the vendor takes or pays goes through
 `addGold`: the save's gold is the one wallet.
 
-`npx tsx scripts/riftlight/stat-names.ts` lists every stat name loot and the tree put on a
-StatSheet, with where each comes from (`.scratch/stats/emitted.json`).
+`npm run loot -- stats [--json]` lists every stat name loot and the tree put on a StatSheet, with
+where each comes from.

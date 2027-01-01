@@ -2,7 +2,7 @@ import { model } from '../..';
 import type { Part } from '../../types';
 
 /**
- * Gate A's winning stone archway (src/engine/model/fixtures/gate-a/archway-a.ts) traced in primitives, in the
+ * A Kit stone archway (src/engine/model/fixtures/gate-a/archway-a.ts) traced in primitives, in the
  * trace's frame (footprint centred, base on y = 0).
  *
  *   npm run model -- trace archway --against gate-a:archway-a --reference

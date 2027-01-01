@@ -28,7 +28,7 @@ button presses and releases with where the pointer was, commands, `dt`), only wh
 whether promise callbacks ran before the frame.
 
 ```ts
-const rec = engine.recording();                                   // plain JSON: save it, attach it to a bug
+const rec = engine.recording()!;                                  // plain JSON: save it, attach it to a bug
 await engine.replay(rec, () => engine.loadGame(new Level1()));    // seed and time restored, every frame replayed
 engine.fingerprint();                                             // hash of game time, physics (bodies, colliders), ctx.random, Game.fingerprint
 rec.view;                                                         // the viewport it ran on: { width, height, dpr }
@@ -47,11 +47,14 @@ times a frame); a game may change what it got without changing the recording.
 It goes through JSON first, so live play reads exactly what a replay will. A game that takes
 such data straight from the page instead does not replay: the page may hold something else by
 then. **`Game.fingerprint(ctx)`** adds the game's own state (what lives outside physics and
-`ctx.random`: positions, life, counters, its own random streams) to `engine.fingerprint()`.
+`ctx.random`: positions, life, counters, its own random streams) to `engine.fingerprint()`: a string,
+or plain data, whose names then say what differs where two runs part ways (docs/engine/headless.md
+*Where two runs part ways*).
 
-`replay(rec, start, { frames })` loads the level with `start` (without a transition: nothing
+`replay(rec, start, { frames, each })` loads the level with `start` (without a transition: nothing
 advances during a replay, so a `start` that waits on frames never finishes, and a warning says
-so after 10 s), plays the frames in manual time (`step()`) and leaves the level there, still
+so after 10 s), plays the frames in manual time (`step()`), calling `each(n)` after the n-th (return
+false to stop there), and leaves the level there, still
 manual, its recording carried on by whatever is stepped next. Promise callbacks (`await
 tween.done`) run between the same frames as in the recorded run; live input is ignored while it
 plays and nothing it held stays held after; a recorded menu's volume changes play but are not
@@ -85,7 +88,7 @@ many frames a level keeps (default `MAX_FRAMES`, an hour at 60 fps; 0 records no
 const snap = await engine.snapshot();    // the running level as JSON, between frames
 engine.step(600);                        // ...play on
 await engine.restore(snap);              // back to that moment at once, nothing replayed
-engine.recording().from === snap;        // the recording starts again from it: replay() restores it first
+engine.recording()!.from === snap;       // the recording starts again from it: replay() restores it first
 ```
 
 A snapshot (`src/engine/snapshot.ts`) is the engine's part of a running level (game time, the

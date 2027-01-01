@@ -60,8 +60,8 @@ says what each non-obvious stat does, `STAT_ALIASES` maps the names other system
 `mana.cost` → `cost`, `block` → `block.chance`, `evasion.chance` → `dodge.chance`,
 `life.regenPct` → `life.regen.pct`, `chance.<x>` → `<x>.chance`…) and `STAT_EXPANSIONS` splits
 `res.elemental` into the three elements. Every `StatSheet` renames on the way in and on the way
-out, so loot, the tree and the balance sim can keep their data. `npx tsx
-scripts/riftlight/stat-names.ts` lists every name loot and the tree emit.
+out, so loot, the tree and the balance sim can keep their data. `npm run loot -- stats` lists every
+name loot and the tree emit.
 
 **Every stat loot and the tree emit is read** (`npm run balance` lists none that nothing reads).
 The build systems below read the last of them; `dodge.cooldown` (the roll has no cooldown) became
@@ -121,8 +121,8 @@ g({
 
 Then `npm run combat -- dps glacial-hammer melee-physical` to see what it does. A new kind of
 movement or area goes in the Delivery union (`core/types.ts`) with a runtime in
-`combat/deliveries/` registered in `DELIVERIES`; a new clip goes in
-`src/game/hero/clips/combat.ts` with its hit frame in `COMBAT_TIMING`.
+`combat/deliveries/`; `npm run typecheck` then names every other place that must know it. A new clip
+goes in `src/game/hero/clips/combat.ts` with its hit frame in `COMBAT_TIMING`.
 
 ## Add a support
 

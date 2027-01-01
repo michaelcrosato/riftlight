@@ -101,7 +101,7 @@ export interface AssignStats {
  * highest-scoring live items (items already holding a slot score × `hysteresis`, so two
  * similar requests don't trade a light back and forth), fades winners in and losers out,
  * and moves a slot to a new owner only once the old one has faded to 0. A fade changes a
- * level by at most `dt / fade` per step: nothing ever pops.
+ * level by at most `dt / fade` per step (twice that fading out for one that waits): nothing pops.
  */
 export class LightAssigner<T extends AssignItem> {
   /** Slot → item holding it. */

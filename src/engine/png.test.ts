@@ -1,6 +1,6 @@
 import { deflateSync, inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { encodePng, pngChunk } from '../../scripts/png';
+import { encodePng, pngChunk } from '../../scripts/png.mjs';
 import { decodePng, PngError } from './png';
 
 const SIG = [137, 80, 78, 71, 13, 10, 26, 10];

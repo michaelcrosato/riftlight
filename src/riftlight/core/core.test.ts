@@ -46,6 +46,11 @@ describe('Registry', () => {
   it('rejects duplicate ids', () => {
     expect(() => reg.add({ id: 'cleave' })).toThrow(/duplicate/);
   });
+  it('an unknown id names the likeliest ones first, a dozen at most', () => {
+    expect(() => reg.get('ice-nove')).toThrow('test: no entry "ice-nove": ice-nova, ');
+    const many = new Registry('many', Array.from({ length: 40 }, (_, i) => ({ id: `entry-${i}` })));
+    expect(() => many.get('entry_7')).toThrow(/^many: no entry "entry_7": (entry-\d+, ){11}entry-\d+ and 28 more$/);
+  });
 });
 
 describe('StatSheet', () => {

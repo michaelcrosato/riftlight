@@ -1,4 +1,4 @@
-// Couch co-op, headless (docs/game/shell.md *Couch co-op*): player 1 on a pad, a second pad joins
+// Couch co-op, headless (docs/game/coop.md): player 1 on a pad, a second pad joins
 // through the pause menu's Couch co-op (all of it pad input, recorded); the guest's hero stands
 // beside player 1 at player 1's level, reads its own pad by player 1's rules and never drives
 // player 1; the two clear depth 1 together (player 1 the playtest bot, the guest a pad script), and
@@ -152,7 +152,7 @@ describe('couch co-op', () => {
       expect([game.save.hero.level > 1, g.actor.level], 'player 1 levelled up, and the guest with them').toEqual([true, game.save.hero.level]);
       expect(game.dead).toBe(false);
       fingerprint = engine.fingerprint();
-      expect(game.fingerprint(), 'the guests are in the fingerprint').toContain('coop ');
+      expect(game.fingerprint().coop, 'the guests are in the fingerprint').toHaveLength(1);
       rec = JSON.parse(JSON.stringify(engine.recording())) as Recording;
       expect(rec.frames.some((f) => f.join?.includes(1)), 'the join is in the recording').toBe(true);
       expect(rec.frames.filter((f) => f.pads).length, 'and the guest’s pad').toBeGreaterThan(100);

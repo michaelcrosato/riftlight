@@ -46,8 +46,6 @@ export const COMBAT_SFX = {
   die: { wave: 'square', duty: 0.25, freq: 300, freqEnd: 60, attack: 0.002, decay: 0.25, volume: 0.18, layers: [{ wave: 'noise', freq: 1200, freqEnd: 200, decay: 0.2, volume: 0.15 }] },
 } satisfies Record<string, SoundDef>;
 
-export type CombatSfx = keyof typeof COMBAT_SFX;
-
 /** Combat particle presets (sizes in art pixels, palette colours). */
 export const COMBAT_PARTICLES = {
   /** Weapon contact sparks. */

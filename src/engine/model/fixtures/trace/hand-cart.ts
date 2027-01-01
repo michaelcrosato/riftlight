@@ -1,7 +1,7 @@
 import { around, model } from '../..';
 
 /**
- * Gate A's winning Kit hand cart (src/engine/model/fixtures/gate-a/hand-cart-a.ts) traced in primitives, in the
+ * A Kit hand cart (src/engine/model/fixtures/gate-a/hand-cart-a.ts) traced in primitives, in the
  * trace's frame (footprint centred, so the bed's middle is at z = -0.47).
  *
  *   npm run model -- trace hand-cart --against gate-a:hand-cart-a --reference

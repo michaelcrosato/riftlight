@@ -19,7 +19,7 @@ async function seed2(before?: (h: HeadlessRiftlight) => Promise<void>) {
     await before?.(h);
     rl.newRun({ seed: 2 });
     engine.step(2);
-    const town = game.fingerprint();
+    const town = JSON.stringify(game.fingerprint()); // as it is now: play changes the save in it
     rl.give({ items: 2 });
     const gifts = JSON.stringify(game.ports.loot.peek?.() ?? null);
     // gold, then an item, picked up where the hero stands
@@ -35,7 +35,7 @@ async function seed2(before?: (h: HeadlessRiftlight) => Promise<void>) {
     rl.bot.start();
     rl.bot.advance(1500);
     expect(engine.errors).toEqual([]);
-    return { town, gifts, gold, report: rl.bot.report(), fingerprint: game.fingerprint() };
+    return { town, gifts, gold, report: rl.bot.report(), fingerprint: JSON.stringify(game.fingerprint()) };
   } finally {
     engine.dispose();
   }

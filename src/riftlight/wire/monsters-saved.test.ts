@@ -11,6 +11,7 @@ import type { LevelDeps, ShellServices } from '../game/ports';
 import { PropTarget } from '../levels/mechanics/common';
 import { levelSpec } from '../levels/rift';
 import type { MonsterEvent } from '../monsters';
+import type { BossPattern } from '../monsters/bosses/attacks';
 import { LevelStage, type UnitsState } from './levels';
 import { type MonsterUnit, RealMonsters } from './monsters';
 import { StageMover } from './stage';
@@ -269,7 +270,7 @@ describe('level save-states: monsters and hazards', () => {
       const far = [...near].reverse().find((u) => u.actor.position.distanceTo(h) > 24)!;
       const [m1, m2, m3] = near;
       const at = (dx: number, dz: number) => h.clone().add(new Vector3(dx, 0, dz));
-      const hz = (id: string, data: Record<string, number | string>): MonsterEvent => ({ type: 'hazard', id, at: h.clone(), data: { delay: 0.6, ...data } });
+      const hz = (id: BossPattern, data: Record<string, number | string>): MonsterEvent => ({ type: 'hazard', id, at: h.clone(), data: { delay: 0.6, ...data } });
       return [
         [boss, hz('slamWave', { rings: 3, speed: 6, gap: 1.2, damage: 'physical' })],
         [boss, hz('slamWave', { rings: 2, speed: 4, gap: 2, slow: 0.5 })],

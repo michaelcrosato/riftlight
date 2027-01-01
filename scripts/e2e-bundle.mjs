@@ -273,7 +273,7 @@ void Engine.start(game, { look: LOOK_PRESETS.noir, camera: { preset: 'side' } })
 void Engine.start(game, { camera: { preset: 'sideways' } });
 `,
     );
-    const tsc = await run('npx', ['tsc', '--ignoreConfig', '--noEmit', '--strict', '--target', 'es2022', '--module', 'esnext', '--moduleResolution', 'bundler', '--lib', 'esnext,dom', fileURLToPath(new URL('game.ts', dir))]);
+    const tsc = await run('node', ['node_modules/typescript/bin/tsc', '--ignoreConfig', '--noEmit', '--strict', '--target', 'es2022', '--module', 'esnext', '--moduleResolution', 'bundler', '--lib', 'esnext,dom', fileURLToPath(new URL('game.ts', dir))]);
     check(tsc.code === 0, `a TypeScript game typechecks against pixel-engine.d.ts${tsc.code ? ':\n    ' + tail(tsc.out) : ''}`);
   } catch (e) {
     check(false, `types: ${e.message}`);

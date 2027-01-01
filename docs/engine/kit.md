@@ -102,10 +102,7 @@ another agent*):
   versions are) and `manifest.json` (version, build, every file with its bytes, and `latest`,
   `releases` and `source`: the newest release's zip, every release and the repository, from
   `package.json`'s `repository`, so a game finds its
-  upgrades). The kit is a GitHub Release per engine version, `engine-v<version>`,
-  holding its zip: CI's `release` job publishes the version of `main`'s newest commit once check
-  and e2e pass (a version superseded on `main` before then is skipped) (`scripts/release/notes.mjs` writes its notes from the version's `CHANGELOG.md`
-  section).
+  upgrades).
 
 Diagnostics that make the kit self-correcting live in the engine: `Engine.start` sets
 `window.__PIXEL_ENGINE__` (`dispose()` clears it); an exception in a game hook is caught per
@@ -116,12 +113,26 @@ instead (tools); a failed start shows "Failed to start: ..." in `.fatal`. Games 
 `?debug=1`) work in any kit game without replacing its own camera.
 `ENGINE_VERSION` comes from `package.json` (`__ENGINE_VERSION__` in `vite.config.ts`).
 
+## Releasing a version
+
+The kit is kept working and gets no new work (AGENTS.md *Rules*). Its version and `CHANGELOG.md` change
+in a change of their own, when a release is wanted, never with an engine change: branches side by side
+would all edit the same two lines.
+
+1. What changed since the last one: `git fetch --tags`, then
+   `git log --format='- %s' engine-v<last>..main -- src/engine src/game/hero src/bundle.ts public 'docs/GUIDE*.md'`.
+2. `npm version minor --no-git-tag-version`, and a `## <version>` section at the top of `CHANGELOG.md`:
+   what a game can see or has to change (`npm test` fails without one).
+3. Land it. Once `main` is green, CI's `release` job publishes `package.json`'s version, if it has no
+   release yet, as the GitHub Release `engine-v<version>`: the kit's zip, with that section as its notes
+   (`scripts/release/notes.mjs`).
+
 ## Build size
 
-`npm run build` prints the gzipped sizes: `three`, Rapier's JS and its `rapier_wasm3d_bg.wasm`
-(fetched and compiled while it streams, in parallel with the renderer and models), and the engine and
-game chunks (`hero`: the engine, the animation toolkit and every hero clip as data, shared with the
-Animation Lab; `main`: the playground and game systems). `vite.config.ts` has a tiny
+`npx vite build --outDir .scratch/dist` prints the gzipped sizes (`npm run build` doesn't): `three`,
+Rapier's JS and its `rapier_wasm3d_bg.wasm` (fetched and compiled while it streams, in parallel with
+the renderer and models), the engine and what else the pages share, and each page's own chunk
+(`main`: the games). `vite.config.ts` has a tiny
 `rapier-wasm-stub` plugin: wasm-bindgen's bundler build imports the `.wasm` as an ES module, which
 the plugin stubs out so `initRapier()` can instantiate it explicitly (no top-level await blocking the
 app). Serve `.wasm` compressed (gzip/brotli; most static hosts and CDNs do, `vite preview` does not):

@@ -19,7 +19,7 @@ new Riftlight({ monsters: myMonsters }); // the real game with one port replaced
 ```
 title (town at dusk behind the logo) ─ Continue / New Run (slot) / Load·Import / Settings
   └▶ town (Emberfall): talk to Vex at the obelisk ─▶ rift menu (every cleared depth + the next)
-       └▶ level: name card "III · GALE" ─▶ fight ─▶ all monsters dead = clear (time, autosave)
+       └▶ level: name card "III · GALE" ─▶ fight ─▶ the boss dead = clear (time, autosave)
             ├▶ portal ─▶ loot window (what's still on the floor: take all / leave) ─▶ town
             └▶ death ─▶ recap (killer, damage by type, worst enemies, tip, penalty) ─▶ town
 ```
@@ -88,57 +88,7 @@ title (town at dusk behind the logo) ─ Continue / New Run (slot) / Load·Impor
 - **Music** (`game/audio.ts`, the engine's song format): title, town, level, a combat
   arrangement of the level loop that a combat-intensity meter swaps in with hysteresis, and a
   boss song near a boss. UI and game sounds are `rl.*` SFX data.
-
-## Couch co-op (`game/coop.ts`)
-
-Same-screen co-op for two to four players on one device (`LocalCoop`, on the engine's per-pad
-input: docs/engine/couch.md). Player 1 plays as always, on the keyboard and mouse or a pad; every
-other player has a pad of their own (`input.player(slot)`, which never drives player 1).
-
-- **Joining**: Cross on another pad (`KEYS.join`, `input.joinWith`, decided each frame by
-  `joinPolicy`): in the pause menu's **Couch co-op** (`coopMenu`: the seats, a Leave button per
-  guest, *Press ✕ on another controller to join*), any pad but player 1's in use; in town, while
-  player 1 plays on a pad, any other pad, and the town says so (`joinHint`, `joinLine`: at the top
-  centre while that is clear of the HUD, else above the bottom HUD and any prompt; placed through
-  the HUD's layout, over no other text). Player 1 on the
-  keyboard picking a pad up in town joins nobody (the menu is the way then). Couch co-op is not
-  offered in a 52in1 round (its players are the hub's) nor in the showcase (`couchOffered`: no
-  pause entry, no town line, nobody joins). A guest takes the first free seat, 2 to 4, in 52in1's
-  seat colours (`HUB_COLORS`): a ring at its feet, its tag (`hud.coop.seat`, P2) over its head and
-  a compact strip under the top-left block (`GuestStrip`: its life, its four skills' readiness, the
-  seconds until it rises; beside a phone's minimap it narrows to the gap, or goes under the minimap
-  and gold; under a boss's bar across the screen; two or three a row where a column would run into
-  the HUD below, a landscape phone's; out of the heroes' rows where the HUD leaves room: docs/game/ui.md *HUD layout*). While guests play, player 1 has seat 1's ring and a P1 tag too. **Leave** in the same
-  menu sends it home; its pad plays player 1 again. The title sends every guest home.
-- **A guest is a teammate**, as a shared world's host makes one (`teammate`): player 1's level,
-  skills, tree, gear (and difficulty), refitted at every stage entry (`fitGuest`), a fighter in the
-  level's combat world (monsters chase the nearest hero), with no save, inventory or loot of its
-  own: what it kills is player 1's XP, gold and loot. It reads its pad by player 1's rules
-  (`guestIntent`: `readActions` for the attack, skills and dodge; the right stick's aim with
-  `AIM.assist`, else `autoAim` along the move), enters each stage beside player 1 (`besideSpot`:
-  seat 2 to the right, 3 to the left, 4 `COOP.below` (3.2 m) below: no hero hides another),
-  is put beside player 1 when it strays past `COOP.leash` (12 m) or past `COOP.edge` (0.95) of the
-  screen as the camera shows it, its feet or its head (a phone held upright: at about 9 m), and rises
-  beside player 1 `COOP.rise` (5) s after it falls. Player 1's death is the run's, as always (the
-  recap, then town with everyone). Monsters stay as for one player.
-- **Pad feel**: a guest's pad rumbles for its hero (`PadPlayer.rumble`: hits, crits, its fall);
-  the light bar shows the hero of whoever holds the DualSense (`input.dualSenseGuestSlot`); a
-  shout is player 1's.
-- **The camera** follows the group's centre (`coop.centre`, no aim lead) and zooms out as it
-  spreads, down to `COOP.zoomOut` of its zoom (`coop.zoom`): every hero standing projected into the
-  view (`CoopHost.view`: the camera's screen axes, the picture's aspect), the zoom that keeps them
-  within `COOP.spread` (0.7) of the way to its edge, so it zooms out by how far across the screen they
-  are, sooner on a phone held upright (`game/coop.view.test.ts` walks a guest away at 390×844).
-- **Replays and save-states**: the guests' pads and their joins are recorded input, so a couch
-  session replays to the same fingerprint (which holds the guests: `coop.view`); a save-state is
-  refused while a guest plays (it holds player 1's hero alone; a restore sends guests home): replay
-  the recording instead. Where a guest about to leave the screen is put depends on the viewport
-  (`COOP.edge`, the camera's zoom: a phone held upright shows less across), as the HUD's layout and
-  pointer aim do: a recording keeps the viewport the level began with (`Recording.view`) and a
-  headless replay frames for it, but a page resized or turned mid-level is not followed, so from
-  there a replay can put a guest elsewhere (docs/engine/headless.md). `rl.state().coop` lists the guests. Tested headless in
-  `game/coop.test.ts` (a two-pad clear of depth 1 and its replay) and in a page at 1920×1080 by
-  the riftlight e2e suite (`runRiftlightCouch`).
+- **Couch co-op** (`game/coop.ts`), two to four players on one screen: docs/game/coop.md.
 
 ## Ports (`game/ports.ts`)
 
@@ -184,16 +134,17 @@ replays, `npm run replay` included, to the same fingerprint, then plays on as th
 (`game/botReplay.test.ts`). Calls that change the game between frames are not input, so a replay
 can't redo them, such as `newRun`, `continueRun`, `enterDepth`, `toTown`, `toTitle`, `talkTo`,
 `interact`, `pickupAll`, `ui.open` / `close` / `click`, `bot.town` (it works on the save), the
-saves, `give`, `spawn`, `killAll`, `setDifficulty`, `dev.*` and the showcase's. Record from after them, or use `step(1, { interact: true })` and `press(key)`,
+saves, `give`, `spawn`, `attack`, `killAll`, `setDifficulty`, `dev.*` and the showcase's. Record from after them, or use `step(1, { interact: true })` and `press(key)`,
 which are input.
 
 | call | does |
 | --- | --- |
 | `state()` | screen, ui stack, depth, level time, cleared/exit/dead, hero (level, xp, gold, pools, position), monsters, loot, boss, difficulty, codex, session counters |
 | `newRun({slot, seed})`, `continueRun(slot?)`, `toTown()`, `toTitle()`, `await enterDepth(n)` | flow |
-| `step(n, intent?)`, `moveTo(x, z)`, `talkTo('vex')`, `interact()`, `press('Escape')` | drive the hero and the menus |
+| `step(n, intent?)`, `moveTo(x, z)`, `steer(x, z)`, `talkTo('vex')`, `interact()`, `press('Escape')`, `realtime()` | drive the hero and the menus (`steer` only returns one frame's intent; `realtime` hands time back to the render loop after `step`) |
 | `fight({skills})`, `collectGold()`, `pickupAll()`, `killAll()` | level helpers |
-| `spawn({seed, x, z, rank})`, `give({xp, gold, items, levels})`, `setDifficulty({...})`, `dev` (god, ai, hitboxes) | dev tools |
+| `spawn({archetype, plan, elite, rank, seed, x, z})`, `attack(id, 'slam')` | a monster of your choice, attacking when you say (docs/game/monsters.md *Test and look at an attack*) |
+| `give({xp, gold, items, levels})`, `setDifficulty({...})`, `dev` (god, ai, hitboxes), `setTimeOfDay(t)` (0 to 1; the town's clock stops there) | dev tools |
 | `hero(stat?, tags?)`, `actors()`, `loot()`, `log()` | inspect (`hero('damage')` returns `explain` sources) |
 | `ui.stack()`, `ui.open(id)`, `ui.close()`, `ui.widgets()`, `ui.click(id)`, `ui.hud()` | menus as data; the fixed HUD's rects and the touch controls |
 | `save(slot)`, `load(slot)`, `exportSave(slot)`, `importSave(slot, json)`, `slots()` | saves |
@@ -246,7 +197,8 @@ between), gives up for a while on a monster it can't reach or can't hurt, walks 
 for ever: a full bag or a drop out of reach is left), follows grid BFS routes that go cell by
 cell after a corner stopped it, and walks into the portal once the level is clear. `npm run playtest -- 3 --runs 5 --film --gif` plays depth 3
 five times and prints clear time, deaths, damage taken, kills, XP, gold, items and stuck events;
-JSON, filmstrip PNG (scene + HUD) and GIF land in `.scratch/playtest/`. It plays headless
+JSON, filmstrip PNG (scene + HUD) and GIF land in `.scratch/playtest/`; `--record` adds each run's
+recording and trail (docs/engine/headless.md *Where two runs part ways*). It plays headless
 (`headlessRiftlight`: no server, no browser; with `--runs` each seed is a fresh game in its own
 forked process, `--jobs` at once, one per core by default) unless `--film`, `--gif` or `--browser`
 asks for Chromium, where the runs share one page (a new run starts from what setup left: the hero, the loot, the town, the id counters and the shell's run fields, so a seed plays there as it does alone; `Riftlight.startRun`, `game/runs.test.ts`); the campaign is one game, as a player's is. The e2e `tools` suite checks that depths 1 and 3 give the same report both ways. Summoners (and

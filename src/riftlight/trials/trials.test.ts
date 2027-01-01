@@ -1,5 +1,6 @@
 // The trials' table and its 52in1 tags, a trial's set-up, end and replay, and one played from the
-// board in town (docs/game/trials.md). Each trial's own difficulty: play.<part>.test.ts.
+// board in town (docs/game/trials.md). Each trial's own difficulty: play.<part>.test.ts; its own time:
+// ownTime.test.ts.
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { bfs } from '../game/nav';
@@ -211,21 +212,6 @@ describe('in a 52in1 round', () => {
         r.engine.dispose();
         open = null;
       }
-    },
-    T,
-  );
-
-  it(
-    'a trial shorter than its kind’s round calls its own time',
-    async () => {
-      const r = await load(TRIALS.get('bounty'));
-      expect(r.session.info.limitMs).toBe(150_000);
-      r.hub.start();
-      for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
-      const hero = r.game.hero.actor as { iframes?: number };
-      for (let f = 0; f < 121 * 60 && !r.hub.results.has(0); f++) await r.frame(() => void (hero.iframes = 1));
-      expect(r.hub.results.get(0)).toMatchObject({ won: false });
-      expect(r.hub.results.get(0)!.time! / 1000).toBeCloseTo(120, 0);
     },
     T,
   );

@@ -188,17 +188,6 @@ export function bubble(ui: UiCanvas, camera: Camera, at: Vector3, text: string, 
   return { x, y, w, h: h + 3 };
 }
 
-/** "[F] Talk to Brann" over a point: the glyph of the control that does `action`, then the label. */
-export function promptAt(ui: UiCanvas, camera: Camera, at: Vector3, action: ControlAction, label: string, sub?: string): void {
-  const p = project(at, camera, ui);
-  if (!p) return;
-  const w = ui.prompt(-1000, -1000, action, label); // measure
-  const x = Math.round(p.x - w / 2);
-  ui.rect(x - 3, p.y - 3, w + 6, sub ? 21 : 12, 'ink');
-  ui.prompt(x, p.y, action, label, 'white');
-  if (sub) ui.text(p.x, p.y + 9, sub, { align: 'center', color: 'mist' });
-}
-
 /**
  * A loot label on the ground (rarity colour). The loot filter's tier frames `loud` drops
  * (uniques, valuable orbs) and greys `dim` ones. With a `HudLayout` it is placed around the

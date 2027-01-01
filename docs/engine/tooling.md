@@ -26,7 +26,7 @@
   loop already rendered in this animation frame (otherwise passes render once per frame).
 - `?debug=1` shows the debug panel and turns the engine hotkeys on in a production build (both are on by default only in dev);
   `` ` `` creates it on demand. `?game=playground` / `?game=sandbox` open the engine demos (`/` is Riftlight;
-  every `?game=` id: docs/engine/game-api.md *Level lifecycle*).
+  every `?game=` id: docs/engine/game-api.md *Making a game*).
 - `engine.audio.counts` / `.log` (sounds played, even when silent), `engine.particles.alive`,
   `engine.physics.counts()`, `engine.hud.canvas`, `engine.input.queuedPresses`.
 - `hero.footPlacement()`: what runtime foot placement did this frame: pelvis drop, and per
@@ -43,12 +43,14 @@
 
 ## Command-line tools
 
-Each CLI's header comment is its manual: `help`, `--help` or `-h` prints it and does nothing else
-(`scripts/manual.mjs`; the e2e `tools` suite checks every CLI). `--json` for machine output, exit 1
+Each `npm run` CLI's header comment is its manual: `help`, `--help` or `-h` only prints it
+(`scripts/manual.mjs`; the e2e `tools` suite checks its `CLIS`). `--json` for machine output, exit 1
 when a check fails. A script that opens the game uses `scripts/page.mjs`: `startServer` (the dev
-server, or `vite preview` of the build; `--strictPort`, refuses a port someone else serves) and
-`openPage` (collects console errors, awaits `__PIXEL_READY__`). One look at a page of the build:
-`npm run look -- "?game=…" [--keys …]` (PNG + `report.json` in `.scratch/look/`).
+server, or `vite preview` of a build; `--strictPort`, refuses a port someone else serves) and
+`openPage` (collects console errors, awaits `__PIXEL_READY__`). **To see something**, `npm run look --
+"?game=…"` pictures any page as the source is now, with `--keys` held, or at a moment you stage:
+`--do "<js>" --frames 0,30,60` runs code against the game's handles, time standing still, then takes
+those frames (PNGs, `all.png` with them side by side, `report.json` in `.scratch/look/`).
 
 | Command | Script | Docs |
 | --- | --- | --- |
@@ -57,7 +59,7 @@ server, or `vite preview` of the build; `--strictPort`, refuses a port someone e
 | `npm run model`, `npm run tex`, `npm run gate-b` | `scripts/model.ts`, `scripts/tex.ts`, `scripts/gate-b.ts` | docs/ASSETS.md, docs/assets/ |
 | `npm run inspect -- <target>` · `diff <a> [b]` | `scripts/inspect.ts`, `src/engine/inspect/` | the script's header |
 | `npm run monster`, `loot`, `tree`, `level`, `combat`, `balance`, `playtest` | `scripts/riftlight/` | docs/game/balance.md *Agent tools* |
-| `npm run replay -- <recording.json>` | `scripts/replay.ts`: a recording replayed in Node, no browser (`--expect <fingerprint>`) | docs/engine/headless.md *Replaying a recording* |
+| `npm run replay -- <recording.json>` | `scripts/replay.ts`: a recording replayed in Node (`--expect <fingerprint>`), and the first frame and values where two runs part ways (`--trail`, `--against`) | docs/engine/headless.md *Replaying a recording* |
 | `npm run lang -- lines \| status \| todo \| apply \| check \| audit` | `scripts/lang.ts`: Riftlight's lines and stored translations, and their checks | docs/game/lang.md |
 | `npm run hub` | `scripts/hub/package.mjs`: the AI Hub package (the hand-over page and its checks) | docs/game/hub.md |
 | `npm run assets` | `scripts/generate-assets.mjs`: the deterministic GLBs in `public/assets/` (check.sh's `assets_unchanged`) | the script's header |

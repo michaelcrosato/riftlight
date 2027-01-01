@@ -81,5 +81,3 @@ export const worldApi = {
     return blocks.map((b) => (b.kind === 'h' ? `## ${b.text}` : b.kind === 'code' ? `[${b.title}] ${b.file}\n${b.src}` : b.kind === 'gap' ? '' : b.kind === 'li' ? `${b.bullet ?? '-'} ${b.text}` : b.text));
   },
 };
-
-export type WorldApi = typeof worldApi;

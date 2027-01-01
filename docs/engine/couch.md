@@ -3,7 +3,7 @@
 Same-screen play for two to four people on one device (52in1's catalogue calls it
 `same-screen co-op`): one view everyone shares, player 1 on the keyboard and mouse or a pad, every
 other player on a pad of their own. The engine reads each pad on its own and records it; the game
-seats players and decides what they do (Riftlight's: docs/game/shell.md *Couch co-op*).
+seats players and decides what they do (Riftlight's: docs/game/coop.md).
 
 ```ts
 ctx.input.padPlayers = true;                     // read every pad on its own too (off by default)

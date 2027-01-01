@@ -12,7 +12,7 @@ const squash = new Squash();                                   // squash.kick(-5
 squash.update(dt); const [h, v] = squash.scale(); mesh.scale.set(h, v, h); // keeps the volume
 const legs = new LegStepper({ legs: rests.map((rest, i) => ({ rest, partners: gaitPartners(6)[i] })) });
 legs.update(dt, body, yaw, velocity, groundHeightAt);          // legs.feet[i].at: planted or stepping
-const knee = twoBoneIK(hip, legs.feet[0].at, thigh, shin, pole);
+const knee = twoBoneIK(hip, legs.feet[0]!.at, thigh, shin, pole);
 ```
 
 - `SpringChain`: points hanging off a moving root that keep their velocity, sag under

@@ -18,8 +18,8 @@
     "build": "vite build --logLevel warn && node scripts/bundle.mjs --out dist/engine",
     "bundle": "node scripts/bundle.mjs",
     "preview": "vite preview",
-    "lint": "eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/ . && node scripts/forbidden-apis.mjs",
-    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/app.tsbuildinfo && tsc --noEmit -p tsconfig.scripts.json --incremental --tsBuildInfoFile node_modules/.cache/tsc/scripts.tsbuildinfo",
+    "lint": "eslint --cache --cache-strategy content --cache-location .scratch/cache/eslint/ . && node scripts/forbidden-apis.mjs",
+    "typecheck": "node node_modules/typescript-native/bin/tsc --noEmit && node node_modules/typescript-native/bin/tsc --noEmit -p tsconfig.scripts.json",
     "test": "vitest run",
     "test:e2e": "node scripts/e2e.mjs",
     "assets": "node scripts/generate-assets.mjs",
@@ -41,7 +41,7 @@
     "lang": "tsx scripts/lang.ts",
     "model": "tsx scripts/model.ts",
     "tex": "tsx scripts/tex.ts",
-    "look": "node scripts/look.mjs"
+    "look": "tsx scripts/look.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d": "0.20.0",
@@ -57,6 +57,7 @@
     "tsx": "4.23.15",
     "typescript": "6.0.3",
     "typescript-eslint": "8.71.0",
+    "typescript-native": "npm:typescript@7.1.2",
     "vite": "8.3.1",
     "vitest": "5.0.2"
   }

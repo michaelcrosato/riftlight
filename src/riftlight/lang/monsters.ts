@@ -1,17 +1,15 @@
 /**
- * The lines of monsters: parts, archetypes, elite modifiers, skills, bosses and their names (monsters/, wire/monsters.ts). docs/game/lang.md has the rules for a line.
+ * The lines of monsters: parts, archetypes, elite modifiers, bosses and their names (monsters/, wire/monsters.ts). docs/game/lang.md has the rules for a line.
  *
  * Built from the registries (their English is the line), so a part, an elite modifier or a boss
  * added as data brings its lines along. The helpers below show them: `partName`, `planName`,
  * `archetypeName`, `eliteName`, `bossNameShown`... (`monsterName` is wire/monsters.ts's).
  */
 import type { BossDef } from '../monsters/bosses';
-import { BOSS_ATTACKS } from '../monsters/bosses/attacks';
 import { DESIGNED_BOSSES } from '../monsters/bosses/designed';
 import { BOSS_PHASES, bossNameParts, EPITHETS } from '../monsters/bosses/names';
 import { ARCHETYPES } from '../monsters/brains/archetypes';
 import { ELITE_MODS } from '../monsters/brains/elite';
-import { MONSTER_SKILLS } from '../monsters/brains/skills';
 import { PLAN_WORD, THEME_WORD } from '../monsters/names';
 import { PARTS } from '../monsters/parts';
 import { PLANS } from '../monsters/plans';
@@ -34,27 +32,13 @@ export function MONSTERS(): LineArea {
   for (const [id, word] of Object.entries(THEME_WORD)) add(lineKey('monster.word.theme', id), word, `The word for a ${id === 'none' ? 'monster of no particular kind (a rift monster)' : `${id} monster`}, before its body word in its name (monster.name.normal).`);
   for (const [id, word] of Object.entries(PLAN_WORD)) add(lineKey('monster.word.body', id), word, `The word for a monster ${id === 'none' ? 'of no particular shape' : `with a ${id} body`}, the last word of its name (monster.name.normal).`);
 
-  // bodies, parts, behaviours, modifiers, skills
+  // bodies, parts, behaviours, modifiers (only what the game shows: attacks and descriptions stay data)
   for (const p of PLANS.all()) add(lineKey('monster.plan', p.id, 'name'), p.name, 'A monster body shape, on the bestiary card.');
   for (const p of PARTS.all()) add(lineKey('monster.part', p.id), p.name, 'A monster body part, listed on the bestiary card.');
-  for (const a of ARCHETYPES.all()) {
-    add(lineKey('monster.archetype', a.id, 'name'), a.name, 'How a monster fights (its behaviour), on the bestiary card.');
-    add(lineKey('monster.archetype', a.id, 'desc'), a.description, `What a ${a.name} monster does in a fight; "you" is the player's hero.`);
-  }
-  for (const e of ELITE_MODS.all()) {
-    add(lineKey('monster.elite', e.id, 'name'), e.name, 'An elite monster’s modifier; also the first word of an elite monster’s name (monster.name.elite: "Hasted Cinder Hound"), so an adjective-like form reads best.');
-    add(lineKey('monster.elite', e.id, 'desc'), e.description, `What the ${e.name} modifier does; "you" is the player's hero.`);
-  }
-  for (const s of MONSTER_SKILLS.all()) {
-    add(lineKey('monster.skill', s.id, 'name'), s.name, 'A monster’s attack or spell.');
-    if (s.description !== s.name) add(lineKey('monster.skill', s.id, 'desc'), s.description);
-  }
+  for (const a of ARCHETYPES.all()) add(lineKey('monster.archetype', a.id, 'name'), a.name, 'How a monster fights (its behaviour), on the bestiary card.');
+  for (const e of ELITE_MODS.all()) add(lineKey('monster.elite', e.id, 'name'), e.name, 'An elite monster’s modifier; also the first word of an elite monster’s name (monster.name.elite: "Hasted Cinder Hound"), so an adjective-like form reads best.');
 
   // bosses
-  for (const a of BOSS_ATTACKS.all()) {
-    add(lineKey('monster.attack', a.id, 'name'), a.name, 'A boss’s signature attack.');
-    add(lineKey('monster.attack', a.id, 'desc'), a.description, `What the boss attack ${a.name} does; "you" is the player's hero.`);
-  }
   for (const b of DESIGNED_BOSSES) {
     add(lineKey('monster.boss', b.id, 'name'), b.name, `The boss of level ${b.level}: an invented name, then an epithet. Keep the name, translate the epithet; on the boss's life bar.`);
     add(lineKey('monster.boss', b.id, 'flavour'), b.flavour, `A line about the boss ${b.name}, with a hint for beating it.`);
@@ -81,34 +65,9 @@ export function archetypeName(id: string): string {
   return ARCHETYPES.has(id) ? t(lineKey('monster.archetype', id, 'name')) : id;
 }
 
-/** What an archetype does (`monster.archetype.<id>.desc`). */
-export function archetypeDescription(id: string): string {
-  return ARCHETYPES.has(id) ? t(lineKey('monster.archetype', id, 'desc')) : '';
-}
-
 /** An elite modifier's name (`monster.elite.<id>.name`). */
 export function eliteName(id: string, language: Pick<Lang, 't'> = lang()): string {
   return ELITE_MODS.has(id) ? language.t(lineKey('monster.elite', id, 'name')) : id;
-}
-
-/** What an elite modifier does (`monster.elite.<id>.desc`). */
-export function eliteDescription(id: string): string {
-  return ELITE_MODS.has(id) ? t(lineKey('monster.elite', id, 'desc')) : '';
-}
-
-/** A monster skill's name (`monster.skill.<id>.name`). */
-export function monsterSkillName(id: string): string {
-  return MONSTER_SKILLS.has(id) ? t(lineKey('monster.skill', id, 'name')) : id;
-}
-
-/** A boss attack's name (`monster.attack.<id>.name`). */
-export function bossAttackName(id: string): string {
-  return BOSS_ATTACKS.has(id) ? t(lineKey('monster.attack', id, 'name')) : id;
-}
-
-/** What a boss attack does (`monster.attack.<id>.desc`). */
-export function bossAttackDescription(id: string): string {
-  return BOSS_ATTACKS.has(id) ? t(lineKey('monster.attack', id, 'desc')) : '';
 }
 
 /** A boss phase's name (`BossPhase.name`: `monster.boss.phase.<name>`). */

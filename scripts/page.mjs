@@ -9,7 +9,7 @@
 //   await browser.close(); server.stop()
 //
 // Servers: `dev` is the vite dev server, for tools that must show source after an edit (film,
-// playtest); `preview` serves the build in dist/ (`npm run build`), for e2e, gate-b and look.
+// playtest); `preview` serves a build: dist/ (`npm run build`) for e2e and gate-b, `dir` for look.
 // Either runs on the given port with --strictPort, and a port that already answers is refused:
 // whatever answers there would be tested instead of this code.
 //
@@ -31,17 +31,17 @@ export const ENVIRONMENT_NOISE = [/GL Driver Message \(OpenGL, Performance/];
 /**
  * Start vite on `port` (`mode` 'dev' or 'preview'), wait until `probe` answers, and return
  * `{ port, url, proc, stop() }`. `env` adds to the server's environment; `portEnv` names the
- * variable that picks another port, for the refusal message.
+ * variable that picks another port, for the refusal message; `dir` is the build a preview serves.
  */
-export async function startServer({ port, mode = 'preview', env = {}, probe = '', timeout = 60000, portEnv = '' } = {}) {
+export async function startServer({ port, mode = 'preview', env = {}, probe = '', timeout = 60000, portEnv = '', dir = `${ROOT}dist` } = {}) {
   if (!(port > 0)) throw new Error(`startServer needs a port (got ${port})`);
   const url = `http://localhost:${port}/`;
   // Something already answering on the port would be tested instead of this code (e.g. a
   // leftover preview server from another checkout): refuse rather than test the wrong code.
   const taken = await fetch(url).then(() => true, () => false);
   if (taken) throw new Error(`port ${port} is already serving something; stop it${portEnv ? ` or set ${portEnv}` : ''}`);
-  if (mode === 'preview' && !existsSync(`${ROOT}dist/index.html`)) throw new Error('no build to serve (dist/index.html): run npm run build first');
-  const args = mode === 'dev' ? ['vite', '--port', String(port), '--strictPort'] : ['vite', 'preview', '--port', String(port), '--strictPort'];
+  if (mode === 'preview' && !existsSync(`${dir}/index.html`)) throw new Error(`no build to serve (${dir}/index.html): run npm run build first`);
+  const args = mode === 'dev' ? ['vite', '--port', String(port), '--strictPort'] : ['vite', 'preview', '--outDir', dir, '--port', String(port), '--strictPort'];
   // detached: its own process group, so stop() ends npx *and* the vite it starts (killing npx
   // alone left vite running, holding the port)
   const proc = spawn('npx', args, { cwd: ROOT, stdio: ['ignore', 'ignore', 'pipe'], detached: true, env: { ...process.env, ...env } });

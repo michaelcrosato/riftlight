@@ -908,7 +908,7 @@ export class PlatformerCharacter {
   /**
    * Drive `model` with `clips`. Call again (e.g. on hot reload) to swap the clip set. With
    * the model's `rig`, the procedural layers run too: foot placement on the real ground,
-   * leaning into turns, looking ahead, landing squash (docs/ANIMATION.md).
+   * leaning into turns, looking ahead, landing squash (docs/engine/animation-runtime.md).
    */
   attachModel(model: Object3D, clips: readonly AnimationClip[], rig?: RigSpec): void {
     this.animator?.dispose();

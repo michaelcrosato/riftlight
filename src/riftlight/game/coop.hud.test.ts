@@ -1,4 +1,4 @@
-// Couch co-op's line in town on screen, headless (game/coop.ts, docs/game/shell.md *Couch co-op*):
+// Couch co-op's line in town on screen, headless (game/coop.ts, docs/game/coop.md):
 // player 1 on a pad and another pad connected, the town says how to join. On a phone held upright
 // (touch controls or not), held sideways, a laptop and a TV the line is shown whole, on screen,
 // over no other text (the place name, the gold, a prompt, the feed) and clear of the HUD's zones.

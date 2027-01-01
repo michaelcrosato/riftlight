@@ -46,7 +46,7 @@ export const HERO_TUNING = {
   autoAimRange: AIM.range,
   autoAimCone: AIM.cone,
   /**
-   * Foot placement (engine FootPlacement, docs/ANIMATION.md): planted feet stay where they
+   * Foot placement (engine FootPlacement, docs/engine/animation-runtime.md): planted feet stay where they
    * landed through blends and attacks; when the body moves on more than `maxDrift` m they
    * re-plant with a quick step.
    */

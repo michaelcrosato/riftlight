@@ -135,6 +135,10 @@ export function skillDps(sheet: StatSheet, s: ResolvedSkill, target: Defender, t
       pack = targets;
       if (d.hitWidth <= 0) notes.push('movement only');
       break;
+    case 'curse':
+      break;
+    default:
+      d satisfies never;
   }
   let hit: DpsReport['hit'] = null;
   let hitDps = 0;

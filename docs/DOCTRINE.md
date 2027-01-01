@@ -84,17 +84,14 @@ for, when it surfaces, not in anticipation.
 
 Two kinds of decision:
 
-- **Reversible** (most of them, departures from this doctrine included): escalate with your
-  reasoning. With no response in 15 minutes, commit work in progress to a branch, make the call
-  and continue. For the rest of that run, or until a human responds, report further conflicts
-  without stopping.
+- **Reversible** (most of them, departures from this doctrine included): make the call, say what and
+  why in the PR, and go on. Waiting for an answer costs more than undoing a wrong one.
 - **Irreversible or outside the project**: spending money, credentials and accounts, licences and
   legal terms, publishing or contacting anyone outside the team, deleting data or shared history.
   Escalate and wait; work on something else meanwhile.
 
-Record every escalation, every later conflict and every call made without a response in one place:
-a GitHub issue labelled `escalation`, linked from the PR it concerns, so each can be found and
-reviewed.
+What waits for a person, and every departure from this doctrine, is a GitHub issue labelled
+`escalation`, linked from the PR it concerns, so each can be found and reviewed.
 
 *Why: progress never stalls on what can be undone, and nothing that cannot be undone happens unseen.*
 
@@ -114,11 +111,10 @@ The doctrine was adopted mid-project (engine 0.14). Known gaps, and what is deci
   camera, shake, input; the game's through `Game.snapshot` / `restore`), and a recording made
   after one replays from it. Riftlight has them in town and in its levels, mid-fight (a level is
   built again from its entry, then its monsters, hazards, mechanics, combat and loot load on top:
-  checked headless on every designed depth, `src/riftlight/game/snapshot.*.test.ts`). Not yet: physics with character controllers,
-  vehicles, movers, triggers or step listeners (refused with the reason). Particles and light
-  flicker are pictures and are not kept. Gameplay state still lives in many places (three.js objects, behaviour-tree nodes,
-  timelines, game and room code); new systems keep theirs serializable where they reasonably
-  can.
+  checked headless on every designed depth, `src/riftlight/game/snapshot.*.test.ts`). What a snapshot
+  can't hold yet is refused with the reason (docs/engine/determinism.md *Save-states*). Gameplay state
+  still lives in many places (three.js objects, behaviour-tree nodes, timelines, game and room code);
+  new systems keep theirs serializable where they reasonably can.
 - **Principle 6 (WebGPU only): met.** The engine renders with WebGPU and nothing else; a browser
   without it is told so. Development runs it in headless Chromium with no display: Chromium's
   headless shell keeps the device on SwiftShader's Vulkan and presents once ANGLE runs on

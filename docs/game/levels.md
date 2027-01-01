@@ -4,8 +4,8 @@ Themes, props and the twelve mechanics: docs/game/mechanics.md.
 
 ## The 12 designed levels
 
-Each level introduces one mechanic and is named after it. Levels 7–12 also bring back
-earlier mechanics in new combinations. **Bypass** is how a casual player clears the level
+Each level introduces one mechanic and is named after it. Levels 7 and 9–12 also bring back
+an earlier mechanic in a new combination. **Bypass** is how a casual player clears the level
 without using the mechanic; **exploit** is how a speedrunner or power-leveller uses it.
 
 | # | level | mechanic | bypass (casual) | exploit (speedrun / power-level) |
@@ -67,7 +67,8 @@ level.targets();                  // braziers, pylons…: neutral ActorLikes com
 level.minimap.explored;           // cells the hero has seen
 ```
 
-Packs spawn when the hero comes within 16 m or enters their room. The boss's death opens the
+Packs spawn when the hero comes within the context's `activation` (16 m by default) or enters
+their room; the game passes 1e9: all of them spawn while the level loads. The boss's death opens the
 exit portal and emits `levelClear { depth, time }`; walking into the open portal calls
 `hooks.onExit`. Chests (`dropLoot`) and shrines (a timed `StatSheet` source of `SHRINES` mods)
 open on contact. Grid cell (x, z) covers world [x, x+1] × [z, z+1]; floors are at y = 0.
@@ -92,8 +93,9 @@ pillars, and everything below the floor sinks into the theme's height fog.
 interior as ASCII (`.` floor, `~` pit, `P` pillar, `S` spawn, `T` treasure, `H` shrine, `M`
 mechanic slot, `B` boss, `E` entrance, `X` exit, `o` prop, space = not part of the room) and
 tags: its role (`start`, `combat`, `hall`, `treasure`, `shrine`, `boss`) and the styles it
-suits. **Add a layout style:** add it to `LayoutStyle` and `STYLE` (corridor length/width) in
-`generate.ts`, plus a style pass (like `erodeCaves` or `ruin`) if it needs one.
+suits. **Add a layout style:** add it to `LayoutStyle` and `LAYOUT_STYLES` (`layout/grid.ts`),
+`STYLE` (corridor length/width, `layout/generate.ts`) and `STYLE_WEIGHTS` (`rift.ts`: rifts pick
+from it alone), plus a style pass in `generate.ts` (like `erodeCaves` or `ruin`) if it needs one.
 
 ## The bypass guarantee
 

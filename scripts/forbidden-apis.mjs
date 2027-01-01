@@ -1,5 +1,7 @@
 // Architecture guardrail, run as part of `npm run lint`. Fails on anything that would
-// break the WebGPU-first / TSL-only pixel pipeline contract (see docs/engine/render.md).
+// break the WebGPU-only / TSL-only pixel pipeline contract (see docs/engine/render.md), on a
+// dependency that isn't pinned to one exact version, and on three.js, its types and Rapier at another
+// version than the engine is written for (their docs and the engine's workarounds go with it).
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -92,8 +94,13 @@ for await (const file of walk(join(ROOT, 'src'))) {
 
 const pkg = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8'));
 const lock = JSON.parse(await readFile(join(ROOT, 'package-lock.json'), 'utf8'));
+const wanted = { ...pkg.dependencies, ...pkg.devDependencies };
+for (const [name, version] of Object.entries(wanted)) {
+  // `npm:<package>@<version>` installs a package under another name
+  if (!/^(npm:(@[\w.-]+\/)?[\w.-]+@)?\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) problems.push(`package.json: ${name} must be pinned to one exact version (found ${version})`);
+}
 for (const [name, version] of Object.entries(PINS)) {
-  const declared = pkg.dependencies?.[name] ?? pkg.devDependencies?.[name];
+  const declared = wanted[name];
   if (declared !== version) problems.push(`package.json: ${name} must be pinned to exactly ${version} (found ${declared})`);
   const locked = lock.packages?.[`node_modules/${name}`]?.version;
   if (locked !== version) problems.push(`package-lock.json: ${name} resolves to ${locked}, expected ${version}`);

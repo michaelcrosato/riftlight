@@ -1,120 +1,172 @@
 #!/usr/bin/env bash
-# Single entry point for every quality gate: agents, the Stop hook, and CI all run this.
-# Auto-detects the stack and runs whatever lint/typecheck/test/build steps exist.
+# Single entry point for every quality gate: agents, the Stop hook and CI all run this.
 #
-#   scripts/check.sh          full run (CI)
-#   scripts/check.sh --fast   the Stop hook: no build, and unit tests only for what changed since
-#                             the branch left the default branch (`vitest related`); lint and
-#                             typecheck are fast anyway once their caches (node_modules/.cache) are warm
+#   scripts/check.sh            everything: what CI's check job runs
+#   scripts/check.sh --fast     the Stop hook: lint, types, and the checks and the nearest unit tests of
+#                               what changed (scripts/affected.mjs), all side by side; no build
+#   scripts/check.sh --passed   whether everything passed on exactly these files (exit 1 if not): the
+#                               verifier and the Stop hook don't repeat it
+#   scripts/check.sh --tree     an id of the files as they are, committed or not
+#   scripts/check.sh --deps     whether node_modules holds what package-lock.json asks for
 #
-# Quiet on success: each step prints its summary, a failing step its problems last.
+# What changed is counted from where the branch left origin's default branch, or from the files that last
+# passed here if that is less. Quiet on success: a line per step. Every step that fails is reported,
+# its problems at the end of the output. A pass counts for the files it saw: one that changes while it
+# runs fails it.
 set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
 
-FAST=0
-[[ "${1:-}" == "--fast" ]] && FAST=1
-
-cd "$(git rev-parse --show-toplevel 2>/dev/null || echo "$(dirname "$0")/..")"
-
-ran=0
-step() {
-  if [[ -n "${GITHUB_ACTIONS:-}" ]]; then echo "::group::$*"; else echo "▶ $*"; fi
-  "$@"
-  [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::endgroup::"
-  ran=$((ran + 1))
+# The files as they are (new ones too, ignored ones not) as a git tree: the same content, the same id.
+files_now() {
+  local index said tree
+  index=$(mktemp)
+  cp -p "$(git rev-parse --git-path index)" "$index" # -p: git trusts file times less right after the index's
+  # a file git can't take in (unreadable, a repository without a commit) would leave out every change
+  if ! said=$(GIT_INDEX_FILE=$index git add --all 2>&1) || ! tree=$(GIT_INDEX_FILE=$index git write-tree); then
+    rm -f "$index"
+    printf '✘ git cannot take in the files as they are:\n%s\n' "$said" >&2
+    return 1
+  fi
+  rm -f "$index"
+  echo "$tree"
+}
+# What last passed in this checkout: `full <tree>` or `fast <tree>`, then the tools it had to do without
+# (each worktree has its own).
+passed=$(git rev-parse --git-path check-passed)
+# npm keeps what it installed in node_modules/.package-lock.json.
+deps() {
+  local missing
+  missing=$(jq -rn --slurpfile want package-lock.json --slurpfile have node_modules/.package-lock.json \
+    '$want[0].packages | to_entries[] | select(.key != "" and (.value.optional | not) and $have[0].packages[.key].version != .value.version) | "\(.key | sub(".*node_modules/"; "")) \(.value.version)"' 2>/dev/null || echo "node_modules")
+  [[ -z "$missing" ]] || { echo "✘ not installed as package-lock.json has it: $(head -n 3 <<<"$missing" | paste -sd, -). Run: npm ci"; return 1; }
 }
 
-# ---------- Repo hygiene ----------
-for f in $(git ls-files '*.json' 2>/dev/null); do
-  jq empty "$f" >/dev/null || { echo "Invalid JSON: $f"; exit 1; }
-done
-if command -v shellcheck >/dev/null; then
-  mapfile -t sh_files < <(git ls-files '*.sh')
-  [[ ${#sh_files[@]} -gt 0 ]] && step shellcheck "${sh_files[@]}"
-fi
-if command -v actionlint >/dev/null && [[ -d .github/workflows ]]; then
-  step actionlint
-fi
+mode=full
+case "${1:-}" in
+  '') ;;
+  --fast) mode=fast ;;
+  --tree) files_now; exit ;;
+  --deps) deps; exit ;;
+  --passed)
+    now=$(files_now)
+    read -r how tree without < <(cat "$passed" 2>/dev/null) || true
+    if [[ "${how:-} ${tree:-}" == "full $now" ]]; then echo "✔ scripts/check.sh passed on exactly these files${without:+ (without $without: not installed here)}"; exit 0; fi
+    echo "scripts/check.sh has not passed on these files: run it"; exit 1 ;;
+  *) echo "scripts/check.sh [--fast | --passed | --tree | --deps]" >&2; exit 2 ;;
+esac
+deps
+now=$(files_now)
 
-# ---------- Node / TypeScript ----------
-if [[ -f package.json ]]; then
-  if [[ -f pnpm-lock.yaml ]]; then pm=pnpm
-  elif [[ -f yarn.lock ]]; then pm=yarn
-  elif [[ -f bun.lockb || -f bun.lock ]]; then pm=bun
-  else pm=npm; fi
-  has_script() { jq -e --arg s "$1" '.scripts[$s] // empty' package.json >/dev/null; }
-  # Data checks first (seconds): the unit tests assert the same libraries, and a failure here
-  # ends the output with its `✘ <id>: <problem>` recap instead of vitest's.
-  # Animation metrics for every clip (exits 1 on problems; warnings are fine).
-  if has_script anim; then step "$pm" run --silent anim -- check; fi
-  # Texture checks for every texture (scripts/tex.ts; exits 1 on problems). Before the models, which
-  # name textures: a broken texture shows its own problem, not a model's mention of it.
-  if has_script tex; then step "$pm" run --silent tex -- check; fi
-  # Model checks for every model (scripts/model.ts; exits 1 on problems; warnings are fine).
-  if has_script model; then step "$pm" run --silent model -- check; fi
-  # --fast: only the tests that what changed since the branch left the default branch (and what
-  # isn't committed yet) can break: the tests that import a changed file (`vitest related`) and
-  # the tests that name it (they read it as text). A changed file that isn't code (docs, data,
-  # models, config: tests read those from disk) runs every test; nothing changed, no tests.
-  changed=() related=() named=() all_tests=0
-  if [[ $FAST -eq 1 && -x node_modules/.bin/vitest ]] && base=$(git merge-base HEAD origin/HEAD 2>/dev/null || git merge-base HEAD origin/main 2>/dev/null); then
-    mapfile -d '' -t changed < <({ git diff -z --name-only --diff-filter=d "$base"; git ls-files -z --others --exclude-standard; } | sort -zu)
-    for f in "${changed[@]}"; do
-      if [[ $f =~ \.(ts|mts|mjs|js)$ ]]; then related+=("$f"); else all_tests=1; fi
-    done
-    for f in "${related[@]}"; do
-      mapfile -t -O "${#named[@]}" named < <(git grep -l -F "$(basename "$f")" -- 'src/*.test.ts' 2>/dev/null)
-    done
-  fi
-  for s in lint typecheck test; do
-    has_script "$s" || continue
-    if [[ $s == test && $FAST -eq 1 && -n "${base:-}" && $all_tests -eq 0 ]]; then
-      if [[ ${#related[@]} -gt 0 ]]; then step node_modules/.bin/vitest related --run --passWithNoTests "${related[@]}" "${named[@]}"
-      else echo "▶ test: nothing changed since $(git rev-parse --short "$base"), skipped"; fi
-    else
-      step "$pm" run --silent "$s"
-    fi
+# ---------- The runner: steps start side by side, their output is shown when all have ended ----------
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+names=() pids=() failed=() missing=() ran=0
+step() { # name, command...
+  local name=$1
+  shift
+  "$@" >"$logs/$name" 2>&1 &
+  names+=("$name") pids+=("$!")
+}
+title() { if [[ -n "${GITHUB_ACTIONS:-}" ]]; then echo "::group::$1"; else echo "▶ $1"; fi; }
+finish() { # wait for every step; CI prints what each said, else its last line will do (`verdict` says what failed)
+  local i
+  for i in "${!pids[@]}"; do
+    if ! wait "${pids[i]}"; then failed+=("${names[i]}"); fi
+    if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+      title "${names[i]}"
+      cat "$logs/${names[i]}"
+      echo "::endgroup::"
+    else title "${names[i]}$(sed '/^[[:space:]]*$/d; s/^[[:space:]]*/  /' "$logs/${names[i]}" | grep -vE '^  (Start at|Duration)' | tail -n 1 | cut -c1-160)"; fi
   done
-  # Generated models must match their generator (not stale, not hand-edited). Compares
-  # against the working tree, so it also passes before a regenerated model is committed.
-  if has_script assets && [[ -d public/assets ]]; then
-    assets_unchanged() {
-      local before
-      before=$(cd public/assets && sha256sum -- * | sort)
-      "$pm" run --silent assets >/dev/null
-      [[ "$(cd public/assets && sha256sum -- * | sort)" == "$before" ]] || {
-        echo "public/assets did not match scripts/generate-assets.mjs; regenerated it. Review and commit:"
-        git status --short public/assets
-        return 1
-      }
-    }
-    step assets_unchanged
+  ran=$((ran + ${#pids[@]}))
+  names=() pids=()
+}
+verdict() { # stop here if a step failed: each one's last lines again, so the end of the output says why
+  [[ ${#failed[@]} -eq 0 ]] && return
+  local name
+  for name in "${failed[@]}"; do
+    printf '\n✘ %s failed:\n' "$name"
+    tail -n 40 "$logs/$name"
+  done
+  exit 1
+}
+
+# ---------- The steps ----------
+files_named() { git ls-tree -r -z --name-only "$now" | grep -z "$1"; } # the files here, committed or not
+json_files() {
+  local f bad=0
+  while IFS= read -r -d '' f; do jq empty "$f" >/dev/null || { echo "Invalid JSON: $f"; bad=1; }; done < <(files_named '\.json$')
+  return $bad
+}
+shell_files() { files_named '\.sh$' | xargs -0 shellcheck; }
+npm_run() { npm run --silent "$@"; }
+# Generated models must match their generator (not stale, not hand-edited). Compares against the
+# files here, so it also passes before a regenerated model is committed.
+assets_unchanged() {
+  local before
+  before=$(cd public/assets && sha256sum -- * | sort)
+  npm_run assets >/dev/null
+  if [[ "$(cd public/assets && sha256sum -- * | sort)" != "$before" ]]; then
+    echo "public/assets did not match scripts/generate-assets.mjs; regenerated it. Review and commit:"
+    git status --short public/assets
+    return 1
   fi
-  if [[ $FAST -eq 0 ]] && has_script build; then step "$pm" run --silent build; fi
-fi
+}
+with() { # tool, step, command...: a step whose tool may not be installed (CI has them all)
+  if command -v "$1" >/dev/null; then step "${@:2}"; else missing+=("$1"); fi
+}
+quick() { # start one of the quick steps
+  case "$1" in
+    json) step json json_files ;;
+    shell) with shellcheck shell shell_files ;;
+    actions) with actionlint actions actionlint ;;
+    # every clip, texture and model: exit 1 on problems, warnings are fine
+    anim | tex | model) step "$1" npm_run "$1" -- check ;;
+    lint) step lint npm_run lint ;;
+    types) step types npm_run typecheck ;;
+    assets) step assets assets_unchanged ;;
+  esac
+}
 
-# ---------- Python ----------
-if [[ -f pyproject.toml || -f requirements.txt ]]; then
-  if command -v uv >/dev/null; then run=(uv run); ruff=(uvx ruff); else run=(); ruff=(ruff); fi
-  step "${ruff[@]}" check .
-  step "${ruff[@]}" format --check .
-  if [[ -n "$(git ls-files '*test_*.py' '*_test.py')" ]]; then
-    step "${run[@]}" pytest -q
-  fi
+if [[ $mode == full ]]; then
+  for s in json shell actions anim tex model lint types assets; do quick "$s"; done
+  finish
+  verdict # seconds, not minutes, to learn of a type error
+  step build npm_run build
+  title tests
+  npm_run test 2>&1 | tee "$logs/tests" || failed+=(tests)
+  if [[ -n "${GITHUB_ACTIONS:-}" ]]; then echo "::endgroup::"; fi
+  ran=$((ran + 1))
+  finish
+else
+  # the smaller change: since the branch left origin's default branch, or since the last pass here
+  since='' changed=()
+  for base in "$(git merge-base HEAD origin/HEAD 2>/dev/null || git merge-base HEAD origin/main 2>/dev/null || true)" "$(cut -d' ' -f2 "$passed" 2>/dev/null || true)"; do
+    if [[ -z "$base" ]] || ! git cat-file -e "$base" 2>/dev/null; then continue; fi
+    mapfile -d '' -t files < <(git diff-tree -r -z --name-only --no-renames "$base" "$now")
+    if [[ -z "$since" || ${#files[@]} -lt ${#changed[@]} ]]; then since=$base changed=("${files[@]}"); fi
+  done
+  if [[ -z "$since" ]]; then echo "✘ --fast needs a commit to compare with (origin's default branch): run scripts/check.sh" >&2; exit 1; fi
+  if [[ ${#changed[@]} -eq 0 ]]; then echo "✔ nothing changed since ${since:0:7}"; exit 0; fi
+  mapfile -t plan < <(node scripts/affected.mjs --since "$since" "${changed[@]}" 2>"$logs/why")
+  tests=()
+  quick json
+  for line in "${plan[@]}"; do
+    if [[ "$line" == "test all" ]]; then tests=(all); elif [[ "$line" == "test "* ]]; then tests+=("${line#test }"); else quick "$line"; fi
+  done
+  [[ ${#tests[@]} -gt 0 ]] || failed+=(why)
+  if [[ "${tests[*]}" == all ]]; then tests=(); fi
+  step tests node_modules/.bin/vitest run "${tests[@]}"
+  finish
+  echo "Unit tests: $(cat "$logs/why") (${#changed[@]} file(s) changed since ${since:0:7})"
 fi
+verdict
 
-# ---------- Go ----------
-if [[ -f go.mod ]]; then
-  unformatted=$(gofmt -l .)
-  [[ -n "$unformatted" ]] && { echo "gofmt needed:"; echo "$unformatted"; exit 1; }
-  step go vet ./...
-  step go test ./...
+after=$(files_now)
+if [[ "$after" != "$now" ]]; then
+  printf '\n✘ Files changed while the check ran, so it says nothing about them. Run it again:\n'
+  git diff-tree -r --name-only --no-renames "$now" "$after" | head -n 20
+  exit 1
 fi
-
-# ---------- Rust ----------
-if [[ -f Cargo.toml ]]; then
-  step cargo fmt --check
-  step cargo clippy --all-targets -- -D warnings
-  step cargo test
-fi
-
-echo "✔ scripts/check.sh passed ($ran steps)"
+echo "$mode $now ${missing[*]}" >"$passed"
+echo "✔ scripts/check.sh${1:+ $1} passed ($ran steps${missing:+; not checked, no ${missing[*]} here})"

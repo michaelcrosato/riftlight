@@ -7,7 +7,7 @@ import { Rng } from '../core/rng';
 import { type ActorIndex, type ActorRef, refOf, type Vec } from '../core/saved';
 import type { Rank } from '../core/scaling';
 import type { ActorLike, Genome, Hit, LevelSpec, Rarity } from '../core/types';
-import type { BossView, KillInfo, LevelDeps, LevelHandle, LevelPort, MechanicInfo, MonsterHandle, ShellServices, Telegraph } from '../game/ports';
+import type { BossView, KillInfo, LevelDeps, LevelHandle, LevelPort, MechanicInfo, MonsterHandle, MonsterKind, ShellServices, Telegraph } from '../game/ports';
 import { buildLevel, type Level, type LevelHooks, type LevelState, type MonsterSpawn } from '../levels/Level';
 import { type LevelPlan, planLevel } from '../levels/plan';
 import { FLOOR, VOID, WALL } from '../levels/layout/grid';
@@ -279,8 +279,8 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     return this.list.map((u) => u.actor);
   }
 
-  spawn(seed: number, at: Vector3, rank: Rank = 'normal'): MonsterHandle {
-    const genome = this.deps.monsters.genome(seed, this.depth, rank, this.spec.archetypes);
+  spawn(seed: number, at: Vector3, rank: Rank = 'normal', kind?: MonsterKind): MonsterHandle {
+    const genome = this.deps.monsters.genome(seed, this.depth, rank, this.spec.archetypes, kind);
     const u = this.build(genome, at, { boss: null, add: false });
     u.brain.home.copy(at);
     return u;

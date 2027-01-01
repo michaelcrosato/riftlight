@@ -41,7 +41,7 @@ export class Registry<T extends Entry> {
 
   get(id: string): T {
     const e = this.byId.get(id);
-    if (!e) throw new Error(`${this.kind}: no entry "${id}"`);
+    if (!e) throw new Error(`${this.kind}: no entry "${id}": ${likely(id, [...this.byId.keys()])}`);
     return e;
   }
 
@@ -79,6 +79,15 @@ export class Registry<T extends Entry> {
   get size(): number {
     return this.byId.size;
   }
+}
+
+/** The ids to offer for one that isn't there: a dozen, those that share most with it first. */
+function likely(id: string, ids: readonly string[]): string {
+  const pairs = (s: string) => new Set(Array.from({ length: Math.max(0, s.length - 1) }, (_, i) => s.slice(i, i + 2)));
+  const want = pairs(id);
+  const shared = (x: string) => [...pairs(x)].filter((p) => want.has(p)).length / (x.length + id.length);
+  const best = [...ids].sort((a, b) => shared(b) - shared(a));
+  return best.slice(0, 12).join(', ') + (best.length > 12 ? ` and ${best.length - 12} more` : '');
 }
 
 export function matches(e: Entry, q: Query): boolean {

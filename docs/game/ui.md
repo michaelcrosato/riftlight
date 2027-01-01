@@ -57,7 +57,7 @@ that closes it on its frame (Esc, or a tap on the map, closes it too).
 
 ## At ten feet (`ui/legend.ts`)
 
-A TV at ten feet reads the normal 5×7 font (about 32 px tall at 1080p); the 3×5 mini font is for
+A TV at ten feet reads the normal 5×7 font (28 px tall at 1080p); the 3×5 mini font is for
 digits on icons (costs, cooldowns, stacks, the orbs) and for a phone's compact layouts. The top
 framed panel shows a **legend** under its frame for the device in use (`Panel.legend`, else
 select and back; the layer keeps its rows free; the shell adds L1 R1 for the character screens):

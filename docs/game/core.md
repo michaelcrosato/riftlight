@@ -9,24 +9,19 @@
   answers `get(stat, tags?)`. Sources come and go by key, so buffs expire and gear swaps
   stay cheap.
 - `DamageType`: `physical | fire | cold | lightning | chaos`. A `Hit` carries per-type
-  amounts, crit, tags, source and knockback. Ailments: bleed and poison (damage over time),
-  ignite, chill, freeze and shock.
-- `Actor`: owns a `StatSheet`, life, mana, energy shield, a faction, a body (`Object3D`
-  plus rig) and a brain (hero input or monster AI), and receives hits.
-- `SkillDef`: `{ id, tags, cost, cooldown, castTime, anim, delivery, effects[] }`.
-  - **Delivery:** `strike | slam | projectile | nova | beam | dash | summon | aura | trap | curse`.
-  - **Effects:** `damage`, `ailment`, `knockback`, `buff`, `spawn`, `light`, `sound`,
-    `particles`, `curse` (mods on the enemies a curse reaches), `charges` (gain or spend
-    charges on use or on hit).
-  - **Supports** are `SupportDef { id, requires: tags, mods, deliveryChanges }`, for example
-    "+2 projectiles" or "chain".
-- `ItemBase`, `Affix` (tier ranges by item level), `Item` (rolled), `UniqueDef`.
-- `Genome`: `{ seed, plan, parts[], palette, scale, archetype, elite[] }` → `buildMonster`.
-- `MechanicDef`: `{ id, name, introduces, setup(level), update(dt), bypass, exploit }`.
-- `LevelSpec`: `{ index, name, mechanics[], theme, layout, encounters, boss, seed }`.
-- `ThemeDef`: palette, materials, props, lights, fog and music.
+  amounts, crit, tags, source and knockback. Ailments: bleed, poison and ignite (damage over
+  time), chill, freeze, shock and stun.
+- `ActorLike`: what any system may ask of a hero or a monster (stats, life, position, `takeHit`,
+  `push`). The class is `Actor` (`actors/Actor.ts`): energy shield, a body, and a brain for
+  monsters and minions (the hero has its controller).
 
-The full TypeScript lives in `core/types.ts`, which is the contract between systems.
+**Content definitions** (skills, supports, items, affixes, genomes, themes, mechanics, levels) are
+the interfaces of `core/types.ts`, the contract between systems: read the one you fill in there.
+Some registries take a wider type of their own: `SKILLS` `SkillGem` and `SUPPORTS` `SupportGem`
+(`skills/types.ts`), `ARCHETYPES` `MonsterArchetypeDef` and `PARTS` `MonsterPartDef`
+(`monsters/types.ts`), `ELITE_MODS` `MonsterEliteDef` (`monsters/brains/elite.ts`), `THEMES`
+`LevelTheme` (`levels/themes/themes.ts`), `MECHANICS` `LevelMechanicDef`
+(`levels/mechanics/types.ts`).
 
 ## Difficulty
 

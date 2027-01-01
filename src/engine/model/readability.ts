@@ -3,7 +3,7 @@
  * inside another, coplanar faces of different colours (z-fighting), touching large masses too
  * close in lightness to read apart at 480×270, and, counted on the game's own pixels
  * (`rasterParts`), large parts of one colour that merge into a single block and glow that covers
- * too much of the model (Gate A's first run lost on both: docs/ASSETS.md *Gate A*). `validateModel`
+ * too much of the model (docs/ASSETS.md *Style rules*). `validateModel`
  * adds them to its warnings; each kind is one line per container, colour or colour pair, so a big
  * model stays readable.
  */

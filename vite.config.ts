@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { configDefaults, defineConfig, type Plugin } from 'vitest/config';
 
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
@@ -26,8 +27,32 @@ function rapierWasm(): Plugin {
   };
 }
 
+/**
+ * Vitest keeps transformed modules on disk between runs (`test.fsModuleCache`), by a file's path and
+ * text. A kept module names the files its imports resolved to, so that goes into the key as well:
+ * without it, a module turned into a folder (`x.ts` → `x/index.ts`) leaves its importers asking for the
+ * old file. tsconfig.json is in it because the transform reads it.
+ */
+export function moduleCacheKey(): Plugin {
+  const tsconfig = readFileSync(new URL('./tsconfig.json', import.meta.url), 'utf8');
+  const ends = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json']; // what Vite tries, in its order
+  const tried = ['', ...ends, ...ends.map((end) => `/index${end}`)];
+  return {
+    name: 'module-cache-key',
+    configureVitest({ defineCacheKeyGenerator }) {
+      defineCacheKeyGenerator(({ id, sourceCode }) => {
+        const resolved = [...sourceCode.matchAll(/\b(?:from|import)\s*\(?\s*['"](\.[^'"\n]+)['"]/g)].map(([, to = '']) => {
+          const path = join(dirname(id), to);
+          return tried.find((end) => (end ? existsSync(path + end) : /\.\w+$/.test(to) && existsSync(path))) ?? '?';
+        });
+        return `${tsconfig}\n${resolved.join()}\n`;
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [rapierWasm()],
+  plugins: [rapierWasm(), moduleCacheKey()],
   // ENGINE_VERSION (src/engine/version.ts): one version, package.json's
   define: { __ENGINE_VERSION__: JSON.stringify(version) },
   build: {
@@ -84,6 +109,10 @@ export default defineConfig({
     // Every trial played through (minutes of simulated play): in CI the e2e job runs them, beside the
     // other checks (scripts/e2e.mjs `trials`), so that the check job stays well inside its time.
     exclude: [...configDefaults.exclude, ...(process.env.CI && !process.env.TRIAL_PLAYS ? ['src/riftlight/trials/play.*.test.ts'] : [])],
+    // Transformed modules are kept between runs (a small run takes two thirds of the time). In the
+    // checkout, not in node_modules: worktrees may share that. CI starts from nothing every time.
+    fsModuleCache: !process.env.CI,
+    fsModuleCachePath: '.scratch/cache/vitest',
     alias: [{ find: /^@dimforge\/rapier3d$/, replacement: '@dimforge/rapier3d/rapier.js' }],
     server: { deps: { inline: [/@dimforge[\\/]rapier3d/] } },
   },

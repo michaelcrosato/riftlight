@@ -12,7 +12,7 @@
  * 5. `scoreFidelity`: the def drawn against the source; scores into `source.fidelity`.
  *
  *   const { def, fidelity } = await importGltf(readFileSync('chair.glb'), {
- *     id: 'chair', source: { url: 'models/chair.glb', licence: 'LicenseRef-own' }, inflate: inflateSync,
+ *     id: 'chair', source: { url: 'public/assets/chair.glb', licence: 'LicenseRef-own' }, inflate: inflateSync,
  *   });
  */
 import { scoreFidelity, modelTriangles, type FidelityScore } from '../fidelity';

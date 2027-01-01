@@ -46,7 +46,7 @@ uses them, couch co-op to one device.
 | `hub:tags` | `TAGS`: 16 of the catalogue's | every one of its lists that fits, by its kinds: look, view, play, setting, the online modes (`co-op`, `versus`, and `race` for the ghosts), and the inputs it plays fully on (`touch`, `gamepad`) |
 | `hub:controls` | `WASD to move; click to attack; 1–4 or right click for skills; Space to dodge; F to interact; Tab for the map; gamepad or touch to play; gamepads for players 2–4` | keys first, in the Couch's keycap words, at most 160 characters; then a pad or touch for it all, then the couch's pads (the catalogue: on one device `hub:controls` names them) |
 | `hub:dualsense` | `light bar, adaptive triggers, haptics, motion, touchpad, speaker, microphone` | the hero's life on the light bar, R2's latch while there is something to interact with (R2 interacts) and play's rumbles (`game/padFeel.ts`), motion aim (`turnAim`), the touchpad (a swipe left or right pages the character screens as L1 / R1 do; its press opens the map), the portal and loud drops on the `speaker` bus, a shout into the microphone (War Cry: docs/game/actors.md *The hero's controls*) |
-| `hub:multiplayer` | `shared-world co-op 1-4, shared-world versus 2-4, ghost 1-4, parallel 1-4, moments 1-4, same-screen co-op 2-4` | the four online modes (sessions: docs/game/session.md) and couch co-op (docs/game/shell.md *Couch co-op*), the game's own menu's: never offered to a session, no card of its own. Each online mode with a 1 is played alone too (`session/alone.test.ts`). Left out, as the catalogue's *Playing together* asks (the modes the game should have and can support): `split-screen` (an isometric hack-and-slash shares one view, as its kind does; the engine draws one camera), `hot-seat` (real-time play takes no turns), `same-screen versus` (couch heroes share player 1's XP and loot; versus is the shared world's race for score), `shared-world other` (co-op is the free play) |
+| `hub:multiplayer` | `shared-world co-op 1-4, shared-world versus 2-4, ghost 1-4, parallel 1-4, moments 1-4, same-screen co-op 2-4` | the four online modes (sessions: docs/game/session.md) and couch co-op (docs/game/coop.md), the game's own menu's: never offered to a session, no card of its own. Each online mode with a 1 is played alone too (`session/alone.test.ts`). Left out, as the catalogue's *Playing together* asks (the modes the game should have and can support): `split-screen` (an isometric hack-and-slash shares one view, as its kind does; the engine draws one camera), `hot-seat` (real-time play takes no turns), `same-screen versus` (couch heroes share player 1's XP and loot; versus is the shared world's race for score), `shared-world other` (co-op is the free play) |
 | `hub:players` | `1-4` | the most a shared world, a ghost round or the couch seats (parallel and moments aside) |
 | `hub:session-howto` | `WASD to move; click to attack; 1–4 for skills; Space to dodge` | the session card's controls, a row each with the keys first, at most 80 characters; every online mode's card has the same |
 | `hub:moment`, `hub:short`, `hub:medium`, `hub:long` | one a trial, from `trialTags()` | the challenges: docs/game/trials.md |
@@ -63,9 +63,9 @@ input in use (docs/WORLD.md *Playing it*). The World's own words stay English, t
 demo by decision (docs/game/lang.md); the names of keys and buttons in its prompts are the game's
 lines. The other games are developer tools reached only by a typed URL: the arcade on its own
 (`arcade`, the side-scroller template), `playground` and `sandbox` (the engine's demos, on the
-engine's one pad scheme, `KEYMAP`), `arena`, `lootlab` and `levellab` (Riftlight's labs, on
-Riftlight's pad layout where they have a hero; their status lines are dev. lines). Nothing there is
-promised to a player, but each still plays on a pad.
+engine's one pad scheme, `KEYMAP`), `arena`, `lootlab` and `levellab` (Riftlight's labs: the Arena
+on Riftlight's pad layout, the others on buttons of their own; their own words stay English).
+Nothing there is promised to a player, but each still plays on a pad.
 
 ## In 52in1's frame
 

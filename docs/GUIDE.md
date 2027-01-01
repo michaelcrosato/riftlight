@@ -814,7 +814,7 @@ e.input.setKey('KeyD', true); e.step(30); e.input.setKey('KeyD', false);  // pla
 const rec = e.recording(); const end = e.fingerprint();            // this level's input as JSON, a hash of its state
 await e.replay(rec, () => e.loadGame(new MyGame())); e.fingerprint() === end;  // replayed: the same game
 // Engine.headless(game, { assets }): the same game in Node (below)
-const snap = await e.snapshot(); e.step(300); await e.restore(snap);   // a save-state (Game.snapshot / restore): back at once
+const snap = await e.snapshot(); e.step(300); await e.restore(snap);   // a save-state (Game.snapshot / restore), not yet with the hero, triggers or movers
 await e.renderer.capture();   // { width, height, pixels }: the exact frame (without the HUD canvas)
 e.game;                   // your game object: e.game.hero.teleport([x, y, z]) to test a spot
 e.setLook(e.lookPresets.noir); e.setCamera({ preset: 'third' }, { syncUrl: false });

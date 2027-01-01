@@ -12,6 +12,7 @@ art. Read only the topic file you need. Stack and hard constraints: AGENTS.md.
 | docs/engine/character.md | `PlatformerCharacter`: the moveset, touch controls (stepping aside for a pad or keys, the floating stick, a phone's touch density), states, tuning, hurt, teleport |
 | docs/engine/game-api.md | `Game` and `Engine.start`, `loadGame` and unloading, `?game=` ids, shipping options, player settings, mouse picking, gamepads (the one pad scheme, the device used last, triggers, rumble, swipes) and press timing, menus on every device (`MenuInput`, `FocusList`), prompts, glyphs and legends (`Game.controls`, `engine.controls`, `hud.glyph` / `hud.prompt` / `hud.legend`), the ten-foot settings panel, game speed and hitstop |
 | docs/engine/couch.md | couch co-op: each pad on its own (`input.player`), joining (`joinWith`, `joined`), recorded per pad |
+| docs/engine/touch.md | touch controls: a game's own buttons, stepping aside for a pad or keys, the floating stick, a phone's art size (`touchDensity`) |
 | docs/engine/physics.md | triggers, movers and conveyors, force fields, joints, destruction, `InstancedBodies`, vehicles, bullets |
 | docs/engine/physics-soft.md | cloth, ropes, jelly, ragdolls, water and buoyancy |
 | docs/engine/audio.md | sound effects and songs as data, audio unlock, spatial sound and looping voices, the buses and the player's 52in1 volumes |
@@ -22,12 +23,13 @@ art. Read only the topic file you need. Stack and hard constraints: AGENTS.md.
 | docs/engine/determinism.md | `ctx.random`, recording and replay, `ctx.input.send`, fingerprints, save-states, time rewind |
 | docs/engine/procgen.md | noise, terrain and erosion, wave function collapse, L-systems |
 | docs/engine/procedural-motion.md | spring chains, squash, leg steppers, two-bone IK |
+| docs/engine/animation-runtime.md | what plays a clip in the game: the blend space, cross-fades, lean, look and impact layers, foot placement |
 | docs/engine/tooling.md | `window.__PIXEL_ENGINE__`, the CLIs, browser e2e, how to build an agent tool |
 | docs/engine/hub.md | 52in1 sessions: `HubSession` (parallel, ghost, shared world, challenges; several modes; rng), the hub's events as input, reporting, sending (`stream`, `step`, `send`), `RemoteClock` and `RemoteTrack`, `LocalHub` for tests; `playBegan` |
 | docs/engine/hub-settings.md | The player's 52in1 settings (`engine.hubSettings`, the microphone's gate) and a DualSense's light bar, triggers and speaker (`ctx.dualsense`), its touchpad, motion and shouts into the microphone as recorded input |
 | docs/engine/lang.md | languages: lines and translations (`Lang`, `t()`), choosing the language, the test languages, text in every writing system (accented pixel capitals, the device font), wrapping |
 | docs/engine/kit.md | the engine kit for outside agents (`npm run bundle`), its diagnostics, build size |
 
-Elsewhere: models and textures as data, docs/ASSETS.md; clips, foot IK and the animation tools,
+Elsewhere: models and textures as data, docs/ASSETS.md; writing clips and the animation tools,
 docs/ANIMATION.md; Engine World, docs/WORLD.md; Riftlight, docs/GAME.md; principles and
 escalation, docs/DOCTRINE.md.
