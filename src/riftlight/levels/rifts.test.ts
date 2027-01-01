@@ -4,6 +4,7 @@ import { SCALING } from '../core/scaling';
 import type { LevelSpec } from '../core/types';
 import { loadPacksSync } from '../nodePacks';
 import { DESIGNED_LEVELS, resolveTheme } from './designed';
+import { WALL } from './layout/grid';
 import { compatibleSet, MECHANIC_ORDER, MECHANICS, playable } from './mechanics';
 import { planLevel } from './plan';
 import { levelSpec, riftSpec } from './rift';
@@ -96,6 +97,23 @@ describe('a rift’s rules are in it', () => {
       const plan = planLevel({ ...riftSpec(1, 27), mechanics: ['stormspire', 'frostglass'], seed, layout: { style: 'bridges', rooms: 12, size: 106 } });
       expect(validatePlan(plan, 0).problems, `seed ${seed}`).toEqual([]);
     }
+  });
+
+  it('no piece of its floor is walled in, whatever its room’s other end is open to: every monster, chest and shrine is in reach', () => {
+    for (const [seed, depth] of [[1325537799, 42], [6651960, 93], [8718819, 154], [11815148, 145], [14681826, 107]] as const) expect(validatePlan(planLevel(riftSpec(seed, depth)), 0).problems, `${depth}/${seed}`).toEqual([]);
+    // and a plan that walls one in is refused
+    const plan = planLevel(riftSpec(2, 13));
+    const { layout, packs, features } = plan;
+    const seal = (at: { x: number; z: number }) => {
+      const was = layout.cells.slice();
+      const i = Math.floor(at.z) * layout.width + Math.floor(at.x);
+      for (const k of [1, -1, layout.width, -layout.width]) layout.cells[i + k] = WALL;
+      const { problems } = validatePlan(plan, 0);
+      layout.cells.set(was);
+      return problems;
+    };
+    expect(seal(packs[0]!.members[0]!)).toContain(`pack ${packs[0]!.id} walled in`);
+    expect(seal(features[0]!)).toContain(`${features[0]!.kind} in room ${features[0]!.room} walled in`);
   });
 
   it('a style with no room for them gives way to one that has; the same level every time', () => {

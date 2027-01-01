@@ -153,6 +153,14 @@ export function roomsShut(layout: Layout, walkable: (cell: number) => boolean): 
   });
 }
 
+/** Floor there is a way to from the start, and none once the cells in `solid` are walls: what stands on it is out of reach. */
+export function floorShut(layout: Layout, solid: ReadonlySet<number>): number {
+  const from = (walkable: (i: number) => boolean) => flood(layout.width, layout.height, layout.start, walkable);
+  const open = from((i) => layout.cells[i] === FLOOR);
+  const left = from((i) => layout.cells[i] === FLOOR && !solid.has(i));
+  return open.reduce((n, x, i) => n + (x && !left[i] && !solid.has(i) ? 1 : 0), 0);
+}
+
 /** Solid elements turn their cells into walls (pylons, braziers, altars): call after placement. */
 export function solidify(layout: Layout, elements: readonly MechanicElement[]): void {
   for (const e of elements) if (e.block === 'solid') for (const i of e.cells) layout.cells[i] = WALL;

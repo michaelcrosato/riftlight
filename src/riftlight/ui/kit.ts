@@ -124,6 +124,16 @@ export function wrapEven(text: string, rows: number, measure: (s: string) => num
   return [text];
 }
 
+/**
+ * A label in rows beside a value (a level's name, its best time): the first row leaves the value its
+ * `room`, the ones under it have the whole `width`; at most `rows`, the last cut to fit.
+ */
+export function wrapBeside(label: string, room: number, width: number, rows: number, measure: (s: string) => number = textWidthPx): string[] {
+  const first = wrapText(label, room, measure)[0] ?? '';
+  if (rows < 2 || first === label || !label.startsWith(first)) return wrapTo(label, room, rows, measure);
+  return [first, ...wrapTo(label.slice(first.length).trimStart(), width, rows - 1, measure)];
+}
+
 /** How wide `UiCanvas.glyph` draws `action`'s control on a device. */
 export function controlGlyphWidth(action: ControlAction, device: InputDevice, style: PadGlyphs): number {
   const g = controlGlyph(CONTROLS[action], device, style, lang());
@@ -241,11 +251,11 @@ export class UiCanvas {
     const gw = glyph ? this.glyphWidth(glyph) + 3 : 0;
     const measure = (t: string) => this.measure(t);
     const room = r.w - 6 - gw - (state.value ? measure(state.value) + 8 : 0);
-    const lines = r.h >= BUTTON_TWO_ROWS && measure(label) > room ? wrapTo(label, room, Math.floor((r.h - 4) / 9), measure) : [clip(label, room, measure)];
+    const lines = r.h >= BUTTON_TWO_ROWS && measure(label) > room ? wrapBeside(label, room, r.w - 6 - gw, Math.floor((r.h - 4) / 9), measure) : [clip(label, room, measure)];
     const ty = r.y + Math.floor((r.h - 7 - (lines.length - 1) * 9) / 2);
     if (state.value) {
       lines.forEach((l, i) => this.text(r.x + 5, ty + i * 9, l, { color }));
-      this.text(r.x + r.w - 5, r.y + Math.floor((r.h - 7) / 2), state.value, { align: 'right', color: hot ? 'sand' : color });
+      this.text(r.x + r.w - 5, ty, state.value, { align: 'right', color: hot ? 'sand' : color });
       return r;
     }
     if (!glyph) {

@@ -118,3 +118,24 @@ describe('a level’s floor ends at its door', () => {
       T,
     );
 });
+
+describe('a hero home again is whole', () => {
+  it('what a poison had not told yet when they left is not told in town: no cry, no flash, no hit', async () => {
+    for (const how of ['alive', 'fallen'] as const) {
+      await h.rl.enterDepth(1);
+      h.rl.dev.ai = false;
+      frames(30);
+      const a = h.game.hero.actor as Actor;
+      a.iframes = 0;
+      a.applyAilment({ id: 'poison', magnitude: 30, duration: 9 }, h.game.level!.monsters()[0]!.actor);
+      frames(7); // told every half second: this much is still to tell
+      if (how === 'fallen') a.die();
+      const hits: string[] = [];
+      const off = h.game.events.on('hit', ({ target, hit }) => void (target === a && hits.push(hit.skill ?? '')));
+      h.game.goTown('death');
+      frames(60);
+      off();
+      expect([h.game.screen, a.life, hits], how).toEqual(['town', a.maxLife, []]);
+    }
+  });
+});

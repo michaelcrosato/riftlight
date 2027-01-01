@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { pauseMenu } from '../../world/ui/panels';
 import { defaultLook, Lang, normalizeLook, RESOLUTIONS, textWidthPx, type PlayerSettings, wrapText } from '../../engine';
 import { languageName } from '../../engine';
+import { formatTime, levelTitle } from '../game/progress';
 import { installLanguage, riftlightLines, t } from '../lang';
+import { mechanicName } from '../lang/levels';
+import { MECHANIC_ORDER } from '../levels/mechanics';
 import { skillName } from '../lang/skills';
 import { riftlightTranslations } from '../lang/translations';
 import { SHOUT_SKILL } from '../game/controls';
@@ -491,6 +494,35 @@ describe('the rows of a menu', () => {
       expect(inRow.filter((x) => x.s !== '1:41').map((x) => x.s).join(' '), `${w} wide: the title whole`).toBe('Rift 31: Thornweave Riftgates Stormspire');
     }
   });
+
+  it('Vex’s list has every rift’s name whole, with its best time and without, in every language, on a phone and at a desk', () => {
+    const translations = riftlightTranslations();
+    const cut: string[] = [];
+    try {
+      for (const code of ['en', ...Object.keys(translations)]) {
+        installLanguage(new Lang(riftlightLines(), translations, { code }));
+        const long = [...MECHANIC_ORDER].sort((a, b) => textWidthPx(mechanicName(b)) - textWidthPx(mechanicName(a)));
+        const depths = [long.slice(0, 3), long.slice(1, 4), long.slice(2, 5)].flatMap((mechanics, i) => [undefined, 3599].map((best, k) => ({ depth: 140 + 2 * i + k, title: levelTitle({ depth: 140 + 2 * i + k, mechanics }), best, next: false })));
+        for (const [w, h, tap] of [[122, 250, 15], [136, 230, 15], [280, 230, 0]] as const) {
+          const menu = riftMenu(host({ depths: () => depths, enterDepth: () => {} }));
+          menu.fit(w, h, tap);
+          for (const d of depths) {
+            menu.focusOn(`depth${d.depth}`);
+            const { ui, texts } = painted();
+            menu.draw(ui, { x: 4, y: 14, w: menu.size.w, h: Math.min(h, menu.size.h) });
+            const at = menu.rects.get(`depth${d.depth}`)!;
+            const row = texts.filter((x) => x.y >= at.y && x.y < at.y + at.h).map((x) => x.s);
+            const letters = (s: string) => s.replace(/[\s\u2066-\u2069]/gu, '');
+            if (!letters(row.join('')).includes(letters(d.title)) && !letters(row.filter((s) => s !== formatTime(d.best ?? -1)).join('')).includes(letters(d.title))) cut.push(`${code}, ${w} wide: ${d.title} as ${row.join(' / ')}`);
+            if (d.best) expect(row, `${code}, ${w} wide`).toContain(formatTime(d.best));
+          }
+        }
+      }
+    } finally {
+      installLanguage(new Lang(riftlightLines()));
+    }
+    expect(cut).toEqual([]);
+  }, 30_000);
 });
 
 describe('the Couch co-op hints', () => {

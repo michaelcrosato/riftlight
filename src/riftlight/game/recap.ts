@@ -99,7 +99,7 @@ const NAMELESS: Readonly<Record<string, string>> = { 'a monster': 'death.source.
 /** What of a level hurts by itself: its mechanics that do, and a fall (`death.cause.<id>`, `death.tip.<id>`). */
 export const LEVEL_CAUSES = ['embers', 'thornweave', 'stormspire', 'bloodmoon', 'fall'] as const;
 /** How a monster's blow came, when it was no plain one (`death.how.<how>`; an ailment is its own name). */
-export const HOWS = ['slam', 'charge', 'shot', 'blast', 'ground'] as const;
+export const HOWS = ['slam', 'charge', 'shot', 'blast', 'ground', 'thorns'] as const;
 
 /** What names an attacker, and the key it counts under (every monster of a kind under one, as its name does). */
 function whoOf(hit: Hit): { name: string; who?: RecapWho } {
@@ -119,7 +119,7 @@ function whoOf(hit: Hit): { name: string; who?: RecapWho } {
 function howOf({ tags, skill }: Hit): string {
   if (tags.includes('dot')) return skill ?? '';
   if (tags.includes('hazard')) return HOWS.find((h) => tags.includes(h)) ?? ''; // (`Hazards.hit`)
-  if (skill === 'charge') return 'charge';
+  if (skill === 'charge' || skill === 'thorns') return skill;
   if (skill === 'slam' || skill === 'leap' || skill === 'mortar') return 'slam';
   if (tags.includes('projectile')) return 'shot';
   return tags.includes('area') && !tags.includes('melee') ? 'blast' : '';
@@ -224,29 +224,32 @@ export class RecapTracker {
     this.stood = null;
   }
 
-  /** A hit the hero took at `at` (`hero`: as it has just left them, before they fall). */
+  /** A hit the hero took at `at` (`hero`: as it has just left them, before they fall): what it took of them, however much more it was (`HitResult.spared`). */
   record(hit: Hit, result: HitResult, at: number, hero: Pick<HeroPort, 'actor' | 'vitals'>): void {
-    if (result.total <= 0) return;
+    const total = result.total - (result.spared ?? 0);
+    if (total <= 0) return;
+    const byType: Partial<Record<DamageType, number>> = {};
     let type: DamageType = 'physical';
     for (const d of DAMAGE_TYPES) {
-      const v = result.byType[d] ?? 0;
+      const v = ((result.byType[d] ?? 0) * total) / result.total;
+      if (v > 0) byType[d] = v;
       this.byType[d] += v;
-      if (v > (result.byType[type] ?? 0)) type = d;
+      if (v > (byType[type] ?? 0)) type = d;
     }
-    this.total += result.total;
+    this.total += total;
     this.hits++;
     // all they can have to lose: life (but what an aura holds of it) and a shield that stands before it
     const { stats } = hero.actor;
     const v = hero.vitals();
     const shield = stats.has('es.protectsMana') ? 0 : 1;
     const pool = Math.max(1, ((hero.actor as Partial<Actor>).unreservedLife ?? v.maxLife) + shield * v.maxEs);
-    const lost = result.total - (result.mana ?? 0);
-    const before = Math.min(1, (v.life + shield * v.es + lost) / pool); // (a killing blow leaves them under nothing)
+    const lost = total - (result.mana ?? 0);
+    const before = Math.min(1, (v.life + shield * v.es + lost) / pool);
     const came = hit.tags.includes('dot') ? 0 : (hit.damage.physical ?? 0);
     if (result.killed) this.stood = resistsOf(stats);
     const named = whoOf(hit);
     const s = this.sources.get(named.name) ?? { ...named, total: 0, hits: 0 };
-    s.total += result.total;
+    s.total += total;
     s.hits++;
     this.sources.set(named.name, s);
     while (this.blows.length && this.blows[0]!.at < at - RECAP.seconds) this.blows.shift();
@@ -256,12 +259,12 @@ export class RecapTracker {
       how: howOf(hit),
       by: hit.source?.id ?? null,
       type,
-      total: result.total,
+      total,
       crit: result.crit,
       before,
       took: Math.min(before, lost / pool),
-      byType: { ...result.byType },
-      physical: [came, came > 0 ? physicalReduction(stats, came) : 0, came > 0 ? (result.byType.physical ?? 0) : 0],
+      byType,
+      physical: [came, came > 0 ? physicalReduction(stats, came) : 0, came > 0 ? (byType.physical ?? 0) : 0],
     });
   }
 
@@ -324,7 +327,7 @@ function tipsOf(blows: readonly Blow[], fall: Fall): RecapTip[] {
   const share = (of: (b: Blow) => boolean) => sum(blows.filter(of)) / all;
   const tips: RecapTip[] = [];
 
-  const struck = (b: Blow) => b.by !== null && b.name !== 'yourself' && !AILMENTS.has(b.how); // a monster's own blow
+  const struck = (b: Blow) => b.by !== null && b.name !== 'yourself' && b.how !== 'thorns' && !AILMENTS.has(b.how); // a monster's own blow, not its answer to the hero's
   const blow = Math.max(0, ...blows.filter(struck).map((b) => b.took));
   const hazard = LEVEL_CAUSES.find((c) => last.name === c || share((b) => b.name === c) >= RECAP.ground);
   const ground = share((b) => b.how === 'ground');
