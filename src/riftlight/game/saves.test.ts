@@ -21,7 +21,8 @@ import { t } from '../lang';
 import type { Menu } from '../ui/menu';
 import type { RealLoot } from '../wire/loot';
 import { TAUGHT } from './guide';
-import { exportSave, keepForGood, type KeyValueStore, newSave, pageStorage, parseSave, PROGRESS_KEYS, SaveStore } from './save';
+import { emptyStats } from './progress';
+import { exportSave, keepForGood, type KeyValueStore, migrate, newSave, pageStorage, parseSave, PROGRESS_KEYS, SaveStore } from './save';
 
 const T = 90_000;
 let open: HeadlessRiftlight | null = null;
@@ -214,6 +215,12 @@ describe('the player’s progress', () => {
     },
     T,
   );
+
+  it('a time nobody can have is no best time: an edited import’s is left out', () => {
+    const save = newSave(3);
+    save.stats = { ...emptyStats(), best: { 1: -4, 2: 0, 3: 55.5 } };
+    expect(migrate(structuredClone(save)).stats!.best).toEqual({ 3: 55.5 });
+  });
 
   it(
     'an imported run’s records count at once: in the profile on disk, in the next new run, and still when the slot is deleted',

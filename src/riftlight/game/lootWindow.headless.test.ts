@@ -38,7 +38,7 @@ const FLOOR: readonly Item[] = [
 ];
 
 /** At the portal of a level cleared, all that on its floor, the window open; the bag holds `bag` rings and room beside them. */
-async function atPortal(bag: number, viewport: Viewport, touch = false): Promise<{ h: HeadlessRiftlight; loot: RealLoot; window: LootWindow; storage: Map<string, string> }> {
+async function atPortal(bag: number, viewport: Viewport, touch = false, floor: readonly Item[] = FLOOR): Promise<{ h: HeadlessRiftlight; loot: RealLoot; window: LootWindow; storage: Map<string, string> }> {
   const storage = new Map<string, string>();
   const disk: KeyValueStore = { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => void storage.set(k, v), removeItem: (k) => void storage.delete(k) };
   h = await headlessRiftlight({ seed: 11, viewport, store: new SaveStore(disk), options: { touch } });
@@ -54,7 +54,7 @@ async function atPortal(bag: number, viewport: Viewport, touch = false): Promise
   const ring = (i: number): Item => ({ uid: `ring${i}`, base: 'iron-ring', rarity: 'normal', level: 1, name: 'Iron Ring', affixes: [] });
   loot.store.set({ ...loot.store.state, inventory: { ...INVENTORY_SIZE, items: Array.from({ length: bag }, (_, i) => ({ item: ring(i), x: i % 12, y: Math.floor(i / 12) })) } });
   const { exit } = game.level!;
-  loot.spawn(FLOOR.map((item) => ({ kind: 'item', item })), exit.clone().setX(exit.x + 5), game.level!, game.services.rng); // (F by the portal picks up what is in reach first)
+  loot.spawn(floor.map((item) => ({ kind: 'item', item })), exit.clone().setX(exit.x + 5), game.level!, game.services.rng); // (F by the portal picks up what is in reach first)
   game.hero.snap!(exit, 0);
   engine.step(1);
   if (touch) engine.input.noteTouch();
@@ -134,6 +134,44 @@ describe('the boss’s trophy at the portal', () => {
       expect(stash()).not.toContain(trophy.uid);
       const all = [...loot.owned()].map((it) => it.uid);
       for (const it of worth.filter((x) => x.rarity !== 'rare')) expect(all, it.name).toContain(it.uid);
+    },
+    T,
+  );
+
+  it(
+    'no press is taken for two: the second of a double click answers no question, and a press before the next frame is at what was drawn',
+    async () => {
+      for (const touch of [false, true]) {
+        const { h: g, loot, window } = await atPortal(60, touch ? UPRIGHT : TV, touch);
+        const { engine, rl, game } = g;
+        const press = (r: { x: number; y: number; w: number; h: number }, down: boolean) => {
+          const { width, height } = engine.renderer.resolution;
+          if (touch) engine.input.noteTouch();
+          engine.input.setPointer(((r.x + r.w / 2) / width) * 2 - 1, 1 - ((r.y + r.h / 2) / height) * 2, down);
+          engine.step(2);
+        };
+        const click = (r: { x: number; y: number; w: number; h: number }) => (press(r, true), press(r, false));
+        const home = inner(window).rects.at(-1)!;
+        click(home);
+        click(home);
+        expect([game.screen, rl.ui.stack()], `${touch ? 'tapped' : 'clicked'} twice at once`).toEqual(['level', ['loot']]);
+        g.engine.dispose();
+        // the best to the stash, twice in one frame: once, whatever lies under it then
+        const { h: few, loot: rest, window: w } = await atPortal(60, touch ? UPRIGHT : TV, touch, [trophy, ...FLOOR.slice(0, 2)]);
+        const keep = inner(w).actions().findIndex((a) => a.id === 'keep');
+        const at = inner(w).rects.at(keep - inner(w).actions().length)!;
+        for (let i = 0; i < 2; i++) (w as unknown as { hit(x: number, y: number, press: boolean): boolean }).hit(at.x + 4, at.y + 4, true);
+        few.engine.step(2);
+        expect([few.game.screen, left(rest).map((it) => it.uid).sort()]).toEqual(['level', FLOOR.slice(0, 2).map((it) => it.uid).sort()]);
+        few.engine.dispose();
+      }
+      // read, and meant
+      const { h: g } = await atPortal(60, TV);
+      expect(g.rl.ui.click('leave') && g.game.screen).toBe('level');
+      g.engine.step(40);
+      g.rl.press('Enter');
+      g.engine.step(2);
+      expect(g.game.screen).toBe('town');
     },
     T,
   );

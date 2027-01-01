@@ -210,6 +210,7 @@ export function createApi(game: Riftlight) {
   });
   const botStart = () => {
     found = {};
+    game.left = {};
     happened = [];
     session = { depth: game.level?.spec.depth ?? 0, frames: 0, deaths: 0, time: 0, outcome: 'timeout', done: game.screen !== 'level' };
     bot = new PlaytestBot(); // a fresh mind per run (routes, stuck and reach memory)

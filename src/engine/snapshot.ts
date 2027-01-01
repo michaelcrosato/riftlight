@@ -96,7 +96,12 @@ const list = (of: Check, n?: number): Check => (v) => Array.isArray(v) && (n ===
 const row = (...of: Check[]): Check => (v) => Array.isArray(v) && of.every((check, i) => check(v[i]));
 
 /** A force field: what it is, or just whether it was on (snapshots from before the rest was kept). */
-const field: Check = (v) => flag(v) || (!!v && typeof v === 'object' && flag((v as { enabled?: unknown }).enabled) && list(num, 3)((v as { at?: unknown }).at));
+const field: Check = (v) => {
+  if (flag(v)) return true;
+  if (!v || typeof v !== 'object') return false;
+  const { enabled, at, ...rest } = v as Record<string, unknown>;
+  return flag(enabled) && list(num, 3)(at) && Object.values(rest).every((x) => num(x) || flag(x) || list(num)(x));
+};
 
 /** What the engine puts back of a snapshot, part by part: all of it is there, or none of it is touched. */
 const PARTS: Readonly<Record<'physics' | 'clock' | 'camera' | 'shake' | 'input', Readonly<Record<string, Check>>>> = {

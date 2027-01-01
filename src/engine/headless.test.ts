@@ -9,6 +9,8 @@ import { setAssetReader } from './assets';
 import { Engine, type Game, type GameContext } from './Engine';
 import { RESOLUTIONS } from './framing';
 import { nodeAssets, stepUntil } from './node';
+import type { Field } from './physics/forces';
+import type { Snapshot } from './snapshot';
 import { GpuSwarm } from './render/gpuSwarm';
 import type { HeadlessView } from './render/headlessView';
 import { drawSheet } from './render/sprites';
@@ -808,6 +810,39 @@ describe('Engine.headless', () => {
     expect(covered).toBe(true);
     await engine.replay(engine.recording()!, () => engine.loadGame(new Dice()));
     expect(engine.audio.persist, 'a replay gives back what was there').toBe(false);
+    engine.dispose();
+  });
+
+  it('a save-state has a force field whole, in JSON and back, in the very arrays a game moves it by; one that is no field is refused', async () => {
+    const at: [number, number, number] = [0, 0, 0];
+    const field = { f: null as unknown as Field, n: 0 };
+    const game: Game = {
+      name: 'Wind',
+      setup: (ctx) => void (field.f = ctx.physics.fields.add({ sphere: 3, at, force: [0, 5, 0] })),
+      update: () => {},
+      cameraTarget: () => new Vector3(),
+      fixedUpdate: () => {
+        field.n++;
+        at[0] = field.n * 0.1;
+        field.f.force = [0, field.n, 0];
+      },
+      snapshot: () => ({ n: field.n }),
+      restore: (_ctx, state) => void (field.n = (state as { n: number }).n),
+    };
+    const engine = await Engine.headless(game);
+    engine.step(10);
+    const state = JSON.parse(JSON.stringify(await engine.snapshot())) as Snapshot;
+    const was = [[...field.f.at], [...field.f.force!]];
+    engine.step(20);
+    field.f.enabled = false;
+    await engine.restore(state);
+    expect([[...field.f.at], [...field.f.force!], field.f.enabled]).toEqual([...was, true]);
+    expect(field.f.at, 'the array the game holds').toBe(at);
+    for (const bad of [{ enabled: true }, { enabled: true, at: [0, 0] }, { enabled: true, at: [0, 0, 0], force: 'up' }]) {
+      const broken = structuredClone(state) as unknown as { physics: { fields: unknown[] } };
+      broken.physics.fields = [bad];
+      await expect(engine.restore(broken as unknown as Snapshot), JSON.stringify(bad)).rejects.toThrow('fields');
+    }
     engine.dispose();
   });
 

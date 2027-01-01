@@ -2203,7 +2203,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     }
   }
 
-  /** What the bot left at the last portal it took, by class (its report). */
+  /** What the bot left at the portal of the level it is in, by class (its report). */
   left: Readonly<Record<string, number>> = {};
 
   private botAct(act: BotAct | undefined): void {

@@ -285,7 +285,7 @@ export function migrate(raw: unknown): SaveData {
   const statsIn = (r.stats && typeof r.stats === 'object' ? r.stats : {}) as Record<string, unknown>;
   const stats = emptyStats();
   for (const k of ['runs', 'clears', 'deaths', 'kills', 'playtime'] as const) stats[k] = num(statsIn[k], 0);
-  if (statsIn.best && typeof statsIn.best === 'object') for (const [k, v] of Object.entries(statsIn.best)) if (typeof v === 'number') stats.best[k] = v;
+  if (statsIn.best && typeof statsIn.best === 'object') for (const [k, v] of Object.entries(statsIn.best)) if (typeof v === 'number' && v > 0) stats.best[k] = v;
   const bought = r.bought as { visit?: unknown; uids?: unknown } | undefined;
   const falls = r.falls as { depth?: unknown; times?: unknown } | undefined;
   const events = sanitizeEvents(r.events);
@@ -386,7 +386,7 @@ function readProfile(text: string | null | undefined): { profile: Profile; newer
     if (!d || typeof d !== 'object') return { profile, newer: false };
     if (Array.isArray(d.codex)) profile.codex = d.codex.filter((x): x is string => typeof x === 'string');
     profile.trials = sanitizeTrials(d.trials);
-    if (d.best && typeof d.best === 'object') for (const [k, v] of Object.entries(d.best)) if (typeof v === 'number' && Number.isFinite(v)) profile.best[k] = v;
+    if (d.best && typeof d.best === 'object') for (const [k, v] of Object.entries(d.best)) if (typeof v === 'number' && Number.isFinite(v) && v > 0) profile.best[k] = v;
     profile.taught = taughtIn(d.taught, Object.keys(profile.best).length > 0);
     if (d.showcase) profile.showcase = sanitizeShowcase(d.showcase);
   } catch {

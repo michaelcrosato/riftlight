@@ -131,7 +131,12 @@ export class ForceFields {
       const saved = s[i]!;
       if (typeof saved === 'boolean') return void (f.enabled = saved);
       for (const k of Object.keys(f) as (keyof Field)[]) if (k !== 'remove' && !(k in saved)) delete (f as Partial<Field>)[k];
-      Object.assign(f, saved);
+      for (const [k, v] of Object.entries(saved)) {
+        // (into the array the field has: a game may move it by its own)
+        const own = (f as unknown as Record<string, unknown>)[k];
+        if (Array.isArray(v) && Array.isArray(own)) own.splice(0, own.length, ...(v as unknown[]));
+        else (f as unknown as Record<string, unknown>)[k] = Array.isArray(v) ? [...(v as unknown[])] : v;
+      }
     });
   }
 

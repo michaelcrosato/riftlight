@@ -864,6 +864,9 @@ export interface LootChest {
 /** The loot window's buttons: what is worth keeping into the stash, all of it into the bag, the way home. */
 type LootButton = 'keep' | 'takeAll' | 'leave';
 
+/** Seconds the question before leaving something loud behind stands before a press answers it. */
+const SURE = 0.5;
+
 /**
  * What is still on the floor as the hero leaves a cleared level, in the order it is given (the best
  * first): a list that scrolls through all of it, each row taken with a press, or sent to the stash
@@ -881,8 +884,11 @@ export class LootWindow implements Panel {
   private button: LootButton = 'takeAll';
   /** There was something worth keeping as it opened: the button for it has its row, used or not, so nothing moves. */
   private readonly keeps: boolean;
-  /** The way home was pressed with something loud still here: the next press of it is meant. */
+  /** The way home was pressed with something loud still here: the next press of it is meant, once there was time to read why (`SURE`). */
   private warned = false;
+  private warnedAt = 0;
+  /** The screen's clock, as last drawn. */
+  private time = 0;
   /** The most art rows the words about the floor have taken at this width (`words`): what they say changes, and nothing moves. */
   private tallest = { w: 0, h: 0 };
   /** The pointer is on the focused row's chest. */
@@ -894,8 +900,9 @@ export class LootWindow implements Panel {
   private most = 0;
   /** What had no room for the thing just taken or sent: the window says why it is still there (the game's own word of it is in the dimmed feed behind). */
   private full: 'bag' | 'stash' | null = null;
-  /** The rows in view, then the buttons (`actions`), as drawn last. */
+  /** The rows in view, then the buttons, as drawn last, and which buttons those are. */
   private rects: Rect[] = [];
+  private drawnButtons: readonly LootButton[] = [];
   /** A press waiting to see a tap or a drag (a finger's, or any on a list that scrolls). */
   private press: { x: number; y: number; first: number; moved: boolean; touch: boolean } | null = null;
   /** Room the shell has (`fit`): a phone wraps the summary, gets tall rows and stacked buttons. */
@@ -1042,15 +1049,18 @@ export class LootWindow implements Panel {
 
   /** The way home; with something loud still here, and a stash it could go to, said first, and gone at the next press. */
   private goHome(): void {
-    const sure = this.warned || !this.chest || !this.items.some((l) => l.tier === 'loud');
-    this.warned = !sure;
-    if (sure) this.leave();
+    if (!this.chest || !this.items.some((l) => l.tier === 'loud')) return this.leave();
+    // (the second click of a double click is no answer)
+    if (this.warned) return this.time - this.warnedAt < SURE ? undefined : this.leave();
+    this.warned = true;
+    this.warnedAt = this.time;
   }
 
   /** Agent API: 'keep' (what is worth keeping, to the stash), 'takeAll' or 'leave'. */
   activate(id: string): boolean {
     const i = this.actions().findIndex((x) => x.id === id);
     if (i < 0) return false;
+    if (this.warned) this.warnedAt = -Infinity; // (an agent has read it)
     this.focusOn(this.items.length + i);
     this.act();
     return true;
@@ -1106,6 +1116,7 @@ export class LootWindow implements Panel {
   }
 
   draw(ui: UiCanvas, r: Rect): void {
+    this.time = ui.time;
     const narrow = this.narrow;
     const { summary, note, full, h } = this.words(r.w);
     let y = r.y + 2;
@@ -1145,6 +1156,7 @@ export class LootWindow implements Panel {
       return narrow ? { x: r.x, y: r.y + r.h - (2 - i) * (bh + 2), w: r.w, h: bh } : { x: r.x + 6 + i * (r.w / 2), y: r.y + r.h - bh - 2, w: r.w / 2 - 12, h: bh };
     };
     const actions = this.actions();
+    this.drawnButtons = actions.map((a) => a.id);
     for (const a of actions) {
       const rect = place(a.id);
       this.rects.push(rect);
@@ -1245,8 +1257,12 @@ export class LootWindow implements Panel {
   private hit(x: number, y: number, press: boolean): boolean {
     const k = this.rects.findIndex((r) => inside(r, x, y));
     if (k < 0) return false;
-    const rows = this.rects.length - this.actions().length;
-    this.focusOn(k < rows ? this.first + k : this.items.length + k - rows);
+    // (what was drawn there: a press before the next frame is at what the player sees)
+    const rows = this.rects.length - this.drawnButtons.length;
+    const button = this.drawnButtons[k - rows];
+    if (k < rows ? this.first + k >= this.items.length : !this.actions().some((a) => a.id === button)) return true;
+    if (button) this.focusButton(button);
+    else this.focusOn(this.first + k);
     this.onChest = k < rows && !!this.chest && inside(this.chestIn(this.rects[k]!), x, y);
     if (press) this.act(this.onChest);
     return true;
