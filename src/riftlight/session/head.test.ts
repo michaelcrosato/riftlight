@@ -66,6 +66,7 @@ describe('Riftlight’s 52in1 head', () => {
     const NAMED: Record<string, readonly string[]> = { WASD: ['KeyW', 'KeyA', 'KeyS', 'KeyD'], click: [MOUSE.left[0]], 'right click': [MOUSE.right[0]], Space: ['Space'], Tab: ['Tab'], Esc: ['Escape'] };
     const codesOf = (key: string): readonly string[] | undefined => {
       if (/^[A-Z]$/.test(key)) return [`Key${key}`];
+      if (/^\d$/.test(key)) return [`Digit${key}`];
       const digits = /^(\d)–(\d)$/.exec(key);
       if (digits) return Array.from({ length: Number(digits[2]) - Number(digits[1]) + 1 }, (_, i) => `Digit${Number(digits[1]) + i}`);
       return NAMED[key];
@@ -79,16 +80,24 @@ describe('Riftlight’s 52in1 head', () => {
       interact: KEYS.interact,
       'the map': KEYS.map,
       pause: KEYS.pause,
+      heal: KEYS.flask,
     };
+    const wrong = (rows: readonly string[]) =>
+      rows.filter((c) => {
+        const m = /^(.+?) (?:to|for) (.+)$/.exec(c);
+        const codes = m?.[1]!.split(' or ').map(codesOf);
+        const bound = BOUND[m?.[2] ?? ''];
+        return !codes || !bound || codes.some((k) => !k || k.some((code) => !bound.includes(code)));
+      });
     const keyed = controls.filter((c) => !c.startsWith('gamepad'));
     expect(controls.slice(keyed.length)).toEqual(['gamepad or touch to play', 'gamepads for players 2–4']);
-    const wrong = keyed.filter((c) => {
-      const m = /^(.+?) (?:to|for) (.+)$/.exec(c);
-      const codes = m?.[1]!.split(' or ').map(codesOf);
-      const bound = BOUND[m?.[2] ?? ''];
-      return !codes || !bound || codes.some((k) => !k || k.some((code) => !bound.includes(code)));
-    });
-    expect(wrong).toEqual([]);
+    expect(wrong(keyed)).toEqual([]);
+    // the card before a round is all its player is told (no guide speaks in one): what saves a hero is on it
+    for (const word of ['co-op', 'versus', 'ghost', 'parallel', 'moments']) {
+      const rows = one(`hub:session-howto-${word}`).split('; ');
+      expect(wrong(rows), word).toEqual([]);
+      expect(rows.map((row) => row.replace(/^.+? (?:to|for) /, '')), word).toEqual(expect.arrayContaining(['attack', 'dodge', 'heal']));
+    }
   });
 
   it('names the DualSense extras its code uses, and no others', () => {

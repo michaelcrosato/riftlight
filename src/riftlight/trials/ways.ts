@@ -9,12 +9,13 @@
  */
 import { Registry } from '../core/registry';
 import { Rng } from '../core/rng';
-import type { Item, ItemBase } from '../core/types';
+import type { Item, ItemBase, SaveData } from '../core/types';
 import { AFFIXES, BASES } from '../loot/content';
 import { magicName, rollTierMods, rollUid } from '../loot/generate';
 import type { SkillSet } from '../loot/inventory';
 import { emptySockets, gemItem } from '../loot/sockets';
 import { gemLevelCap } from '../loot/vendor';
+import { SKILLS } from '../skills/actives';
 import { TRIAL_HEROES } from './heroes';
 import type { TrialRecord } from './record';
 import { TRIALS } from './table';
@@ -94,6 +95,31 @@ export const wayOf = (trial: TrialSpec): Way | null => (WAYS.has(trial.hero) ? W
 /** The ways earned by these medals: a run's, and the ones the player keeps for good (`Profile`). */
 export function waysEarned(...medals: readonly (Readonly<Record<string, TrialRecord>> | undefined)[]): Set<string> {
   return new Set(WAYS.all().map((w) => w.id).filter((id) => teaches(id).some((x) => medals.some((m) => (m?.[x.id]?.medal ?? 0) > 0))));
+}
+
+/** Falls in a row at one depth (`SaveData.falls`) from which the recap points at another way to fight: one fall is bad luck, and Vex has a word for the first (docs/game/sets.md). */
+export const STUCK = 2;
+
+/** Another way to fight for a player who is stuck: their other set (it holds something), a way they have learnt and may take, or one a trial teaches. */
+export type OtherWay = { readonly is: 'set' } | { readonly is: 'take' | 'learn'; readonly way: string };
+
+/** Does this skill want the hero beside what it hits? */
+const close = (gem: string | undefined): boolean => !!gem && SKILLS.has(gem) && !!SKILLS.get(gem).tags?.includes('melee');
+
+/**
+ * What a defeat may point at, or null (a first fall; a run that had its way, and nothing in the other set):
+ * of the ways, one that fights at another distance than the hero's first skill, the next of them at each fall.
+ */
+export function otherWay(save: Pick<SaveData, 'falls' | 'way' | 'hero'>, earned: ReadonlySet<string>, otherSet: boolean): OtherWay | null {
+  const more = (save.falls?.times ?? 0) - STUCK;
+  if (more < 0) return null;
+  if (otherSet) return { is: 'set' };
+  if (save.way) return null;
+  const mine = close(save.hero.skills.find((s) => s.gem)?.gem?.gem?.id);
+  const others = WAYS.all().filter((w) => close(TRIAL_HEROES.get(w.id).gems[0]?.[0]) !== mine).map((w) => w.id);
+  const known = others.filter((id) => earned.has(id));
+  const from = known.length ? known : earned.size ? [...earned] : others;
+  return { is: earned.size ? 'take' : 'learn', way: from[more % from.length]! };
 }
 
 /** The best base of the first kind of `like` that a hero of `level` can hold: its look, and as many hands. */

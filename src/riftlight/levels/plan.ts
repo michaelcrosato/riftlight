@@ -68,12 +68,14 @@ export interface ShrineDef extends Entry {
   readonly mods: readonly Mod[];
   readonly duration: number;
   readonly color: number;
+  /** It is good for loot and levels alone: none stands where neither is to be had (`LevelSpec.spoils`). */
+  readonly spoils?: boolean;
 }
 
 export const SHRINES = new Registry<ShrineDef>('shrine', [
   { id: 'haste', name: 'Shrine of Haste', mods: [inc('move.speed', 0.3), inc('attack.speed', 0.2), inc('cast.speed', 0.2)], duration: 40, color: 0xa7f070 },
   { id: 'might', name: 'Shrine of Might', mods: [more('damage', 0.3)], duration: 40, color: 0xef7d57 },
-  { id: 'fortune', name: 'Shrine of Fortune', mods: [inc('item.rarity', 0.5), inc('xp.gain', 0.25)], duration: 90, color: 0xffcd75 },
+  { id: 'fortune', name: 'Shrine of Fortune', mods: [inc('item.rarity', 0.5), inc('xp.gain', 0.25)], duration: 90, color: 0xffcd75, spoils: true },
   { id: 'warding', name: 'Shrine of Warding', mods: [inc('damage.taken', -0.25), flat('life.regen.pct', 0.02)], duration: 40, color: 0x73eff7 },
   { id: 'mending', name: 'Shrine of Mending', mods: [flat('life.regen.pct', 0.05), inc('flask.fill', 1)], duration: 30, color: 0x38b764 },
   { id: 'echoes', name: 'Shrine of Echoes', mods: [flat('repeats', 1), more('damage', -0.2)], duration: 30, color: 0x41a6f6 },
@@ -153,9 +155,11 @@ export function planLevel(spec: LevelSpec): LevelPlan {
   for (const e of placement.elements) for (const c of e.cells) taken[c] = 1;
   const features: Feature[] = [];
   const fr = rng.fork('features');
+  const shrine = () => SHRINES.pick(fr, spec.spoils === false ? { filter: (s) => !(s as ShrineDef).spoils } : {}).id;
   for (const s of layout.spots) {
-    if (s.tag === 'treasure') features.push({ kind: 'chest', x: s.x + 0.5, z: s.z + 0.5, room: s.room, rarity: fr.chance(0.25 + spec.depth * 0.01) ? 'rare' : 'magic' });
-    else if (s.tag === 'shrine') features.push({ kind: 'shrine', x: s.x + 0.5, z: s.z + 0.5, room: s.room, shrine: SHRINES.pick(fr).id });
+    if (s.tag === 'treasure' && spec.spoils === false) features.push({ kind: 'shrine', x: s.x + 0.5, z: s.z + 0.5, room: s.room, shrine: shrine() });
+    else if (s.tag === 'treasure') features.push({ kind: 'chest', x: s.x + 0.5, z: s.z + 0.5, room: s.room, rarity: fr.chance(0.25 + spec.depth * 0.01) ? 'rare' : 'magic' });
+    else if (s.tag === 'shrine') features.push({ kind: 'shrine', x: s.x + 0.5, z: s.z + 0.5, room: s.room, shrine: shrine() });
     if (s.tag === 'treasure' || s.tag === 'shrine') taken[s.z * W + s.x] = 1;
   }
   const planned = planPacks(spec, layout, rng.fork('packs'), taken);

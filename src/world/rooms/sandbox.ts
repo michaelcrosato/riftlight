@@ -35,6 +35,11 @@ interface Prop {
  */
 const SANDBOX_STORE = 'pixel-engine:sandbox:world';
 const SHARED_STORE = 'pixel-engine:sandbox';
+/**
+ * What the SAVE and LOAD pads had from the browser's storage, sent to the next frame (`input.send`): a
+ * recording keeps it, so a replay says and loads what the player's browser did then, whatever is saved now.
+ */
+type FromStorage = { readonly sandbox: 'saved'; readonly ok: boolean } | { readonly sandbox: 'load'; readonly items: unknown };
 /** The most props a layout may hold (a bigger one is not loaded). */
 const MAX_PROPS = 400;
 
@@ -148,19 +153,20 @@ export const SANDBOX: RoomDef = {
         return false;
       }
     };
-    const restore = () => {
+    /** The layout saved in this browser, as it is there; null for none. */
+    const stored = (): unknown => {
       try {
-        const raw = localStorage.getItem(SANDBOX_STORE) ?? localStorage.getItem(SHARED_STORE);
-        return !!raw && load(JSON.parse(raw));
+        return JSON.parse(localStorage.getItem(SANDBOX_STORE) ?? localStorage.getItem(SHARED_STORE) ?? 'null') as unknown;
       } catch {
-        return false;
+        return null;
       }
     };
+    const tell = (what: FromStorage) => ctx.input.send(what);
     (['crate', 'ball', 'plank', 'barrel'] as const).forEach((kind, i) =>
       kit.pad([-6 + i * 2.4, 0, 6.5], { label: kind.toUpperCase(), color: 'orange', note: `A ${kind} drops onto the drop point.`, apply: () => spawn(kind) }),
     );
-    kit.pad([4.5, 0, 6.5], { label: 'SAVE', color: 'lime', note: 'The layout (each prop\'s kind, position and rotation) saved as JSON in this browser.', apply: () => room.toast(save() ? `Saved ${props.length} props.` : 'Could not save here.', 2) });
-    kit.pad([6.9, 0, 6.5], { label: 'LOAD', color: 'sky', note: 'The saved layout back, exactly as it was.', apply: () => room.toast(restore() ? `Loaded ${props.length} props.` : 'Nothing saved here (or it would not load).', 2) });
+    kit.pad([4.5, 0, 6.5], { label: 'SAVE', color: 'lime', quiet: true, note: 'The layout (each prop\'s kind, position and rotation) saved as JSON in this browser.', apply: () => ctx.input.playing || tell({ sandbox: 'saved', ok: save() }) }); // (a replay saves over nothing)
+    kit.pad([6.9, 0, 6.5], { label: 'LOAD', color: 'sky', quiet: true, note: 'The saved layout back, exactly as it was.', apply: () => tell({ sandbox: 'load', items: stored() }) });
     kit.pad([9.3, 0, 6.5], { label: 'CLEAR', color: 'red', note: 'Every prop gone.', apply: clear });
     // a starting tower to wreck
     for (let y = 0; y < 5; y++) spawn('crate', [4, 0.4 + y * 0.8, -4]);
@@ -285,6 +291,12 @@ export const SANDBOX: RoomDef = {
         carryWas = carrying;
         drag();
       },
+      update() {
+        for (const c of ctx.input.commands as readonly (Partial<FromStorage> | null)[]) {
+          if (c?.sandbox === 'saved') room.toast(c.ok ? `Saved ${props.length} props.` : 'Could not save here.', 2);
+          else if (c?.sandbox === 'load') room.toast(load(c.items) ? `Loaded ${props.length} props.` : 'Nothing saved here (or it would not load).', 2);
+        }
+      },
       draw() {
         if (grab) room.hudLine(`${grab.carry ? 'CARRYING' : 'HOLDING'} A ${grab.prop.kind.toUpperCase()}`, 'plum');
       },
@@ -298,7 +310,7 @@ export const SANDBOX: RoomDef = {
         /** Load a layout (what `layout` returns): the props it made, or -1 (nothing changed) if it is not one. */
         load: (items: unknown) => (load(items) ? props.length : -1),
         save,
-        restore,
+        restore: () => load(stored()),
         clear,
         count: () => props.length,
         holding: () => grab?.prop.kind ?? null,

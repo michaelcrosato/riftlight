@@ -36,12 +36,14 @@ Engine.start(game, {
   touchBar: false,                             // no ⓘ P R ◐ ♪ hotkey bar on phones unless ?debug=1
   touchStick: 'floating',                      // the joystick's base comes under the thumb (default 'fixed')
   touchDensity: 2,                             // on a phone with touch controls, ~2 CSS px per art px (default 0: off)
+  layouts: [{ width: 268, height: 170 }, { width: 120, height: 260 }], // the least art sizes your screens fit: the view always holds one (default: any size)
 });
 ```
 
 Touch controls step aside while a pad or the keyboard is in use, can float under the thumb
 (`touchStick`), and, for a game that opts in once its HUD fits 170 rows, keep a phone's art at
-about 2 CSS pixels a pixel, 170 rows or more (`touchDensity`, default off): docs/engine/touch.md
+about 2 CSS pixels a pixel, 170 rows or more (`touchDensity`, default off). `layouts` keeps windows of
+a set size on every screen, whatever pixel size the player picks. Both: docs/engine/touch.md
 *Touch is an add-on*.
 
 The hotkeys (`DEFAULT_DEBUG_KEYS`): `mode` P · `resolution` R · `debug` \` (creates the panel on

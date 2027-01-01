@@ -23,7 +23,8 @@ for (const slot of ctx.input.joinedNow) seat(slot); // the pads that joined this
 - **`input.player(slot)`** (slots 0 to `MAX_PADS` - 1, `PadPlayer`, `KeyReader`) reads one pad:
   its `Pad*` codes and the d-pad's arrows held, pressed this frame (`wasPressed`) and queued for
   fixed-step code (`consumePress`, the same press window), its sticks after the deadzone (`padAxis`
-  y forward, `lookAxis` y up), its triggers, `connected`. Create and Options press as they are let
+  y forward, `lookAxis` y up), `moveAxis()` (by the merged input's rule: a d-pad held wins over a stick
+  that only rests off-centre), its triggers, `connected`. Create and Options press as they are let
   go, as the merged input's do (`HOST_CHORD`). Nothing is latched by `release()`: a guest's held
   button goes on through player 1's menu. `clearQueued()` with no codes drops every player's queued
   presses (the engine's pause does: a guest's press under the settings panel never fires once play

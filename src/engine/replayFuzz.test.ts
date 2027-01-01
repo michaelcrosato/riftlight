@@ -1,18 +1,21 @@
 // Random play, compared with its own replay (docs/engine/determinism.md): keys, the mouse, touch, up to
-// three pads that join and leave, commands and pauses in the page's loop, and save-states taken and
-// restored in between. A game that logs everything it can read must log the same again. When a seed
+// three pads that join and leave, commands and pauses in the page's loop, a phone turned and pixels of
+// another size, and save-states taken and restored in between. A game that logs everything it can read must log the same again. When a seed
 // fails, the first read that differs says what the recording left out.
-import { Vector3 } from 'three/webgpu';
+import { type OrthographicCamera, Vector3 } from 'three/webgpu';
 import { expect, it } from 'vitest';
 import { Engine, type Game, type GameContext } from './Engine';
+import { type RecordedView, RESOLUTIONS } from './framing';
 import { GAMEPAD_BUTTONS, type GamepadLike } from './input';
 import { liveLoop, settle } from './node';
 import { Rng } from './random';
+import type { HeadlessView } from './render/headlessView';
 import type { Recording } from './replay';
 import type { Snapshot } from './snapshot';
 
 const KEYS = ['Space', 'KeyD', 'KeyA', 'KeyW', 'ArrowUp'];
 const CODES = [...KEYS, 'MouseLeft', 'MouseRight', 'Touch', ...Object.values(GAMEPAD_BUTTONS)];
+const VIEWS = [{ width: 390, height: 844, dpr: 3 }, { width: 844, height: 390, dpr: 3 }, { width: 1280, height: 720, dpr: 1 }, { width: 1280, height: 720, dpr: 2 }];
 const n = (v: number) => (Object.is(v, -0) ? '-0' : String(v));
 
 /** Logs what a game can read from its input, in every hook; pushes bodies about by it. */
@@ -58,7 +61,7 @@ class Probe implements Game {
     if (i.wasPressed('KeyW')) ctx.engine.shake.add(0.5);
     if (i.wasPressed('PadX')) ctx.engine.hitstop(0.05);
     if (i.wasPressed('PadY')) ctx.engine.timeScale = ctx.engine.timeScale === 1 ? 0.4 : 1;
-    this.log.push([...this.read(ctx, 'frame'), n(dt), CODES.filter((c) => i.wasPressed(c)).join('+'), n(i.mouseDelta.x), n(i.mouseDelta.y), n(i.wheel), JSON.stringify([i.pointer, i.buttonEvents, i.commands, i.mouseButtons]), n(ctx.camera.camera.position.x)].join(' '));
+    this.log.push([...this.read(ctx, 'frame'), n(dt), CODES.filter((c) => i.wasPressed(c)).join('+'), n(i.mouseDelta.x), n(i.mouseDelta.y), n(i.wheel), JSON.stringify([i.pointer, i.buttonEvents, i.commands, i.mouseButtons]), n(ctx.camera.camera.position.x), `${ctx.hud.width}x${ctx.hud.height}`, n((ctx.camera.camera as OrthographicCamera).right)].join(' '));
   }
   /** Its pause menu, in no recording: what it does to the game is sent. */
   paused(ctx: GameContext): void {
@@ -115,6 +118,8 @@ function player(r: Rng): (n: number) => Moment[] {
     () => ((x, y) => (e) => void Object.assign(e.input.analog, { x, y }))(some(), some()),
     () => ((device) => (e) => e.input.noteDevice(device))(r.pick(['keyboard', 'pad', 'touch'] as const)),
     () => ((n) => (e) => e.input.send({ n }))(r.int(0, 9)),
+    () => ((view) => (e) => (e.renderer as HeadlessView).setViewport(view))(r.pick(VIEWS)),
+    () => ((size) => (e) => e.renderer.setResolution(size))(r.pick(Object.values(RESOLUTIONS))),
     () => ((command) => (e) => e.input.send(command))(r.chance(0.7) ? { seat: r.int(0, 2) } : { leave: r.int(0, 2) }),
     () => (e) => e.input.release(), // what opening a menu does
     () => ((paused) => (e) => void (e.paused = paused))(r.chance(0.4)),
@@ -183,7 +188,7 @@ it('a long level replays from a save-state taken as it ran, whatever moment that
 }, 30_000);
 
 /** The run `seed` makes, up to a moment somewhere in it: between two frames, whatever the player has done by then. Returns the save-state there, and what is left to play. */
-async function upTo(engine: Engine, seed: number): Promise<{ moment: Snapshot; paused: boolean; rest: Moment[]; done: number; run: (n: number) => Moment[] }> {
+async function upTo(engine: Engine, seed: number): Promise<{ moment: Snapshot; paused: boolean; view: RecordedView; rest: Moment[]; done: number; run: (n: number) => Moment[] }> {
   const r = new Rng(seed);
   const run = player(r);
   await play(engine, run(r.int(5, 50)));
@@ -191,7 +196,8 @@ async function upTo(engine: Engine, seed: number): Promise<{ moment: Snapshot; p
   const done = r.int(0, rest[0]!.acts.length);
   for (const act of rest[0]!.acts.slice(0, done)) act(engine);
   const moment = JSON.parse(JSON.stringify(await engine.snapshot())) as Snapshot;
-  return { moment, paused: engine.paused, rest, done, run };
+  const { viewport, baseResolution: base } = engine.renderer;
+  return { moment, paused: engine.paused, view: { ...viewport, base }, rest, done, run };
 }
 
 it('a level restored to a moment at random and played on replays exactly from there', async () => {
@@ -209,7 +215,7 @@ it('a level restored to a moment at random and played on replays exactly from th
 it('a level put back to a moment at random by a tool goes on as the run that was never interrupted', async () => {
   for (let seed = 1; seed <= 60; seed++) {
     let engine = await Engine.headless(new Probe(), { seed, quality: 'low', maxFps: 0 });
-    const { moment, paused, rest, done } = await upTo(engine, seed);
+    const { moment, paused, view, rest, done } = await upTo(engine, seed);
     await play(engine, rest, done);
     const live = (engine.game as Probe).log;
     const print = engine.fingerprint();
@@ -220,6 +226,8 @@ it('a level put back to a moment at random by a tool goes on as the run that was
       await play(engine, player(new Rng(seed + 1000))(20));
     }
     engine.paused = paused; // the loop's, not the level's
+    engine.renderer.setResolution(view.base!); // and the screen's
+    (engine.renderer as HeadlessView).setViewport(view);
     engine.manual = true; // a tool's time: a player's own restore lets go of what was held
     await engine.restore(moment);
     await play(engine, rest, done);

@@ -33,7 +33,7 @@ describe('one player alone in each online mode that names 1', () => {
             for (let i = 0; i < n; i++) {
               h.engine.step(1);
               hub.advance(1000 / 60);
-              session.flush();
+              session.pump();
               await settle();
             }
           };
@@ -46,6 +46,10 @@ describe('one player alone in each online mode that names 1', () => {
           await frame(30);
           const boss = game.level!.monsters().find((m) => m.rank === 'boss');
           expect(boss, 'the boss stands').toBeDefined();
+          // what falls is gold at most: F takes nothing in a round, and nobody wears or keeps a thing of it
+          for (const m of game.level!.monsters()) if (m.rank !== 'boss') (m.actor as Actor).die(game.hero.actor);
+          const kinds = new Set(game.ports.loot.ground().map((l) => l.drop.kind));
+          expect([...kinds]).toEqual(mode === 'shared-world' ? [] : ['gold']);
           (boss!.actor as Actor).die(game.hero.actor);
           for (let f = 0; f < 120 && !hub.endReason; f++) await frame();
           expect(hub.endReason, 'finished').toBe('finished');

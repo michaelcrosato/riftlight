@@ -72,8 +72,14 @@ export function applyDeath(save: SaveData, won = false): Penalty | null {
   return p;
 }
 
+/** The hero fell at `depth`, and did not win it: how often in a row (`SaveData.falls`). */
+export function recordFall(save: SaveData, depth: number): void {
+  save.falls = { depth, times: save.falls?.depth === depth ? save.falls.times + 1 : 1 };
+}
+
 /** Record a cleared depth: deepest and best time. Returns true on a new deepest. */
 export function recordClear(save: SaveData, depth: number, seconds: number): boolean {
+  if (save.falls?.depth === depth) delete save.falls;
   const stats = (save.stats ??= emptyStats());
   stats.clears++;
   const key = String(depth);

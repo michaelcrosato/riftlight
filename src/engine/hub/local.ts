@@ -35,6 +35,8 @@ export interface LocalHubOptions {
   /** The player whose copy runs a shared world (default 0; the hub picks any). */
   readonly host?: number;
   readonly seed?: number;
+  /** Which round of the session it is, from 1 (the welcome's `round`). */
+  readonly round?: number;
   /** The round's hard limit after play begins, ms (default 300 000; in moments the moment's seconds). */
   readonly limitMs?: number;
   /** One-way delay of every message, ms. */
@@ -246,6 +248,7 @@ export class LocalHub {
   readonly play: HubPlay | null;
   /** Moments: the id of the moment this load plays. */
   readonly moment: string | null;
+  readonly round: number;
   readonly seed: number;
   readonly limitMs: number;
   readonly latencyMs: number;
@@ -288,6 +291,7 @@ export class LocalHub {
     if (this.mode === 'moments' && !options.moment) throw new Error('LocalHub: a round of moments plays one moment (`moment: { id, seconds }`)');
     this.play = this.mode === 'shared-world' ? (options.play ?? null) : null;
     this.moment = this.mode === 'moments' ? options.moment!.id : null;
+    this.round = options.round ?? 1;
     this.seed = (options.seed ?? 12345) >>> 0;
     this.limitMs = this.mode === 'moments' ? options.moment!.seconds * 1000 : (options.limitMs ?? 300_000);
     this.latencyMs = options.latencyMs ?? 0;
@@ -336,7 +340,7 @@ export class LocalHub {
       mode: this.mode,
       play: this.play,
       ...(this.moment ? { moment: this.moment } : {}),
-      round: 1,
+      round: this.round,
       limitMs: this.limitMs,
       seed: this.seed,
     };

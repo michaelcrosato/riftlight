@@ -4,7 +4,7 @@
  * (`TrialHost`): the shell sets the stages up and says when it is over (`session/round.ts`).
  */
 import { Vector3 } from 'three/webgpu';
-import type { LayoutLike } from '../core/types';
+import type { ActorLike, LayoutLike } from '../core/types';
 import { bfs } from '../game/nav';
 import type { HeroPort, LevelHandle, MonsterHandle } from '../game/ports';
 import type { TrialSpec, TrialStage } from './types';
@@ -92,6 +92,8 @@ export class TrialRun {
   score = 0;
   /** The score that reaches the goal. */
   target = 1;
+  /** Someone here has struck a blow: monsters that blow themselves up about heroes who stand there are nobody's doing. */
+  private fought = false;
   private way: WayTo | null = null;
   private wayLength = 1;
 
@@ -176,16 +178,17 @@ export class TrialRun {
    */
   update(seconds: number): boolean {
     const { aim } = this.spec;
+    this.fought ||= this.host.level!.actors().some((a) => (a as { lastHit?: { by: ActorLike } | null }).lastHit?.by.faction === 'hero');
     const fallen = this.targets.filter((m) => !m.actor.alive).length;
     const all = this.targets.length > 0 && fallen === this.targets.length;
     let now: number;
     let there = false;
     if (aim.is === 'defeat') {
       now = this.targets.length > 1 ? fallen : Math.floor(this.taken(this.targets[0]!) * 100);
-      there = all;
+      there = all && this.fought;
     } else if (aim.is === 'kills') {
       now = Math.min(aim.n, this.host.session.kills);
-      there = now >= aim.n;
+      there = now >= aim.n && this.fought;
     } else if (aim.is === 'survive') {
       now = Math.min(this.target, Math.floor(seconds * 10 + 1e-6) / 10);
       there = now >= this.target;

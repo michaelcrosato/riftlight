@@ -71,6 +71,8 @@ export interface MonsterHost {
   readonly depth: number;
   /** True while the level loads: monsters compile every clip now (no hitches later). */
   readonly loading: boolean;
+  /** What was fought for is decided: its monsters stand, and attack nobody (`LevelStage.settle`). */
+  readonly settled?: boolean;
   /** The merged meshes its monsters share, freed with the level. */
   readonly skins: MonsterSkins;
   /** Where telegraph decals go. */
@@ -915,7 +917,7 @@ export class MonsterUnit implements MonsterHandle {
     }
     this.step(acts);
     if (this.puppet) this.follow(this.puppet, dt);
-    else if (this.host.services.dev().ai) this.brain.update(dt, this.host.brainWorld);
+    else if (this.host.services.dev().ai && !this.host.settled) this.brain.update(dt, this.host.brainWorld);
     else a.velocity.set(0, 0, 0);
     if (this.act && !this.act.fired) a.velocity.set(0, 0, 0);
     // turn

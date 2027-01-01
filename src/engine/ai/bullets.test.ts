@@ -117,14 +117,44 @@ describe('emitter', () => {
     expect(pool.alive).toBeLessThanOrEqual(2 * 8 * 4);
   });
 
-  it('near filters by team; graze counts each bullet once, never its own team', () => {
+  it('near filters by team', () => {
     const pool = new BulletPool(10);
     pool.fire(0.3, 0, 0, 0, { team: 'enemy' });
     pool.fire(0.2, 0, 0, 0, { team: 'player' });
     expect(pool.near(0, 0, 1)).toBe(2);
     expect(pool.near(0, 0, 1, 'enemy')).toBe(1);
-    expect(pool.graze(0, 0, 1, 'enemy')).toBe(1);
-    expect(pool.graze(0, 0, 1, 'enemy')).toBe(0);
+  });
+
+  it('a graze is a bullet that came near and went without a hit, each once, never its own team', () => {
+    const pool = new BulletPool(10);
+    /** Steps of a hero at the origin whom a bullet within 0.2 hits, in a room 5 m each way: the step each graze counted on. */
+    const play = (steps: number) => {
+      const counted: number[] = [];
+      let hits = 0;
+      for (let i = 0; i < steps; i++) {
+        pool.step(0.1, (x) => Math.abs(x) < 5);
+        const out = pool.hits(0, 0, 0.1, 'enemy');
+        hits += out.length;
+        pool.killAll(out);
+        for (let n = pool.graze(0, 0, 1, 'enemy'); n > 0; n--) counted.push(i);
+      }
+      return { counted, hits };
+    };
+    const by = (x: number, z: number, o: Parameters<BulletPool['fire']>[4] = {}) => pool.fire(x, z, 1, 0, { radius: 0.1, ...o });
+    by(-2, 0); // straight at the hero
+    by(-2, 0.5); // past, within 1 m until x is 0.9
+    by(-2, 3); // wide of it
+    by(-2, 0.5, { team: 'player' });
+    expect(play(40)).toEqual({ counted: [28], hits: 1 }); // (x = 0.9 as it goes: -2 + 29 × 0.1)
+    expect(play(40).counted, 'never again').toEqual([]);
+    pool.clear();
+    by(-2, 0.5, { life: 1.95 }); // its time runs out beside the hero
+    expect(play(30).counted).toEqual([19]);
+    pool.fire(0, 0.5, 0, 0, { radius: 0.1 }); // one that hangs there may hit yet
+    expect(play(50).counted).toEqual([]);
+    pool.step(10);
+    pool.clear();
+    expect(play(3).counted, 'nor one cleared away').toEqual([]);
   });
 
   it('kill ignores indices out of range; killAll kills a listed bullet once', () => {

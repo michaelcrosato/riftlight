@@ -44,6 +44,14 @@ export interface Field extends FieldOptions {
   remove(): void;
 }
 
+/** A field as plain data (a snapshot's): all it is but its code. */
+export type FieldState = FieldOptions & { readonly enabled: boolean };
+
+/** A copy of what `f` is, its lists too. */
+export function fieldData<T extends FieldOptions>({ box, at, force, ...rest }: T): T {
+  return { ...rest, at: [...at], ...(box && { box: [...box] }), ...(force && { force: [...force] }) } as unknown as T;
+}
+
 /** A pure acceleration query: what a field does at a point (no physics world needed). */
 export function fieldAcceleration(f: FieldOptions, x: number, y: number, z: number, out: [number, number, number]): boolean {
   out[0] = out[1] = out[2] = 0;
@@ -106,6 +114,30 @@ export class ForceFields {
 
   clear(): void {
     this.list = [];
+  }
+
+  /** Every field as it is now, in order (`Physics.state`). */
+  state(): FieldState[] {
+    return this.list.map((f) => {
+      const data: Partial<Field> = { ...f };
+      delete data.remove;
+      return fieldData(data as FieldState);
+    });
+  }
+
+  /** Each field takes over what `state()` gave for it (just its `enabled`, from a snapshot that kept no more). */
+  setState(s: readonly (FieldState | boolean)[]): void {
+    this.list.forEach((f, i) => {
+      const saved = s[i]!;
+      if (typeof saved === 'boolean') return void (f.enabled = saved);
+      for (const k of Object.keys(f) as (keyof Field)[]) if (k !== 'remove' && !(k in saved)) delete (f as Partial<Field>)[k];
+      for (const [k, v] of Object.entries(saved)) {
+        // (into the array the field has: a game may move it by its own)
+        const own = (f as unknown as Record<string, unknown>)[k];
+        if (Array.isArray(v) && Array.isArray(own)) own.splice(0, own.length, ...(v as unknown[]));
+        else (f as unknown as Record<string, unknown>)[k] = Array.isArray(v) ? [...(v as unknown[])] : v;
+      }
+    });
   }
 
   /** Total acceleration at a point from every field that pushes the character. Returns `out`. */

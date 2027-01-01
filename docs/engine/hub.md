@@ -130,9 +130,14 @@ progress shown (`send` and `progress` refuse in moments).
   `session.result({ time })` (ms of `session.time()`, lower wins) or `result({ score })` (higher
   wins), with optional `stats` and `awards`.
 - Moments: once, as above.
-- Shared world: the host only, once, `session.finish({ standings, scores?, won? })`: standings are
-  arrays of player ids, best first, ids in one array tied; `won` makes it a team result (co-op);
-  without it (versus) the standings say who won.
+- Shared world: the host only, once, `session.finish({ standings, scores?, won? }, { last, least })`:
+  standings are arrays of player ids, best first, ids in one array tied; `won` makes it a team result
+  (co-op); without it (versus) the standings say who won. **Give it the last word on the world** (`last`:
+  who stands, who fell, the score, as a `message` to every other copy). The hub's `end` takes a way of
+  its own and stops each copy where it stands, so it overtakes what the host sent just before: the boss
+  lives on for everyone but the host. With `last` the session tells the hub once every copy has it (two
+  seconds at most, well inside the grace), and no sooner than `least` ms, for the fall to be seen. From
+  the call on nothing counts any more: stop scoring.
 - On `time-up` report within `graceMs`. A shared world with no `finish()` by then is void. A page that
   draws no frame then (a hidden tab) can't: `session.lastWord = (at) => ...` is asked for the report half
   way through the grace, from how things stand.
@@ -157,7 +162,7 @@ stream stay well inside it; what `send` adds is yours to keep small. Three ways 
 
 ```ts
 session.stream((room) => worldFrame(room));   // how things stand now: asked as each packet leaves, only the newest arrives
-session.step([ctx.time, buttons, x, z]);      // what a player did, about 30 a second: each arrives once, in order
+session.step([ctx.time - ctx.physics.left, buttons, x, z]); // what a player did, about 30 a second: each arrives once, in order
 session.send({ spawn: genome });              // what must arrive, once and rarely: a spawn, a death
 ```
 
@@ -166,7 +171,10 @@ session.send({ spawn: genome });              // what must arrive, once and rare
   first and leave out what doesn't fit (the monster updated longest ago has the most need). Another
   stream has packets of its own; an `extra` one leaves only while the limits have room.
 - **`step(item)`** rides in four packets, so one lost in twenty loses a step in 160,000 and holds
-  nothing up. A few tens of bytes: a pose with the inputs that made it.
+  nothing up. A few tens of bytes: a pose with the inputs that made it, and the moment it was so. A
+  slow page plays many fixed steps in a frame, all with the frame's `ctx.time`: a step's own is
+  `ctx.time - ctx.physics.left`. The last one goes again where a packet would have nothing to say, so
+  that page sends its thirty too (one whose processor is busy all through a frame fewer, every step in them).
 - **`send(data, to?)`** is reliable: a loss holds up what follows it by some hundred milliseconds.
   Items of one moment travel as one message; `to` sends to one player. What it takes arrives: more than
   the hub lets through at once (a level at the start: 590 KB at once, 295 a second after) waits its

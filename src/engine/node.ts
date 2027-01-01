@@ -29,12 +29,16 @@ export function nodeAssets(root = 'public'): AssetReader {
  */
 export async function stepUntil(engine: Engine, done: () => boolean, o: { max?: number; every?: number; what?: string } = {}): Promise<number> {
   const { max = 600, every = 1, what = 'the condition' } = o;
-  for (let f = 0; f <= max; f += every) {
-    if (done()) return f;
-    engine.step(every);
+  if (!(every >= 1)) throw new RangeError(`stepUntil: every must be 1 frame or more, not ${every}`);
+  let f = 0;
+  while (!done()) {
+    if (f >= max) throw new Error(`stepUntil: ${what} did not hold within ${max} frames`);
+    const n = Math.min(every, max - f);
+    engine.step(n);
     await settle();
+    f += n;
   }
-  throw new Error(`stepUntil: ${what} did not hold within ${max} frames`);
+  return f;
 }
 
 /** Where each engine's `liveLoop` stands (ms). */

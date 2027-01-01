@@ -83,22 +83,23 @@ function guideOf(def: RoomDef, pads: readonly Pad[], knobs: readonly Knob[]): Bl
 }
 
 export function guidePanel(def: RoomDef, pads: readonly Pad[], knobs: readonly Knob[], fill?: (text: string) => string): Reader {
-  return new Reader('guide', `${def.title}: how it works`, guideBlocks(def, pads, knobs, fill), { width: 250, height: 236, short: def.title });
+  return new Reader('guide', `${def.title}: how it works`, () => guideBlocks(def, pads, knobs, fill), { width: 250, height: 236, short: def.title });
 }
 
 /**
  * The field guide: every word, by section. Its legend says how to jump between them (Shift+Tab /
  * Tab or L1 / R1: Headings); `touch`: on a phone, which draws no legend, it says how to scroll.
  */
-export function fieldGuide(fill: (text: string) => string = (s) => keyText(null, s), touch = false): Reader {
-  const blocks: Block[] = [{ kind: 'p', text: fill(touch ? 'Every word the station guides use; drag to scroll.' : 'Every word the station guides use.') }];
+export function fieldGuide(fill: (text: string) => string = (s) => keyText(null, s), touch: () => boolean = () => false): Reader {
+  const intro = (): Block => ({ kind: 'p', text: fill(touch() ? 'Every word the station guides use; drag to scroll.' : 'Every word the station guides use.') });
+  const blocks: Block[] = [];
   for (const [id, title] of Object.entries(SECTIONS)) {
     const terms = GLOSSARY.filter((t) => t.section === id);
     if (!terms.length) continue;
     blocks.push({ kind: 'h', text: title });
     for (const t of terms) blocks.push({ kind: 'li', text: `${t.term}: ${t.text}` });
   }
-  return new Reader('glossary', 'Field guide', blocks, { width: 250, height: 236 });
+  return new Reader('glossary', 'Field guide', () => [intro(), ...blocks], { width: 250, height: 236 });
 }
 
 /** The tweak panel: the room's knobs (asked for as it shows: a room's may change), then the engine's. `footer`: how to change and close it on the device in use. */
@@ -113,18 +114,18 @@ export function tweakMenu(title: string, room: () => readonly Knob[], engine: re
   return new Menu(widgets, { id: 'tweak', title, width: 236, labelWidth: 110, onBack, footer });
 }
 
-/** The room list (G): every room by wing; visited ones are ticked. `fill` names a line's controls (`{key:action}`) on the device in use. */
-export function roomsMenu(rooms: readonly RoomDef[], current: string, visited: ReadonlySet<string>, go: (id: string) => void, onBack: () => void, fill: (text: string) => string = (s) => keyText(null, s)): Menu {
-  const widgets: Widget[] = [];
-  for (const w of WINGS) {
-    const list = rooms.filter((r) => r.wing === w.id);
-    if (!list.length) continue;
-    widgets.push({ kind: 'label', id: `wing-${w.id}`, label: w.title, color: w.color });
-    for (const r of list) {
-      const mark = r.id === current ? '> ' : visited.has(r.id) ? '* ' : '';
-      widgets.push({ kind: 'button', id: `room-${r.id}`, label: `${mark}${r.title}`, onClick: () => go(r.id), hint: roomHint(fill(r.about)) });
-    }
-  }
+/** The room list (G): every room by wing; visited ones are ticked. `fill` names a line's controls (`{key:action}`) on the device in use, as that room has them. */
+export function roomsMenu(rooms: readonly RoomDef[], current: string, visited: ReadonlySet<string>, go: (id: string) => void, onBack: () => void, fill: (text: string, def: RoomDef) => string = (s) => keyText(null, s)): Menu {
+  const widgets = (): Widget[] =>
+    WINGS.flatMap((w): Widget[] => {
+      const list = rooms.filter((r) => r.wing === w.id);
+      if (!list.length) return [];
+      const mark = (id: string) => (id === current ? '> ' : visited.has(id) ? '* ' : '');
+      return [
+        { kind: 'label', id: `wing-${w.id}`, label: w.title, color: w.color },
+        ...list.map((r): Widget => ({ kind: 'button', id: `room-${r.id}`, label: `${mark(r.id)}${r.title}`, onClick: () => go(r.id), hint: roomHint(fill(r.about, r)) })),
+      ];
+    });
   return new Menu(widgets, { id: 'rooms', title: 'Go to a room', width: 220, onBack });
 }
 
@@ -158,21 +159,25 @@ export interface PauseActions {
 /**
  * The menu (Esc, Options, ≡): every panel, the room's card, the way back and out. `tags`: the
  * control that opens a row's panel on the device in use (" (H)", " (Create)"; nothing where it is
- * only in this menu). `cardShown`: the card is up (its row hides it, else shows it).
+ * only in this menu), asked for as it shows: the player may take up another. `cardShown`: the card is
+ * up (its row hides it, else shows it).
  */
-export function pauseMenu(inAtrium: boolean, a: PauseActions, tags: { guide?: string; tweak?: string; rooms?: string; card?: string } = { guide: ' (H)', tweak: ' (T)', rooms: ' (G)', card: ' (I)' }, cardShown = false): Menu {
+export function pauseMenu(inAtrium: boolean, a: PauseActions, tagsNow: () => { guide?: string; tweak?: string; rooms?: string; card?: string } = () => ({ guide: ' (H)', tweak: ' (T)', rooms: ' (G)', card: ' (I)' }), cardShown = false): Menu {
   const card = a.card;
-  const widgets: Widget[] = [
-    { kind: 'button', id: 'resume', label: 'Resume', onClick: a.resume },
-    { kind: 'button', id: 'guide', label: `How it works${tags.guide ?? ''}`, onClick: a.guide },
-    { kind: 'button', id: 'tweak', label: `Tweak and settings${tags.tweak ?? ''}`, onClick: a.tweak },
-    { kind: 'button', id: 'rooms', label: `Go to a room${tags.rooms ?? ''}`, onClick: a.rooms },
-    ...(card ? [{ kind: 'button' as const, id: 'card', label: `${cardShown ? 'Hide' : 'Show'} the room card${tags.card ?? ''}`, onClick: card }] : []),
-    { kind: 'button', id: 'glossary', label: 'Field guide', onClick: a.glossary },
-    ...(inAtrium ? [] : [{ kind: 'button' as const, id: 'atrium', label: 'Back to the Atrium', onClick: a.atrium }]),
-    { kind: 'button', id: 'reset', label: 'Reset room', onClick: a.reset },
-    { kind: 'button', id: 'riftlight', label: 'Play Riftlight', onClick: a.riftlight, hint: 'the game built on this engine' },
-  ];
+  const widgets = (): Widget[] => {
+    const tags = tagsNow();
+    return [
+      { kind: 'button', id: 'resume', label: 'Resume', onClick: a.resume },
+      { kind: 'button', id: 'guide', label: `How it works${tags.guide ?? ''}`, onClick: a.guide },
+      { kind: 'button', id: 'tweak', label: `Tweak and settings${tags.tweak ?? ''}`, onClick: a.tweak },
+      { kind: 'button', id: 'rooms', label: `Go to a room${tags.rooms ?? ''}`, onClick: a.rooms },
+      ...(card ? [{ kind: 'button' as const, id: 'card', label: `${cardShown ? 'Hide' : 'Show'} the room card${tags.card ?? ''}`, onClick: card }] : []),
+      { kind: 'button', id: 'glossary', label: 'Field guide', onClick: a.glossary },
+      ...(inAtrium ? [] : [{ kind: 'button' as const, id: 'atrium', label: 'Back to the Atrium', onClick: a.atrium }]),
+      { kind: 'button', id: 'reset', label: 'Reset room', onClick: a.reset },
+      { kind: 'button', id: 'riftlight', label: 'Play Riftlight', onClick: a.riftlight, hint: 'the game built on this engine' },
+    ];
+  };
   // as wide as its longest line on a TV ('the game built on this engine': one row of the normal font)
   return new Menu(widgets, { id: 'pause', title: 'Engine World', width: 176, onBack: a.resume });
 }

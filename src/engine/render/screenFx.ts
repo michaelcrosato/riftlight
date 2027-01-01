@@ -9,7 +9,7 @@ import { PALETTE, type PaletteColor } from '../palette';
  * **shockwave** rings that push the picture outwards. All of it is uniforms, so starting
  * one never rebuilds or recompiles a graph. `engine.screen`:
  *
- *   await engine.screen.cover('iris', { center: hero.position });   // closes on the hero
+ *   await engine.screen.cover('iris', { center: hero.feet });   // closes on the hero
  *   await engine.loadGame(next);
  *   await engine.screen.reveal('iris');
  *   engine.screen.flash('white', { duration: 0.1 });

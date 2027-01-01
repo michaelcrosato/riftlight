@@ -137,11 +137,15 @@ only: the gold trial is tuned to walking over it.
 
 **At the portal** (`ui/panels.ts` `LootWindow`, opened by the shell's `atPortal`): what the hero would leave
 behind (`leftBehind`) is listed the best first (`bestFirst`, `loot/filter.ts`: a boss's trophy, uniques, orbs, rares, gems,
-then plain gear), and Take all takes it in that order, as the playtest bot does, so a full bag leaves the
+then plain gear), and Take all takes it in that order, so a full bag leaves the
 least. The list scrolls through all of it: a pad or the arrow keys (left and right a page), the wheel, a finger's drag. A row the bag has no
 room for says so, however the bag is packed (`LootPort.room`). Its chest, or Triangle / V on it, sends a thing straight to the stash
-(`stow`: the first tab with room). The focus starts on Take all and stays there while anything is left, so a second press
-never leaves things behind.
+(`stow`: the first tab with room). With anything better than plain gear in it (`worthKeeping`: uniques, orbs, rares, gems) the
+window counts those ("Worth keeping: 1 unique · 7 orbs"), and a button sends them all to the stash in one press. The focus
+starts on Take all, goes to that button when the bag was too full for some of them, and never to the way home while anything is
+left, so no second press leaves things behind. The way home past something loud (a unique, a great orb) names it and asks for
+one more press; for anything less it doesn't ask. The playtest bot does the same, reports what it left (`BotReport.left`) and
+wears what of its stash is better on its next visit to town.
 
 **UI** (`ui/items/`; item icons: docs/game/ui.md *Item icons*): `new ItemsUi(ctx, new ItemsStore({ sheet, heroLevel, rng }))`, then
 `InventoryView`, `StashView` and `VendorView` (`open`/`close`/`isOpen`); call `ui.update(dt)`

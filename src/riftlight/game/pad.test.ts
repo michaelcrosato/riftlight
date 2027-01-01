@@ -320,6 +320,10 @@ describe('Riftlight on a controller', () => {
         tap(15); // right, to Return to town
         tap(0);
         engine.step(2);
+        expect(stack(), 'the boss’s trophy lies there: asked once').toEqual(['loot']);
+        engine.step(36); // (time to read it: the second press of two is no answer)
+        tap(0);
+        engine.step(2);
         expect(rl.state().screen).toBe('town');
         expect(rumble, 'nothing in menus').not.toHaveBeenCalled();
       } finally {

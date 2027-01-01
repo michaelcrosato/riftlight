@@ -1,12 +1,26 @@
 # Pixel Engine: the guide
 
 This guide is for an AI agent (or a person) building a game on Pixel Engine from the kit:
-`pixel-engine.js` plus this guide, `API.md` and a starter game. Read it whole once; it is
-written to be enough. `API.md` has every export with its exact signature: search it when you
-need a name or a parameter, don't read it whole.
+`pixel-engine.js` plus this guide, `API.md` and a starter game. Read sections 1-3 and 6-8 first
+(about 6k tokens), then what your task needs, by the table; the whole guide is 14k. `API.md` has every
+export with its exact signature: search it when you need a name or a parameter.
 
-Contents: 1 Host it · 2 Mental model · 3 Quick start · 4 The API by system · 5 Recipes ·
-6 Rules · 7 Common mistakes · 8 Debugging and checking · 9 Before you hand back · 10 Versions
+| To | Read (*italic*: a heading of section 4; `sed -n '/^### Camera/,/^##/p' GUIDE.md` prints one) |
+| --- | --- |
+| start, choose the camera, the page's options | *Starting*, *Camera* |
+| build a level; know when something is touched | *Building a level*, *Physics queries and triggers* |
+| move a hero or a body of your own | *The hero*, *Input* |
+| lifts, doors, ropes, things that break, cars | *Physics toys*, *Guards, paths, flocks* |
+| enemies, paths, bullets | section 5 (Cliff Run), *Guards, paths, flocks*, *Behaviour trees* |
+| controls, prompts, menus, touch, couch co-op | `CONTROLS.md` sections 1-4, 7 |
+| the HUD, sound and music, hits that feel like hits | *HUD*, *Audio*, *Game feel and scene changes* |
+| light, weather, water, particles | *Particles and lights*, *Water, weather, grass* |
+| another art style | *Looks*, `RECIPES.md` section 3 |
+| models and textures | `ASSETS.md` |
+| the next level, random levels | *Game feel and scene changes* (`loadGame`), *Procedural generation* |
+| find a bug, play by script, replay, save a moment | sections 7, 8 |
+| publish on 52in1, play online | `CONTROLS.md` section 6 |
+| hand it back, upgrade the engine | sections 9, 10 |
 
 ## 1. Host it
 
@@ -233,7 +247,8 @@ moves that hotkey for `?debug=1` with `debugKeys: { resolution: 'F2' }`.
 Touch (CONTROLS.md): `touchButtons` replaces the on-screen buttons (each presses a key code; `at`
 puts one in a corner, thumb sized), `touchStick: 'floating'` brings the stick under the thumb, and
 `touchDensity: 2` keeps a phone's art at about two CSS pixels a pixel and at least 170 rows (fewer
-CSS pixels on a phone too short for them);
+CSS pixels on a phone too short for them), and `layouts: [{ width: 120, height: 260 }]` keeps the art
+at least that big on every screen, whatever pixel size the player picks (for windows that can't get smaller);
 `ctx.engine.touch?.rects()` says where they are (a floating stick rests low in its `zone`, which
 takes every touch in it). In 52in1 a touch, or the mouse, less than 90 CSS px from the top (`HUB_WAKE`)
 brings the hub's bar over the game: there the engine moves a top corner's buttons and the ⚙ down below
@@ -544,7 +559,7 @@ full resolution); `scene` filters apply to the whole frame on top.
 engine.setLook('noir');                       // or Engine.start(game, { look: 'noir' }) / ?look=noir
 engine.setLook({
   scene: [{ id: 'vignette' }],
-  actors: { pixel: { size: 2, outline: 0.8, crease: 0.1 }, filters: [{ id: 'nes' }] },
+  actors: { pixel: { size: 2, outline: 0.8, crease: 0.1, contact: 0.4 }, filters: [{ id: 'nes' }] },
   environment: { pixel: null, filters: [{ id: 'cel', params: { bands: 4 } }] },
 });
 ```
@@ -826,6 +841,7 @@ const e = await window.__PIXEL_READY__;   // step() before this throws
 e.state();                // version, backend, fps, camera, look, game status, errors, gpuErrors, ...
 e.errors;                 // exceptions thrown by the game's hooks in the render loop (also on screen)
 e.step(60);               // manual time: exactly 60 frames (1 s), a hook's exception thrown to you; e.manual = false resumes
+                          // none run while e.waiting ('load': a level loads, 'hold': engine.hold works): await till it is null
                           // step() draws nothing, so a page screenshot still shows the old frame: read the new one with
                           // await e.renderer.capture() (pixels, no HUD), or set e.manual = false and let a frame draw
 e.input.setKey('KeyD', true); e.step(30); e.input.setKey('KeyD', false);  // play by script
@@ -860,8 +876,8 @@ node check.mjs --sheets models.js               # sheets of your own models and 
 
 It plays on WebGPU in Chromium's headless shell (no display). It writes
 `check/<page>.png` (the frame with the HUD), the camera and look shots and
-`check/report.json` (errors, warnings, `state()`, the `device` in use), and prints a summary:
-the backend, frames and your `status()`. A step is a key's `event.code`, a pad's button (`PadA`
+`check/report.json` (`errors`, warnings, `frames` run, `stopped`: the step it ended in if not all
+were played, `state`, `status`, the `device` in use), and prints a summary. A step is a key's `event.code`, a pad's button (`PadA`
 ... `PadTouchpad`), d-pad (`PadUp`, `PadDown`, `PadLeft`, `PadRight`) or stick held on a fake
 pad, or the mouse (it travels there over 4 frames, so hover follows); a mistyped code stops it.
 Exit code 0: the game started, ran with no page, console, game or GPU errors and drew a real
@@ -897,7 +913,8 @@ clock: `new LocalHub({ mode: 'moments', moment: { id: 'gem-dash', seconds: 8 }, 
 its `client(i)` passed to `HubSession.join` for each copy of the game, `hub.advance(ms)` to move
 time. Others on screen (`ghost`, `shared-world`): each copy moves its own player and tells the rest, 30
 packets a second: `session.step(item)` what the player did, `session.stream((room) => state)` how things
-stand now, `session.send(data)` what must arrive. A `RemoteTrack` on a `RemoteClock({ delay: 'auto' })`
+stand now, `session.send(data)` what must arrive; the host's `finish` takes how the world ended (`last`), which
+every copy has before the round ends. A `RemoteTrack` on a `RemoteClock({ delay: 'auto' })`
 draws them evenly, and `session.drawn(id, x, y, z)` says each frame where. Test on a poor line
 (`latencyMs: 150, jitterMs: 50, loss: 0.05`), then run 52in1's harness on the built page, in every
 mode the game offers.

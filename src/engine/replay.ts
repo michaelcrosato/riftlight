@@ -16,7 +16,7 @@
  * docs/engine/determinism.md *Recording and replay*.
  */
 import type { CameraRigState } from './camera';
-import type { Viewport } from './framing';
+import type { RecordedView } from './framing';
 import { type InputFrame, type InputStart, INPUT_DEVICES, MAX_PADS } from './input';
 import { type Snapshot, snapshotProblem } from './snapshot';
 
@@ -42,11 +42,12 @@ export interface Recording extends InputStart {
   /** The save-state the frames start from, if any: one restored (`engine.restore()`), or taken as a long level ran (src/engine/recorder.ts). */
   readonly from?: Snapshot;
   /**
-   * The viewport it was recorded on, as it was when the level began (CSS pixels and DPR): the art
-   * resolution, pointer aim and the HUD's layout follow it. A headless replay frames for it; a page
-   * warns when its own differs. A page resized during the level is not followed.
+   * The viewport it was recorded on (CSS pixels and DPR) and the art size asked of it, as the level
+   * began: the art resolution, pointer aim and the HUD's layout follow them. A frame has its own where
+   * they changed (`InputFrame.view`: a phone turned). A headless replay frames for them; a page warns
+   * when its own differ.
    */
-  readonly view?: Viewport;
+  readonly view?: RecordedView;
   /**
    * The camera as the level before left it (its zoom, an orbit's turn): the mouse aims through it. A
    * replay's camera of the same preset starts there; left out by recordings made before it was kept.
@@ -75,6 +76,14 @@ const pointer = (v: unknown) => Array.isArray(v) && v.length === 4 && v.every((x
 const slot = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < MAX_PADS;
 const slots = (v: unknown) => Array.isArray(v) && v.every(slot);
 
+const size = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+/** What is wrong with a recorded view, or null. */
+function viewProblem(v: unknown): string | null {
+  const { width, height, dpr, base } = (v ?? {}) as Partial<RecordedView>;
+  if (size(width) && size(height) && size(dpr) && dpr! > 0 && (base === undefined || (!!base && size(base.width) && size(base.height)))) return null;
+  return 'view must be { width, height, dpr, base: { width, height } } (sizes from 0, dpr above 0; base may be left out)';
+}
+
 /** Is `v` a recording this engine can replay? Returns the problem, or null. */
 export function recordingProblem(v: unknown): string | null {
   if (!v || typeof v !== 'object') return 'not an object';
@@ -85,9 +94,8 @@ export function recordingProblem(v: unknown): string | null {
   if (typeof r.time !== 'number' || !Number.isFinite(r.time)) return 'time must be a number';
   if (!Array.isArray(r.frames)) return 'no frames';
   if (r.view !== undefined) {
-    const v = r.view as Partial<Viewport> | null;
-    const size = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
-    if (!v || typeof v !== 'object' || !size(v.width) || !size(v.height) || !(size(v.dpr) && v.dpr! > 0)) return 'view must be { width, height, dpr } (sizes from 0, dpr above 0)';
+    const p = viewProblem(r.view);
+    if (p) return p;
   }
   if (r.device !== undefined && !INPUT_DEVICES.includes(r.device)) return `device must be ${INPUT_DEVICES.join(', ')}`;
   if (r.camera !== undefined && (!r.camera || typeof r.camera !== 'object' || typeof r.camera.preset !== 'string')) return 'camera must be a rig\'s state';
@@ -105,6 +113,8 @@ export function recordingProblem(v: unknown): string | null {
     const bad = (why: string) => `frame ${i}: ${why}`;
     if (!f || typeof f !== 'object') return bad('not an object');
     if (typeof f.dt !== 'number' || !(f.dt >= 0) || f.dt > 1) return bad('dt must be 0..1 s');
+    const view = f.view === undefined ? null : viewProblem(f.view);
+    if (view) return bad(view);
     if (f.held !== undefined && !codes(f.held)) return bad('held must be key codes');
     if (f.pressed !== undefined && !codes(f.pressed)) return bad('pressed must be key codes');
     if (f.drop !== undefined && !codes(f.drop)) return bad('drop must be key codes');

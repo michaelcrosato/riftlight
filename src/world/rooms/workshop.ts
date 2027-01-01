@@ -116,12 +116,13 @@ export function pickerLayout(w: number, h: number, o: { readonly top?: number; r
           ? ['WHEEL Q/E PICK · ,/. SHELF · TAB DEF', 'ENTER/CLICK PLACE · Y TURN · BKSP UNDO']
           : ['WHEEL PICK · ,/. SHELF', 'CLICK THE FLOOR: PLACE'];
   const height = (lines: number, hinted: number, rows: number) => 28 + rows * ROW + 5 + lines * ROW + 3 + hinted * 7 + 3;
-  // as many rows (up to 12; 4 on a narrow screen) and lines of the pick (7; 3) as fit: fewer lines, then no hints, before fewer than 3 rows
+  // as many rows (up to 12; 4 on a narrow screen) and lines of the pick (7; 3) as fit: fewer lines, then no hints, then one line, before fewer than 3 rows
   let lines = wide ? 7 : 3;
   let hinted = hints.length;
   const fit = () => Math.floor((bottom - top - height(lines, hinted, 0)) / ROW);
   while (fit() < 3 && lines > 2) lines--;
   if (fit() < 3) hinted = 0;
+  if (fit() < 3) lines = 1;
   const rows = Math.max(3, Math.min(wide ? 12 : 4, fit()));
   const ph = height(lines, hinted, rows);
   const x = wide ? right - pw - 2 : 2;
@@ -336,7 +337,7 @@ const t = -origin.y / dir.y;`,
         span = pickerLayout(w, h, { right, touch: !pad, pad }).panel;
       }
       for (const b of boxes) if (across(b)) bottom = Math.min(bottom, b.y);
-      let top = 0;
+      let top = w < 300 ? room.hudTop(w) : 0; // (the room's title takes two rows with chunky pixels)
       const bar = ctx.engine.touch?.rects().bar;
       const canvas = ctx.hud.canvas;
       if (bar && canvas) {

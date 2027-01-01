@@ -17,6 +17,7 @@ import { lookStudio } from './lookStudio';
 import { Menu, type Widget } from './menu';
 import { controllerMenu, coopMenu, engineMenu, languageMenu, pauseMenu as riftPauseMenu, riftMenu, settingsMenu, slotsMenu, tuningMenu } from './menus';
 import { titleMenu } from './menus';
+import { RIFTLIGHT_OPTIONS } from '..';
 
 const host = (more: object = {}) => ({ saves: { last: null, slots: [], volatile: false, lastError: '' }, sound: () => {}, ...more }) as never;
 
@@ -132,7 +133,7 @@ describe("the settings' engine page", () => {
       hubSettings: Object.assign(mic, { values: { dualsense } }),
       get motionOn() { return dualsense.motion && chosen.motion !== false; },
       get voiceOn() { return mic.micAllowed && chosen.voice !== false; },
-      renderer: { get mode() { return chosen.pixelArt === false ? 'raw' : 'pixel'; }, get baseResolution() { return chosen.pixelSize === 'chunky' ? RESOLUTIONS.compare : RESOLUTIONS.default; } },
+      renderer: { viewport: { width: 1920, height: 1080, dpr: 1 }, aspect: 'fill', touchDensity: 0, layouts: RIFTLIGHT_OPTIONS.layouts!, get mode() { return chosen.pixelArt === false ? 'raw' : 'pixel'; }, get baseResolution() { return chosen.pixelSize === 'chunky' ? RESOLUTIONS.compare : RESOLUTIONS.default; } },
       get maxFps() { return chosen.fps ?? 60; },
       get debugShown() { return chosen.debugInfo ?? false; },
     };
@@ -386,6 +387,12 @@ describe("the settings' engine page", () => {
     expect(chosen.pixelArt).toBe(false);
     expect(row(menu, 'pixelArt').get!()).toBe(false);
     expect(row(menu, 'pixelSize').get!()).toBe(0);
+    expect(row(menu, 'pixelSize').hint, 'two sizes on a TV').toBeUndefined();
+    const { renderer } = (h as { engine: { renderer: { viewport: object; touchDensity: number } } }).engine;
+    for (const [width, height] of [[390, 844], [844, 390]]) {
+      Object.assign(renderer, { viewport: { width, height, dpr: 3 }, touchDensity: 2 });
+      expect(row(engineMenu(h), 'pixelSize').hint, 'on a phone the row says why nothing changes').toBe(t('menu.engine.pixel_size.same'));
+    }
     row(menu, 'pixelSize').set!(1 as never);
     expect(chosen.pixelSize).toBe('chunky');
     expect(row(menu, 'pixelSize').get!()).toBe(1);

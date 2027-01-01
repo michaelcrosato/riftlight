@@ -142,6 +142,15 @@ export interface MechanicLevel extends LevelRuntimeContext {
   hero(): ActorLike | null;
   /** Every hero standing who is played here, player 1's first (a couch's guests too): who sets a mechanic off, whom it pays. */
   heroes(): readonly ActorLike[];
+  /** Every hero standing in this level, another copy's too (a shared world's host has them all): who sets off what one copy decides (`decide`). */
+  everyone(): readonly ActorLike[];
+  /**
+   * Something in the level goes off once and for everybody (a lantern lit, a brazier struck), by `by`: may it, here?
+   * True in a game of one's own, and on a shared world's host, which tells the others. False on those: what the
+   * host decided comes to the mechanic's `told`, and the same happens there (docs/game/session.md). `what`: which
+   * one, and whatever else there is to say, in whole numbers.
+   */
+  decide(mechanic: string, what: readonly number[], by: ActorLike | null): boolean;
   /** Whether a mechanic that hurts by itself (arcs on a timer, thorns underfoot) may hurt `actor`: a hero, or a monster that has met one. Set off by the hero, it hurts whoever is there. */
   awake(actor: ActorLike): boolean;
   // ---- services
@@ -163,14 +172,14 @@ export interface MechanicLevel extends LevelRuntimeContext {
    * Deal mechanic damage (depth-scaled by the caller) to an actor, through
    * `hooks.applyHit` when the game has a combat pipeline. Returns what the hit did.
    */
-  damage(target: ActorLike, amounts: Partial<Record<DamageType, number>>, mechanic: string, extra?: { knockback?: number; from?: Vector3; ailments?: Partial<Record<string, number>> }): HitResult | null;
+  damage(target: ActorLike, amounts: Partial<Record<DamageType, number>>, mechanic: string, extra?: { knockback?: number; from?: Vector3; ailments?: Partial<Record<string, number>>; /** Whose doing it is (`Hit.owed`). */ owed?: ActorLike | null }): HitResult | null;
   // ---- on an actor's sheet: through the level alone, which takes it all off again as the actor falls or leaves, or the level goes (levels/marks.ts)
   /** A source that stays while the actor is in the level, its mods under a condition (`when`): set once, so ask each step. */
   mark(actor: ActorLike, source: string, mods: readonly Mod[]): void;
   /** A condition (`inMud`) on or off; `seconds`: it ends by itself. */
   condition(actor: ActorLike, name: string, on: boolean, seconds?: number): void;
-  /** A timed stat source on an actor (expires by itself; re-applying refreshes it); on a hero, on all of `heroes`: what a level gives is the party's. */
-  buff(actor: ActorLike, source: string, mods: readonly Mod[], seconds: number): void;
+  /** A timed stat source on an actor (expires by itself; re-applying refreshes it); on a hero, on everyone on their side: what a level gives is the party's (rivals have none: docs/game/session.md). Null: no hero's doing, so the party's, and nobody's among rivals. */
+  buff(actor: ActorLike | null, source: string, mods: readonly Mod[], seconds: number): void;
 }
 
 /** A mechanic's state as plain data (save-states): numbers, strings, booleans, arrays and plain objects. */
@@ -182,6 +191,8 @@ export type MechanicState = { readonly [key: string]: unknown };
  * where `save` reads it (never only in a closure), actors by id.
  */
 export interface LevelMechanicRuntime extends MechanicRuntime {
+  /** What a shared world's host decided (`MechanicLevel.decide`): the same happens here. `by`: this copy's hero, if it pays them too; null: another's doing, and theirs alone. */
+  told?(what: readonly number[], by: ActorLike | null): void;
   /** Everything that changed since `install`, as plain data. */
   save(): MechanicState;
   /**

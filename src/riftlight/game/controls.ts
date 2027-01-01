@@ -136,14 +136,15 @@ export interface Actions {
 }
 
 /**
- * The actions a player's keys and buttons ask for this fixed step, into `i`: the attack held, the
- * skill pressed (the last of the four wins), the skills held (channels go on while held, a bit
+ * The actions a player's keys and buttons ask for this fixed step, into `i`: the attack held, or pressed
+ * and let go since the last step (a tap between two of them, on a fast screen), the skill pressed (the last of the four wins), the skills held (channels go on while held, a bit
  * each), the dodge and the flask. One rule for player 1 (the merged input; the shell adds the mouse's buttons)
  * and a couch guest's pad (`input.player(slot)`). `down`: how a held control reads (player 1's: not
  * one a panel took, `HeldPresses.held`).
  */
 export function readActions(input: KeyReader, i: Actions, down: (codes: readonly string[]) => boolean = (codes) => input.anyDown(codes)): void {
-  i.attack = down(KEYS.attack);
+  const tapped = input.consumeAny(KEYS.attack); // (used up here, held or not)
+  i.attack = down(KEYS.attack) || tapped;
   i.skill = -1;
   for (let s = 0; s < 4; s++) if (input.consumeAny(KEYS.skill[s]!)) i.skill = s;
   let held = 0;

@@ -39,7 +39,7 @@ other player has a pad of their own (`input.player(slot)`, which never drives pl
   (`enterAll`: up, whole, sheltered till they act, the camera there at once; a trial's start and its next
   stages too), beside them (`besideSpot`: seat 2 to the right, 3 to the left, 4 `COOP.below` (3.2 m) below:
   no hero hides another; on floor one can walk to, clear of walls and pits (`COOP.body`), where no one
-  else stands, so a corridor has them round player 1). It rises beside player 1 `COOP.rise` (5) s after it falls. Player 1's death is the
+  else stands, so a corridor has them round player 1). It rises beside player 1 `COOP.rise` (5) s after it falls. (A trial to hold out is missed by then: docs/game/trials.md.) Player 1's death is the
   run's, as always (the recap, then town with everyone). Monsters stay as for one player.
 - **Roles** (`game/roles.ts`): a guest plays a copy of player 1's build, or one of three of the trials'
   ready-made heroes (docs/game/trials.md), a job each beside whatever player 1 does: the **warden** (club,
@@ -97,8 +97,7 @@ other player has a pad of their own (`input.player(slot)`, which never drives pl
   them (`coop.save`, `load`: docs/game/save-states.md), each back in their seat on their own pad, and
   sends home whoever plays now. Where a guest about to leave the screen is put depends on the viewport
   (`COOP.edge`, the camera's zoom: a phone held upright shows less across), as the HUD's layout and
-  pointer aim do: a recording keeps the viewport the level began with (`Recording.view`) and a
-  headless replay frames for it, but a page resized or turned mid-level is not followed, so from
-  there a replay can put a guest elsewhere (docs/engine/headless.md). `rl.state().coop` lists the guests. Tested headless in
+  pointer aim do: a recording keeps the viewport, turned or resized on the way too, and a headless
+  replay frames for it (docs/engine/headless.md). `rl.state().coop` lists the guests. Tested headless in
   `game/coop.test.ts` (a two-pad clear of depth 1 and its replay) and in a page at 1920×1080 by
   the riftlight e2e suite (`runRiftlightCouch`).

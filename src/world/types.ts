@@ -100,7 +100,7 @@ export interface PadDef {
   readonly apply: (room: RoomRuntime, pad: import('./kit/RoomKit').Pad) => void;
   /** While this says false, stepping on the pad does nothing at all: no apply, no note, no sound. */
   readonly enabled?: () => boolean;
-  /** No toast when stepped on: the pad starts something that owns the screen (a cutscene). */
+  /** No toast when stepped on: the pad starts something that owns the screen (a cutscene), or what came of it is said a frame later. */
   readonly quiet?: boolean;
 }
 

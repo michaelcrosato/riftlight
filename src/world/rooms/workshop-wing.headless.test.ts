@@ -7,9 +7,9 @@
 import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Engine } from '../../engine';
-import type { worldApi } from '../index';
+import { type worldApi, worldGame } from '../index';
 import { shell } from '../shell';
-import { type AtriumBase, atriumBase, expectNoLeak, headlessWorld, roomApi, WORLD_T } from '../testWorld';
+import { type AtriumBase, atriumBase, expectNoLeak, headlessWorld, release, roomApi, roomGame, stick, WORLD_T } from '../testWorld';
 
 let engine: Engine;
 let w: typeof worldApi;
@@ -31,8 +31,10 @@ it(
     const step = (label: string) => [w.pad(label), w.state().toast];
     expect(step('CRATE')).toEqual([true, 'CRATE: A crate drops onto the drop point.']);
     const stored = room().save(); // (Node may have a storage of its own)
-    expect(step('SAVE')).toEqual([true, stored ? `Saved ${room().count()} props.` : 'Could not save here.']);
-    if (!stored) expect(step('LOAD')).toEqual([true, 'Nothing saved here (or it would not load).']);
+    /** What the next frame says: storage's answer comes as data, for a replay to have. */
+    const then = (label: string) => [w.pad(label), (engine.step(1), w.state().toast)];
+    expect(then('SAVE')).toEqual([true, stored ? `Saved ${room().count()} props.` : 'Could not save here.']);
+    if (!stored) expect(then('LOAD')).toEqual([true, 'Nothing saved here (or it would not load).']);
     expect(room().load(Array.from({ length: 400 }, (_, i) => ({ kind: 'crate', at: [0, 1 + i, 0], rot: [0, 0, 0, 1] })))).toBe(400);
     expect(step('CRATE')).toEqual([true, 'The yard is full (400 props): CLEAR some first.']);
     expect(room().count()).toBe(400);
@@ -44,6 +46,61 @@ it(
     room().rewind(20);
     engine.step(2);
     expect(step('DOMINOES'), 'off while time runs backwards').toEqual([false, '']);
+  },
+  WORLD_T,
+);
+
+it(
+  'sandbox: a replay loads and says what the player\'s browser had then, and saves over nothing',
+  async () => {
+    const kept = new Map<string, string>();
+    const was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) } });
+    /** The hero walks onto a pad from in front of it, as a player does: nothing but recorded input. */
+    const walkOnto = (label: string) => {
+      const pad = roomGame(engine).kit.pads.find((p) => p.def.label === label)!.at;
+      for (const [x, z] of [[0, 3], [pad.x, 3], [pad.x, pad.z]] as const) {
+        for (let i = 0; i < 300; i++) {
+          const [px, , pz] = w.state().hero!.at;
+          const d = Math.hypot(x - px!, z - pz!);
+          if (d < 0.15) break;
+          stick(engine, (x - px!) / d, (z - pz!) / d);
+          engine.step(1);
+        }
+        release(engine);
+        engine.step(4);
+      }
+      return w.state().toast;
+    };
+    const replay = async () => {
+      const [end, toast, count] = [engine.fingerprint(), w.state().toast, room().count()];
+      await engine.replay(engine.recording()!, () => engine.loadGame(worldGame({ room: 'sandbox', from: null })));
+      expect([engine.fingerprint(), w.state().toast, room().count()]).toEqual([end, toast, count]);
+    };
+    const KEY = 'pixel-engine:sandbox:world';
+    const ball = JSON.stringify([{ kind: 'ball', at: [0, 1, -2], rot: [0, 0, 0, 1] }]);
+    try {
+      await w.goto('sandbox', { instant: true });
+      expect(walkOnto('SAVE')).toBe('Saved 5 props.');
+      expect(JSON.parse(kept.get(KEY)!)).toHaveLength(5);
+      kept.set(KEY, ball); // built since
+      await replay();
+      expect(kept.get(KEY), 'still there').toBe(ball);
+
+      await w.goto('sandbox', { instant: true });
+      expect(walkOnto('LOAD')).toBe('Loaded 1 props.');
+      kept.set(KEY, '[]');
+      await replay();
+      await w.goto('sandbox', { instant: true });
+      kept.delete(KEY);
+      expect(walkOnto('LOAD')).toBe('Nothing saved here (or it would not load).');
+      kept.set(KEY, ball);
+      await replay();
+    } finally {
+      if (was) Object.defineProperty(globalThis, 'localStorage', was);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+    expect(engine.state().errors).toEqual([]);
   },
   WORLD_T,
 );

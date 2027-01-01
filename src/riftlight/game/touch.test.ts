@@ -105,6 +105,27 @@ describe('photo mode', () => {
   });
 });
 
+describe('the controls while a window hides them', () => {
+  it('stand where they last were; the phone turned or its pixels resized meanwhile, where the screen as it is has them', () => {
+    const { engine } = fakeEngine(false);
+    const { touch, renderer } = engine as unknown as { touch: { visible: boolean; rects?: () => object }; renderer: { viewport: object; resolution: object; framing: object } };
+    touch.rects = () => ({ stick: { left: 10, top: 700, right: 130, bottom: 820, width: 120, height: 120 }, buttons: [] });
+    const pad = new TouchPad(engine);
+    const zones = () => pad.zones((x, y) => ({ x: Math.floor(x / 2), y: Math.floor(y / 2) }));
+    const shown = zones();
+    expect(shown).toEqual([{ x: 5, y: 350, w: 61, h: 61 }]);
+    touch.visible = false;
+    expect(zones()).toEqual(shown);
+    const size = (w: number, h: number, css: number) => Object.assign(renderer, { viewport: { width: w, height: h, dpr: 3 }, resolution: { width: w / css, height: h / css }, framing: { offsetX: 0, offsetY: 0, cssWidth: w, cssHeight: h, artWidth: w / css, artHeight: h / css } });
+    for (const [w, h, css] of [[844, 390, 2], [390, 844, 3]] as const) {
+      size(w, h, css);
+      const now = zones();
+      expect(now).toEqual(pad.dataLayout());
+      expect(now.every((b) => b.x >= 0 && b.y >= 0 && b.x + b.w <= Math.ceil(w / css) + 1 && b.y + b.h <= Math.ceil(h / css) + 1), `on the ${w}×${h} screen: ${JSON.stringify(now)}`).toBe(true);
+    }
+  });
+});
+
 describe("the floating stick's zone", () => {
   it('gives way to what a finger taps while you play (the loot labels, in client CSS px), to a showcase panel in a showcase, and to nothing else', () => {
     const { engine, ways } = fakeEngine(false);

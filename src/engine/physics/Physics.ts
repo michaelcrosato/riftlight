@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d';
 import { MathUtils, Object3D, Quaternion, Vector3 } from 'three/webgpu';
-import { explode, type ExplosionOptions, ForceFields } from './forces';
+import { explode, type ExplosionOptions, fieldData, type FieldState, ForceFields } from './forces';
 import { type KinematicBody, type Mover, type MoverOptions, Movers } from './movers';
 import { initRapier } from './rapierWasm';
 import { Trigger, type TriggerOptions, type TriggerShape } from './Trigger';
@@ -11,8 +11,10 @@ import { Telling } from './telling';
 export { RAPIER, Trigger, type TriggerOptions, type TriggerShape };
 
 export const FIXED_DT = 1 / 60;
-/** The fixed steps of a second, the longest frame there is (`Engine.step`). How long one of play may be is the render loop's to say: `Engine.longestFrame`. */
-const MAX_STEPS_PER_FRAME = 60;
+/** The longest frame there is, in seconds (`Engine.step`). How long one of play may be is the render loop's to say: `Engine.longestFrame`. */
+const MAX_FRAME = 1;
+/** Seconds that are only rounding: sixty times 1/60 taken from a second leaves a hair less than nothing, and the sixtieth step is due all the same. */
+const ROUNDING = 1e-9;
 
 /** A conveyor belt: how fast it moves, and its collider's own friction (`stepBelts` is what uses it while it moves). */
 interface Belt {
@@ -45,10 +47,10 @@ export interface PhysicsState {
   readonly alpha: number;
   readonly steps: number;
   readonly world: string;
-  /** Collider tags and conveyor belts by collider handle (its velocity, and the collider's own friction and rule), and each force field's `enabled` (in order). */
+  /** Collider tags and conveyor belts by collider handle (its velocity, and the collider's own friction and rule), and the force fields (in order; `enabled` alone in a snapshot from before they were kept whole). */
   readonly tags: readonly (readonly [number, readonly string[]])[];
   readonly belts: readonly (readonly [number, readonly [number, number, number], friction?: number, rule?: number])[];
-  readonly fields: readonly boolean[];
+  readonly fields: readonly (FieldState | boolean)[];
 }
 
 /** All that a restore swaps, each part ready to use: putting it in place can't fail (`Physics.use`). */
@@ -57,7 +59,7 @@ interface Parts {
   readonly bindings: readonly (readonly [Binding, RAPIER.RigidBody])[];
   readonly tags: ReadonlyMap<number, Set<string>>;
   readonly belts: ReadonlyMap<number, Belt>;
-  readonly fields: readonly boolean[];
+  readonly fields: readonly (FieldState | boolean)[];
   readonly accumulator: number;
   readonly alpha: number;
   readonly steps: number;
@@ -159,10 +161,10 @@ export class Physics {
    * step (apply forces, move kinematic characters there).
    */
   update(dt: number, fixedUpdate?: (dt: number) => void): void {
-    this.accumulator = Math.min(this.accumulator + dt, FIXED_DT * MAX_STEPS_PER_FRAME);
+    this.accumulator += Math.min(dt, MAX_FRAME);
     const generation = this.generation;
     const telling = new Telling();
-    while (this.accumulator >= FIXED_DT) {
+    while (this.accumulator >= FIXED_DT - ROUNDING) {
       for (const b of this.bindings) {
         b.prevPos.copy(b.currPos);
         b.prevRot.copy(b.currRot);
@@ -177,7 +179,7 @@ export class Physics {
       this.world.step();
       this.stepMs += (performance.now() - t0 - this.stepMs) * 0.1; // real time: step timing for the debug panel
       this.steps++;
-      this.accumulator -= FIXED_DT;
+      this.accumulator = Math.max(0, this.accumulator - FIXED_DT);
       // listeners before the bindings read their bodies: a body a listener moves after the step
       // (a rewind, a correction) is drawn where it put it
       for (const f of this.firstStepListeners) telling.tell(f);
@@ -192,6 +194,15 @@ export class Physics {
       b.object.quaternion.slerpQuaternions(b.prevRot, b.currRot, this.alpha);
     }
     telling.done();
+  }
+
+  /**
+   * In `fixedUpdate`: seconds of this frame still to be stepped after this step. A long frame plays several
+   * steps and `ctx.time` is its end in all of them: this step's own moment is `ctx.time - physics.left`
+   * (what another copy of the game is told a pose was of).
+   */
+  get left(): number {
+    return Math.max(0, this.accumulator - FIXED_DT);
   }
 
   /**
@@ -211,7 +222,7 @@ export class Physics {
       world: toBase64(this.world.takeSnapshot()),
       tags: [...this.tags].map(([h, set]) => [h, [...set]] as const),
       belts: [...this.belts].map(([h, b]) => [h, [...b.velocity], b.friction, b.rule] as const),
-      fields: this.fields.all.map((f) => f.enabled),
+      fields: this.fields.state(),
     };
   }
 
@@ -236,8 +247,9 @@ export class Physics {
   /**
    * `setState`, undoable: all of it is read and made ready first (nothing changes if any of that
    * fails), then replaces what runs; `undo()` puts everything back as it was, `commit()` frees the old
-   * world. A mesh bound to a body the saved world doesn't have is let go (it stays where it is). The
-   * force fields must be the same ones (a game makes them at setup); their `enabled` comes back.
+   * world. Bound meshes stand where their bodies are at once (a camera may aim at one); a mesh bound to
+   * a body the saved world doesn't have is let go (it stays where it is). The force fields must be the
+   * same ones (a game makes them at setup); what each of them does comes back.
    * Refused, like `state()`, while something lives outside the Rapier world: the saved moment had
    * none, and one made since would go on with bodies that are gone.
    */
@@ -254,7 +266,7 @@ export class Physics {
       world.free();
       throw e;
     }
-    const was: Parts = { world: this.world, bindings: this.bindings.map((b) => [b, b.body]), tags: new Map(this.tags), belts: new Map(this.belts), fields: this.fields.all.map((f) => f.enabled), accumulator: this.accumulator, alpha: this.alpha, steps: this.steps };
+    const was: Parts = { world: this.world, bindings: this.bindings.map((b) => [b, b.body]), tags: new Map(this.tags), belts: new Map(this.belts), fields: this.fields.state(), accumulator: this.accumulator, alpha: this.alpha, steps: this.steps };
     this.use(next);
     for (const [h, v] of next.older) {
       const collider = world.getCollider(h);
@@ -292,7 +304,7 @@ export class Physics {
       if (friction !== undefined && rule !== undefined) belts.set(h, { velocity: [x, y, z], friction, rule });
       else older.push([h, [x, y, z]]);
     }
-    return { world, bindings, tags: new Map(s.tags.map(([h, tags]) => [h, new Set(tags)])), belts, older, fields: [...s.fields], accumulator: s.accumulator, alpha: s.alpha, steps: s.steps };
+    return { world, bindings, tags: new Map(s.tags.map(([h, tags]) => [h, new Set(tags)])), belts, older, fields: s.fields.map((f) => (typeof f === 'boolean' ? f : fieldData(f))), accumulator: s.accumulator, alpha: s.alpha, steps: s.steps };
   }
 
   /** Put `p` in place of what runs. */
@@ -301,9 +313,7 @@ export class Physics {
     this.bindings.length = 0;
     for (const [b, body] of p.bindings) {
       b.body = body;
-      this.readBody(b);
-      b.prevPos.copy(b.currPos);
-      b.prevRot.copy(b.currRot);
+      this.pose(b);
       this.bindings.push(b);
     }
     this.tags.clear();
@@ -311,7 +321,7 @@ export class Physics {
     this.belts.clear();
     for (const [h, belt] of p.belts) this.belts.set(h, belt);
     this.movedBodies.clear();
-    this.fields.all.forEach((f, i) => (f.enabled = p.fields[i]!));
+    this.fields.setState(p.fields);
     this.accumulator = p.accumulator;
     this.alpha = p.alpha;
     this.steps = p.steps;
@@ -357,14 +367,7 @@ export class Physics {
     const m = this.movers.add(body, options, this.time);
     this.movers.pose(body, options, 0, false);
     // a mesh bound before this would draw its first frame from the old pose
-    for (const b of this.bindings) {
-      if ((b.body as unknown) !== body) continue;
-      this.readBody(b);
-      b.prevPos.copy(b.currPos);
-      b.prevRot.copy(b.currRot);
-      b.object.position.copy(b.currPos);
-      b.object.quaternion.copy(b.currRot);
-    }
+    for (const b of this.bindings) if ((b.body as unknown) === body) this.pose(b);
     return m;
   }
 
@@ -451,11 +454,7 @@ export class Physics {
       currPos: new Vector3(),
       currRot: new Quaternion(),
     };
-    this.readBody(b);
-    b.prevPos.copy(b.currPos);
-    b.prevRot.copy(b.currRot);
-    object.position.copy(b.currPos);
-    object.quaternion.copy(b.currRot);
+    this.pose(b);
     this.bindings.push(b);
   }
 
@@ -821,6 +820,15 @@ export class Physics {
     if (body) this.movers.removeBody(body);
     for (let i = this.bindings.length - 1; i >= 0; i--) if (this.bindings[i]!.body === body) this.bindings.splice(i, 1);
     telling.done();
+  }
+
+  /** Put a bound mesh where its body is, with nothing to interpolate from. */
+  private pose(b: Binding): void {
+    this.readBody(b);
+    b.prevPos.copy(b.currPos);
+    b.prevRot.copy(b.currRot);
+    b.object.position.copy(b.currPos);
+    b.object.quaternion.copy(b.currRot);
   }
 
   private readBody(b: Binding): void {

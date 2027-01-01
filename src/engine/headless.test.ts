@@ -7,7 +7,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { Playground } from '../game/playground';
 import { setAssetReader } from './assets';
 import { Engine, type Game, type GameContext } from './Engine';
-import { nodeAssets } from './node';
+import { RESOLUTIONS } from './framing';
+import { nodeAssets, stepUntil } from './node';
+import type { Field } from './physics/forces';
+import type { Snapshot } from './snapshot';
 import { GpuSwarm } from './render/gpuSwarm';
 import type { HeadlessView } from './render/headlessView';
 import { drawSheet } from './render/sprites';
@@ -102,12 +105,18 @@ describe('Engine.headless', () => {
       engine.step(30);
       const game = engine.game as Waits;
       expect(game.n, 'no frame while it works').toBe(10);
+      expect([engine.waiting, engine.state().waiting]).toEqual(['hold', 'hold']);
       await nap();
       await settle();
+      expect(engine.waiting).toBeNull();
       engine.step(20);
       expect([game.n, game.told]).toEqual([30, 10]);
       const [rec, print] = [JSON.parse(JSON.stringify(engine.recording())) as Recording, engine.fingerprint()];
       const again = new Waits(nap);
+      const load = engine.loadGame(new Waits(nap));
+      expect(engine.waiting).toBe('load');
+      await load;
+      expect(engine.waiting).toBeNull();
       await engine.replay(rec, () => engine.loadGame(again));
       expect([again.n, again.told]).toEqual([30, 10]);
       expect(engine.fingerprint()).toBe(print);
@@ -182,7 +191,7 @@ describe('Engine.headless', () => {
 
       const live = engine.fingerprint();
       const rec = JSON.parse(JSON.stringify(engine.recording())) as Recording;
-      expect(rec.view).toEqual({ width: 960, height: 540, dpr: 1 });
+      expect(rec.view).toEqual({ width: 960, height: 540, dpr: 1, base: RESOLUTIONS.default });
       await engine.replay(rec, () => engine.loadGame(new Playground()));
       expect(engine.fingerprint(), 'the replay ends where the run did').toBe(live);
 
@@ -261,7 +270,8 @@ describe('Engine.headless', () => {
     expect(engine.renderer.resolution).toEqual({ width: 427, height: 240 });
     engine.step(10);
     const rec = engine.recording()!;
-    expect(rec.view).toEqual({ width: 1280, height: 720, dpr: 1 });
+    expect(rec.view).toEqual({ width: 1280, height: 720, dpr: 1, base: RESOLUTIONS.default });
+    expect(rec.frames.filter((f) => f.view), 'said once').toEqual([]);
     const end = engine.fingerprint();
     engine.dispose(); // one engine at a time
     const other = await Engine.headless(new Dice(), { aspect: 'fill' });
@@ -270,6 +280,58 @@ describe('Engine.headless', () => {
     expect(other.renderer.resolution).toEqual({ width: 427, height: 240 });
     expect(other.fingerprint()).toBe(end);
     other.dispose();
+  });
+
+  it('and turns with it: a phone turned in the middle, a pixel size changed, are in the frames they came in', async () => {
+    /** What the finger is over, on the HUD and in the world, as each frame finds it. */
+    const game = (): Game & { at: string[] } => ({
+      name: 'Finger',
+      at: [],
+      setup() {},
+      update({ hud, camera, input }) {
+        const p = new Vector3(input.pointer.x, input.pointer.y, 0).unproject(camera.camera);
+        this.at.push(`${hud.width}x${hud.height} ${p.x.toFixed(3)},${p.z.toFixed(3)}`);
+      },
+      cameraTarget: () => new Vector3(),
+      fingerprint() {
+        return this.at.join();
+      },
+    });
+    const engine = await Engine.headless(game(), { viewport: { width: 390, height: 844, dpr: 2 } });
+    const view = engine.renderer as HeadlessView;
+    engine.input.setPointer(0.5, -0.25);
+    engine.step(3);
+    view.setViewport({ width: 844, height: 390, dpr: 2 });
+    engine.step(3);
+    view.setResolution(RESOLUTIONS.compare);
+    engine.step(3);
+    view.setViewport({ width: 390, height: 844, dpr: 2 });
+    engine.step(3);
+    const rec = JSON.parse(JSON.stringify(engine.recording())) as Recording;
+    expect(rec.frames.map((f) => (f.view ? 1 : 0)).join('')).toBe('000100100100');
+    const at = (engine.game as ReturnType<typeof game>).at;
+    expect(new Set(at).size, 'four views').toBe(4);
+    const end = engine.fingerprint();
+    engine.dispose();
+    const other = await Engine.headless(game());
+    await other.replay(rec, () => other.loadGame(game()));
+    expect((other.game as ReturnType<typeof game>).at).toEqual(at);
+    expect(other.fingerprint()).toBe(end);
+    expect(other.renderer.resolution).toEqual(view.resolution);
+    other.dispose();
+  });
+
+  it('stepUntil: looks once more at its limit, runs no frame past it, and refuses strides that go nowhere', async () => {
+    const engine = await Engine.headless(new Dice());
+    const from = engine.frame;
+    const ran = () => engine.frame - from;
+    expect(await stepUntil(engine, () => ran() >= 5, { max: 5, every: 2 })).toBe(5);
+    expect(ran()).toBe(5);
+    expect(await stepUntil(engine, () => ran() === 5, { max: 0 })).toBe(0);
+    await expect(stepUntil(engine, () => false, { max: 5, every: 3, what: 'nothing' })).rejects.toThrow('nothing did not hold within 5 frames');
+    expect(ran()).toBe(10);
+    for (const every of [0, -1, NaN]) await expect(stepUntil(engine, () => false, { every })).rejects.toThrow(RangeError);
+    engine.dispose();
   });
 
   it('a replay is followed frame by frame, stops when told to, and names what a fingerprint holds', async () => {
@@ -748,6 +810,39 @@ describe('Engine.headless', () => {
     expect(covered).toBe(true);
     await engine.replay(engine.recording()!, () => engine.loadGame(new Dice()));
     expect(engine.audio.persist, 'a replay gives back what was there').toBe(false);
+    engine.dispose();
+  });
+
+  it('a save-state has a force field whole, in JSON and back, in the very arrays a game moves it by; one that is no field is refused', async () => {
+    const at: [number, number, number] = [0, 0, 0];
+    const field = { f: null as unknown as Field, n: 0 };
+    const game: Game = {
+      name: 'Wind',
+      setup: (ctx) => void (field.f = ctx.physics.fields.add({ sphere: 3, at, force: [0, 5, 0] })),
+      update: () => {},
+      cameraTarget: () => new Vector3(),
+      fixedUpdate: () => {
+        field.n++;
+        at[0] = field.n * 0.1;
+        field.f.force = [0, field.n, 0];
+      },
+      snapshot: () => ({ n: field.n }),
+      restore: (_ctx, state) => void (field.n = (state as { n: number }).n),
+    };
+    const engine = await Engine.headless(game);
+    engine.step(10);
+    const state = JSON.parse(JSON.stringify(await engine.snapshot())) as Snapshot;
+    const was = [[...field.f.at], [...field.f.force!]];
+    engine.step(20);
+    field.f.enabled = false;
+    await engine.restore(state);
+    expect([[...field.f.at], [...field.f.force!], field.f.enabled]).toEqual([...was, true]);
+    expect(field.f.at, 'the array the game holds').toBe(at);
+    for (const bad of [{ enabled: true }, { enabled: true, at: [0, 0] }, { enabled: true, at: [0, 0, 0], force: 'up' }]) {
+      const broken = structuredClone(state) as unknown as { physics: { fields: unknown[] } };
+      broken.physics.fields = [bad];
+      await expect(engine.restore(broken as unknown as Snapshot), JSON.stringify(bad)).rejects.toThrow('fields');
+    }
     engine.dispose();
   });
 

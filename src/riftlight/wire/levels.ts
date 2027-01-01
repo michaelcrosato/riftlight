@@ -9,7 +9,7 @@ import { Rng } from '../core/rng';
 import { type ActorIndex, type ActorRef, refOf, type Vec } from '../core/saved';
 import type { Rank } from '../core/scaling';
 import type { ActorLike, Genome, Hit, LevelSpec, Rarity } from '../core/types';
-import type { BossView, KillInfo, LevelDeps, LevelHandle, LevelPort, MechanicInfo, MonsterHandle, MonsterKind, ShellServices, Telegraph } from '../game/ports';
+import type { BossView, Drop, KillInfo, LevelDeps, LevelHandle, LevelPort, MechanicInfo, MonsterHandle, MonsterKind, ShellServices, Telegraph } from '../game/ports';
 import { buildLevel, type Level, type LevelHooks, type LevelState, type MonsterSpawn } from '../levels/Level';
 import { type LevelPlan, planLevel } from '../levels/plan';
 import { type Flight, FlightPlanner } from '../levels/flight';
@@ -38,8 +38,8 @@ const MAX_ADDS = 30;
 const WAKES = 11;
 /** What a metre nearer to it costs such a one, in metres of its way. */
 const DREAD = 0.5;
-/** Seconds after a hit in which a fall into a void is that hitter's kill. */
-const FALL_CREDIT = 4;
+/** Seconds after a hit in which what nobody's blow does is that hitter's: a fall into a void, the fire a brazier left (four seconds of it, and the telling of the last). */
+const FALL_CREDIT = 5;
 
 /** What a `LevelStage` keeps besides its monsters (`saveRuntime`, save-states). */
 export interface RuntimeState {
@@ -162,8 +162,10 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   readonly skins = new MonsterSkins();
   /** Watches what monsters start and who joins (a shared world's host: docs/game/session.md). */
   observer: MonsterObserver | null = null;
-  /** No drops and no health globes (a shared world: the score is kills, and a drop is no one's). */
-  noDrops = false;
+  /** No drops and no health globes (`LevelSpec.spoils`). */
+  readonly noDrops: boolean;
+  /** `settle`. */
+  settled = false;
   readonly songs?: { level: Song; combat: Song; boss: Song };
   loading = true;
   private readonly list: MonsterUnit[] = [];
@@ -194,6 +196,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     this.services = deps.services;
     this.ctx = deps.services.ctx;
     this.depth = spec.depth;
+    this.noDrops = spec.spoils === false;
     this.rng = new Rng(spec.seed).fork(`stage:${deps.services.rng.int(1, 1e9)}`);
     this.root.name = `level:${spec.depth}:${spec.name}`;
     this.tags = [...new Set(spec.mechanics.flatMap((m) => MECHANIC_TAGS[m] ?? []))].slice(0, 2);
@@ -473,6 +476,25 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   vanish(unit: MonsterUnit): void {
     this.level.release(unit.actor); // (the level takes its own off whoever dies; this one does not)
     unit.actor.leave();
+  }
+
+  /**
+   * What was fought for here is decided (a shared world's round is over): nobody is hurt any more, and no
+   * monster does anything but stand, while the last blow is seen to its end and the other copies hear of it.
+   */
+  settle(): void {
+    this.settled = true;
+    for (const u of this.list) u.interrupt();
+    for (const a of this.world.actors.actors) {
+      a.settled = true;
+      a.cure();
+    }
+  }
+
+  /** Who answers for the end of one nobody's blow killed (the void, a brazier, the fire it left): whoever hit it, or set off what did, a moment ago. */
+  owes(a: Actor): Actor | null {
+    const last = a.lastHit;
+    return last && a.time - last.at < FALL_CREDIT ? last.by : null;
   }
 
   /** Every monster of the level, dead ones until their corpse is gone (hazards: corpse novas). */
@@ -930,7 +952,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   private treasure(at: Vector3, t: Treasure, key: string): void {
     if (this.noDrops) return;
     const rng = this.services.rng.fork(`event:${key}`);
-    const drops = this.deps.loot.rollTreasure?.(t, this.depth, rng) ?? [];
+    const drops = this.worth(this.deps.loot.rollTreasure?.(t, this.depth, rng) ?? []);
     if (drops.length) this.deps.loot.spawn(drops, at, this, rng);
   }
 
@@ -951,7 +973,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   }
 
   private fall(a: ActorLike): void {
-    if (!(a instanceof Actor) || a.puppet) return; // another copy's: it falls there
+    if (!(a instanceof Actor) || a.puppet || a.settled) return; // another copy's: it falls there
     if (a.faction === 'hero') {
       // `collapse.fallImmune` (Collapse Runner, Featherfall Sash): climb back out unhurt
       if (!a.stats.has('collapse.fallImmune')) this.applyHit(a, { source: null, skill: 'fall', tags: ['fall', 'physical'], damage: { physical: a.maxLife * 0.15 }, crit: false });
@@ -961,8 +983,8 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
       a.impulse.set(0, 0, 0);
       this.ctx.particles.burst('dust', a.position.clone().setY(0.2), { count: 10 });
     } else {
-      const last = a.lastHit; // whoever knocked it in, a minion's summoner for the minion
-      a.die(last && a.time - last.at < FALL_CREDIT ? last.by : this.heroActor());
+      // whoever knocked it in, a minion's summoner for the minion; else player 1, but where kills are points nobody's is nobody's
+      a.die(this.owes(a) ?? (this.noDrops ? null : this.heroActor()));
       a.gone = true; // into the void: no corpse
     }
   }
@@ -994,13 +1016,19 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     return !this.byActor.get(target)?.add || this.addsFelled < WIRE_TUNING.monster.addsPaid;
   }
 
-  /** Roll and spawn drops for a kill (or a chest) through the LootPort. */
+  /** What of `drops` is for the hero here (`LevelDeps.things`). */
+  private worth(drops: readonly Drop[]): readonly Drop[] {
+    return this.deps.things === false ? drops.filter((d) => d.kind === 'gold') : drops;
+  }
+
+  /** Roll and spawn drops for a kill (or a chest) through the LootPort; nothing where nothing drops. */
   private drop(info: KillInfo, key: string): void {
+    if (this.noDrops) return;
     const s = this.heroActor()?.stats;
     const frac = (stat: string) => (s ? Math.max(-0.9, s.get(stat) - 1) : 0);
     const full: KillInfo = { ...info, itemRarity: frac('item.rarity'), itemQuantity: frac('item.quantity'), goldFind: frac('gold.find') };
     const rng = this.services.rng.fork(`drop:${key}`);
-    const drops = this.deps.loot.rollDrops(full, rng);
+    const drops = this.worth(this.deps.loot.rollDrops(full, rng));
     if (drops.length) this.deps.loot.spawn(drops, info.at, this, rng);
   }
 

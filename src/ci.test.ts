@@ -74,6 +74,37 @@ describe('CI', () => {
     }
   });
 
+  it('plays of a page what the hub itself does before it deals it, no run left out (its README’s *Test it*; 52in1’s scripts/lib/hub-check.mjs)', () => {
+    const challenges = [...Array.from({ length: 14 }, (_, i) => ({ id: `m${i}`, kind: 'moment' })), { id: 's0', kind: 'short' }, { id: 'l0', kind: 'long' }];
+    const shared = (play: string, least: number) => ({ where: 'shared-world', play, seats: [least, 4] as const });
+    const modes = [shared('co-op', 1), shared('versus', 2), { where: 'ghost', play: null, seats: [1, 4] as const }, { where: 'parallel', play: null, seats: [1, 4] as const }, { where: 'moments', play: null, seats: [1, 4] as const }];
+    const plain = (q: string) => q.replace('mode=', '').replace('&how=', ' ').replace('&latency=150&jitter=50&loss=5&upload=3&play=8000', '').replace('&players=', ' ').replaceAll('&', ' ');
+    expect(protocolRuns({ modes, challenges }).map(plain)).toEqual([
+      ...[1, 2, 3, 4].map((n) => `shared-world co-op ${n}`),
+      'shared-world co-op 3 scenario=host-leave',
+      'shared-world co-op 2 scenario=server',
+      'shared-world co-op 3 host=1',
+      ...[2, 3, 4].map((n) => `shared-world versus ${n}`),
+      'shared-world versus 3 scenario=host-leave',
+      'shared-world versus 3 host=1', // (a server once a game: how it hosts is no matter of how they play)
+      ...[1, 2, 3, 4].map((n) => `ghost ${n}`),
+      'ghost 3 scenario=host-leave',
+      ...[1, 2].map((n) => `parallel ${n}`),
+      'parallel 2 scenario=host-leave',
+      ...[1, 2].map((n) => `moments ${n} kind=moment`),
+      'moments 2 scenario=host-leave',
+      'moments 2 kind=short',
+      'moments 2 kind=long',
+      `moments 1 moment=${challenges.slice(0, 12).map((c) => c.id).join()} scenario=every`,
+      `moments 1 moment=${challenges.slice(12).map((c) => c.id).join()} scenario=every`,
+    ]);
+    // a game for two alone: seat 1 hosts of two, and nobody asks for a third
+    expect(protocolRuns({ modes: [{ where: 'shared-world', play: 'co-op', seats: [2, 2] }], challenges: [] }).map(plain)).toEqual(['shared-world co-op 2', 'shared-world co-op 2 scenario=host-leave', 'shared-world co-op 2 scenario=server', 'shared-world co-op 2 host=1']);
+    // the suite's shorter set still has each shared world hosted by somebody else
+    const short = protocolRuns({ modes, challenges }, { full: false });
+    for (const play of ['co-op', 'versus']) expect(short.some((q) => q.includes(`how=${play}`) && /scenario=server|host=1/.test(q)), play).toBe(true);
+  });
+
   it('publishes the single-file game build:single writes, never as the latest release', () => {
     const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
     const job = /^ {2}riftlight-html:\n([\s\S]*?)(?=^ {2}\S)/m.exec(ci)?.[1];

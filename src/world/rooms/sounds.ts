@@ -168,24 +168,30 @@ export const SOUNDS: RoomDef = {
         const hud = ctx.hud;
         // the mixer top left, under the room's title and its bars narrower on a narrow screen (a phone held upright)
         const narrow = hud.width < 172;
-        const vx = narrow ? 8 + Math.max(...emitters.map((s) => hud.measure(s.name).width)) : 70;
-        const vw = narrow ? 24 : 40;
-        const px = vx + vw + 6;
-        const pw = narrow ? 15 : 31;
-        const top = room.hudTop(px + pw + 19);
-        hud.rect(1, top, px + pw + 19, 8 + emitters.length * 11, 'ink');
+        const names = Math.max(...emitters.map((s) => hud.measure(s.name).width));
+        const vx = narrow ? 8 + names : 70;
+        // (chunky pixels there leave room for one bar beside the names: left and right go under the volume, and a muffled one is only grey)
+        const one = vx + 24 + 6 + 15 + 19 > hud.width - 2;
+        const vw = one ? hud.width - vx - 6 : narrow ? 24 : 40;
+        const px = one ? vx : vx + vw + 6;
+        const pw = one ? vw : narrow ? 15 : 31;
+        const width = one ? px + pw + 3 : px + pw + 19;
+        const top = room.hudTop(width);
+        hud.rect(1, top, width, 8 + emitters.length * 11, 'ink');
         emitters.forEach((s, i) => {
           const y = top + 4 + i * 11;
           hud.text(4, y, s.name, { color: s.color });
           // volume
-          hud.rect(vx, y, vw, 6, 'night');
-          hud.rect(vx, y, Math.round(vw * s.gain * (1 - s.muffle * 0.6)), 6, s.muffle > 0.4 ? 'slate' : s.color);
+          const vh = one ? 4 : 6;
+          hud.rect(vx, y, vw, vh, 'night');
+          hud.rect(vx, y, Math.round(vw * s.gain * (1 - s.muffle * 0.6)), vh, s.muffle > 0.4 ? 'slate' : s.color);
           // left .. right
-          hud.rect(px, y + 2, pw, 2, 'night');
-          hud.rect(px + Math.round(((s.pan + 1) * (pw - 1)) / 2) - 1, y, 3, 6, 'white');
-          if (s.muffle > 0.4) hud.text(px + pw + 3, y, 'M', { color: 'red' });
+          const py = one ? y + 5 : y;
+          hud.rect(px, one ? py + 1 : py + 2, pw, one ? 1 : 2, 'night');
+          hud.rect(px + Math.round(((s.pan + 1) * (pw - 1)) / 2) - 1, py, 3, one ? 3 : 6, 'white');
+          if (s.muffle > 0.4 && !one) hud.text(px + pw + 3, y, 'M', { color: 'red' });
         });
-        room.hudLine(`${occlusion ? 'OCCLUSION ON' : 'OCCLUSION OFF'} · ${stereo ? 'STEREO' : 'MONO'} · M = MUFFLED`, 'mist');
+        room.hudLine(`${occlusion ? 'OCCLUSION ON' : 'OCCLUSION OFF'} · ${stereo ? 'STEREO' : 'MONO'}${one ? '' : ' · M = MUFFLED'}`, 'mist');
       },
       dispose() {
         for (const s of emitters) s.voice?.stop();

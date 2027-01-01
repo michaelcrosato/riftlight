@@ -48,7 +48,7 @@ uses them, couch co-op to one device.
 | `hub:dualsense` | `light bar, adaptive triggers, haptics, motion, touchpad, speaker, microphone` | the hero's life on the light bar, R2's latch while there is something to interact with (R2 interacts) and play's rumbles (`game/padFeel.ts`), motion aim (`turnAim`), the touchpad (a swipe left or right pages the character screens as L1 / R1 do; its press opens the map), the portal and loud drops on the `speaker` bus, a shout into the microphone (War Cry: docs/game/actors.md *The hero's controls*) |
 | `hub:multiplayer` | `shared-world co-op 1-4, shared-world versus 2-4, ghost 1-4, parallel 1-4, moments 1-4, same-screen co-op 2-4` | the four online modes (sessions: docs/game/session.md) and couch co-op (docs/game/coop.md), the game's own menu's: never offered to a session, no card of its own. Each online mode with a 1 is played alone too (`session/alone.test.ts`). Left out, as the catalogue's *Playing together* asks (the modes the game should have and can support): `split-screen` (an isometric hack-and-slash shares one view, as its kind does; the engine draws one camera), `hot-seat` (real-time play takes no turns), `same-screen versus` (couch heroes share player 1's XP and loot; versus is the shared world's race for score), `shared-world other` (co-op is the free play) |
 | `hub:players` | `1-4` | the most a shared world, a ghost round or the couch seats (parallel and moments aside) |
-| `hub:session-howto` | `WASD to move; click to attack; 1–4 for skills; Space to dodge` | the session card's controls, a row each with the keys first, at most 80 characters; every online mode's card has the same |
+| `hub:session-howto` | `WASD to move; click to attack; 1–4 for skills; Space to dodge; 5 to heal` | the session card's controls, a row each with the keys first, at most 80 characters; every online mode's card has the same. The flask is on it because nothing in a round says it (the guide is silent there) |
 | `hub:moment`, `hub:short`, `hub:medium`, `hub:long` | one a trial, from `trialTags()` | the challenges: docs/game/trials.md |
 | `hub:saves` | `riftlight:slot:*, riftlight:profile` | the player's progress (`PROGRESS_KEYS`, `game/save.ts`), which 52in1 takes with a signed-in player from device to device; settings and volumes stay with the device: docs/game/saves.md |
 | `hub:play-start` | `1` | the page says when the player first has the hero in hand (`playBegan`: docs/engine/hub.md) |
@@ -102,6 +102,17 @@ vendored harness's parallel round for two with the hub's side in its page, hushe
 copy clicked under the cards keeps its context held, has its sound back once the round starts, and
 the harness's checks pass. `src/engine/hub/companion.test.ts` runs the real companion headless.
 
+## Where there is no WebGPU
+
+Most TVs, many phones and older browsers have none. Alone the engine says it needs it
+(docs/engine/render.md); on 52in1 the game plays there all the same: the hub names its frame `hub-webgl`,
+and on that word the companion gives three back the WebGL half the engine sets aside, with a helper
+(`scripts/hub/webgpu-webgl.js`, vendored) that answers what is asked of WebGPU. So **every shader has to
+build for both**: TSL does; WebGPU's own language (`wgslFn`), compute, storage buffers and textures don't,
+and there they are a black picture. `scripts/e2e-hub-webgl.mjs` (in the `hub` suite, some ten seconds)
+plays the same frames without WebGPU and with it: the town, a fight and a level of another kind drawn the
+same, no shader or GL error, a lost context recovered. Its pictures are `.scratch/e2e/hub-webgl-*.png`.
+
 ## The checks
 
 The script runs the catalogue's three checks on the hand-over page itself, and exits 1 when one
@@ -115,8 +126,10 @@ fails (numbered as the catalogue numbers them; the script runs them 3, 2, 1):
    *Test it* says the hub runs for every online mode the page's `hub:multiplayer` names
    (`protocolRuns` in `scripts/e2e-hub.mjs`, reading the page as the hub does: `pageModes`):
    parallel and moments at 1 and 2 players, the others at 1 to 4, on a poor network; a player
-   leaving; a shared world hosted by another player's copy, and by a server with no player; every
-   kind of challenge, and each one the page names (`&scenario=every`). A run that fails
+   leaving; each shared world hosted by another player's copy, and the first by a server with no player;
+   every kind of challenge, and each one the page names (`&scenario=every`, twelve a page). The same
+   runs as 52in1's own planner (its `scripts/lib/hub-check.mjs`, `runsOf`) makes of the page;
+   `src/ci.test.ts` holds the list. A run that fails
    leaves what its page was doing in `<dir>-checks/harness-evidence/`; a browser that dies in one
    fails that run alone, and the next has a new one. The `hub` e2e suite runs a shorter set in
    every mode on development builds (docs/game/session.md, *Checking it*).

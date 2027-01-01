@@ -413,15 +413,39 @@ interface Heard {
   readonly past: readonly string[];
 }
 
-/** One bundled message: what the game sent since the last flush, in order. */
+/** One bundled message: what the game sent since the last flush, in order; `q`: whoever has it says so (`Got`). */
 interface Bundle {
   readonly b: unknown[];
+  readonly q?: 1;
+}
+
+/** "I have your bundle": to the copy whose bundle asked. */
+interface Got {
+  readonly got: 1;
+}
+
+/** A finished round on its way to the hub: when the host finished it, and whose answer to its last word is still to come. */
+interface Closing {
+  readonly outcome: HubFinish;
+  readonly waits: Set<number>;
+  readonly at: number;
+  readonly least: number;
+}
+
+/** What `HubSession.finish` can do before the hub hears of it. */
+export interface FinishOptions {
+  /** The last word on the world, JSON, to every other copy: it arrives as a `message`, after all that was sent before it, and the round ends once every copy has it (two seconds at most, and well inside time-up's grace). */
+  readonly last?: unknown;
+  /** Milliseconds the round goes on at least, for what ends it to be seen. Default 0. */
+  readonly least?: number;
 }
 
 /** A bundle waiting for the hub's limits to allow it (it takes more items while it has room). */
 interface Pending {
   readonly items: unknown[];
   bytes: number;
+  /** The others say when they have it (`Bundle.q`). */
+  asks?: boolean;
 }
 
 /**
@@ -453,6 +477,11 @@ const ALL = -1;
 
 /** Our share of the hub's sizes and bursts: under the client's, so its own check never drops a message. */
 const SHARE = 0.9;
+
+/** Milliseconds the hub waits at most for the others to have a finished round's last word (`finish`): a lost packet is there again by then. */
+const LAST_WORD = 2000;
+/** Milliseconds of time-up's grace the finish keeps clear of: a hidden page's timer runs once a second, and the round is void without it. */
+const GRACE_LEFT = 2000;
 
 /** Messages kept back from packets, so what must arrive always has room at once. */
 const RESERVE = 4;
@@ -536,6 +565,9 @@ export class HubSession {
   private warned = false;
   private readied = false;
   private reported = false;
+  private closing: Closing | null = null;
+  /** When time-up's grace is over, on `clock`. */
+  private graceEnds = Infinity;
   private timer: ReturnType<typeof setInterval> | null = null;
   private lateTimer: ReturnType<typeof setTimeout> | null = null;
   private offs: (() => void)[] = [];
@@ -628,11 +660,13 @@ export class HubSession {
     on('message', (data: unknown, from: number) => this.receive(data, Number(from)));
     on('leave', (l: { id: number; reason: string }) => {
       this.players = this.players.filter((p) => p.id !== l.id);
+      this.closing?.waits.delete(Number(l.id));
       this.deliver({ type: 'leave', id: Number(l.id), reason: String(l.reason ?? 'left') });
     });
     on('time-up', (t: { graceMs: number }) => {
       if (this.phase !== 'ended') this.phase = 'time-up';
       const graceMs = Number(t?.graceMs ?? 0);
+      this.graceEnds = this.clock() + graceMs;
       const at = Math.round(this.time());
       this.deliver({ type: 'time-up', graceMs, at });
       if (auto)
@@ -641,6 +675,11 @@ export class HubSession {
         }, graceMs / 2);
     });
     on('end', (e: { reason: string; standings: number[][] | null }) => this.end(String(e?.reason ?? 'finished'), e?.standings ?? null));
+    if (typeof window !== 'undefined') {
+      const gone = () => this.leaving();
+      window.addEventListener('pagehide', gone);
+      this.offs.push(() => window.removeEventListener('pagehide', gone));
+    }
     if (auto) this.timer = setInterval(() => this.pump(), 8); // often enough that a packet leaves on time between two frames
   }
 
@@ -766,13 +805,47 @@ export class HubSession {
    * A shared world's host: the round is over, `standings` placing every player still in it once
    * (`standingsProblem`). The hub takes one, and none before play has begun: false for what it would
    * ignore, as `result`.
+   *
+   * The hub's end reaches every copy by a way of its own, and stops it where it stands: it overtakes what
+   * is still on its way from here. So give the others the last word with it (`last`: how the world ends):
+   * the hub hears once they have it. Nothing that counts may change any more from this call on.
    */
-  finish(outcome: HubFinish): boolean {
+  finish(outcome: HubFinish, { last, least = 0 }: FinishOptions = {}): boolean {
     if (this.ended || this.reported || this.mode !== 'shared-world' || !this.isHost) return false;
     if (!this.hubless && (!(this.time() >= 0) || standingsProblem(outcome?.standings, this.players.map((p) => p.id), this.info.players.map((p) => p.id)))) return false;
     this.reported = true;
-    this.client.finish(outcome);
+    if (last !== undefined) this.send(last);
+    const waits = new Set(last === undefined ? [] : this.players.map((p) => p.id).filter((id) => id !== this.me));
+    if (this.outbox.length) {
+      this.bundle(this.outbox, ALL);
+      this.outbox = [];
+      if (waits.size) this.pending.get(ALL)!.at(-1)!.asks = true;
+    }
+    this.closing = { outcome, waits, at: this.clock(), least: this.hubless ? 0 : least };
+    this.flush(); // what was sent before leaves before the round can end
+    this.close();
     return true;
+  }
+
+  /**
+   * This page goes away (`pagehide`; the session listens for it itself): a round it has finished is told to the
+   * hub now, whoever still waits for the last word, or nobody ever would.
+   */
+  leaving(): void {
+    const c = this.closing;
+    if (!c || this.ended) return;
+    this.closing = null;
+    this.client.finish(c.outcome);
+  }
+
+  /** The hub hears of the finished round, once every copy has its last word (or long enough after it), and it has been on for as long as it should. */
+  private close(): void {
+    const c = this.closing;
+    if (!c || this.ended) return;
+    const now = this.clock();
+    if (now < Math.min(c.at + LAST_WORD, this.graceEnds - GRACE_LEFT) && (c.waits.size || now - c.at < c.least)) return;
+    this.closing = null;
+    this.client.finish(c.outcome);
   }
 
   /** The game cannot run in this browser. */
@@ -813,7 +886,8 @@ export class HubSession {
   /**
    * What a player did (a press, a pose with the inputs that made it), to every other copy: each
    * arrives once and in order, as its own `message`. It goes out in `HUB_PACKETS.repeat` packets, so
-   * one lost on the way loses no step and holds nothing up. Small (tens of bytes), at most about 30 a
+   * one lost on the way loses no step and holds nothing up; the last one again where a packet would have
+   * nothing to say, so a copy whose page is slow sends as often as the others. Small (tens of bytes), at most about 30 a
    * second. False where `send` is.
    */
   step(data: unknown): boolean {
@@ -858,6 +932,7 @@ export class HubSession {
 
   /** Send what is due by now on `clock`: a packet every 1/30 s while the round plays (a page's timer and frames call it). */
   pump(): void {
+    this.close();
     const now = this.clock();
     if (now < this.nextAt) return;
     const period = 1000 / (this.phase === 'card' ? Math.min(HUB_PACKETS.cardHz, this.sendHz) : this.sendHz);
@@ -885,7 +960,7 @@ export class HubSession {
       this.turn++;
       const p = queue.shift()!;
       this.waiting -= p.bytes - BUNDLE_KEYS;
-      if (!this.post({ b: p.items } satisfies Bundle, { reliable: true, ...(key === ALL ? {} : { to: key }) }, p.bytes)) this.sent.dropped += p.items.length;
+      if (!this.post({ b: p.items, ...(p.asks ? { q: 1 } : {}) } satisfies Bundle, { reliable: true, ...(key === ALL ? {} : { to: key }) }, p.bytes)) this.sent.dropped += p.items.length;
     }
     for (const [k, q] of this.pending) if (!q.length) this.pending.delete(k);
     this.sendPackets();
@@ -928,7 +1003,7 @@ export class HubSession {
   }
 
   /** One message out through the hub's client, counted against the limits. */
-  private post(message: Bundle | Packet, opts: { reliable: boolean; to?: number }, bytes: number): boolean {
+  private post(message: Bundle | Packet | Got, opts: { reliable: boolean; to?: number }, bytes: number): boolean {
     this.messages.left -= 1;
     this.bytes.left -= bytes;
     this.line.left -= bytes;
@@ -951,15 +1026,18 @@ export class HubSession {
       let bytes = 0;
       let to = from;
       while (to < this.steps.length && bytes + this.steps[to]!.bytes <= most) bytes += this.steps[to++]!.bytes;
-      while (from > 0 && bytes + this.steps[from - 1]!.bytes <= Math.max(bytes, most / 2)) bytes += this.steps[--from]!.bytes;
-      const going = this.steps.slice(from, to);
+      while (from > 0 && this.steps[from - 1]!.sent < HUB_PACKETS.repeat && bytes + this.steps[from - 1]!.bytes <= Math.max(bytes, most / 2)) bytes += this.steps[--from]!.bytes;
       const state = first?.fill(most - bytes);
+      // nothing new to say: the last step again, so a page that draws five frames a second sends its thirty packets too
+      if (from === to && state === undefined && this.steps.length) from = (to = this.steps.length) - 1;
+      const going = this.steps.slice(from, to);
       if (going.length || state !== undefined) {
         this.packet({ p: this.page, n: ++this.packets, ...(going.length ? { s: [this.stepAt + from, ...going.map((s) => s.item)] as const } : {}), ...(state !== undefined ? { ...(first!.k ? { k: first!.k } : {}), d: state } : {}) });
         for (const s of going) s.sent++;
-        // done with: those sent often enough, and older ones there is no room to say again
-        let done = from;
-        while (done < this.steps.length && this.steps[done]!.sent >= HUB_PACKETS.repeat) done++;
+        // done with: those sent often enough, and older ones there is no room to say again; the newest is kept
+        // (a copy that streams before its first step, a server through the whole of a round, has none to be done with)
+        let done = Math.max(0, Math.min(from, this.steps.length - 1));
+        while (done < this.steps.length - 1 && this.steps[done]!.sent >= HUB_PACKETS.repeat) done++;
         this.steps.splice(0, done);
         this.stepAt += done;
       }
@@ -992,8 +1070,13 @@ export class HubSession {
   private receive(data: unknown, from: number): void {
     const items = (data as Bundle | null)?.b;
     const p = data as Partial<Packet> | null;
-    if (Array.isArray(items)) for (const item of items) this.deliver({ type: 'message', data: item, from });
-    else if (p && typeof p === 'object' && Number.isInteger(p.n)) {
+    if (Array.isArray(items)) {
+      for (const item of items) this.deliver({ type: 'message', data: item, from });
+      if ((data as Bundle).q && !this.ended) this.post({ got: 1 } satisfies Got, { reliable: true, to: from }, 9);
+    } else if ((data as Partial<Got> | null)?.got === 1) {
+      this.closing?.waits.delete(from);
+      this.close();
+    } else if (p && typeof p === 'object' && Number.isInteger(p.n)) {
       let heard = this.heard.get(from);
       const page = String(p.p ?? '');
       if (heard?.past.includes(page)) return; // from before that player's page reloaded
@@ -1048,6 +1131,7 @@ export class HubSession {
     this.pending.clear();
     this.waiting = 0;
     this.steps = [];
+    this.closing = null;
     this.stopTimers();
     this.quiet();
     for (const fn of this.endHooks) fn(reason);

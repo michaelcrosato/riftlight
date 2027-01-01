@@ -31,17 +31,21 @@ export class Reader implements Panel {
   private scroll = 0;
   private lines: Line[] = [];
   private total = 0;
-  private laidFor = -1;
+  /** What the lines were laid out for: the page's width, and the device its words name the controls of. */
+  private laidFor = '';
   private drag: { y: number; scroll: number } | null = null;
   private width: number;
   private height: number;
   private readonly short?: string;
 
-  /** `short`: the title on a screen too narrow for `title` even in the mini font (a phone held upright: the station guide's room alone). */
+  /**
+   * `blocks`: a function is asked again as the player takes up another device (its words name that
+   * one's controls). `short`: the title on a screen too narrow for `title` even in the mini font (a phone held upright: the station guide's room alone).
+   */
   constructor(
     readonly id: string,
     private full: string,
-    private blocks: readonly Block[],
+    private blocks: readonly Block[] | (() => readonly Block[]),
     o: { width?: number; height?: number; short?: string } = {},
   ) {
     this.width = o.width ?? 236;
@@ -84,7 +88,7 @@ export class Reader implements Panel {
   setBlocks(blocks: readonly Block[], title?: string): void {
     this.blocks = blocks;
     if (title) this.full = title;
-    this.laidFor = -1;
+    this.laidFor = '';
     this.scroll = 0;
   }
 
@@ -98,7 +102,9 @@ export class Reader implements Panel {
   }
 
   draw(ui: UiCanvas, r: Rect): void {
-    if (this.laidFor !== r.w) this.layout(r.w);
+    const now = `${r.w} ${ui.device} ${ui.padStyle}`;
+    if (this.laidFor !== now) this.layout(r.w);
+    this.laidFor = now;
     const view = r.h - 4;
     this.scroll = Math.max(0, Math.min(Math.max(0, this.total - view), this.scroll));
     for (const l of this.lines) {
@@ -155,11 +161,10 @@ export class Reader implements Panel {
   }
 
   private layout(w: number): void {
-    this.laidFor = w;
     const lines: Line[] = [];
     let y = 0;
     const inner = w - 8;
-    for (const b of this.blocks) {
+    for (const b of typeof this.blocks === 'function' ? this.blocks() : this.blocks) {
       if (b.kind === 'gap') {
         y += b.h ?? 4;
         continue;
@@ -168,28 +173,31 @@ export class Reader implements Panel {
         if (y > 0) y += 4;
         const text = b.text.toUpperCase();
         const color = b.color ?? 'sand';
+        const rows = wrap(text, inner);
         const line: Line & { text: string } = {
           y,
-          h: LINE + 2,
+          h: rows.length * LINE + 2,
           heading: true,
           text,
           draw: (ui, x, yy) => {
-            ui.text(x + 2, yy + 1, text, { color });
-            ui.rect(x + 2, yy + LINE + 1, Math.min(inner, ui.measure(text)), 1, 'navy');
+            rows.forEach((row, i) => ui.text(x + 2, yy + 1 + i * LINE, row, { color }));
+            ui.rect(x + 2, yy + rows.length * LINE + 1, Math.max(...rows.map((row) => ui.measure(row))), 1, 'navy');
           },
         };
         lines.push(line);
-        y += LINE + 4;
+        y += line.h + 2;
         continue;
       }
       if (b.kind === 'code') {
-        const title = `${b.title}`.toUpperCase();
-        const file = b.file.toUpperCase();
-        lines.push({ y, h: LINE, draw: (ui, x, yy) => ui.text(x + 2, yy, title, { color: 'white' }) });
-        y += LINE;
-        lines.push({ y, h: MINI, draw: (ui, x, yy) => ui.mini(x + 2, yy, file, 'slate') });
-        y += MINI;
+        for (const title of wrap(b.title.toUpperCase(), inner)) {
+          lines.push({ y, h: LINE, draw: (ui, x, yy) => ui.text(x + 2, yy, title, { color: 'white' }) });
+          y += LINE;
+        }
         const maxChars = Math.max(8, Math.floor((inner - 4) / 4));
+        for (const file of b.file.toUpperCase().match(new RegExp(`.{1,${maxChars}}`, 'g')) ?? []) {
+          lines.push({ y, h: MINI, draw: (ui, x, yy) => ui.mini(x + 2, yy, file, 'slate') });
+          y += MINI;
+        }
         const src: string[] = [];
         for (const raw of b.src.replace(/\t/g, '  ').split('\n')) {
           let rest = raw.replace(/\s+$/, '');

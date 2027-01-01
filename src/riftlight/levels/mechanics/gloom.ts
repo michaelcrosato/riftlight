@@ -119,6 +119,23 @@ export const GLOOM: LevelMechanicDef = {
       l.lamp.material = lit;
       l.light = level.light({ position: l.at, color: lightColor, intensity: theme.torch.intensity + 1, radius: LANTERN_RADIUS, flicker: 'candle', fadeIn: 0.6, name: 'lantern' });
     };
+    /** Lantern `l` is lit, by `by` (null: a rival in another copy, and what it gives is theirs). */
+    const lightFor = (l: Lantern, by: ActorLike | null) => {
+      lightUp(l);
+      st.litCount++;
+      level.burst('wisp', l.at, { count: 10 });
+      level.sound('lantern');
+      level.emit('gloom', 'lanternLit', l.at);
+      if (!by) return;
+      // `lantern.duration` (Lantern of the Lost, the Lamplighter suffix) stretches what lanterns give
+      const last = heroScale(by, 'lantern.duration');
+      level.buff(by, 'mechanic:gloom:lanterns', [inc('xp.gain', 0.05 * st.litCount)], 600 * last);
+      if (st.litCount === lanterns.length) {
+        level.buff(by, 'mechanic:gloom:shrine', [inc('xp.gain', 0.5), more('damage', 0.15), inc('light.radius', 0.5)], SHRINE * last);
+        level.emit('gloom', 'allLit', by.position);
+        level.sound('shrine');
+      }
+    };
     const heroLightFor = (hero: ActorLike) => level.light({ follow: null, position: hero.position, color: lightColor, intensity: 5, radius: HERO_RADIUS, priority: 8, flicker: 'candle', name: 'hero-light' });
     const bob = (t: number) => {
       for (const w of wisps) w.orb.position.y = 1.1 + Math.sin(t * 2 + w.phase) * 0.12;
@@ -135,23 +152,10 @@ export const GLOOM: LevelMechanicDef = {
         }
         bob(t);
         // Lanterns light up when a hero walks up to them.
-        if (hero)
-          for (const l of lanterns) {
-            if (l.lit || !level.heroes().some((h) => sq(h.position.x - l.at.x) + sq(h.position.z - l.at.z) <= sq(1.8))) continue;
-            lightUp(l);
-            st.litCount++;
-            level.burst('wisp', l.at, { count: 10 });
-            level.sound('lantern');
-            level.emit('gloom', 'lanternLit', l.at);
-            // `lantern.duration` (Lantern of the Lost, the Lamplighter suffix) stretches what lanterns give
-            const last = heroScale(hero, 'lantern.duration');
-            level.buff(hero, 'mechanic:gloom:lanterns', [inc('xp.gain', 0.05 * st.litCount)], 600 * last);
-            if (st.litCount === lanterns.length) {
-              level.buff(hero, 'mechanic:gloom:shrine', [inc('xp.gain', 0.5), more('damage', 0.15), inc('light.radius', 0.5)], SHRINE * last);
-              level.emit('gloom', 'allLit', hero.position);
-              level.sound('shrine');
-            }
-          }
+        lanterns.forEach((l, i) => {
+          const by = l.lit ? undefined : level.everyone().find((h) => sq(h.position.x - l.at.x) + sq(h.position.z - l.at.z) <= sq(1.8));
+          if (by && level.decide('gloom', [i], by)) lightFor(l, by);
+        });
         // Dark checks are cheap but needn't run every frame.
         st.check -= dt;
         if (st.check > 0) return;
@@ -160,6 +164,10 @@ export const GLOOM: LevelMechanicDef = {
           level.mark(a, 'mechanic:gloom', a.faction === 'hero' ? IN_THE_DARK.hero : IN_THE_DARK.monster);
           level.condition(a, 'inDark', !inLight(a));
         }
+      },
+      told([i], by) {
+        const l = lanterns[i!];
+        if (l && !l.lit) lightFor(l, by);
       },
       save() {
         return { litCount: st.litCount, check: st.check, lit: lanterns.map((l) => l.lit), heroLight: heroLight !== null };

@@ -129,11 +129,14 @@ b.setLinvel({ x: f[k + 7]!, y: f[k + 8]!, z: f[k + 9]! }, true);`,
         if (rewind.rewinding) e.screen.flash(0x41a6f6, { duration: 0.08, strength: 0.18 });
       },
       draw() {
-        const bars = Math.round(rewind.fill * 20);
         const hud = ctx.hud;
-        const bar = `${'#'.repeat(bars)}${'.'.repeat(20 - bars)}`;
-        // the prompt, then the bar beside it, or under it on a narrow screen (a phone held upright)
-        const pw = Math.max(hud.measure('<< REWIND').width, hud.glyphWidth('rewind') + 3 + hud.measure('HOLD TO REWIND').width);
+        // the prompt, then the bar beside it, or under it on a narrow screen (a phone held upright; with chunky pixels shorter, both)
+        const dots = Math.min(20, Math.floor((hud.width - 8) / 6));
+        const bars = Math.round(rewind.fill * dots);
+        const bar = `${'#'.repeat(bars)}${'.'.repeat(dots - bars)}`;
+        const promptW = (label: string) => hud.glyphWidth('rewind') + 3 + hud.measure(label).width;
+        const label = promptW('HOLD TO REWIND') <= hud.width - 8 ? 'HOLD TO REWIND' : 'REWIND';
+        const pw = Math.max(hud.measure('<< REWIND').width, promptW(label));
         const bw = hud.measure(bar).width;
         const beside = 4 + pw + 8 + bw <= hud.width - 4;
         const y = room.lineTop(beside ? pw + 8 + bw : Math.max(pw, bw), beside ? 1 : 2); // where the rooms' line sits, clear of the shell's prompts and a phone's controls
@@ -141,7 +144,7 @@ b.setLinvel({ x: f[k + 7]!, y: f[k + 8]!, z: f[k + 9]! }, true);`,
         if (rewind.rewinding) {
           hud.text(4, y, '<< REWIND', { color: 'sky' });
           w = hud.measure('<< REWIND').width;
-        } else w = hud.prompt(4, y, 'rewind', 'HOLD TO REWIND', { color: 'mist' });
+        } else w = hud.prompt(4, y, 'rewind', label, { color: 'mist' });
         hud.text(beside ? 4 + w + 8 : 4, beside ? y : y + 9, bar, { color: rewind.rewinding ? 'sky' : 'mist' });
       },
       dispose() {

@@ -35,7 +35,7 @@ corridor before its floor falls, hold out against a pylon storm, raise an army o
 | --- | --- | --- |
 | `defeat` | every target fallen | how many of them; a boss alone: percent of its life taken |
 | `kills` | `n` monsters, whichever | how many |
-| `survive` | still standing when time runs out | the seconds, its own (*Whose clock*) |
+| `survive` | still standing when time runs out (on a couch: everyone, *How it plays*) | the seconds, its own (*Whose clock*) |
 | `reach` | a marked spot: a cell, or `{ on: metres }` past the targets | metres of the way |
 | `clear` | the level's boss, from its start | hundredths of the level |
 | `bosses` | the boss of every stage | how many |
@@ -88,6 +88,7 @@ measure it:
 ```bash
 npm run trial -- list            # every trial and its 52in1 tag
 npm run trial -- check ruin-run  # a decent player (the playtest bot) and an idle one on six seeds; exit 1 when it doesn't suit
+npm run trial -- check skraal --seats 4   # the same from the board, by a couch of four (the bot on every pad, or nobody)
 npm run trial -- play ruin-run   # one run, and how the score rose
 ```
 
@@ -106,8 +107,12 @@ trial's seed, the level built, the hero placed and facing its target, whole agai
 - Everything stands still until play begins; the countdown shows the goal, and the seconds left show
   at the top (`HudModel.timeLeft`). A spot to reach is a ring on the ground with a chevron over it, or an
   arrow to it while it is off the screen.
-- The goal met wins it; a fall misses it; its own seconds end it (*Whose clock*), also where they are
-  fewer than its kind's round.
+- The goal met wins it; player 1's fall misses it; its own seconds end it (*Whose clock*), also where they
+  are fewer than its kind's round.
+- A couch guest (docs/game/coop.md) who falls rises again, but where the goal is to hold out it is missed
+  with the first of them to fall, and the screen says who: a boss has four to go after, and player 1 need
+  not have moved. Nor is a goal of monsters felled reached by nobody: where they blow themselves up about
+  heroes who stand there, somebody here has to have struck a blow (`TrialRun.fought`).
 - From the board it can be paused (its clock waits) and given up. After it the player is home, their
   own run exactly as they left it, with the result kept (`SaveData.trials`, `record.ts`): bronze for the
   goal, silver and gold for three quarters and half of the time (or 1¼ and 1½ times the target gold; to
@@ -119,7 +124,8 @@ trial's seed, the level built, the hero placed and facing its target, whole agai
 
 1. An entry in `TRIALS`, and its two lines in `lang/trials.ts` unless it shares some through `words`.
 2. `npm run trial -- check <id>` until it suits.
-3. Its id in one of `play.<part>.test.ts` (each plays its trials through the hub in memory, decent and
+3. To hold out: `npm run trial -- check <id> --seats 4` too (`party.test.ts` plays every one of those).
+4. Its id in one of `play.<part>.test.ts` (each plays its trials through the hub in memory, decent and
    idle; `trials.test.ts` fails while one is in none).
 
 `trials.test.ts` holds the table to 52in1's own reader, the set-up to being the same on every copy, the

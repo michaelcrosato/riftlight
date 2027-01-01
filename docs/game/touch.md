@@ -4,7 +4,11 @@ The HUD the controls lay out around: docs/game/ui.md *HUD layout*.
 
 On a phone Riftlight draws its art at about two CSS pixels per art pixel (`touchDensity: 2`;
 422×195 on an 844×390 landscape phone at DPR 2 or 3, 130×282 in portrait), so the HUD and the
-panels lay out in about 195 rows in landscape, 170 or more. On a page with touch controls every panel gets a
+panels lay out in about 195 rows in landscape, 170 or more. Any screen holds 268×170 art pixels or
+120×260 (`RIFTLIGHT_OPTIONS.layouts`: the item windows side by side, or one over the other), so a
+window never runs off a narrow phone (a Z Fold's 344 px cover) nor off one set to Chunky pixels, which
+look as Fine ones do there; the Pixel size row says so (`turned.headless.test.ts` turns phones upright
+with every window open). On a page with touch controls every panel gets a
 thumb's height for what a finger presses (`UiLayer.tap` = `tapArt(renderer)`: 44 CSS px, 22 art
 rows in landscape, 15 in portrait; `Panel.fit`'s third argument): menu rows, the character sheet's
 tabs and rows, the codex's list, the loot window's and the death recap's buttons. A menu never
@@ -63,8 +67,7 @@ the hub's bar as well. Two cases for the HUD:
    frame and all: `MAP_LEAST`, `THUMB` at the screen's CSS scale), the gold on its left (`map.gold`).
 2. **No map fits below the band.** A phone held sideways under about 345 CSS px tall:
    an iPhone in Safari (734×343, 750×340, 712×325, 724×325), a Pixel 5 (802×294), a Galaxy Z Fold's
-   cover (882×344 at its DPR 2.625), 568×320; also a window up to 500 wide and under 400 tall, where
-   the skills' arc would leave the mana orb no spot. The corner map stays at the top (y 2), drawn in the band with the gold
+   cover (882×344 at its DPR 2.625), 568×320. The corner map stays at the top (y 2), drawn in the band with the gold
    under it, as on the game's own page. It shrinks to clear the controls (no smaller than
    `MAP_LEAST`) and takes no tap (`map.tap` false): a tap on it is the hub's. The full map opens from ≡'s pause menu, which gets Map (`MenuHost.levelMap`), or from
    R3, the touchpad, Tab or M; in a round, from the Map button. The map never goes.

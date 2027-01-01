@@ -116,6 +116,7 @@ interface BotReport {
   stuck: number;
   outcome: 'cleared' | 'died' | 'timeout';
   found?: Record<string, number>;
+  left?: Record<string, number>;
   events?: { what: string; at: number }[];
 }
 
@@ -393,6 +394,8 @@ interface DepthRow {
   dps: number;
   ehp: number;
   found: Record<string, number>;
+  /** What the bot left at the portal of the clear, by class (`BotReport.left`). */
+  behind: Record<string, number>;
   town: { equipped: number; socketed: number; bought: number; spent: number; gambled: number; sold: number; soldGold: number; allocated: number };
   points: number;
   /** Who killed the bot, and when (seconds into the attempt). */
@@ -451,7 +454,7 @@ async function campaign(drv: Driver): Promise<void> {
     const before = (await drv.run((w) => (w as { __RIFTLIGHT__: CampaignApi }).__RIFTLIGHT__.state().hero)) as { level: number; gold: number };
     const row: DepthRow = {
       depth: d, name: '', cleared: false, attempts: 0, deaths: 0, timeouts: 0, time: 0, totalTime: 0, levelBefore: before.level, levelAfter: before.level, xp: 0,
-      goldBefore: before.gold, goldAfter: before.gold, goldEarned: 0, kills: 0, damageTaken: 0, gems: [], gearScore: 0, dps: 0, ehp: 0, found: {},
+      goldBefore: before.gold, goldAfter: before.gold, goldEarned: 0, kills: 0, damageTaken: 0, gems: [], gearScore: 0, dps: 0, ehp: 0, found: {}, behind: {},
       town: { equipped: 0, socketed: 0, bought: 0, spent: 0, gambled: 0, sold: 0, soldGold: 0, allocated: 0 }, points: 0, wallSeconds: 0, killers: [], events: [], farmed: 0, farmTime: 0, farmDeaths: 0,
     };
     const frames: Shot[] = [];
@@ -511,6 +514,7 @@ async function campaign(drv: Driver): Promise<void> {
       }
       if (r.events?.length) row.events.push(r.events.at(-1)!.what);
       row.cleared = r.cleared;
+      row.behind = r.left ?? {};
       row.time = r.time;
       row.totalTime += r.time;
       row.xp += r.xp;
@@ -587,7 +591,8 @@ function mainGem(r: DepthRow): GemRow | undefined {
 
 function campaignLine(r: DepthRow): string {
   const gem = mainGem(r);
-  const found = RARITY_ORDER.filter((k) => r.found[k]).map((k) => `${r.found[k]}${k[0]!.toUpperCase()}`).join(' ');
+  const classes = (of: Record<string, number>) => RARITY_ORDER.filter((k) => of[k]).map((k) => `${of[k]}${k[0]!.toUpperCase()}`).join(' ');
+  const [found, behind] = [classes(r.found), classes(r.behind)];
   return [
     `d${String(r.depth).padStart(2)} ${r.name.padEnd(30).slice(0, 30)}`,
     r.cleared ? `clear ${r.time.toFixed(0).padStart(3)}s` : 'FAILED    ',
@@ -598,6 +603,7 @@ function campaignLine(r: DepthRow): string {
     `dps ${r.dps.toFixed(0)} ehp ${r.ehp.toFixed(0)}`,
     `gold ${r.goldAfter} (spent ${r.town.spent}${r.town.gambled ? `, ${r.town.gambled} gambles` : ''})`,
     `found ${found || '-'}`,
+    ...(behind ? [`left behind ${behind}`] : []),
     ...(r.events.length ? [`on the way ${r.events.join(', ')}`] : []),
     ...(r.killers.length ? [`killed by ${r.killers.join(', ')}`] : []),
     ...(r.left && !r.cleared ? [`left: ${r.left}`] : []),

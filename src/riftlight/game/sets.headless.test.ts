@@ -332,6 +332,26 @@ describe('what the set put away leaves behind', () => {
     expect(engine.errors).toEqual([]);
   });
 
+  it('taken up again in the Skills window over a pause, where no step of play follows, its aura is in the save all the same', { timeout: T }, async () => {
+    const { rl, engine, game } = await run({ store: new SaveStore(null) });
+    hero().setMods('test', [flat('mana', 500), flat('mana.regen', 500)]);
+    rl.press('KeyB');
+    engine.step(60);
+    use('Digit3', 70);
+    rl.press('KeyB');
+    engine.step(60);
+    rl.ui.open('pause');
+    rl.ui.click('skills');
+    engine.step(5);
+    rl.press('KeyB');
+    expect([rl.ui.stack(), game.worldPaused, hero().hc.aurasOn()]).toEqual([['pause', 'skills'], true, [2]]);
+    expect(game.store.load(0)!.hero.auras).toEqual([2]);
+    game.saveAndQuit();
+    rl.continueRun();
+    engine.step(10);
+    expect([hero().actor.hasBuff('aura:haste-aura'), hero().actor.reservedFraction]).toEqual([true, 0.25]);
+  });
+
   it('what the other set had on waits for it through a save, a trial played and a way taken', { timeout: T }, async () => {
     const { rl, engine, game } = await run();
     const aura = () => hero().actor.hasBuff('aura:haste-aura');

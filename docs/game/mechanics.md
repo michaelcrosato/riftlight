@@ -67,7 +67,10 @@ through `ActorLike.push` and the `StatSheet`: what holds while an actor stands i
 hero for the whole party. **A mechanic never writes to a sheet itself** (lint refuses it): through the
 level, all it puts on an actor comes off as that actor falls or leaves, or the level goes
 (`levels/marks.ts`; `marks.test.ts` plays every mechanic and leaves every way: give a new one its entry
-there). Every mechanic emits `mechanic { id, event, at }`.
+there). **What a hero sets off once for everybody** (a lantern, a brazier) is asked first:
+`level.everyone()` may set it off, `level.decide(id, which, by)` says whether it happens here, and the
+runtime's `told(which, by)` does the same where another copy decided it (docs/game/session.md; a level of a
+52in1 round must). Every mechanic emits `mechanic { id, event, at }`.
 
 | mechanic | elements | affects actors | events | speedrun / power-level reward |
 | --- | --- | --- | --- | --- |

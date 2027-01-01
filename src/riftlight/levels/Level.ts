@@ -58,6 +58,14 @@ export interface LevelContext {
   readonly activation?: number;
 }
 
+/** A level several copies of the game play in at once: what goes off once (a shrine, a lantern, a brazier) is decided in the host's, and shown in the others'. */
+export interface SharedLevel {
+  /** The host's: tells the others what it decided, and whose what it gives is. Left out in the others: they decide nothing. */
+  readonly tell?: (of: string, what: readonly number[], to: readonly ActorLike[]) => void;
+  /** Every hero for themselves: what the level gives is for the one who took it. */
+  readonly rivals: boolean;
+}
+
 export interface Encounter {
   readonly pack: Pack;
   spawned: boolean;
@@ -148,6 +156,10 @@ export interface Level {
   condition(actor: ActorLike, name: string, on: boolean): void;
   /** An actor left the level while it goes on (a couch guest went home): what the level had on its sheet comes off. */
   release(actor: ActorLike): void;
+  /** One shared world for several copies of the game (docs/game/session.md): how this one takes part; null: it is its own. */
+  shared: SharedLevel | null;
+  /** What the host decided here (`SharedLevel.tell`): the same happens in this copy; `by`: this copy's hero, if theirs is what it gives. */
+  told(of: string, what: readonly number[], by: ActorLike | null): void;
   /** Spawned monsters still alive. */
   monsters(): ActorLike[];
   isWalkable(x: number, z: number): boolean;
@@ -171,6 +183,9 @@ export function buildLevel(spec: LevelSpec, ctx: LevelContext, hooks: LevelHooks
 }
 
 const tmpColor = new Color();
+
+/** What a chest or a shrine goes by between the copies of a shared level (`SharedLevel.tell`); a mechanic's goes by its id. */
+const FEATURE = 'feature';
 
 /** The share of a torch's reach that counts as standing in its light. */
 const LIT = 0.75;
@@ -222,6 +237,7 @@ class LevelRuntime implements Level {
   boss: ActorLike | null = null;
   cleared = false;
   time = 0;
+  shared: SharedLevel | null = null;
   private readonly rng: Rng;
   private readonly lightHandles: LightHandle[] = [];
   private readonly propTargets = new Set<ActorLike>();
@@ -540,6 +556,30 @@ class LevelRuntime implements Level {
     return this.ctx.heroes?.().filter(own) ?? (hero ? [hero] : []);
   }
 
+  /** Every hero standing here, whichever copy plays them. */
+  private everyone(): readonly ActorLike[] {
+    return this.ctx.heroes?.().filter((h) => h.alive) ?? this.party();
+  }
+
+  /** Who has what the level gives `actor`: a hero, everyone on their side; anyone else, itself. Null (no hero's doing): the party, and nobody among rivals. */
+  private with(actor: ActorLike | null): readonly ActorLike[] {
+    const all = this.shared?.rivals ? [] : this.everyone();
+    return !actor || all.includes(actor) ? all : [actor];
+  }
+
+  /** Something goes off for everybody, by `by`: here, if this copy decides it, which then tells the others. */
+  private decide(of: string, what: readonly number[], by: ActorLike | null): boolean {
+    if (!this.shared) return true;
+    this.shared.tell?.(of, what, this.with(by));
+    return !!this.shared.tell;
+  }
+
+  told(of: string, what: readonly number[], by: ActorLike | null): void {
+    const f = of === FEATURE ? this.features[what[0]!] : undefined;
+    if (f) this.take(f, by);
+    else this.mechanics.find((m) => m.def.id === of)?.runtime.told?.(what, by);
+  }
+
   private light(o: LightRequestOptions): LightHandle | null {
     return this.ctx.lights?.request(o) ?? null;
   }
@@ -549,10 +589,11 @@ class LevelRuntime implements Level {
   }
 
   /** Apply mechanic damage through combat when available (see LevelHooks.applyHit). */
-  damage(target: ActorLike, amounts: Partial<Record<DamageType, number>>, mechanic: string, extra: { knockback?: number; from?: Vector3; ailments?: Partial<Record<string, number>> } = {}): HitResult | null {
+  damage(target: ActorLike, amounts: Partial<Record<DamageType, number>>, mechanic: string, extra: { knockback?: number; from?: Vector3; ailments?: Partial<Record<string, number>>; owed?: ActorLike | null } = {}): HitResult | null {
     if (!target.alive) return null;
     const hit: Hit = {
       source: null,
+      owed: extra.owed,
       skill: `mechanic:${mechanic}`,
       tags: ['mechanic', mechanic],
       damage: amounts,
@@ -591,6 +632,8 @@ class LevelRuntime implements Level {
       time: () => this.time,
       hero: () => this.hero(),
       heroes: () => this.party(),
+      everyone: () => this.everyone(),
+      decide: (of, what, by) => this.decide(of, what, by),
       awake: (a) => a.faction !== 'monster' || (this.hooks.awake?.(a) ?? true),
       light: (o) => this.light(o),
       burst: (preset, at, o) => {
@@ -615,10 +658,9 @@ class LevelRuntime implements Level {
     };
   }
 
-  /** A timed source on an actor; on a hero, on the whole party: what a level gives is theirs together. */
-  private buff(actor: ActorLike, source: string, mods: readonly Mod[], seconds: number): void {
-    const party = this.party();
-    for (const a of party.includes(actor) ? party : [actor]) this.marks.buff(a, source, mods, this.time + seconds);
+  /** A timed source on an actor; on a hero, on everyone on their side: what a level gives is theirs together. */
+  private buff(actor: ActorLike | null, source: string, mods: readonly Mod[], seconds: number): void {
+    for (const a of this.with(actor)) this.marks.buff(a, source, mods, this.time + seconds);
   }
 
   /** Runtime grid change (Collapse): nav follows via layout.version; colliders too. */
@@ -747,25 +789,34 @@ class LevelRuntime implements Level {
   }
 
   private touchFeatures(hero: ActorLike): void {
-    for (const f of this.features) {
-      if (this.openedFeatures.has(f) || Math.hypot(hero.position.x - f.x, hero.position.z - f.z) > 1.4) continue;
-      this.openedFeatures.add(f);
-      const at = new Vector3(f.x, 0.8, f.z);
-      if (f.kind === 'chest') {
-        this.showFeature(f, true);
-        this.hooks.dropLoot?.(at, { rarity: f.rarity ?? 'magic', quantity: f.rarity === 'rare' ? 3 : 2, itemLevel: SCALING.monsterLevel(this.spec.depth), source: 'chest' });
-        this.ctx.particles?.burst('loot', at);
-        this.ctx.audio?.play('chest');
-        this.emit('chest', 'open', at);
-      } else {
-        const def = SHRINES.get(f.shrine!);
-        this.buff(hero, `shrine:${def.id}`, def.mods, def.duration);
-        this.showFeature(f, true);
-        this.ctx.particles?.burst('haste', at, { count: 18 });
-        this.ctx.audio?.play('shrine');
-        this.emit('shrine', def.id, at);
-      }
+    this.features.forEach((f, i) => {
+      if (this.openedFeatures.has(f) || Math.hypot(hero.position.x - f.x, hero.position.z - f.z) > 1.4) return;
+      if (this.decide(FEATURE, [i], hero)) this.take(f, hero);
+    });
+  }
+
+  /** A chest opens, a shrine is spent, for `hero` (null: a rival in another copy has what it gives). */
+  private take(f: Feature, hero: ActorLike | null): void {
+    if (this.openedFeatures.has(f)) return;
+    this.openedFeatures.add(f);
+    const at = new Vector3(f.x, 0.8, f.z);
+    if (f.kind === 'chest') {
+      this.showFeature(f, true);
+      this.hooks.dropLoot?.(at, { rarity: f.rarity ?? 'magic', quantity: f.rarity === 'rare' ? 3 : 2, itemLevel: SCALING.monsterLevel(this.spec.depth), source: 'chest' });
+      this.ctx.particles?.burst('loot', at);
+      this.ctx.audio?.play('chest');
+      this.emit('chest', 'open', at);
+      return;
     }
+    const def = SHRINES.get(f.shrine!);
+    if (hero) this.buff(hero, `shrine:${def.id}`, def.mods, def.duration);
+    this.showFeature(f, true);
+    this.ctx.particles?.burst('haste', at, { count: 18 });
+    // heard, and said, where one it is for plays (not on a server, nor where a rival has it)
+    const here = this.party();
+    if (!hero || !this.with(hero).some((h) => here.includes(h))) return;
+    this.ctx.audio?.play('shrine');
+    this.emit('shrine', def.id, at);
   }
 
   /** A chest's lid open or shut; a shrine's orb gone (its light dimmed) or there. */

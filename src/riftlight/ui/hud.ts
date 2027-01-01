@@ -112,6 +112,9 @@ export interface GuestStrip {
   readonly rise: number | null;
   /** Its controller is gone: the strip shows one blinking. */
   readonly away?: boolean;
+  /** 52in1 versus, where the player has one too (`own`): the score and what it is made of, in place of the skills; `leads`: nobody has more. */
+  readonly score?: { readonly kills: number; readonly boss: number; readonly total: number; readonly leads: boolean };
+  readonly own?: boolean;
 }
 
 /** A trial's seconds left, as the HUD says them (`HudModel.timeLeft`): counted under a minute, a clock over it. */
@@ -119,6 +122,10 @@ export const secondsLeft = (n: number): string => (n > 60 ? formatTime(n) : t('r
 
 /** A guest's strip, in art pixels: its width (narrower beside a phone's minimap, down to `min`), its height, the gap between strips. */
 const STRIP = { w: 66, min: 46, h: 13, gap: 2 } as const;
+/** One with a score (52in1 versus, as often as not on a phone held upright, with a boss's bar across it): wide enough for three digits and what they are made of, lower, and down to the total alone. */
+const SCORE_STRIP = { ...STRIP, w: 72, min: 36, h: 11 } as const;
+/** The strips' kind on this HUD: a round's players all have a score, a couch's guests none. */
+const stripKind = (m: HudModel): typeof STRIP | typeof SCORE_STRIP => (m.guests?.some((g) => g.score) ? SCORE_STRIP : STRIP);
 
 const ORB_R = 22;
 /** The orbs' on a phone held sideways (`PHONE_ROWS` art rows or fewer): both stay on the bottom row between the joystick and the buttons, where bigger ones would climb. */
@@ -538,6 +545,7 @@ interface GuestsPlace extends Box {
 function guestsRect(W: number, H: number, m: HudModel, g: ReturnType<typeof hudGeometry>): GuestsPlace | null {
   const n = m.guests?.length ?? 0;
   if (!n) return null;
+  const kind = stripKind(m);
   const where = whereZone(W, m, g);
   const map = minimapZone(W, m, g);
   const boss = bossZone(W, m, g);
@@ -546,20 +554,20 @@ function guestsRect(W: number, H: number, m: HudModel, g: ReturnType<typeof hudG
   const spots: GuestsPlace[] = [];
   const place = (x: number, y: number, cols: number, w: number): GuestsPlace => {
     const rows = Math.ceil(n / cols);
-    return { x, y, w: cols * w + (cols - 1) * STRIP.gap, h: rows * (STRIP.h + STRIP.gap) - STRIP.gap, cols, strip: w };
+    return { x, y, w: cols * w + (cols - 1) * kind.gap, h: rows * (kind.h + kind.gap) - kind.gap, cols, strip: w };
   };
   for (let cols = 1; cols <= n; cols++) {
-    const fit = (room: number) => Math.min(STRIP.w, Math.floor((room - (cols - 1) * STRIP.gap) / cols));
+    const fit = (room: number) => Math.min(kind.w, Math.floor((room - (cols - 1) * kind.gap) / cols));
     // under the top-left block
     let y = where.y + where.h + 3;
     if (boss && !top) y = Math.max(y, boss.y + boss.h + 2);
     let w = fit(W - 4 - g.textX);
-    if (map && y < map.y + map.h && g.textX + cols * w + (cols - 1) * STRIP.gap > map.x - 2) {
+    if (map && y < map.y + map.h && g.textX + cols * w + (cols - 1) * kind.gap > map.x - 2) {
       const room = fit(map.x - 2 - g.textX);
-      if (room >= STRIP.min) w = room;
+      if (room >= kind.min) w = room;
       else y = map.y + map.h + 2;
     }
-    if (w >= STRIP.min) spots.push(place(g.textX, y, cols, w));
+    if (w >= kind.min) spots.push(place(g.textX, y, cols, w));
   }
   // beside the top-left block (under a boss's bar at the top), up to the minimap (to the screen's
   // edge where they end above it: in 52in1 a phone held sideways has it below the hub's wake band)
@@ -567,20 +575,20 @@ function guestsRect(W: number, H: number, m: HudModel, g: ReturnType<typeof hudG
   // under the minimap and gold on the right (and under a boss's bar across the screen)
   const under = Math.max(map ? map.y + map.h : 0, goldZone(W, m, g).y + 8, boss && !top ? boss.y + boss.h : 0) + 2;
   for (let cols = 1; cols <= n; cols++) {
-    const fit = (room: number) => Math.min(STRIP.w, Math.floor((room - (cols - 1) * STRIP.gap) / cols));
+    const fit = (room: number) => Math.min(kind.w, Math.floor((room - (cols - 1) * kind.gap) / cols));
     const above = map && beside.y + place(0, 0, cols, 0).h < map.y;
     const w = fit((map && !above ? map.x - 2 : W - 4) - beside.x);
-    if (w >= STRIP.min) spots.push(place(beside.x, beside.y, cols, w));
+    if (w >= kind.min) spots.push(place(beside.x, beside.y, cols, w));
   }
   for (let cols = 1; cols <= n; cols++) {
-    const w = Math.min(STRIP.w, Math.floor((Math.floor(W / 2) - (cols - 1) * STRIP.gap) / cols));
-    if (w < STRIP.min) continue;
+    const w = Math.min(kind.w, Math.floor((Math.floor(W / 2) - (cols - 1) * kind.gap) / cols));
+    if (w < kind.min) continue;
     const p = place(0, under, cols, w);
     spots.push({ ...p, x: W - 4 - p.w });
   }
   const onScreen = (p: Box) => p.x >= 0 && p.y >= 0 && p.x + p.w <= W && p.y + p.h <= H;
   const clear = spots.filter((p) => onScreen(p) && !around.some((z) => overlaps(p, z, 0)));
-  if (clear.length) return offHeroes(clear, W, m.heroes ?? []);
+  if (clear.length) return offHeroes(clear, W, m.heroes ?? [], kind);
   // no clear spot: the one covering the least of the fixed HUD (never an orb, while one doesn't)
   const orb = (p: Box) => around.some((z) => (z.id === 'life' || z.id === 'mana') && overlaps(p, z, 0));
   const covered = (p: Box) => around.reduce((sum, z) => sum + overlapArea(p, z), 0);
@@ -599,7 +607,7 @@ function guestsRect(W: number, H: number, m: HudModel, g: ReturnType<typeof hudG
  * art pixel, 379×214: three guests under a long top-left block, beside the stick, the mana orb climbed
  * beside the top-left block), or the least of them.
  */
-function offHeroes(spots: readonly GuestsPlace[], W: number, heroes: readonly Box[]): GuestsPlace {
+function offHeroes(spots: readonly GuestsPlace[], W: number, heroes: readonly Box[], kind: { readonly min: number; readonly gap: number }): GuestsPlace {
   const rows = heroRows(W, heroes);
   if (!rows) return spots[0]!;
   const out = spots.find((p) => !overlaps(p, rows, 0));
@@ -613,8 +621,8 @@ function offHeroes(spots: readonly GuestsPlace[], W: number, heroes: readonly Bo
   // narrower strips cover less of what is under them (still clear of the fixed HUD): from the side
   // of the screen it is on, the widest off the heroes, else the one over the least of them
   let narrowed = best;
-  for (let strip = best.strip - 1; strip >= STRIP.min && over(narrowed) > 0; strip--) {
-    const w = best.cols * strip + (best.cols - 1) * STRIP.gap;
+  for (let strip = best.strip - 1; strip >= kind.min && over(narrowed) > 0; strip--) {
+    const w = best.cols * strip + (best.cols - 1) * kind.gap;
     const p = { ...best, w, strip, x: best.x + best.w / 2 < W / 2 ? best.x : best.x + best.w - w };
     if (over(p) < over(narrowed)) narrowed = p;
   }
@@ -634,18 +642,45 @@ const overlapArea = (a: Box, b: Box): number => Math.max(0, Math.min(a.x + a.w, 
 /** A controller, as the strip of a guest whose own is gone shows it. */
 const PAD = ['.ccc...ccc.', 'ccccccccccc', 'cc.ccccc.cc', 'ccccccccccc', 'cccc...cccc', 'ccc.....ccc', '.c.......c.'] as const;
 
+/** What a versus score is made of: the monsters felled, and the boss (a crown). */
+const SKULL = ['.www.', 'w.w.w', 'wwwww', '.w.w.'] as const;
+const CROWN = ['y.y.y', 'yyyyy', 'yyyyy', 'yyyyy'] as const;
+
+type Score = NonNullable<GuestStrip['score']>;
+const partsOf = ({ kills, boss }: Score) => [[SKULL, num(kills), 'mist'], [CROWN, num(boss), 'orange']] as const;
+/** How wide a score's parts are: each an icon and its number. */
+const partsWidth = (s: Score): number => partsOf(s).reduce((sum, [, n]) => sum + 7 + miniWidth(n), 1);
+
+/** A strip's score from `x`, `w` wide: the total, read from the couch; with its `parts` beside it, the kills and the points for the boss it is made of; the life a line under it. */
+function drawScore(ui: UiCanvas, s: GuestStrip, x: number, y: number, w: number, parts: boolean): void {
+  const score = s.score!;
+  ui.text(x, y + 2, num(score.total), { color: score.leads ? 'sand' : 'white', shadow: false });
+  ui.rect(x, y + 9, w, 1, 'plum');
+  ui.rect(x, y + 9, Math.round(w * Math.max(0, Math.min(1, s.life))), 1, 'red');
+  if (!parts) return;
+  let at = x + w - partsWidth(score);
+  for (const [icon, n, color] of partsOf(score)) {
+    ui.sprite(at, y + 3, icon, { w: color, y: color });
+    at += 6 + ui.mini(at + 6, y + 3, n, color) + 3;
+  }
+}
+
 /** Each couch guest's strip: its seat tag in its colour, its life, its skills (bright when ready), and the seconds until it rises. */
 function drawGuests(ui: UiCanvas, m: HudModel, at: GuestsPlace): void {
+  const { h, gap } = stripKind(m);
   const lw = at.strip - 21; // the life bar, and the four skills' pips under it
   const pip = Math.floor((lw + 1) / 4) - 1;
+  // what the scores are made of, where there is room for everyone's
+  const parts = (m.guests ?? []).every(({ score }) => !score || textWidthPx(num(score.total)) + 3 + partsWidth(score) <= lw);
   (m.guests ?? []).forEach((s, k) => {
-    const x = at.x + (k % at.cols) * (at.strip + STRIP.gap);
-    const y = at.y + Math.floor(k / at.cols) * (STRIP.h + STRIP.gap);
-    ui.rect(x, y, at.strip, STRIP.h, 'ink');
-    ui.rect(x + 1, y + 1, at.strip - 2, STRIP.h - 2, 'night');
-    ui.rect(x + 1, y + 1, 15, STRIP.h - 2, s.color);
-    ui.mini(x + 9, y + 4, t('hud.coop.seat', { seat: s.seat }), 'ink', 'center');
+    const x = at.x + (k % at.cols) * (at.strip + gap);
+    const y = at.y + Math.floor(k / at.cols) * (h + gap);
+    ui.rect(x, y, at.strip, h, s.own ? 'white' : 'ink');
+    ui.rect(x + 1, y + 1, at.strip - 2, h - 2, 'night');
+    ui.rect(x + 1, y + 1, 15, h - 2, s.color);
+    ui.mini(x + 9, y + Math.floor((h - 5) / 2), t('hud.coop.seat', { seat: s.seat }), 'ink', 'center');
     if (s.away) return ui.sprite(x + 18 + Math.floor((lw - PAD[0]!.length) / 2), y + 3, PAD, { c: m.time % 1 < 0.6 ? 'orange' : 'slate' });
+    if (s.score) return drawScore(ui, s, x + 18, y, lw, parts);
     ui.rect(x + 18, y + 2, lw, 4, 'plum');
     ui.rect(x + 18, y + 2, Math.round(lw * Math.max(0, Math.min(1, s.life))), 4, 'red');
     s.skills.forEach((r, i) => {

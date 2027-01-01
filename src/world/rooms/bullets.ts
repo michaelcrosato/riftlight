@@ -3,7 +3,7 @@
  * fans, rings, spirals, sweeping waves, bursts) and you dodge, graze and shoot back. Hundreds
  * of bullets are plain numbers in a pool, drawn as one instanced mesh.
  */
-import { Color, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, SphereGeometry, Vector3 } from 'three/webgpu';
+import { Color, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, OrthographicCamera, SphereGeometry, Vector3 } from 'three/webgpu';
 import { BulletPool, emitter, type Emitter, FIXED_DT, PALETTE, type PatternDef, setLookLayer, toonMaterial } from '../../engine';
 import type { Knob, RoomDef } from '../types';
 
@@ -22,7 +22,11 @@ const PATTERNS: (PatternDef & { label: string; count: number; speed: number })[]
 const ORIGIN: [number, number] = [0, 0];
 /** Eight pads in a row under the arena. */
 const padX = (i: number) => -8.05 + i * 2.3;
-const ARENA_CENTER = new Vector3(0, 0, 1.5); // the arena and the pad strip below it
+const ARENA_Z = 1.5; // the middle of the arena and the pad strip below it
+/** The camera: the whole floor in view, its walls and the pads, on a narrow screen (a phone held upright) too. */
+const VIEW = { preset: 'topdown', viewHeight: 27, minWidth: ARENA * 2 + 3, pitch: 70, stiffness: 6 } as const;
+/** Art rows left over the floor on a screen with height to spare: the room's title. */
+const TITLE_ROWS = 26;
 const KIND_COLORS = [PALETTE.red, PALETTE.orange, PALETTE.sand, PALETTE.lime, PALETTE.sky, PALETTE.plum, PALETTE.white];
 
 export const BULLETS: RoomDef = {
@@ -35,7 +39,7 @@ export const BULLETS: RoomDef = {
   spawn: [0, 0, 6],
   facing: Math.PI,
   background: 'ink',
-  camera: { preset: 'topdown', viewHeight: 27, pitch: 70, stiffness: 6 },
+  camera: VIEW,
   guide: {
     what: 'A walled arena seen from above, a turret with six bullet patterns, the hero who can shoot back, a graze counter and the turret\'s health bar.',
     how: [
@@ -89,7 +93,7 @@ for (let i = 0; i < n; i++) shoot(pool, at, angle + (i / n) * Math.PI * 2, speed
     const emitters: Emitter[] = defs.map((d) => emitter(d));
     let active = new Set([3]); // SPIRAL first
     PATTERNS.forEach((p, i) =>
-      kit.pad([padX(i), 0, ARENA + 1.4], { label: p.label, color: 'red', group: 'pattern', initial: i === 3, note: `${p.label}: ${p.count} bullets every ${p.every} s at ${p.speed} m/s.`, apply: () => ((active = new Set([i])), pool.clear()) }),
+      kit.pad([padX(i), 0, ARENA + 1.4], { label: p.label, color: 'red', group: 'pattern', initial: i === 3, note: `${p.count} bullets every ${p.every} s at ${p.speed} m/s.`, apply: () => ((active = new Set([i])), pool.clear()) }),
     );
     kit.pad([padX(6), 0, ARENA + 1.4], { label: 'ALL', color: 'plum', group: 'pattern', note: 'Every pattern together: hundreds of bullets, one draw call.', apply: () => (active = new Set(PATTERNS.map((_, i) => i))) });
     kit.pad([padX(7), 0, ARENA + 1.4], {
@@ -113,6 +117,7 @@ for (let i = 0; i < n; i++) shoot(pool, at, angle + (i / n) * Math.PI * 2, speed
     const c = new Color();
     const tmp = new Vector3();
     const fwd = new Vector3();
+    const center = new Vector3();
     const target: [number, number] = [0, 0];
     const knobs: Knob[] = [
       { id: 'speed', label: 'Bullet speed', min: 0.3, max: 2, step: 0.1, get: () => speedK, set: (v) => (speedK = v), format: (v) => `${v}x`, initial: 1 },
@@ -159,7 +164,7 @@ for (let i = 0; i < n; i++) shoot(pool, at, angle + (i / n) * Math.PI * 2, speed
             ctx.audio.play('hurt');
             e.input.rumble({ strong: 0.9, weak: 0.5, ms: 120 }); // the pad in your hands takes the hit too
             invulnerable = 0.6;
-          }
+          } else for (const i of out) pool.grazed[i] = 2; // straight through the hero while nothing hurts: no near miss either
           // grazes: enemy bullets that came close and missed, each once (a tick in the pad's light motor)
           const grazed = pool.graze(feet.x, feet.z, 0.7, 'enemy');
           if (grazed) e.input.rumble({ strong: 0, weak: 0.35, ms: 30 });
@@ -199,14 +204,20 @@ for (let i = 0; i < n; i++) shoot(pool, at, angle + (i / n) * Math.PI * 2, speed
       draw() {
         room.hudLine(`BULLETS ${pool.alive} · HITS ${hits} · GRAZE ${grazes} · TURRET ${hp}%`, 'sand');
       },
-      // the camera holds the whole arena, wherever you are in it
-      cameraTarget: () => ARENA_CENTER,
+      // the camera holds the whole arena, wherever you are in it; with height to spare (a phone held
+      // upright) up under the title, clear of the thumbs and the line of counts
+      cameraTarget: () => {
+        const cam = ctx.camera.camera;
+        const height = cam instanceof OrthographicCamera ? cam.top - cam.bottom : 0;
+        const up = Math.max(0, (height - VIEW.viewHeight) / 2 - (TITLE_ROWS / e.renderer.resolution.height) * height);
+        return center.set(0, 0, ARENA_Z + up / Math.sin((VIEW.pitch * Math.PI) / 180));
+      },
       dispose() {
         e.timeScale = 1;
         ctx.dualsense.light(null);
       },
       status: () => `bullets ${pool.alive} hits ${hits} hp ${hp}`,
-      api: { bullets: () => pool.alive, hits: () => hits, hp: () => hp, fired: () => pool.fired, shots: () => shots, patterns: (ids: number[]) => (active = new Set(ids)) },
+      api: { bullets: () => pool.alive, hits: () => hits, hp: () => hp, fired: () => pool.fired, shots: () => shots, grazes: () => grazes, patterns: (ids: number[]) => (active = new Set(ids)) },
     };
   },
 };

@@ -95,9 +95,17 @@ const list = (of: Check, n?: number): Check => (v) => Array.isArray(v) && (n ===
 /** A list whose first members are what `of` says, in order (more may follow). */
 const row = (...of: Check[]): Check => (v) => Array.isArray(v) && of.every((check, i) => check(v[i]));
 
+/** A force field: what it is, or just whether it was on (snapshots from before the rest was kept). */
+const field: Check = (v) => {
+  if (flag(v)) return true;
+  if (!v || typeof v !== 'object') return false;
+  const { enabled, at, ...rest } = v as Record<string, unknown>;
+  return flag(enabled) && list(num, 3)(at) && Object.values(rest).every((x) => num(x) || flag(x) || list(num)(x));
+};
+
 /** What the engine puts back of a snapshot, part by part: all of it is there, or none of it is touched. */
 const PARTS: Readonly<Record<'physics' | 'clock' | 'camera' | 'shake' | 'input', Readonly<Record<string, Check>>>> = {
-  physics: { world: text, accumulator: num, alpha: num, steps: num, tags: list(row(num, list(text))), belts: list(row(num, list(num, 3))), fields: list(flag) },
+  physics: { world: text, accumulator: num, alpha: num, steps: num, tags: list(row(num, list(text))), belts: list(row(num, list(num, 3))), fields: list(field) },
   clock: { scale: num, hitstop: num },
   camera: { preset: text, focus: list(num, 3), zoom: num, aspect: num, position: list(num, 3), quaternion: list(num, 4), shaken: list(num, 3), own: (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every(num) },
   shake: { trauma: num, t: num, offset: list(num, 3), applied: list(num, 3) },

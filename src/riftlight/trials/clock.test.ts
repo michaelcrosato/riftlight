@@ -149,6 +149,32 @@ describe('a trial to hold out', () => {
 
 describe('a trial to do something', () => {
   it(
+    'gold walked over on the last step counts at any frame rate: the same walk makes the same score',
+    async () => {
+      const ran = async (fps: number) => {
+        const r = await playing('gold-dash');
+        const { game, hub } = r;
+        const hero = game.hero.actor.position;
+        const pile = game.ports.loot.ground().find((l) => l.drop.kind === 'gold')!.position;
+        for (let f = 0; f < 13 * fps && !hub.said.has(0); f++) {
+          // on the pile with the whole last fifth of a second: one frame at 5 a second
+          if (f === Math.round(11.8 * fps)) game.hero.snap!(hero.clone().set(pile.x, hero.y, pile.z), 0);
+          hub.advance(1000 / fps);
+          r.session.pump();
+          r.engine.step(1, 1 / fps);
+          await settle();
+        }
+        expect(hub.problems).toEqual([]);
+        return [hub.results.get(0)!.score, game.session.gold, own(r)];
+      };
+      const [fast, slow] = [await ran(60), await ran(5)];
+      expect(fast![0]).toBeGreaterThan(0);
+      expect(slow).toEqual(fast);
+    },
+    T,
+  );
+
+  it(
     'has its own seconds too: a goal reached in those a hitch took counts, as the last one; cut short, it is missed at how far it got',
     async () => {
       const r = await playing('vorgath');

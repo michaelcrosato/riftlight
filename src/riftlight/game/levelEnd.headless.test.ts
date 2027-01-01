@@ -79,7 +79,7 @@ describe('the end of a level', () => {
   );
 
   it(
-    'Take all is what Enter does; with no room in the bag the window says so and keeps the focus there',
+    'Take all is what Enter does; with no room in the bag the window says so, and the next Enter keeps what is worth it, in the stash',
     () => {
       const { rl, engine } = h;
       // a bag of rings: no room for a greatsword whatever way it is packed
@@ -112,10 +112,12 @@ describe('the end of a level', () => {
       expect(texts()).toContain('Your bag is full: these stay behind');
       rl.press('Enter');
       expect(rl.state(), 'a second press leaves nothing behind').toMatchObject({ screen: 'level', ui: ['loot'] });
-      store.set({ ...store.state, inventory: { ...full, items: full.items.slice(0, 5) } });
-      rl.press('Enter');
       expect(loot().ground().filter((l) => l.drop.kind === 'item')).toHaveLength(0);
+      expect(store.state.stash[0]!.items.map((p) => p.item.uid).sort()).toEqual(['left', 'second']);
       expect(texts()).toContain('Nothing left behind');
+      // (the bag has room again on the way home: one of them comes along in it)
+      const [sword] = store.state.stash[0]!.items;
+      store.set({ ...store.state, stash: store.state.stash.map((g, i) => (i ? g : { ...g, items: g.items.slice(1) })), inventory: { ...full, items: [...full.items.slice(0, 5), { ...sword!, x: 0, y: 1 }] } });
       rl.press('Enter');
       expect(rl.state().screen, 'then it is the way home').toBe('town');
       expect(engine.errors).toEqual([]);
@@ -353,7 +355,7 @@ describe('a level left the moment it is won', () => {
       rl.dev.god = true;
       rl.killAll();
       rl.press('Escape');
-      expect([rl.state().ui, rl.state().cleared]).toEqual([['pause'], false]);
+      expect([rl.state().ui, rl.state().cleared, game.save.deepest]).toEqual([['pause'], true, 1]);
       rl.ui.click('town');
       engine.step(1);
       rl.ui.click('yes');

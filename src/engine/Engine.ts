@@ -16,7 +16,7 @@ import {
 } from './camera';
 import { DebugUI } from './DebugUI';
 import { type DebugKeyMap, type DebugKeysOption, resolveDebugKeys, startingDebugKeys } from './debugKeys';
-import { type AspectMode, RESOLUTIONS, type Resolution, type Viewport, snapToGrid } from './framing';
+import { type AspectMode, RESOLUTIONS, type RecordedView, type Resolution, type Viewport, snapToGrid } from './framing';
 import { Hud } from './hud/Hud';
 import { DualSense } from './hub/dualsense';
 import { Microphone } from './hub/microphone';
@@ -326,6 +326,15 @@ export interface EngineOptions {
    * fits 170 rows (a landscape phone at 2 has 170 or more).
    */
   touchDensity?: number;
+  /**
+   * The least art sizes the game's screens are laid out for, such as a wide one and an upright
+   * phone's (`[{ width: 268, height: 170 }, { width: 120, height: 260 }]`): under `fill` the view
+   * always holds at least one of them whole. Where the scale the viewport, the player's pixel size
+   * (Chunky) and `touchDensity` ask for would leave less, the art pixels get smaller until one fits
+   * (`layoutScale`), so a window drawn for 120 columns is never cut off on a narrow phone. Default
+   * none: the HUD takes whatever size comes.
+   */
+  layouts?: readonly Resolution[];
   /**
    * The on-screen joystick: `fixed` (default) at the bottom left, or `floating`: its base appears
    * under the thumb anywhere in the lower left of the screen (about 45% of the width, the lower 60%
@@ -967,6 +976,7 @@ export class Engine {
             filters: options.filters,
             look: options.look,
             touchDensity: (options.touch ?? TouchControls.wanted()) ? (options.touchDensity ?? DEFAULT_TOUCH_DENSITY) : 0,
+            layouts: options.layouts,
           })
             .then((r) => (gpu = r))
             .finally(() => (done.renderer = true)),
@@ -1027,6 +1037,7 @@ export class Engine {
           filters: options.filters,
           look: options.look,
           touchDensity: options.touch === true ? (options.touchDensity ?? DEFAULT_TOUCH_DENSITY) : 0, // as a page with touch controls
+          layouts: options.layouts,
         }),
       made: (engine) => (engine.debugKeys = startingDebugKeys(options.debugKeys, false)),
       finish: (engine) => {
@@ -1281,6 +1292,7 @@ export class Engine {
       game: this.game.name,
       seed: this.seed,
       ready: this.ready,
+      waiting: this.waiting,
       paused: this.paused,
       time: this.time,
       timeScale: this.timeScale,
@@ -1362,6 +1374,8 @@ export class Engine {
   private startFrame(dt: number, play?: InputFrame): number {
     // the end of a 52in1 round stops the clock before the frame that brings it: `HubSession` did, live
     if (play?.commands && hubEvents(play.commands).some((e) => e.type === 'end')) this.clock.scale = 0;
+    if (play?.view) this.frameFor(play.view);
+    this.fitView(); // a phone turned since the last frame: what the pointer is over is worked out with this one's view
     this.realDt = dt;
     const gameDt = this.clock.delta(dt);
     this.time += gameDt;
@@ -1538,6 +1552,14 @@ export class Engine {
     }
   }
 
+  /**
+   * What the game stands still for, so that `step()` runs no frame: a level that loads (`loadGame`) or
+   * long work (`hold`); null while it runs. A tool that plays by script lets promises run until it is null.
+   */
+  get waiting(): 'load' | 'hold' | null {
+    return this.loading ? 'load' : this.holds.size ? 'hold' : null;
+  }
+
   /** Long works the game waits for (`hold`), and what each draws meanwhile. */
   private readonly holds = new Set<{ readonly draw?: (dt: number) => void }>();
   /** Told once no hold is left. */
@@ -1635,7 +1657,20 @@ export class Engine {
   /** What a recording that begins now says besides its frames; `from`: the save-state of this moment. */
   private head(from?: () => Snapshot): Head {
     const density = this.renderer.touchDensity;
-    return { engine: ENGINE_VERSION, game: this.game.name, ...gameArgs(this.game), seed: this._seed, time: this.time, view: { ...this.renderer.viewport }, ...(density > 0 ? { density } : {}), ...(this.controls.touch ? { touch: true } : {}), camera: this.camera.state(), ...this.input.begun(), ...(from ? { from } : {}) };
+    return { engine: ENGINE_VERSION, game: this.game.name, ...gameArgs(this.game), seed: this._seed, time: this.time, view: this.framedFor(), ...(density > 0 ? { density } : {}), ...(this.controls.touch ? { touch: true } : {}), camera: this.camera.state(), ...this.input.begun(), ...(from ? { from } : {}) };
+  }
+
+  /** What the frames are framed for now, as a recording says it. */
+  private framedFor(): RecordedView {
+    const { viewport, baseResolution } = this.renderer;
+    return { width: viewport.width, height: viewport.height, dpr: viewport.dpr, base: { width: baseResolution.width, height: baseResolution.height } };
+  }
+
+  /** Frame for what a recording was (headless: a page has its own window). */
+  private frameFor(view: RecordedView): void {
+    if (!(this.renderer instanceof HeadlessView)) return;
+    if (view.base) this.renderer.setResolution(view.base);
+    this.renderer.setViewport(view);
   }
 
   /** Keep this frame's input in the level's recording (live play and `step()`, not replays). */
@@ -1646,7 +1681,7 @@ export class Engine {
     if (rec.room()) {
       const f = this.input.snapshot(dt, rec.last);
       if (!this.drained) f.sync = true;
-      rec.add(f);
+      rec.add(f, this.framedFor());
     }
     if (!this.manual && rec.due(stood)) void this.rollOn(rec);
   }
@@ -1689,14 +1724,15 @@ export class Engine {
     const problem = recordingProblem(rec);
     if (problem) throw new Error(`Engine.replay: ${problem}`);
     // pointer aim and the art size follow the viewport: headless takes the recording's, a page says when its own differs
-    const v = rec.view;
     if (this.renderer instanceof HeadlessView) {
       this.renderer.setTouchDensity(rec.density ?? 0); // a phone's touch density, as it was recorded
       this.controls.touch = rec.touch === true; // the page's touch controls, as recorded: prompts name them, a HUD lays out around them
-      if (v) this.renderer.setViewport(v);
-    } else if (v && (['width', 'height', 'dpr'] as const).some((k) => v[k] !== this.renderer.viewport[k])) {
-      const at = ({ width, height, dpr }: Viewport) => `${width}×${height} at DPR ${dpr}`;
-      console.warn(`[engine] replay: recorded on a ${at(v)} viewport, playing on ${at(this.renderer.viewport)}; pointer aim and the HUD may not match`);
+      if (rec.view) this.frameFor(rec.view);
+    } else {
+      const at = ({ width, height, dpr, base }: RecordedView) => `${width}×${height} at DPR ${dpr}${base ? `, art ${base.width}×${base.height}` : ''}`;
+      const here = this.framedFor();
+      const other = [rec.view, ...rec.frames.map((f) => f.view)].find((v) => v && at(v) !== at(v.base ? here : { ...here, base: undefined }));
+      if (other) console.warn(`[engine] replay: recorded on a ${at(other)} viewport, playing on ${at(here)}; pointer aim and the HUD may not match`);
     }
     this.manual = true; // nothing advances on its own while the level loads
     this._seed = rec.seed;

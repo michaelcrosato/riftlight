@@ -145,4 +145,20 @@ it(
   WORLD_T,
 );
 
+it(
+  'bullet hell: what hits the hero, or goes straight through while nothing hurts, is no graze; what goes by is',
+  async () => {
+    await w.goto('bullets', { instant: true });
+    engine.step(1);
+    w.pad('AIMED'); // streams at a hero who stands still
+    engine.step(300);
+    expect(room().hits()).toBeGreaterThan(1);
+    expect(room().grazes()).toBe(0);
+    w.pad('RING');
+    engine.step(600);
+    expect(room().grazes()).toBeGreaterThan(3);
+  },
+  WORLD_T,
+);
+
 it('leaves the Atrium as it was: no body, collider or scene object of these rooms is left', () => expectNoLeak(engine, w, base), WORLD_T);

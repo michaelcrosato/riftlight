@@ -36,39 +36,45 @@ export function pageModes(html) {
   return { modes: modesOf(game).filter(isOnline), challenges: everyChallenge(game).map(({ id, kind }) => ({ id, kind })) };
 }
 
+/** How many challenges one page of the browser plays one after another, as the hub's own check has it: each loads the whole game again, and a heavy one fills the machine. */
+const EVERY = 12;
+
 /**
- * The harness runs for each online mode a page offers. `full`: what the protocol's *Test it* says the
- * hub runs (52in1's hub-check): parallel and moments at 1 and 2 players, the others at 1 to 4, each
- * on a poor network; each once more with a player leaving; a shared world once more hosted by a
- * server with no player of its own, and by another seat (once a page, in the first shared world it
- * offers); a round of each kind of challenge, and every challenge one after another. Otherwise a
- * shorter set that still runs every check in every mode (the e2e suite).
+ * The harness runs for each online mode a page offers. `full`: what the hub runs of a game (the
+ * protocol's *Test it*; 52in1's scripts/lib/hub-check.mjs `runsOf`, src/ci.test.ts): parallel and moments
+ * at 1 and 2 players, the others at 1 to 4, each on a poor network; each once more with a player
+ * leaving; each shared world once more hosted by another player's copy, and the first of them by a
+ * server with no player of its own; a round of each kind of challenge, and every challenge one after
+ * another. Otherwise a shorter set that still runs every check in every mode (the e2e suite).
  */
 export function protocolRuns({ modes, challenges }, { full = true } = {}) {
   const runs = [];
-  let hosted = false;
+  let served = false;
   for (const m of modes) {
     const pick = `mode=${m.where}${m.play ? `&how=${m.play}` : ''}`;
-    const seats = (list) => list.filter((n) => n >= m.seats[0] && n <= m.seats[1]);
     const own = m.where === 'parallel' || m.where === 'moments';
     const kinds = m.where === 'moments' ? [...new Set(challenges.map((c) => c.kind))] : [];
     const net = `${NET}${full ? '&play=8000' : ''}`;
-    // who hosts a shared world: another seat, or a server with no player
-    const hosts = m.where === 'shared-world' && !hosted && m.seats[0] <= 2 && m.seats[1] >= 3 ? [`${pick}&players=2&${net}&scenario=server`, `${pick}&players=3&${net}&host=1`] : [];
-    if (hosts.length) hosted = true;
+    const counts = (own ? [1, 2] : [1, 2, 3, 4]).filter((n) => n >= m.seats[0] && n <= m.seats[1]);
+    const leaving = Math.max(2, Math.min(3, ...counts.slice(-1)));
+    // who hosts a shared world: a server with no player (once a game), or another seat than the first
+    const shared = m.where === 'shared-world';
+    const server = shared && !served && m.seats[0] <= 2 && m.seats[1] >= 2 ? [`${pick}&players=2&${net}&scenario=server`] : [];
+    const other = shared && leaving <= m.seats[1] ? [`${pick}&players=${leaving}&${net}&host=1`] : [];
+    if (server.length) served = true;
     if (full) {
-      for (const n of seats(own ? [1, 2] : [1, 2, 3, 4])) runs.push(`${pick}&players=${n}&${net}${m.where === 'moments' ? '&kind=moment' : ''}`);
-      const leaving = own ? 2 : 3;
+      for (const n of counts) runs.push(`${pick}&players=${n}&${net}${m.where === 'moments' ? '&kind=moment' : ''}`);
       if (leaving <= m.seats[1]) runs.push(`${pick}&players=${leaving}&${net}&scenario=host-leave`);
-      runs.push(...hosts, ...kinds.filter((k) => k !== 'moment').map((k) => `${pick}&players=2&${net}&kind=${k}`));
-      if (m.where === 'moments') runs.push(`${pick}&players=1&${net}&scenario=every`);
+      runs.push(...server, ...other, ...kinds.filter((k) => k !== 'moment').map((k) => `${pick}&players=2&${net}&kind=${k}`));
+      if (m.where === 'moments') for (let i = 0; i < challenges.length; i += EVERY) runs.push(`${pick}&players=1&${net}&moment=${challenges.slice(i, i + EVERY).map((c) => c.id).join()}&scenario=every`);
       continue;
     }
     runs.push(`${pick}&players=${own ? 2 : Math.min(4, m.seats[1])}&${net}${m.where === 'moments' ? '&kind=moment' : ''}`);
     // the shorter set has the host leave where the round must carry on (ghost, moments) or end void
     // (the shared world played co-op)
     if (m.play === 'co-op' || m.where === 'ghost' || m.where === 'moments') runs.push(`${pick}&players=${own ? 2 : 3}&${net}&scenario=host-leave`);
-    runs.push(...hosts, ...kinds.filter((k) => k !== 'moment').map((k) => `${pick}&players=1&${net}&kind=${k}`));
+    // and hosts one shared world by a server, the next by another seat
+    runs.push(...(server.length ? server : other), ...kinds.filter((k) => k !== 'moment').map((k) => `${pick}&players=1&${net}&kind=${k}`));
   }
   return runs;
 }

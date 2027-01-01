@@ -28,7 +28,8 @@ export { RIFTLIGHT_HUB_TOUCH_BUTTONS, RIFTLIGHT_TOUCH_BUTTONS, riftlightTouchBut
  * hub's first script, ≡ below the hub's wake band) with a floating joystick (its base comes under the
  * thumb anywhere in the lower left), a phone's art at about two CSS pixels per art pixel
  * (`touchDensity`: the HUD and the panels lay out in a landscape phone's 170 rows or more, about 195,
- * with targets a thumb tall), no engine tool bar on phones (it shows with `?debug=1`), no ⚙ button: Riftlight's
+ * with targets a thumb tall), on any screen room for the item windows (`layouts`, whatever pixel size
+ * the player picked), no engine tool bar on phones (it shows with `?debug=1`), no ⚙ button: Riftlight's
  * own Settings menu holds the engine's options, motion aim (a DualSense's turns through 52in1
  * turn the pad's aim: its rows are in that menu) and the voice (a shout into 52in1's microphone uses
  * War Cry: `KEYS.shout`; its Voice row is in that menu too, the engine panel's Microphone row).
@@ -39,6 +40,10 @@ export const RIFTLIGHT_OPTIONS: Partial<EngineOptions> = {
   camera: { preset: 'iso', pitch: TOWN_LAYOUT.view.pitch, yaw: TOWN_LAYOUT.view.yaw, viewHeight: 15, stiffness: 7, minZoom: 0.5, maxZoom: 2.4 },
   touchButtons: hubSettingsSource() ? RIFTLIGHT_HUB_TOUCH_BUTTONS : RIFTLIGHT_TOUCH_BUTTONS,
   touchDensity: 2,
+  // the item windows side by side (`ItemsUi`: 268 columns, 170 rows), or one over the other on a screen
+  // held upright (the bag's twelve cells of ten; the vendor over the bag, in the longest language); the
+  // HUD and the menus fit both
+  layouts: [{ width: 268, height: 170 }, { width: 120, height: 260 }],
   touchStick: 'floating',
   touchBar: false,
   settings: { button: false, motion: true, voice: true },

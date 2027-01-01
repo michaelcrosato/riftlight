@@ -364,7 +364,7 @@ if (typeof document !== 'undefined') await Engine.start(createGame(session), wit
 - **Challenges**, one a load (`info.moment`): five moments or more (3 to 15 s), and longer ones
   (`hub:short`, `hub:medium`, `hub:long`), each reported once, missed or not.
 - **Reports**: parallel and ghost `session.progress(score)`, then one `result({ time })` or
-  `result({ score })`; a shared world's host one `session.finish({ standings })`.
+  `result({ score })`; a shared world's host one `session.finish({ standings }, { last: world })`.
 - **Sending, testing** (`LocalHub`): GUIDE.md section 8.
 
 Its head is 52in1's catalogue (https://52in1.com/lib/hub/catalogue.md), after `<meta charset>`

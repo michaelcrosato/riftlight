@@ -1105,6 +1105,45 @@ describe('couch co-op: the guests’ strips (players 2 to 4) on phones held both
     }
   }, 30_000);
 
+  it('in a versus round every player’s score is there, the player’s own first and marked, with what it is made of where there is room; clear of the rest of the HUD and off the heroes', () => {
+    const score = (seat: number, kills: number, boss: number, leads = false): GuestStrip => ({ seat, color: 0x3f7fff, life: 0.6, skills: [], rise: null, score: { kills, boss, total: kills + boss, leads }, ...(seat === 2 ? { own: true } : {}) });
+    const all = [score(2, 17, 12), score(1, 21, 38, true), score(3, 8, 0), score(4, 108, 0)];
+    let whole = 0;
+    let bare = 0;
+    const overHero: string[] = [];
+    for (const [name, vw, vh, dpr] of SCREENS) {
+      for (const [touch, density, hub] of PAGES) {
+        const f = controlsFor(vw, vh, dpr, 'fill', density, hub ? RIFTLIGHT_HUB_TOUCH_BUTTONS : RIFTLIGHT_TOUCH_BUTTONS);
+        const { W, H } = f;
+        for (const players of [2, 3, 4]) {
+          for (const boss of [false, true]) {
+            const where = `${name} (${W}×${H}), ${touch ? 'touch' : 'pad'}${hub ? ' in 52in1' : ''}${density ? '' : ', no touch density'}, ${players} players${boss ? ', the boss' : ''}`;
+            const heroes = heroesOn(W, H, 0); // (rivals are wherever they are: the camera is this player's)
+            const m: HudModel = { ...model(touch ? f.boxes : [], { guests: 0, boss, tuned: 0, map: true, wake: hub ? f.wake : 0 }), goal: { text: 'Slay Vorgath', done: false }, guests: all.slice(0, players), heroes };
+            const others = hudZones(W, H, { ...m, guests: [] });
+            const box = hudBoxes(W, H, m).find((b) => b.id === 'guests')!;
+            expect(box.x >= 0 && box.y >= 0 && box.x + box.w <= W && box.y + box.h <= H, `${where}: on screen ${JSON.stringify(box)}`).toBe(true);
+            for (const z of others) expect(overlaps(box, z, 0), `${where}: the scores ${JSON.stringify(box)} over the HUD's ${JSON.stringify(z)}`).toBe(false);
+            for (const hero of heroes) if (overlaps(box, hero, 0)) overHero.push(`${where}: ${JSON.stringify(box)} over ${JSON.stringify(hero)}`);
+            const own = drawn(W, H, m).filter((t) => overlaps(t, box, 0));
+            for (const g of m.guests!) expect(own.filter((t) => t.s === String(g.score!.total) && t.h === 8).length, `${where}: ${g.score!.total}`).toBeGreaterThan(0);
+            for (const [i, t] of own.entries()) {
+              expect(t.x >= box.x && t.x + t.w - 1 <= box.x + box.w, `${where}: ${t.s} in the strips`).toBe(true);
+              for (const o of own.slice(i + 1)) expect(overlaps(t, o, -1), `${where}: ${t.s} over ${o.s}`).toBe(false);
+            }
+            // what each is made of, everyone's or nobody's
+            const parts = m.guests!.filter((g) => [g.score!.kills, g.score!.boss].every((n) => own.some((t) => t.s === String(n) && t.h === 6))).length;
+            expect([0, players], `${where}: the parts of ${parts}`).toContain(parts);
+            if (parts) whole++;
+            else bare++;
+          }
+        }
+      }
+    }
+    expect(overHero).toEqual([]);
+    expect(whole, `${whole} with what it is made of, ${bare} without`).toBeGreaterThan(bare * 2);
+  });
+
   it('with no place clear of the heroes’ rows: over none of them, and beside the top-left block rather than side by side across the middle of the screen', () => {
     // a hero the height of the screen at its right edge: its rows are every row, and it is under none
     // of the places on the left. At 568×320 (379×214 at 1.5 CSS px an art pixel, `touchRows`) the mana

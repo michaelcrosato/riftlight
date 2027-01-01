@@ -1,12 +1,13 @@
 // The ways as data (trials/ways.ts): each is a trial hero's, and what it gives can be worn, held and used by a
 // hero of any level, whole, as good as that level allows, the same every time for a run.
 import { describe, expect, it } from 'vitest';
+import { Rng } from '../core/rng';
 import type { Item } from '../core/types';
 import { AFFIXES, affixFits, BASES } from '../loot/content';
 import { compatibleHands, emptyLoot, setThings } from '../loot/inventory';
 import { baseOf, requiredLevel } from '../loot/itemMods';
 import { fillSecond, swapSets } from '../loot/sets';
-import { emptySockets, SUPPORT_LINKS } from '../loot/sockets';
+import { emptySockets, gemItem, SUPPORT_LINKS } from '../loot/sockets';
 import { misplaced } from '../loot/testOwned';
 import { gemLevelCap, sellPrice } from '../loot/vendor';
 import { SKILLS } from '../skills/actives';
@@ -14,7 +15,32 @@ import { supportFits } from '../skills/build';
 import { SUPPORTS } from '../skills/supports';
 import { TRIAL_HEROES } from './heroes';
 import { TRIALS } from './table';
-import { teaches, wayGift, wayOf, WAYS, waysEarned } from './ways';
+import { otherWay, STUCK, teaches, wayGift, wayOf, WAYS, waysEarned } from './ways';
+
+describe('what a defeat points at (`otherWay`)', () => {
+  const hero = (first: string) => ({ level: 9, xp: 0, gold: 0, allocated: [], equipment: {}, inventory: [], skills: emptySockets().map((s, i) => (i ? s : { ...s, gem: gemItem(new Rng(1), first, 1) })) });
+  const at = (times: number, o: { first?: string; way?: string; earned?: string[]; other?: boolean } = {}) => otherWay({ hero: hero(o.first ?? 'cleave'), ...(times ? { falls: { depth: 4, times } } : {}), ...(o.way ? { way: o.way } : {}) }, new Set(o.earned ?? []), o.other ?? false);
+  const near = (id: string) => !!SKILLS.get(TRIAL_HEROES.get(id).gems[0]![0]!).tags?.includes('melee');
+
+  it('nothing at a first fall, nor once the run had its way; else what is nearest to hand', () => {
+    for (let times = 0; times < STUCK; times++) expect(at(times, { other: true })).toBeNull();
+    expect(at(STUCK, { other: true, way: 'ember', earned: ['ember'] })).toEqual({ is: 'set' });
+    expect(at(STUCK, { way: 'ember', earned: ['ember', 'archer'] })).toBeNull();
+    expect(at(STUCK, { earned: ['archer'] })).toEqual({ is: 'take', way: 'archer' });
+    expect(at(STUCK, { earned: ['blade'] }), 'as close as their own, but theirs').toEqual({ is: 'take', way: 'blade' });
+    expect(at(STUCK)).toMatchObject({ is: 'learn' });
+  });
+
+  it('a way that keeps its distance for who fights up close, and the other way round; the next one at each fall', () => {
+    for (const [first, close] of [['cleave', true], ['fireball', false]] as const) {
+      const told = Array.from({ length: 8 }, (_, i) => at(STUCK + i, { first }) as { is: string; way: string });
+      expect(told.map((x) => x.is)).toEqual(Array(8).fill('learn'));
+      expect(new Set(told.map((x) => near(x.way)))).toEqual(new Set([!close]));
+      expect(new Set(told.map((x) => x.way)).size).toBe(WAYS.all().filter((w) => near(w.id) !== close).length);
+    }
+    expect(at(STUCK, { earned: ['blade', 'archer'] })).toEqual({ is: 'take', way: 'archer' });
+  });
+});
 
 const LEVELS = [...Array.from({ length: 40 }, (_, i) => i + 1), 55, 70, 100];
 

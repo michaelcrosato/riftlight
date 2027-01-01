@@ -44,9 +44,9 @@ at every moment, so a HUD lays out where the pointer maps in every frame, replay
   `frameView`, the one function both views call, so the art size (`fill`, `adaptive`, `fixed`, the
   pixel size setting) is the page's for the same viewport. Pointer aim and the HUD's layout depend
   on it, and so does what a game decides by what is on screen (Riftlight's couch co-op puts a guest
-  about to leave the screen beside player 1): a recording keeps it (`Recording.view`, as the level
-  began), and a headless replay frames for it. A page resized or turned mid-level is not followed:
-  from there a replay may play out differently.
+  about to leave the screen beside player 1): a recording keeps it, with the art size asked of it
+  (`Recording.view` as the level began, `InputFrame.view` where a phone was turned, a window resized or
+  the pixel size changed), and a headless replay frames for it, frame by frame.
 - **The screen effects are real**: transitions advance with `step()`, `cover()` / `reveal()`
   resolve. `render`, `precompile` and the animation loop do nothing; `onBeforeRender` hooks are
   kept and never called (mirrors, render-to-texture views); `GpuSwarm.update` does nothing;

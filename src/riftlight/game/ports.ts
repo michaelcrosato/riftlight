@@ -304,6 +304,8 @@ export interface LevelDeps {
   readonly monsters: MonsterPort;
   readonly loot: LootPort;
   readonly hero: HeroPort;
+  /** What falls may be things, for a hero who takes them home; `false` (a round, a trial: nobody there can pick one up, wear or keep it): gold alone. */
+  readonly things?: boolean;
   /** Awaited between the steps of a long build, where a page draws meanwhile (`Engine.hold`). */
   readonly breathe?: () => Promise<void>;
 }

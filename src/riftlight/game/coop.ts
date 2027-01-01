@@ -24,7 +24,8 @@ import type { UiCanvas } from '../ui/kit';
 import type { HudLayout } from '../ui/layout';
 import { choiceCard, project, worldBox } from '../ui/world';
 import type { GuestStrip } from '../ui/hud';
-import { KEYS, readActions } from './controls';
+import { type Hands, HeldPresses } from '../showcase/held';
+import { KEYS, PLAY_KEYS, readActions } from './controls';
 import { RUMBLE } from './padFeel';
 import type { HeroIntent, HeroPort } from './ports';
 import { type Role, ROLES, roleAfter, roleJob, roleName } from './roles';
@@ -44,6 +45,8 @@ export const COOP = {
   rise: 5,
   /** Seconds of play a guest whose pad is gone stays: time to charge it or find another (any that joins takes the seat). */
   missing: 60,
+  /** And where everybody is to hold out (`CoopHost.together`): a hero nobody plays would fall, and lose it for the others. */
+  missingTogether: 1,
   /** Metres from player 1 a guest is put (joining, rising, a new stage, the leash): seats 2 and 3 to its sides. */
   beside: 1.4,
   /** Metres seat 4 is put below player 1 on screen: far enough that its body and tag cover nothing of player 1's, its ring either. */
@@ -61,6 +64,8 @@ export const COOP = {
 /** What couch co-op needs of the shell. */
 export interface CoopHost {
   readonly input: Input;
+  /** What is played is lost by the first who falls (a trial to hold out in). Optional: it isn't. */
+  together?(): boolean;
   /** Player 1's hero. */
   hero(): HeroPort;
   /** A new hero for a guest, in no stage yet. */
@@ -139,6 +144,9 @@ export class Guest {
   /** Seconds of play their card stays open yet, on which their d-pad turns what they play (0: shut). */
   choosing = 0;
 
+  /** What it pressed while the world stood still and holds on: no play of its until let go, as player 1's under a panel (`LocalCoop.still`). */
+  readonly presses = new HeldPresses(PLAY_KEYS);
+
   /** Its pad has been there, and the seconds of play it has been gone since (`COOP.missing`). */
   paired = false;
   missing = 0;
@@ -197,6 +205,8 @@ export type CoopState = readonly {
   readonly down: number | null;
   readonly role: Role | null;
   readonly choosing: number;
+  /** `Guest.presses` (left out: a save-state from before they were kept). */
+  readonly taken?: readonly string[];
   readonly intent: Omit<Guest['intent'], 'aim'> & { readonly aim: Vec };
   readonly id: number;
   readonly hero: unknown;
@@ -258,6 +268,17 @@ export class LocalCoop {
     guest.hero?.shed?.(); // (what it raised would fight on with the strength of the next)
     if (guest.hero) this.host.fitGuest(guest.hero, guest.role);
     pad.rumble(RUMBLE.turn);
+  }
+
+  /** A frame in which the world stands still (the pause, any menu over the play): what the guests press in it is no play, then or while they hold it on. */
+  still(): void {
+    for (const g of this.guests) g.presses.own(this.hands(g));
+  }
+
+  private hands(g: Guest): Hands {
+    const { input } = this.host;
+    const pad = input.player(g.slot);
+    return { commands: input.commands, isDown: (...codes) => pad.isDown(...codes), wasPressed: (...codes) => pad.wasPressed(...codes) };
   }
 
   /** The first guest whose pad is gone (unplugged, its battery flat): the next pad to join is theirs. */
@@ -400,7 +421,7 @@ export class LocalCoop {
     for (const g of [...this.guests]) {
       g.choosing = Math.max(0, g.choosing - dt);
       g.missing = this.gone(g) ? g.missing + dt : 0;
-      if (g.missing > COOP.missing) this.leave(g.seat);
+      if (g.missing > (this.host.together?.() ? COOP.missingTogether : COOP.missing)) this.leave(g.seat);
     }
     if (!this.guests.length) return;
     host.basis(this.right, this.forward);
@@ -420,7 +441,8 @@ export class LocalCoop {
         continue;
       }
       g.down = null;
-      guestIntent(host.input.player(g.slot), this.right, this.forward, hero.actor.position, foes, i, g.choosing > 0);
+      const hands = this.hands(g);
+      guestIntent(host.input.player(g.slot), this.right, this.forward, hero.actor.position, foes, i, g.choosing > 0, (codes) => g.presses.held(hands, codes));
       if (i.attack || i.dodge || i.skill >= 0) g.choosing = 0;
       hero.fixedUpdate(dt, i);
     }
@@ -604,7 +626,7 @@ export class LocalCoop {
 
   /** The couch as data (save-states), every hero made. */
   save(): CoopState {
-    return this.guests.map(({ seat, slot, paired, missing, down, role, choosing, intent, hero }) => ({ seat, slot, paired, missing, down, role, choosing, intent: { ...intent, aim: intent.aim.toArray() }, id: hero!.actor.id, hero: hero!.saveState!() }));
+    return this.guests.map(({ seat, slot, paired, missing, down, role, choosing, presses, intent, hero }) => ({ seat, slot, paired, missing, down, role, choosing, taken: presses.save(), intent: { ...intent, aim: intent.aim.toArray() }, id: hero!.actor.id, hero: hero!.saveState!() }));
   }
 
   /**
@@ -615,8 +637,9 @@ export class LocalCoop {
    */
   async load(s: CoopState): Promise<(actors: ActorIndex) => void> {
     for (const g of this.guests.splice(0)) g.drop();
-    for (const { seat, slot, paired, missing, down, role, choosing, intent, id } of s) {
+    for (const { seat, slot, paired, missing, down, role, choosing, taken = [], intent, id } of s) {
       const guest = Object.assign(new Guest(slot, seat), { paired, missing, down, role, choosing });
+      guest.presses.load(taken);
       Object.assign(guest.intent, { ...intent, move: { ...intent.move }, aim: guest.intent.aim.fromArray(intent.aim) });
       this.guests.push(guest);
       setActorIds(id);
@@ -636,16 +659,16 @@ export class LocalCoop {
  * A guest's intent this fixed step from its pad, by player 1's rules: the left stick (or the d-pad)
  * moves along the camera's ground basis; the right stick past `AIM.stick` aims along itself with
  * aim assist, else the cone along the move (standing, along where it aimed); the buttons' actions
- * as player 1's (`readActions`). `choosing`: the d-pad turns the guest's card, and the stick alone moves.
+ * as player 1's (`readActions`, `held`: how a held button reads). `choosing`: the d-pad turns the guest's card, and the stick alone moves.
  */
-export function guestIntent(pad: KeyReader, right: Vector3, forward: Vector3, from: Vector3, foes: readonly ActorLike[], i: Guest['intent'], choosing = false): HeroIntent {
+export function guestIntent(pad: KeyReader, right: Vector3, forward: Vector3, from: Vector3, foes: readonly ActorLike[], i: Guest['intent'], choosing = false, held?: (codes: readonly string[]) => boolean): HeroIntent {
   const axis = choosing ? pad.padAxis : pad.moveAxis();
   i.move.x = right.x * axis.x + forward.x * axis.y;
   i.move.z = right.z * axis.x + forward.z * axis.y;
   const look = pad.lookAxis;
   if (Math.hypot(look.x, look.y) > AIM.stick) stickAim(from, right.x * look.x + forward.x * look.y, right.z * look.x + forward.z * look.y, foes, hostile, i.aim);
   else autoAim(from, i.move, i.aim, COOP.around, foes, hostile, i.aim);
-  readActions(pad, i);
+  readActions(pad, i, held);
   return i;
 }
 

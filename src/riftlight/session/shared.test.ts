@@ -7,7 +7,7 @@ import type { Actor } from '../actors/Actor';
 import { flat } from '../core/mods';
 import type { BrainWorld } from '../monsters';
 import type { MonsterUnit } from '../wire/monsters';
-import { ClientWorld, HostWorld, killStandings, versusPoints } from './shared';
+import { bossPoints, ClientWorld, HostWorld, killStandings, versusScores } from './shared';
 import { botPlays, pictureOf, SMOOTH, type TestCopy, type TestRound, testRound } from './testCopies';
 
 const T = 120_000;
@@ -42,9 +42,10 @@ describe('standings', () => {
   });
 
   it('versus: a point a kill, and 50 shared out for the boss’s life', () => {
-    const points = versusPoints([0, 1, 2], new Map([[0, 3], [1, 7]]), new Map([[0, 600], [1, 400]]), 1000);
-    expect(Object.fromEntries(points)).toEqual({ 0: 3 + 30, 1: 7 + 20, 2: 0 });
-    expect(killStandings([0, 1, 2], points)).toEqual([[0], [1], [2]]);
+    expect([bossPoints(600, 1000), bossPoints(400, 1000), bossPoints(1200, 1000)]).toEqual([30, 20, 50]);
+    const scores = versusScores([0, 1, 2], new Map([[0, 3], [1, 7]]), new Map([[0, 30], [1, 20]]));
+    expect(Object.fromEntries(scores)).toEqual({ 0: { kills: 3, boss: 30, total: 33 }, 1: { kills: 7, boss: 20, total: 27 }, 2: { kills: 0, boss: 0, total: 0 } });
+    expect(killStandings([0, 1, 2], new Map([...scores].map(([id, s]) => [id, s.total])))).toEqual([[0], [1], [2]]);
   });
 });
 
@@ -334,7 +335,7 @@ describe('a shared world', () => {
       expect(host(h).kills.get(2)).toBe(2);
       const boss = alive(h).find((u) => u.rank === 'boss')!.actor;
       r.as(h, () => boss.die(mate));
-      await r.frame(60, safe);
+      await r.end(safe);
       expect(r.hub.finished).toMatchObject({ won: true, standings: [[2], [0, 1]], scores: { 0: 0, 1: 0, 2: 3 } });
       expect(r.hub.endReason).toBe('finished');
       sound(r);
@@ -358,7 +359,7 @@ describe('a shared world', () => {
         boss.floor = 0;
         strike(h, boss, 1e4);
       });
-      await r.frame(30, safe);
+      await r.end(safe);
       expect([0, 1].map((id) => host(h).bossDamage.get(id)! / boss.maxLife), 'a blow is worth what it took: to the next phase, to what was left').toEqual([expect.closeTo(0.8, 6), expect.closeTo(0.2, 6)]);
       // ours: a kill (the boss) and four fifths of its 50; theirs: two kills and a fifth of it
       expect(r.hub.finished).toMatchObject({ scores: { 0: 1 + 40, 1: 2 + 10 }, standings: [[0], [1]] });
@@ -384,7 +385,7 @@ describe('a shared world', () => {
       expect([...world.remotes.keys()]).toEqual([0, 1]);
       expect(r.hub.endReason).toBeNull();
       r.hub.timeUp();
-      await r.frame(6); // a tenth of a second: well inside time-up's five
+      await r.end(); // (three seconds at most: well inside time-up's five)
       expect(r.hub.endReason).toBe('finished');
       expect(r.hub.finished!.won).toBe(false);
       expect(r.hub.finished!.standings.flat().sort()).toEqual([0, 1]);

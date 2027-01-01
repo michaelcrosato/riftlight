@@ -21,7 +21,8 @@ import { t } from '../lang';
 import type { Menu } from '../ui/menu';
 import type { RealLoot } from '../wire/loot';
 import { TAUGHT } from './guide';
-import { exportSave, keepForGood, type KeyValueStore, newSave, pageStorage, parseSave, PROGRESS_KEYS, SaveStore } from './save';
+import { emptyStats } from './progress';
+import { exportSave, keepForGood, type KeyValueStore, migrate, newSave, pageStorage, parseSave, PROGRESS_KEYS, SaveStore } from './save';
 
 const T = 90_000;
 let open: HeadlessRiftlight | null = null;
@@ -122,6 +123,190 @@ describe('the player’s progress', () => {
       const saved = parseSave(storage.items.get('riftlight:slot:0')!);
       expect(saved.hero.gold).toBe(r.game.save.hero.gold);
       expect(saved.hero.inventory.filter((x) => x.uid === item.uid), 'in the save, once').toHaveLength(1);
+    },
+    T,
+  );
+
+  it(
+    'what the player does by hand is stored in its own frame, one thing right after another: bought, worn, picked up; the page closes without a word',
+    async () => {
+      const storage = new Storage();
+      let r = await page(storage);
+      r.rl.newRun({ slot: 0, seed: 3 });
+      r.rl.give({ gold: 1000, levels: 5 });
+      await step(r, 3 * 60);
+      const loot = () => r.game.ports.loot as RealLoot;
+      const click = (at: { x: number; y: number }, button: 1 | 2 = 1) => {
+        for (const held of [0, button, 0]) {
+          pointAtArt(r.engine, at.x, at.y);
+          r.engine.input.setButtons(held);
+          r.engine.step(1);
+        }
+      };
+      /** What the run has now, and what it would have if the page were gone. */
+      const both = () => {
+        const of = (gold: number, bag: readonly Item[], worn: object) => ({ gold, bag: bag.map((x) => x.uid).sort(), worn: Object.keys(worn).sort() });
+        const { state } = loot().store;
+        const saved = parseSave(storage.items.get('riftlight:slot:0')!).hero;
+        return [of(r.game.save.hero.gold, state.inventory.items.map((p) => p.item), state.equipment), of(saved.gold, saved.inventory, saved.equipment)];
+      };
+      r.rl.ui.open('vendor');
+      await step(r, 2);
+      for (let n = 1; n <= 3; n++) {
+        click(loot().ui!.itemCenter(loot().store.vendor.stock[0]!.uid)!);
+        const [now, kept] = both();
+        expect(now!.bag, 'bought').toHaveLength(n);
+        expect(kept).toEqual(now);
+        await step(r, 10);
+      }
+      r.rl.ui.open('inventory');
+      loot().add(rollItem(new Rng(4), { itemLevel: 1, base: 'rawhide-boots', rarity: 'magic' }));
+      await step(r, 2);
+      click(loot().ui!.itemCenter(loot().store.state.inventory.items.at(-1)!.item.uid)!, 2);
+      const [now, kept] = both();
+      expect(now!.worn, 'put on').toContain('boots');
+      expect(kept).toEqual(now);
+      r.rl.press('Escape');
+      await r.rl.enterDepth(1);
+      r.rl.dev.ai = false;
+      for (const seed of [6, 7]) {
+        loot().spawn([{ kind: 'item', item: rollItem(new Rng(seed), { itemLevel: 1, base: 'iron-ring', rarity: 'normal' }) }], r.game.hero.actor.position, r.game.level!, r.game.services.rng);
+        r.engine.step(40);
+        r.rl.press('KeyF');
+        const [has, stored] = both();
+        expect(has!.bag.length, 'picked up').toBe(now!.bag.length + seed - 5);
+        expect(stored).toEqual(has);
+      }
+      const live = both()[0];
+      r = await page(storage);
+      r.rl.continueRun();
+      expect(both()[0]).toEqual(live);
+    },
+    T,
+  );
+
+  it(
+    'the boss falls in the very frame the player pauses: the level is won in the save too, and the page may go',
+    async () => {
+      const storage = new Storage();
+      let r = await page(storage);
+      r.rl.newRun({ slot: 0, seed: 9 });
+      await r.rl.enterDepth(1);
+      r.rl.dev.god = true;
+      r.engine.step(60);
+      // the blow lands in the steps of the frame Escape is pressed in
+      const world = r.game.level!;
+      const run = world.fixedUpdate.bind(world);
+      r.engine.input.setKey('Escape', true);
+      let struck = false;
+      world.fixedUpdate = (dt, hero) => {
+        if (!struck) r.game.devKillAll();
+        struck = true;
+        run(dt, hero);
+      };
+      r.engine.step(1);
+      r.engine.input.setKey('Escape', false);
+      expect([r.rl.ui.stack(), world.exitOpen, r.game.worldPaused]).toEqual([['pause'], true, true]);
+      const { kills } = r.game.save.stats!;
+      r = await page(storage);
+      r.rl.continueRun();
+      expect(r.game.save.stats).toMatchObject({ kills, clears: 1 });
+      expect([r.game.save.deepest, r.game.depths().map((d) => d.depth)]).toEqual([1, [1, 2]]);
+    },
+    T,
+  );
+
+  it('a time nobody can have is no best time: an edited import’s is left out', () => {
+    const save = newSave(3);
+    save.stats = { ...emptyStats(), best: { 1: -4, 2: 0, 3: 55.5 } };
+    expect(migrate(structuredClone(save)).stats!.best).toEqual({ 3: 55.5 });
+  });
+
+  it(
+    'an imported run’s records count at once: in the profile on disk, in the next new run, and still when the slot is deleted',
+    async () => {
+      const storage = new Storage();
+      const r = await page(storage);
+      await step(r, 4);
+      const theirs = Object.assign(newSave(7), { codex: ['gloom'], trials: { vorgath: { score: 100, seconds: 5, medal: 3 } } });
+      theirs.stats!.best['1'] = 42;
+      const made = (p: { codex?: readonly string[]; best?: object; trials?: Record<string, { medal: number }> }) => [p.codex, p.best, p.trials?.vorgath?.medal];
+      const all = [['gloom'], { 1: 42 }, 3];
+      r.game.importText(0, exportSave(theirs, 0));
+      await step(r, 3);
+      expect([made(r.game.saves.profile), made(new SaveStore(storage).profile())]).toEqual([all, all]);
+      r.game.play({ kind: 'new', slot: 1 });
+      await step(r, 3);
+      const { save } = r.game;
+      expect(made({ ...save, best: save.stats!.best })).toEqual(all);
+      r.game.saveAndQuit();
+      await step(r, 3);
+      for (const slot of [0, 1]) {
+        r.game.deleteSlot(slot);
+        await step(r, 3);
+      }
+      expect([r.game.saves.slots.every((s) => s.empty), made(r.game.saves.profile), made(new SaveStore(storage).view().profile)]).toEqual([true, all, all]);
+      // the agent API's import is the same
+      r.rl.importSave(2, exportSave(Object.assign(newSave(8), { codex: ['gale'] }), 2));
+      expect([r.game.saves.profile.codex, new SaveStore(storage).profile().codex]).toEqual([['gloom', 'gale'], ['gloom', 'gale']]);
+    },
+    T,
+  );
+
+  it(
+    'no orb is spent on what the last one rolled: going on with the run, a trial in between and another page all roll on from there',
+    async () => {
+      const storage = new Storage();
+      let r = await page(storage);
+      r.rl.newRun({ slot: 0, seed: 42 });
+      const loot = () => r.game.ports.loot as RealLoot;
+      const ring = rollItem(new Rng(1), { base: 'ruby-ring', itemLevel: 22, rarity: 'rare' });
+      loot().add(ring);
+      loot().add({ uid: 'orbs', base: 'rift-ember', name: 'orbs', rarity: 'normal', level: 22, affixes: [], quantity: 9 });
+      const click = (uid: string, button: 1 | 2 = 1) => {
+        const at = loot().ui!.itemCenter(uid)!;
+        for (const held of [0, button, 0]) {
+          pointAtArt(r.engine, at.x, at.y);
+          r.engine.input.setButtons(held);
+          r.engine.step(1);
+        }
+      };
+      const rolls: string[] = [];
+      const roll = () => {
+        r.rl.ui.open('inventory');
+        r.engine.step(2);
+        click('orbs', 2);
+        click(ring.uid);
+        rolls.push(JSON.stringify(loot().store.state.inventory.items.find((p) => p.item.uid === ring.uid)!.item.affixes));
+        r.rl.press('Escape');
+      };
+      roll();
+      r.game.saveAndQuit();
+      r.rl.continueRun();
+      roll();
+      r.game.chooseTrial('vorgath');
+      for (let f = 0; f < 900 && !r.game.round?.playing; f++) await step(r, 1);
+      r.rl.press('Escape');
+      r.rl.ui.click('quit');
+      await step(r, 3);
+      expect(r.game.screen).toBe('town');
+      r.rl.press('Escape');
+      roll();
+      r = await page(storage); // with no word
+      r.rl.continueRun();
+      roll();
+      // a run stored by a build that did not keep the stream: not the rolls each of its pages began with
+      const old = parseSave(storage.items.get('riftlight:slot:0')!);
+      delete old.crafting;
+      for (const playtime of [900, 1000]) {
+        old.stats!.playtime = playtime;
+        r.rl.importSave(1, exportSave(old, 1));
+        r.rl.load(1);
+        roll();
+      }
+      expect(loot().store.state.inventory.items.find((p) => p.item.uid === 'orbs')!.item.quantity).toBe(4);
+      expect(new Set(rolls).size, 'six orbs, six different rings').toBe(6);
+      expect(r.engine.errors).toEqual([]);
     },
     T,
   );

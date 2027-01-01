@@ -20,7 +20,7 @@ new Riftlight({ monsters: myMonsters }); // the real game with one port replaced
 title (town at dusk behind the logo) ─ Continue / New Run (slot) / Load·Import / Settings
   └▶ town (Emberfall): talk to Vex at the obelisk ─▶ rift menu (every cleared depth + the next)
        └▶ level: name card "III · GALE" ─▶ fight ─▶ the boss dead = clear (time, autosave)
-            ├▶ portal ─▶ loot window (what's still on the floor, the best first: take, to the stash, take all / leave) ─▶ town
+            ├▶ portal ─▶ loot window (what's still on the floor, the best first: take, to the stash, all the best to the stash, take all / leave) ─▶ town
             └▶ death ─▶ recap (killer, the last seconds' causes, what would have helped, penalty) ─▶ town
                (the boss already dead: no penalty, and by the loot window)
 ```
@@ -83,7 +83,7 @@ title (town at dusk behind the logo) ─ Continue / New Run (slot) / Load·Impor
   d-pad, the left stick, WASD and the arrows for its focus and holds the hero still (the world runs
   on under the item windows and the sheet). **What is pressed under a panel is the panel's** and no
   play, then or while it stays held after (`showcase/held.ts`: the Circle that closes the pause rolls
-  nobody; only a direction still held walks the hero on); while the world stands still under it, no couch guest's press is play either. The stash, the vendor and the bench close once the
+  nobody; only a direction still held walks the hero on); while the world stands still under it, no couch guest's press is play either, nor while they hold it on. The stash, the vendor and the bench close once the
   hero is out of their reach.
 - **What the controller says back** (`game/padFeel.ts`, outputs only: nothing headless, in a
   replay or off the pad): `RUMBLE` pulses on a hit taken (by its share of life), a crit dealt, a

@@ -59,6 +59,14 @@ export interface Viewport {
   readonly dpr: number;
 }
 
+/**
+ * What a recorded frame was framed for (`Recording.view`, `InputFrame.view`): the viewport, and the art
+ * size asked of it (`View.baseResolution`: a player's pixel size; missing in recordings from before it was kept).
+ */
+export interface RecordedView extends Viewport {
+  readonly base?: Resolution;
+}
+
 /** A phone: a viewport whose short side is under this many CSS pixels (`touchScale`). */
 export const PHONE_SHORT_SIDE = 500;
 
@@ -107,17 +115,39 @@ export function touchScale(viewport: Viewport, cssPerArt: number): number {
 }
 
 /**
+ * The device pixels per art pixel at which a screen of `device` pixels holds one of `layouts` whole
+ * (`EngineOptions.layouts`: the least art sizes a game's screens are laid out for): `scale` where it
+ * does already, else the next smaller one that does (more, smaller art pixels), 1 where none does.
+ * No layouts: `scale`.
+ */
+export function layoutScale(device: Resolution, scale: number, layouts: readonly Resolution[]): number {
+  const fits = (s: number) => layouts.some((l) => Math.ceil(device.width / s) >= l.width && Math.ceil(device.height / s) >= l.height);
+  let s = scale;
+  if (layouts.length) while (s > 1 && !fits(s)) s--;
+  return s;
+}
+
+/**
  * The framing and art resolution of a view (PixelRenderer's canvas, or a HeadlessView's viewport):
  * `computeFraming`, and the art size as a resolution. Identity is kept where nothing changed: the
  * `current` object while the art size stays, else `base` itself when the art size equals it (a
  * fixed or 16:9 view reports the preset it was given), else a new one. `minScale`: the least
- * device pixels per art pixel under `fill` (`touchScale`).
+ * device pixels per art pixel under `fill` (`touchScale`); `layouts`: the art sizes of which it
+ * holds one (`layoutScale`).
  */
-export function frameView(viewport: Viewport, base: Resolution, aspect: AspectMode, current: Resolution, minScale = 1): { framing: Framing; resolution: Resolution } {
-  const framing = computeFraming(viewport.width, viewport.height, viewport.dpr, base, aspect, minScale);
+export function frameView(viewport: Viewport, base: Resolution, aspect: AspectMode, current: Resolution, minScale = 1, layouts: readonly Resolution[] = []): { framing: Framing; resolution: Resolution } {
+  const framing = computeFraming(viewport.width, viewport.height, viewport.dpr, base, aspect, minScale, layouts);
   const { artWidth: width, artHeight: height } = framing;
   const resolution = current.width === width && current.height === height ? current : base.width === width && base.height === height ? base : { width, height };
   return { framing, resolution };
+}
+
+/** Do `a` and `b` (a game's fine and chunky resolutions) come to the same art size on `view` as it is: a screen whose size leaves no choice? */
+export function sameArt(view: { readonly viewport: Viewport; readonly aspect: AspectMode; readonly touchDensity: number; readonly layouts: readonly Resolution[] }, a: Resolution, b: Resolution): boolean {
+  const { viewport, aspect, layouts } = view;
+  const art = (base: Resolution) => frameView(viewport, base, aspect, base, touchScale(viewport, view.touchDensity), layouts).resolution;
+  const [x, y] = [art(a), art(b)];
+  return x.width === y.width && x.height === y.height;
 }
 
 const evenFloor = (v: number) => Math.max(2, 2 * Math.floor(v / 2));
@@ -133,6 +163,8 @@ const clampWidth = (w: number, height: number) =>
  * `adaptive` (the art width follows the screen) or `fixed` (exactly `internal`); both letterbox
  * @param minScale `fill` only: at least this many device pixels per art pixel (fewer, bigger art
  * pixels: a phone's touch density, `touchScale`); the other modes keep their art size
+ * @param layouts `fill` only: the art sizes of which the view holds at least one whole, whatever the
+ * scale asked for (`layoutScale`)
  */
 export function computeFraming(
   viewportWidth: number,
@@ -141,6 +173,7 @@ export function computeFraming(
   internal: Resolution,
   aspect: AspectMode = 'fill',
   minScale = 1,
+  layouts: readonly Resolution[] = [],
 ): Framing {
   const dpr = devicePixelRatio > 0 ? devicePixelRatio : 1;
   const deviceRound = aspect === 'fill' ? Math.ceil : Math.floor;
@@ -149,7 +182,8 @@ export function computeFraming(
   if (aspect === 'fill') {
     // Keep square, whole-device-pixel blocks. Grow the art target by the final partial
     // block instead of leaving the unused space around a fixed-height target black.
-    const scale = Math.max(1, Math.round(deviceHeight / internal.height), Math.floor(minScale));
+    const asked = Math.max(1, Math.round(deviceHeight / internal.height), Math.floor(minScale));
+    const scale = layoutScale({ width: deviceWidth, height: deviceHeight }, asked, layouts);
     const artWidth = Math.ceil(deviceWidth / scale);
     const artHeight = Math.ceil(deviceHeight / scale);
     const canvasWidth = artWidth * scale;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADAPTIVE_ASPECT, RESOLUTIONS, type Resolution, TOUCH_ROWS_SIDE, computeFraming, frameView, snapToGrid, touchRows, touchScale, worldUnitsPerPixel } from './framing';
+import { ADAPTIVE_ASPECT, RESOLUTIONS, type Resolution, TOUCH_ROWS_SIDE, computeFraming, frameView, layoutScale, snapToGrid, touchRows, touchScale, worldUnitsPerPixel } from './framing';
 
 describe('computeFraming', () => {
   it('fills by default: the whole window at every shape (52in1), as EngineOptions.aspect', () => {
@@ -334,6 +334,31 @@ describe('touch density on a phone (touchScale, EngineOptions.touchDensity)', ()
     expect(frameView(port, base, 'fill', base, touchScale(port, 2)).resolution).toEqual({ width: 130, height: 282 });
     expect(computeFraming(844, 390, 2, base, 'fixed', 4)).toEqual(computeFraming(844, 390, 2, base, 'fixed'));
     expect(computeFraming(844, 390, 2, base, 'adaptive', 4)).toEqual(computeFraming(844, 390, 2, base, 'adaptive'));
+  });
+});
+
+describe('the art sizes a game is laid out for (layoutScale, EngineOptions.layouts)', () => {
+  const layouts = [{ width: 268, height: 170 }, { width: 120, height: 260 }];
+  const sizes = [RESOLUTIONS.default, RESOLUTIONS.compare];
+  const art = (width: number, height: number, dpr: number, base: Resolution, l: readonly Resolution[] = layouts) =>
+    frameView({ width, height, dpr }, base, 'fill', base, touchScale({ width, height, dpr }, 2), l).framing;
+  it('the view holds one of them whole at every shape and at both pixel sizes, in whole device pixels, covering the screen', () => {
+    for (const base of sizes)
+      for (const dpr of [1, 1.5, 2, 2.625, 3])
+        for (let width = 300; width <= 2200; width += 52)
+          for (let height = 300; height <= 1500; height += 44) {
+            const f = art(width, height, dpr, base);
+            expect(layouts.some((l) => f.artWidth >= l.width && f.artHeight >= l.height), `${width}×${height}@${dpr}: ${f.artWidth}×${f.artHeight}`).toBe(true);
+            expect([f.integer, f.cssWidth >= width, f.cssHeight >= height]).toEqual([true, true, true]);
+          }
+  });
+  it('and where it did already, nothing changes: a TV, a desktop, a phone either way at its own size; a game with none', () => {
+    for (const [width, height, dpr] of [[1920, 1080, 1], [1280, 720, 1], [3840, 2160, 1], [844, 390, 3], [390, 844, 3], [360, 800, 3], [412, 915, 2.625]] as const)
+      expect(art(width, height, dpr, RESOLUTIONS.default)).toEqual(art(width, height, dpr, RESOLUTIONS.default, []));
+    expect(art(1920, 1080, 1, RESOLUTIONS.compare), 'chunky pixels stay chunky there').toMatchObject({ artWidth: 320, artHeight: 180 });
+    expect(layoutScale({ width: 780, height: 1688 }, 9, [])).toBe(9);
+    expect(layoutScale({ width: 780, height: 1688 }, 9, layouts), '86 columns become 130').toBe(6);
+    expect(layoutScale({ width: 90, height: 90 }, 1, layouts), 'a screen too small for any of them: every pixel it has').toBe(1);
   });
 });
 

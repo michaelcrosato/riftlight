@@ -51,6 +51,19 @@ describe('Physics lifecycle', () => {
     expect(Math.abs(rider.linvel().x)).toBeLessThan(0.05);
   });
 
+  it('says in each fixed step how much of the frame is still to come, so a long frame’s steps have a moment each', async () => {
+    const physics = await Physics.create();
+    let time = 0;
+    const moments: number[] = [];
+    for (const dt of [1 / 60, 1 / 60, 0.2, 0.25, 1 / 144, 1 / 144, 1 / 144]) {
+      time += dt;
+      physics.update(dt, () => moments.push(time - physics.left));
+    }
+    expect(moments.length).toBe(30);
+    for (const [i, at] of moments.entries()) if (i) expect(at - moments[i - 1]!).toBeCloseTo(1 / 60, 9);
+    expect(moments.at(-1)).toBeLessThanOrEqual(time);
+  });
+
   it('castBall: how far a ball gets, past sensors and the tags it is told to ignore', async () => {
     const p = await Physics.create();
     const ignore = ['ghost'];
@@ -144,6 +157,28 @@ describe('Physics lifecycle', () => {
     p.update(FIXED_DT + 1e-9);
     p.remove(p.addDynamicBox({ position: [0, 3, 0], halfExtents: [0.2, 0.2, 0.2] }));
     expect([stepped, removed]).toEqual([2, 0]);
+  });
+});
+
+describe('the fixed step', () => {
+  it('runs 60 times a second however long the frames are, up to the longest there is', async () => {
+    const p = await Physics.create(0);
+    for (const dt of [1 / 144, 1 / 60, 1 / 50, 1 / 30, 1 / 7, 0.5, 0.99, 1]) {
+      p.clear();
+      const frames = Math.ceil(30 / dt);
+      for (let i = 0; i < frames; i++) {
+        p.update(dt);
+        expect(p.alpha).toBeGreaterThanOrEqual(0);
+        expect(p.alpha).toBeLessThan(1);
+      }
+      expect(Math.abs(p.steps - frames * dt * 60), `${dt} s a frame: ${p.steps} steps`).toBeLessThan(1);
+    }
+    p.clear();
+    p.update(1);
+    p.update(1);
+    expect(p.steps).toBe(120);
+    p.update(40); // a caller's own clock that stood still: a second of it, no more
+    expect(p.steps).toBe(180);
   });
 });
 
@@ -793,6 +828,37 @@ describe('Physics state (save-states)', () => {
     expect(p.counts().bodies).toBe(0);
   });
 
+  it('brings back what each force field does, and stands bound meshes at their bodies at once', async () => {
+    const p = await Physics.create(0);
+    const box = p.addDynamicBox({ position: [0, 0, 0], halfExtents: [0.5, 0.5, 0.5] });
+    const mesh = new Object3D();
+    p.bind(box, mesh);
+    const wind = p.fields.add({ box: [100, 100, 100], at: [0, 0, 0], force: [10, 0, 0], name: 'wind' });
+    p.update(FIXED_DT * 2);
+    const s = JSON.parse(JSON.stringify(p.state())) as ReturnType<Physics['state']>;
+    const later = () => {
+      p.update(FIXED_DT * 60);
+      return p.world.getRigidBody(box.handle).translation().x;
+    };
+    const x = later();
+    expect(x).toBeGreaterThan(4);
+    Object.assign(wind, { force: [-10, 0, 0], drag: 2, enabled: false });
+    for (let i = 0; i < 2; i++) {
+      p.setState(s);
+      expect(mesh.position.x).toBeCloseTo(p.world.getRigidBody(box.handle).translation().x, 6);
+      expect(p.fields.all[0]).toBe(wind);
+      expect(wind.remove).toBeTypeOf('function');
+      expect(p.fields.state()).toEqual(s.fields); // the drag it was given since is gone
+      expect(later()).toBe(x);
+      (wind.force as unknown as number[])[0] = -10; // its own list, not the snapshot's: the second time is the same
+    }
+    // one saved before fields were kept whole has only whether each was on
+    p.setState({ ...s, fields: [false] });
+    expect([wind.enabled, wind.force]).toEqual([false, [-10, 0, 0]]);
+    wind.remove();
+    expect(p.fields.count).toBe(0);
+  });
+
   it('undo puts back the world it replaced (a restore that fails half way)', async () => {
     const p = await Physics.create();
     const s = p.state();
@@ -821,7 +887,7 @@ describe('Physics state (save-states)', () => {
     p.update(FIXED_DT * 5);
     const { world } = p;
     const print = p.fingerprint();
-    const broken: Record<string, unknown>[] = [{ tags: undefined }, { tags: [3] }, { belts: undefined }, { belts: [[1]] }, { fields: undefined }, { world: undefined }, { world: 'not base64' }, { world: '' }, { world: s.world.slice(0, 400) }];
+    const broken: Record<string, unknown>[] = [{ tags: undefined }, { tags: [3] }, { belts: undefined }, { belts: [[1]] }, { fields: undefined }, { fields: [{}] }, { world: undefined }, { world: 'not base64' }, { world: '' }, { world: s.world.slice(0, 400) }];
     for (const part of broken) expect(() => p.setState({ ...s, ...part }), JSON.stringify(part)?.slice(0, 40)).toThrow();
     expect([p.world === world, p.fingerprint()]).toEqual([true, print]);
     p.setState(s);

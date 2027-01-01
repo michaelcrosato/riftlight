@@ -143,6 +143,7 @@ export class TreePanel implements Panel {
       resolution: ctx.engine.renderer.baseResolution,
       aspect: ctx.engine.renderer.aspect,
       touchDensity: ctx.engine.renderer.touchDensity, // a phone's art density, as the game's
+      layouts: ctx.engine.renderer.layouts,
       device: () => ctx.engine.controls.device, // its hints name the device in use
       hidePointer: () => !ctx.engine.input.playing, // the OS pointer hides on the pad as over the canvas, never in a replay
       closeKeys: ['Escape', 'KeyP'],

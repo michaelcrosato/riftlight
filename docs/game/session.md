@@ -60,8 +60,11 @@ as much as the game's: a round replays from its recording).
    game as a recorded command, `{ rl: 'round-go' }`: a session still replays.
 4. Play: no menus or panels (the hub starts and ends rounds); a fallen hero rises at the level's
    start after `RESPAWN_SECONDS` instead of the recap and town (in a trial, a fall misses it).
-5. The boss's death clears it (`cleared()`: the banner `round.cleared`; no portal, no town); at
-   `end` the engine stands still, hears no player any more (the map's key included) and goes quiet,
+5. The boss's death clears it (`cleared()`: the banner `round.cleared`; no portal, no town), and time
+   running out says so (`trial.time_up`). The hub hears of the boss `FALL_SECONDS` (1.2) later, with the
+   time it fell at: the last report ends the round, and the end stills the picture where it is, so a
+   player alone, or the last one racing, sees it fall. (A moment reports at once: its clock is the hub's.)
+6. At `end` the engine stands still, hears no player any more (the map's key included) and goes quiet,
    and the touch controls go.
 
 ## Modes
@@ -74,7 +77,7 @@ round (a trial is a stretch of one).
 | `parallel` | its own copy of the round, from the same seed | nothing | `progress(kills, "N kills")`; `result({ time })` when the boss falls, `result({ score: kills })` at time-up |
 | `ghost` | its own copy, showing the other players' heroes | its hero | as parallel |
 | `shared-world` co-op | one level, its monsters run by the host's copy | its hero; the host also the monsters | the host: `finish({ standings, scores, won })`: a team win when the boss falls, a loss at time-up; standings by kills |
-| `shared-world` versus | the same one level, every player for themselves (no damage between heroes: a race for points) | as co-op | the host: `finish({ standings, scores })` by points (`versusPoints`), no team result |
+| `shared-world` versus | the same one level, every player for themselves (no damage between heroes: a race for points) | as co-op | the host: `finish({ standings, scores })` by points (`versusScores`), no team result |
 | `moments` | its own copy of one trial, a fresh load each | nothing | `result({ won, time, score, target, label })`, once |
 
 In every mode the hub's clock says when something was done, so a slow or stalled copy gains nothing,
@@ -86,8 +89,8 @@ docs/game/trials.md *Whose clock*.
 reads one line before it; `session/card.test.ts` plays each). Racing alone or with ghosts: the boss first,
 by its time; else the most kills, and nothing else. Versus: a point per kill and up to 50 for the share of
 the boss's life a player took, whoever's blow was the last. Co-op: the boss slain in time, together. A rule
-that changes here changes there. Stats carry the kills, and in parallel and ghost the deaths
-and the depth, named through lines (`round.stat.*`: the hub shows them as written, in the
+that changes here changes there. Stats carry the kills, in versus the points for the boss too (the score
+is the two together), and in parallel and ghost the deaths and the depth, named through lines (`round.stat.*`: the hub shows them as written, in the
 reporting copy's language).
 
 Copies that play alone (parallel, ghost, moments) start the same to the last bit: every hero on the
@@ -126,28 +129,50 @@ after three seconds without a step; a player who leaves takes their ghost along.
   player's own first). Monsters chase the nearest hero (the level's flow field leads to every hero:
   `LevelNav.setTargets`), and each hero wakes what it walks into (`LevelContext.heroes`). It sends a
   stream, the frame of the world (`WorldFrame`: as many monsters as fit one packet, those that matter most
-  now and were told longest ago first, with place, facing and life; the kills by player; the damage
+  now and were told longest ago first, with place, facing and life; the score; the damage
   numbers), and as they happen (`LevelStage.observer`) what its monsters start: skills, telegraphs, what
-  their brains ask of the world (an elite's nova, a boss's pattern). An add with its genome and a death go
-  reliably. When the boss falls it reports the round, at time-up too: in co-op a team win (`won: true`)
-  or loss, standings by kills (`killStandings`); in versus (`info.play`) no team result, standings by
-  points (`versusPoints`: kills, and the share of the boss's life it tracks per player).
+  their brains ask of the world (an elite's nova, a boss's pattern). An add with its genome, a death and what
+  goes off in the level (below) go reliably.
+- **What goes off once is decided once.** A shrine, a lantern, a brazier: `MechanicLevel.decide` asks the
+  level whether this copy may set it off. In a game of one's own always; here only in the host's, where
+  every hero walks (`everyone`: its own and those that follow), which tells the others which, and the
+  players who have what it gives (`SharedLevel.tell`, `HostMessage.f`): there `Level.told` has the same
+  happen. In co-op that is everyone, as on a couch; in versus whoever took it. So a shrine's strength is on
+  a hero in its player's copy and in the host's, where its blows count, or in neither. A guest's blow on a
+  brazier waits for the host as one on a monster does. The round's depths have Embers, Gloom and Gale
+  (wind by the clock: the known gap below); another mechanic there has to decide its own this way first
+  (`decided.test.ts` lists them).
+- **The end is decided once too** (`HostWorld.decided`): when the boss falls, or at time-up. In co-op a team
+  win (`won: true`) or loss, standings by kills (`killStandings`); in versus (`info.play`) no team result,
+  standings by points (`versusScores`: kills, and `BOSS_POINTS` shared out by the boss's life each took).
+  From then on nothing counts and nobody is hurt (`LevelStage.settle`), the last word on the world goes to
+  every copy (`Last`: who still stands and with what life, the score), which puts right whatever was
+  lost on the way, and the hub ends the round once all have it (`session.finish`'s `last`:
+  docs/engine/hub.md). The last thing everyone sees is the same: the boss down, the same score.
 - **A client** (`ClientWorld`) builds the same level from the same seed (the same monsters with the
   same ids), then makes every monster a **puppet** (`MonsterUnit.makePuppet`: no brain; it walks to
   the host's pose and starts what the host starts, so wind-ups, telegraphs and projectiles are the
   host's). They land here, on this copy's hero alone: what a player sees is what hits them, and a dodge
   that worked on their screen worked. Its hero's hits show at once (a puppet returns the damage it
   would take, flashes, and shows the number) and take life when the host says so. An add the host makes
-  joins by its genome (`LevelStage.spawnPuppet`); a puppet makes none itself. An attack
+  joins by its genome (`LevelStage.spawnPuppet`); a puppet makes none itself. Who has fallen is forgotten
+  at once (`ClientWorld.fell`). An attack
   told while the copy's last one is still ending starts all the same (`replaySkill`). On the host a boss's
   patterns and its brood go for the hero it is after (`MonsterUnit.quarry`), another copy's too; on the
   other copies what a boss drops falls by that copy's own hero.
 - **A server** (the hub's copy with no player of its own) is a host whose own hero sits the round
   out (hidden, out of the fight); its camera follows the first player.
 - In a shared world nobody gains experience (the host's hero would outgrow the others'), and
-  nothing drops (`LevelStage.noDrops`: the score is kills; a drop is no one's). A kill counts for the
-  hero behind it: its minions', totems' and traps' too, and a monster that falls into a void for whoever
-  hit it last.
+  nothing drops (`LevelSpec.spoils: false`: the score is kills; a drop is no one's), so no chest stands
+  there: a shrine does, in its place, and none that is good for loot and levels alone; in every other round,
+  and in a trial from the board, gold and globes alone (`LevelDeps.things`: nobody there could pick a thing
+  up, wear or keep it). A kill counts for the
+  hero behind it: its minions', totems' and traps' too, and where nobody's blow made it (a void, a
+  brazier's blast, the fire it left) for whoever hit it, or struck the brazier, last (`LevelStage.owes`).
+- **The score in versus** is on the HUD all along (`SharedWorld.strips`, `ui/hud.ts` `drawScore`): a strip a
+  player, one's own first and framed, the total in gold for whoever leads, beside it the kills (a skull)
+  and the points for the boss (a crown) it is made of; on a phone held upright the total alone where there is
+  no more room. In co-op the strips show the others' life.
 - Known gap: hazards and level mechanics run on every copy by its own game time, so a hazard's beat can
   be a little apart between two screens. Each player's hero is hurt by what its own screen shows.
 
@@ -166,8 +191,9 @@ holds the round's phase).
   respawn, time-up, the end, a replay); `session/ghosts.test.ts` and `session/shared.test.ts`, two
   and three whole copies of the real game on a line as poor as the harness's (`testCopies.ts`:
   `testRound` runs them on one clock, `botPlays` plays them, `pictureOf` is what one shows of another):
-  heroes where their players are, each hurt only by its own screen, monsters, adds, kills and the end
-  the same on every copy, and the packets' sizes and rate; the trials: docs/game/trials.md.
+  heroes where their players are, each hurt only by its own screen, monsters, adds and kills
+  the same on every copy, and the packets' sizes and rate; `session/decided.test.ts`, what one copy decides
+  for all: shrines, lanterns, braziers, the end and its score; the trials: docs/game/trials.md.
 - The hub's own harness (`harness.html`, `bridge.js`, `round.js`, `smooth.js` from 52in1.com/lib/hub): serve
   them next to the built page and open
   `harness.html?game=riftlight.html&mode=shared-world&how=co-op&players=4&latency=150&jitter=50&loss=5&auto=1`

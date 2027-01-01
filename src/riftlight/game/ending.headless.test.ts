@@ -105,10 +105,12 @@ describe('the ending', () => {
       seconds(ENDING.tells + 1);
       expect(stack()).toEqual(['vendor']);
       expect(h.game.save.ended).toBeUndefined();
-      h.game.autosave('test');
       h.rl.ui.close();
       seconds(0.1);
       expect(stack()).toEqual(['ending']);
+      expect(store.load(0)!.ended, 'told, and kept at once').toBe(true);
+      await h.engine.restore(snap);
+      h.game.autosave('test');
       h.engine.dispose();
       h = await headlessRiftlight({ seed: 7, store });
       h.rl.load(0);

@@ -1,6 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { BoxGeometry, BufferAttribute, type BufferGeometry, Color, InstancedMesh, InterleavedBuffer, InterleavedBufferAttribute, Mesh, StorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import { settle } from '../node';
 import { freeBuffers, keepBooks } from './bookkeeping';
 
 /** As much of a renderer as uploads vertex buffers, its backend like three's WebGL half: `get` records what it doesn't know, and what has a record is not uploaded. */
@@ -75,7 +78,8 @@ describe('the renderer’s books', () => {
     expect([limit(box(12, true)), limit(box(13, true))], 'sixteen attributes at most, the matrices four of them').toEqual([0, 65536]);
   });
 
-  it('on three’s own WebGL half nothing is left of what was freed: its vertex states, its transform feedbacks, both buffers of a simulation', () => {
+  /** Three's own WebGL half on a context that only counts, its books kept, with `draw` as its own does. */
+  function webglHalf() {
     /** A context that does nothing but count: what was made and not deleted, by kind. */
     const alive: Record<string, Set<object>> = { Buffer: new Set(), VertexArray: new Set(), TransformFeedback: new Set() };
     let constant = 1;
@@ -111,7 +115,11 @@ describe('the renderer’s books', () => {
       const key = half._getVaoKey(attributes);
       record.vaoGPU ??= half.vaoCache[key] ??= half._createVao(attributes); // as its `draw` does
     };
+    return { half, renderer, draw, left };
+  }
 
+  it('on three’s own WebGL half nothing is left of what was freed: its vertex states, its transform feedbacks, both buffers of a simulation', () => {
+    const { half, renderer, draw, left } = webglHalf();
     // a simulation: two buffers it moves, in turns
     const swarm = [0, 1].map(() => new StorageBufferAttribute(new Float32Array(12), 3));
     for (const a of swarm) half.createStorageAttribute(a);
@@ -135,5 +143,40 @@ describe('the renderer’s books', () => {
     expect(left()).toEqual([2, 1, 0, 1, 0]);
     freeBuffers(renderer, [at, up]);
     expect(left()).toEqual([0, 0, 0, 0, 0]);
+  });
+
+  it('nor in memory: instances that come and go on one shape (sparks, arrows) leave nothing behind, and what is still drawn keeps its own', async () => {
+    const { half, renderer, draw, left } = webglHalf();
+    const attribute = (numbers: number) => {
+      const a = new BufferAttribute(new Float32Array(numbers), 4);
+      half.createAttribute(a);
+      return a;
+    };
+    const shape = attribute(36);
+    const stays = [shape, attribute(64)];
+    draw(stays);
+    const state = half.get(stays).vaoGPU;
+    const comeAndGo = () => {
+      const instances = attribute(4096);
+      draw([shape, instances]);
+      freeBuffers(renderer, [instances]);
+      return new WeakRef(instances);
+    };
+    const gone = Array.from({ length: 20 }, comeAndGo);
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    for (let i = 0; i < 4; i++) {
+      await settle();
+      gc();
+    }
+    expect(gone.filter((a) => a.deref()).length, 'their numbers, still held').toBe(0);
+    expect(left(), 'the shape, the instances that stay, their vertex state').toEqual([2, 1, 0, 1, 0]);
+    expect(half.get(stays).vaoGPU).toBe(state);
+    // and the shape still takes all it is drawn with along when it goes
+    const last = [shape, attribute(64)];
+    draw(last);
+    freeBuffers(renderer, [shape]);
+    expect(left()).toEqual([2, 0, 0, 0, 0]);
+    expect([half.get(stays).vaoGPU, half.get(last).vaoGPU]).toEqual([undefined, undefined]);
   });
 });

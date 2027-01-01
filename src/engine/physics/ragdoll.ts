@@ -7,7 +7,7 @@
  * the joints every frame, and `release()` hands the pose back to animation with a blend (into a
  * get-up clip, say).
  *
- *   const doll = new Ragdoll(physics, model, HERO_RAGDOLL);
+ *   const doll = new Ragdoll(physics, root, HERO_RAGDOLL); 
  *   doll.enable({ velocity: [0, 2, -4] });      // from the pose the model has now
  *   doll.push([x, y, z], [0, 0, -6]);           // knock the nearest part (a velocity change, m/s)
  *   // per frame, after the physics step: doll.sync()
