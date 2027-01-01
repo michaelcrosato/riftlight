@@ -97,6 +97,8 @@ export interface CoopView {
   readonly aspect: number;
   readonly height: number;
   readonly zoom: number;
+  /** The farthest out the camera goes, whatever it is asked. */
+  readonly least: number;
   /** The rows the HUD leaves the heroes: from `floor` up to `roof` (-1 the picture's bottom, 1 its top). */
   readonly floor: number;
   readonly roof: number;
@@ -414,7 +416,7 @@ export class LocalCoop {
       if (i.attack || i.dodge || i.skill >= 0) g.choosing = 0;
       hero.fixedUpdate(dt, i);
     }
-    if (p1.alive) this.gather();
+    this.gather(); // (player 1 down too: the picture is on them till the recap)
   }
 
   /**
@@ -427,14 +429,14 @@ export class LocalCoop {
     const v = this.host.view();
     const from = (g: Guest) => Math.hypot(g.hero!.actor.position.x - p1.x, g.hero!.actor.position.z - p1.z);
     /** Those who are not with player 1 already, where they would be put. */
-    const astray = () => this.up().filter((g) => from(g) > COOP.below + 0.5);
+    const astray = () => this.up().filter((g) => from(g) > (g.seat === 4 ? COOP.below : COOP.beside) + 0.5);
     for (const g of astray()) {
       const b = v && this.body(g.hero!.actor.position, v, v.focus);
       const now = v && half(v, v.now);
       if (from(g) > COOP.leash || (b && now && (Math.max(-b.l, b.r) > now.w || Math.max(-b.b, b.t) > now.h))) this.recall(g);
     }
     if (!v) return;
-    const most = half(v, v.zoom * COOP.zoomOut);
+    const most = half(v, Math.max(v.least, v.zoom * COOP.zoomOut));
     const rows = (v.roof - v.floor) * most.h;
     const needs = (b: Piece) => Math.max((b.r - b.l) / (2 * most.w), (b.t - b.b) / rows);
     for (let away = astray(); away.length && needs(this.group(v, p1)) > COOP.edge; away = astray()) {
@@ -517,13 +519,14 @@ export class LocalCoop {
     const all = half(v, v.zoom);
     const fills = Math.max((b.r - b.l) / (2 * all.w), (b.t - b.b) / (2 * all.h)) / COOP.spread;
     const rows = (b.t - b.b) / ((v.roof - v.floor) * all.h) / COOP.edge;
-    return Math.max(COOP.zoomOut, 1 / Math.max(1, fills, rows));
+    return Math.max(COOP.zoomOut, v.least / v.zoom, 1 / Math.max(1, fills, rows));
   }
 
   /**
    * The camera can't keep up (heroes running apart, a dash, a gate): the zoom that has everyone within
    * `COOP.edge` of the picture where it is now, `zoom` at most and not under the farthest it goes, and the
-   * camera itself (`focus`) dragged along with player 1, who never leaves it.
+   * camera itself (`focus`) dragged along with everyone, or, where they don't all fit, with player 1, who
+   * never leaves it.
    */
   hold(focus: Vector3, zoom: number): number {
     const v = this.host.view();
@@ -531,11 +534,11 @@ export class LocalCoop {
     const whole = half(v, 1);
     const b = this.group(v, focus);
     const fits = COOP.edge / Math.max(Math.abs(b.l) / whole.w, Math.abs(b.r) / whole.w, Math.abs(b.b) / whole.h, Math.abs(b.t) / whole.h);
-    const z = Math.min(zoom, Math.max(v.zoom * COOP.zoomOut, fits));
+    const z = Math.max(v.least, Math.min(zoom, Math.max(v.zoom * COOP.zoomOut, fits)));
     const room = { w: half(v, z).w * COOP.edge, h: half(v, z).h * COOP.edge };
-    const p1 = this.body(this.host.hero().actor.position, v, focus);
+    const keep = b.r - b.l <= 2 * room.w && b.t - b.b <= 2 * room.h ? b : this.body(this.host.hero().actor.position, v, focus);
     const into = (lo: number, hi: number, most: number) => Math.min(0, lo + most) + Math.max(0, hi - most);
-    pan(focus, v, into(p1.l, p1.r, room.w), into(p1.b, p1.t, room.h));
+    pan(focus, v, into(keep.l, keep.r, room.w), into(keep.b, keep.t, room.h));
     return z;
   }
 

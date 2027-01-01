@@ -79,12 +79,14 @@ other player has a pad of their own (`input.player(slot)`, which never drives pl
   them; no aim lead), in the middle of the rows the HUD leaves them (`CoopView.floor` to `roof`: above
   the bottom HUD, under the top rows, and under the guests' strips where a phone held upright has them
   in the middle). It zooms out as they spread (`coop.zoom`: the box within `COOP.spread` (0.7) of the
-  picture and `COOP.edge` (0.92) of those rows), down to `COOP.zoomOut` of its zoom. Where it can't keep up (heroes
-  running apart, a dash, a gate) it is held (`coop.hold`): zoomed out at once as far as has everyone
-  inside, and dragged along with player 1. A group that needs more than that loses the guest farthest
-  from player 1 to player 1's side, one after another, and so does any guest past the picture's edge or
-  `COOP.leash` (`gather`). `game/coop.view.test.ts` has four heroes running, dashing and blinking every
-  way on a TV, a laptop and phones held both ways, and looks at every frame.
+  picture and `COOP.edge` (0.92) of those rows), down to `COOP.zoomOut` of its zoom, or the rig's own
+  least (`CoopView.least`). Where it can't keep up (heroes running apart, a dash, a gate) it is held
+  (`coop.hold`, and where it heads with it): zoomed out at once as far as has everyone inside, and
+  dragged along with them, or with player 1 where they don't all fit. A group that needs more than that
+  loses the guest farthest from player 1 to player 1's side, one after another, and so does any guest
+  past the picture's edge or `COOP.leash` (`gather`), player 1 down or not: one is out for a few frames
+  at most. `game/coop.view.test.ts` has four heroes running, dashing and blinking every way on a TV, a
+  laptop and phones held both ways, the player's own zoom at its ends, and looks at every frame.
 - **Replays and save-states**: the guests' pads and their joins are recorded input, so a couch
   session replays to the same fingerprint (which holds the guests: `coop.view`); a save-state keeps
   them (`coop.save`, `load`: docs/game/save-states.md), each back in their seat on their own pad, and
