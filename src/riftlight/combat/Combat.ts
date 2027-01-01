@@ -682,6 +682,16 @@ export class Combat {
     return this.find(id) !== null || [...this.refs()].some((a) => a.id === id);
   }
 
+  /**
+   * In the middle of a restore: the stage has a body of its own for these, so the ghosts `make` made
+   * for them go and everything that points at one of them finds that body (`load`'s `actors`). One id,
+   * one body: with two, a fire on the ground and a burn on the hero would name two different dead,
+   * and the next save both.
+   */
+  giveWay(ids: Iterable<number>): void {
+    for (const id of ids) this.ghosts.delete(id);
+  }
+
   /** Forget the stand-ins and ghosts nothing points at any more. */
   private prune(): void {
     const refs = this.refs();

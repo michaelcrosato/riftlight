@@ -81,7 +81,8 @@ Each part's `save` / `load` sits beside its code. The rules they share:
   wiring)`). What waits (a queued repeat, a delayed hazard) is data run by a dispatcher (`LaterOp`).
 - **What points at an actor** saves its id. Minions, totems and trap stand-ins come back by their
   construction arguments (`Combat.adopt`, `proxyOf`). An actor that is gone but still pointed at (a
-  monster that crumbled while its flame wall burns) comes back bare, as a *ghost*.
+  monster that crumbled while its flame wall burns) comes back bare, as a *ghost*, unless the stage has a
+  body of its own for that id (`Combat.giveWay`): one id, one body, whoever points at it.
 - **Order**: the stage builds its own actors, `world.make(s)` makes combat's with their saved ids
   (`setActorIds(id)` right before each), every other actor's state loads through `world.index()`, and
   `world.load(s)` comes last.

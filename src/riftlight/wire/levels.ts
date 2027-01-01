@@ -595,6 +595,8 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
       }
       units.set(e.id, u);
     }
+    // whoever of them is dead and gone, and still pointed at: theirs is the body, not a ghost of combat's
+    this.world.combat.giveWay([...units.keys(), ...own.keys()]);
     if (s.boss !== refOf(this.bossUnit?.actor)) throw new Error(`LevelStage.loadUnits: the boss is ${s.boss} in the state, ${refOf(this.bossUnit?.actor)} here`);
     // the list in the saved order, its units in the combat world
     this.list.length = 0;
