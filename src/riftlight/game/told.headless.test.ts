@@ -189,6 +189,11 @@ describe('what a level tells the player', () => {
     expect(said).toContain('Shrine of Fortune');
     expect(said).toContain('50% increased rarity of items found');
     expect(game.save.codex, 'a shrine is no rule of the codex').not.toContain('shrine');
+    // nor is what a level says of itself: a fall, its portal open
+    for (const event of ['fall', 'portalOpen']) game.events.emit('mechanic', { id: 'level', event } as never);
+    expect(game.save.codex).not.toContain('level');
+    game.events.emit('mechanic', { id: 'gale', event: 'gust' } as never);
+    expect(game.save.codex).toContain('gale');
   });
 
   it(

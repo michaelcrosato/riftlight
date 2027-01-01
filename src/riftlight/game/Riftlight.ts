@@ -1703,11 +1703,11 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   unlockCodex(id: string): void {
     const codex = (this.save.codex ??= []);
-    if (codex.includes(id)) return;
+    const m = this.ports.levels.mechanics().find((x) => x.id === id);
+    if (!m || codex.includes(id)) return; // (a level says more by the same call than the rules it has: that it is won)
     codex.push(id);
     this.stepForward();
-    const m = this.ports.levels.mechanics().find((x) => x.id === id);
-    if (m && this.screen !== 'title') this.feedLine(t('feed.codex', { mechanic: mechanicName(m.id) }), 'cyan');
+    if (this.screen !== 'title') this.feedLine(t('feed.codex', { mechanic: mechanicName(m.id) }), 'cyan');
   }
 
   /** A boss's bar comes up that this player has never fought: its name and how to beat it, once for good (kept with the guide's steps). */
