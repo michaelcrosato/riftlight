@@ -363,6 +363,9 @@ class LevelRuntime implements Level {
     }
     for (const m of this.mechanics) m.runtime.update?.(dt);
     this.marks.expire(this.time);
+    // what a level gives is the party's: one who rises or joins meanwhile has what is left of it too
+    const [first, ...rest] = this.party();
+    for (const h of rest) this.marks.share(first!, h);
     this.animate();
     this.applyEnv();
   }

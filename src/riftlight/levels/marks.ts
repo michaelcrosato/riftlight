@@ -38,6 +38,11 @@ export class Marks {
     else if (this.put(actor, name, true, until)) actor.stats.setCondition(name, true);
   }
 
+  /** What `from` has for a while yet, `to` has too, for as long. */
+  share(from: ActorLike, to: ActorLike): void {
+    for (const m of this.timed(from)) if (this.find(to, m.name, false)?.until !== m.until) this.buff(to, m.name, from.stats.entries().filter((e) => e.source === m.name).map((e) => e.mod), m.until);
+  }
+
   /** What has run out by level time `now` comes off. */
   expire(now: number): void {
     for (const actor of this.by.keys()) this.off(actor, (m) => m.until <= now);

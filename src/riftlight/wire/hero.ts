@@ -414,6 +414,13 @@ export class RealHero implements HeroPort {
     }
   }
 
+  shed(): void {
+    this.hc.drop();
+    this.actor.endMotion(true);
+    this.world?.combat.endAll(this.actor);
+    for (const s of this.hc.slots) for (const key of s ? [s.id, `aura:${s.id}`] : []) this.actor.removeBuff(key);
+  }
+
   /**
    * As the combat tools count it (`skillDps`), between what it does to one foe and to three: the best it
    * casts by hand, and beside that whatever fights by itself (skeletons, a totem).

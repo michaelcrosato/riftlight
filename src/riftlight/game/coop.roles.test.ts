@@ -229,6 +229,49 @@ describe('a role is as strong as player 1', () => {
       expect(share, `the ${role} beside a copy: ${JSON.stringify(out)}`).toBeLessThan(2);
     }
   });
+  it('turned in a level: what they cast and raised as they were goes, and the cast they were at; what is another’s stays', { timeout: T }, async () => {
+    const { rl, game, engine, couch } = await party(2);
+    const rng = new Rng(3).fork('bar');
+    const gems = [['summon-skeletons'], ['fireball', 'spell-totem'], ['haste-aura'], ['war-cry']];
+    game.save.hero.skills = emptySockets().map((s, i) => ({ ...s, gem: gemItem(rng.fork(gems[i]![0]!), gems[i]![0]!, 1), supports: s.supports.map((_, k) => (gems[i]![k + 1] ? gemItem(rng.fork(`s${k}`), gems[i]![k + 1]!, 1) : null)) }));
+    game.ports.loot.load(game.save);
+    (game as unknown as { applySave(): void }).applySave();
+    await rl.enterDepth(1);
+    rl.dev.ai = false;
+    const { world } = game.level as LevelStage;
+    const all = [game.hero, ...game.coop.heroes].map((x) => x.actor as Actor);
+    const theirs = (a: Actor) => ({
+      raised: world.actors.actors.filter((x) => x.alive && x !== a && x.root === a).map((x) => x.name).sort(),
+      cast: world.combat.effects.filter((e) => e.caster.root === a).map((e) => e.kind).sort(),
+      buffs: [...a.buffs.keys()].filter((k) => !k.startsWith('aura:')).sort(),
+    });
+    for (const button of ['PadX', 'PadY', 'PadLB', 'PadRB']) {
+      for (const a of all) a.mana = a.maxMana;
+      for (const slot of [0, 1, 2]) couch.hold(slot, { down: [button] });
+      engine.step(4);
+      for (const slot of [0, 1, 2]) couch.hold(slot);
+      engine.step(50);
+    }
+    const before = theirs(all[1]!);
+    expect(before).toEqual({ raised: ['Fireball totem', 'minion', 'minion', 'minion'], cast: ['aura', 'summon', 'totem'], buffs: ['war-cry'] });
+    // and they are raising more as player 1 opens the menu
+    all[1]!.mana = all[1]!.maxMana;
+    couch.tap(1, 'PadX', 4);
+    rl.press('Escape');
+    rl.ui.click('coop');
+    couch.tap(1, 'ArrowRight');
+    for (let i = 0; i < 2; i++) rl.ui.close();
+    expect(theirs(all[1]!)).toEqual({ raised: [], cast: [], buffs: [] });
+    engine.step(90);
+    expect(theirs(all[1]!).raised, 'nor is the cast they were at still to come').toEqual([]);
+    for (const i of [0, 2]) expect(theirs(all[i]!).raised, `player ${i + 1}'s`).toEqual(before.raised);
+    // they fight on as what they are now
+    couch.tap(1, 'PadX', 4);
+    engine.step(20);
+    expect((game.coop.heroes[0] as RealHero).hc.slots[0]!.id).toBe('ground-slam');
+    expect(engine.errors).toEqual([]);
+  });
+
   it('turned in a level: Riftwalker’s bonus is a keystone’s, and goes and comes with it', { timeout: T }, async () => {
     const { rl, game, couch } = await party();
     seasoned(game, 'k:riftwalker');

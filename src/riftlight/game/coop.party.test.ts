@@ -7,6 +7,7 @@ import type { Actor } from '../actors/Actor';
 import { type HeadlessRiftlight, headlessRiftlight } from '../headless';
 import type { LevelStage } from '../wire/levels';
 import type { RealHero } from '../wire/hero';
+import { COOP } from './coop';
 import { Couch } from './testCouch';
 
 const T = 60_000;
@@ -131,6 +132,34 @@ describe('what a level gives is the party’s, whoever finds it', () => {
     heroes[2]!.snap(new Vector3(level.start.x, 0, level.start.z), 0);
     level.level.update(0.3);
     expect(explored[Math.floor(level.start.z) * width + Math.floor(level.start.x)]).toBe(1);
+  });
+
+  it('one who was down as a shrine was touched has the rest of it as they rise, and so has one who joins meanwhile', { timeout: T }, async () => {
+    const { rl, game, engine, couch, heroes, level } = await party(1);
+    const shrine = level.level.features.find((f) => f.kind === 'shrine')!;
+    (heroes[2]!.actor as Actor).die(null, true);
+    engine.step(2);
+    send(heroes, heroes[1]!, { x: shrine.x, z: shrine.z + 1 });
+    engine.step(2);
+    const mods = (x: RealHero) => x.actor.stats.entries().filter((e) => /^shrine:/.test(e.source)).map((e) => e.mod);
+    const left = (x: RealHero) => level.timedBuffs(x.actor).map((b) => +b.remaining.toFixed(3));
+    expect(heroes.map((x) => mods(x).length > 0)).toEqual([true, true, false]);
+    engine.step(Math.ceil(COOP.rise * 60) + 5);
+    expect(heroes[2]!.actor.alive, 'risen').toBe(true);
+    expect([mods(heroes[2]!), left(heroes[2]!)]).toEqual([mods(heroes[0]!), left(heroes[0]!)]);
+    couch.plug(3);
+    rl.press('Escape');
+    rl.ui.click('coop');
+    engine.step(5);
+    await couch.join(3);
+    for (let i = 0; i < 2; i++) rl.ui.close();
+    engine.step(2);
+    const four = game.coop.guests[2]!.hero as RealHero;
+    expect([mods(four), left(four)]).toEqual([mods(heroes[0]!), left(heroes[0]!)]);
+    // and it ends for all of them at once
+    engine.step(Math.ceil(left(heroes[0]!)[0]! * 60) + 5);
+    expect([...heroes, four].map((x) => mods(x).length)).toEqual([0, 0, 0, 0]);
+    expect(engine.errors).toEqual([]);
   });
 
   it.each([

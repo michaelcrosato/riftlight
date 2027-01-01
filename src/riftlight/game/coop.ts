@@ -255,6 +255,7 @@ export class LocalCoop {
     if (!turn || !(guest.choosing || this.host.seating())) return;
     guest.choosing = COOP.choose;
     guest.role = roleAfter(guest.role, turn);
+    guest.hero?.shed?.(); // (what it raised would fight on with the strength of the next)
     if (guest.hero) this.host.fitGuest(guest.hero, guest.role);
     pad.rumble(RUMBLE.turn);
   }
