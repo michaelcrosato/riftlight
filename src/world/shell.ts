@@ -69,6 +69,8 @@ const HINTS: Readonly<Record<'keyboard' | 'pad', readonly (readonly [WorldAction
     ['rooms', 'ROOMS'],
   ],
 };
+/** Seconds the screen takes to cover a room the player leaves, and to open on the next. */
+const TRANSITION_S = 0.4;
 /** The widest line of a small label (art pixels): about a pad's picture from the default camera. */
 const SMALL_LABEL = 44;
 const percent = (v: number) => `${Math.round(v * 100)}%`;
@@ -108,8 +110,8 @@ export class WorldShell {
   readonly visited = new Set<string>();
   /** The room on screen. */
   room: RoomGame | null = null;
-  /** A transition or a load is under way: doors and keys wait. */
-  busy = false;
+  /** The player leaves the room on screen: it is being covered, or the next one loads. */
+  private leaving = false;
   /** Room changes cover the screen with this. */
   transition: TransitionKind = 'iris';
   /** The player's own look (rooms with a look of their own put it back when they unload). */
@@ -124,7 +126,6 @@ export class WorldShell {
   private toastRect: Rect | null = null;
   /** Where the room placed its own lines this frame (`lineTop`): the toast goes over them. */
   private linesRect: Rect | null = null;
-  private lastNow = -1;
   /** Game speed while a modal panel froze the room. */
   private frozenSpeed: number | null = null;
   /** The last engine frame that began with a panel open or a room change under way (or whose click hid the card): its presses were theirs. */
@@ -150,12 +151,17 @@ export class WorldShell {
     this.baseLook = engine.look;
   }
 
+  /** A transition or a load is under way: doors and keys wait. */
+  get busy(): boolean {
+    return this.leaving || this.room?.opening === true;
+  }
+
   /** Go to a room: cover the screen, load it, uncover. */
   async goto(id: string, o: { from?: string | null; instant?: boolean } = {}): Promise<boolean> {
     const engine = this.engine;
     const def = roomById(id);
     if (!engine || !def || this.busy) return false;
-    this.busy = true;
+    this.leaving = true;
     this.layer.closeAll();
     this.unfreeze();
     const from = o.from === undefined ? (this.room?.def.id ?? null) : o.from;
@@ -165,14 +171,14 @@ export class WorldShell {
       const hero = this.room?.visitor?.position;
       // something else may take over the screen mid-cover (a room's own transition): the load
       // still only happens behind a fully covered screen
-      if (o.instant || !(await engine.screen.cover(kind, { duration: 0.4, center: hero ? hero.clone().setY(hero.y + 0.9) : undefined }))) engine.screen.set(kind, 1);
-      await engine.loadGame(new RoomGame(def, from));
+      if (o.instant || !(await engine.screen.cover(kind, { duration: TRANSITION_S, center: hero ? hero.clone().setY(hero.y + 0.9) : undefined }))) engine.screen.set(kind, 1);
+      await engine.loadGame(new RoomGame(def, from, !o.instant));
     } finally {
+      this.leaving = false; // the room waits for the screen itself (`RoomGame.opening`)
       // uncovered also when the load failed (the error shows instead of a black screen)
       const next = this.room?.visitor?.position;
       if (o.instant) engine.screen.set(null, 0);
-      else await engine.screen.reveal(kind, { duration: 0.4, center: next ? next.clone().setY(next.y + 0.9) : undefined });
-      this.busy = false;
+      else await engine.screen.reveal(kind, { duration: TRANSITION_S, center: next ? next.clone().setY(next.y + 0.9) : undefined });
     }
     return true;
   }
@@ -485,13 +491,15 @@ export class WorldShell {
 
   /**
    * A room's level starts (`RoomGame.setup`, a replay's too): nothing the last one held is still the
-   * shell's or a panel's (no click that sent a card away, no press a panel took), and no card or
-   * toast drawn before it can take this level's first click. A recording starts from nothing held.
+   * shell's or a panel's (no click that sent a card away, no press a panel took, no direction a menu
+   * repeats), and no card or toast drawn before it can take this level's first click. A recording
+   * starts from nothing held.
    */
   roomStarted(): void {
     this.taken.clear();
     this.panelHeld.clear();
     this.presses.clear();
+    this.menuInput.load([]);
     this.swallowed = -1;
     this.begun = -1;
     this.cardRect = this.toastRect = null;
@@ -513,16 +521,14 @@ export class WorldShell {
   // ------------------------------------------------------------------ per frame
 
   /**
-   * UI input and hotkeys (from the room's `update`; `dt`: its game seconds). The card and a toast
-   * count down on the frame's recorded time, unscaled (`shownTime`), so whether one is still up to
-   * take a click or a tap is input-derived and a replay agrees at any live frame rate; the panels'
-   * animations and key repeat run on real time, also while a menu freezes the room.
+   * UI input and hotkeys (from the room's `update`; `dt`: its game seconds). All of it runs on the
+   * frame's recorded time, so a replay agrees at any live frame rate: whether the card or a toast is
+   * still up to take a click or a tap (`shownTime`: not while a menu freezes the room), and which row a
+   * direction held in a menu has come to (`Engine.realDt`: then too).
    */
   frame(ctx: GameContext, dt: number): void {
     const e = ctx.engine;
-    const now = performance.now() / 1000; // real time: UI timers run while the game is paused
-    const real = e.manual ? 1 / 60 : this.lastNow < 0 ? 1 / 60 : Math.min(0.1, Math.max(0, now - this.lastNow));
-    this.lastNow = now;
+    const real = e.realDt;
     const shown = shownTime(dt, e.timeScale);
     this.cardTime = Math.max(0, this.cardTime - shown);
     this.toastTime = Math.max(0, this.toastTime - shown);
@@ -870,10 +876,14 @@ export class RoomGame implements Game {
   private readonly target = new Vector3();
   private disposed = false;
   private crushes = 0;
+  /** Seconds the room has run, on the player's clock. */
+  private ran = 0;
 
+  /** `covered`: a transition covered the screen as the room loaded, and opens on it. */
   constructor(
     readonly def: RoomDef,
     readonly arrivedFrom: string | null = null,
+    private readonly covered = false,
   ) {
     this.name = `Engine World: ${def.title}`;
     this.controls = def.controls ? { ...WORLD_CONTROLS, ...def.controls } : WORLD_CONTROLS;
@@ -882,9 +892,14 @@ export class RoomGame implements Game {
     this.spawnFacing = def.facing ?? 0;
   }
 
-  /** The room and the door it was entered by (`Game.args`): a recording of it rebuilds the same room. */
-  get args(): { room: string; from: string | null } {
-    return { room: this.def.id, from: this.arrivedFrom };
+  /** The room, the door it was entered by and whether through a transition (`Game.args`): a recording of it rebuilds the same room. */
+  get args(): { room: string; from: string | null; covered?: true } {
+    return { room: this.def.id, from: this.arrivedFrom, ...(this.covered ? { covered: true as const } : {}) };
+  }
+
+  /** The screen still opens on the room: the hero, the keys and the clicks wait. Counted on its recorded frames, so they wait as long in a replay, where no transition runs. */
+  get opening(): boolean {
+    return this.covered && this.ran < TRANSITION_S;
   }
 
   async setup(ctx: GameContext): Promise<void> {
@@ -1000,6 +1015,7 @@ export class RoomGame implements Game {
     }
     this.logic.update?.(dt);
     shell.draw(ctx, this);
+    this.ran += ctx.engine.realDt;
   }
 
   /** Where labels measure "near" from: the hero, or what the camera follows. */

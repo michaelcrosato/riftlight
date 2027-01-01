@@ -121,11 +121,13 @@ the keys and for the rest of a frame that began with one, so the Circle that clo
 not the Workshop's undo as well; a held action through `room.held(...codes)`, which leaves out a
 key a panel's press still holds; the pointer's buttons only while `room.pointerFree` (a click or
 a tap that hid the card, or that a panel took, is theirs until it lets go). While a scene owns the screen (`RoomLogic.cinematic()`) the shell draws no
-labels, title, card, toast or prompts over it. The card and a toast
+labels, title, card, toast or prompts over it. What the shell does follows from the recorded args and
+frames alone, so a recording replays it at any frame rate: the card and a toast
 count down on the frame's recorded time (`shownTime`: unscaled, so slow motion doesn't hold them;
-held while a menu freezes the room), the card's length comes from the recorded args (14 s on a
-fresh start, 8 s through a door), and a room's level starts with nothing held (`roomStarted`), so
-whether the card or a toast takes a click is input-derived and a recording replays it at any frame rate.
+held while a menu freezes the room), the card for as long as the args say (14 s on a
+fresh start, 8 s through a door); a menu repeats a held direction on the same time (`engine.realDt`);
+the hero, the keys and the clicks wait until a transition has opened on the room (`RoomGame.opening`:
+the args say that it was entered through one); and a room's level starts with nothing held (`roomStarted`).
 
 A room's HUD keeps clear of the shell's and of a phone's controls: its line of counts or state
 goes through `room.hudLine(text, color)` (bottom left over the prompts, over the joystick and the

@@ -17,7 +17,7 @@ Two audits' worth of repairs, and a few things to reach for: moods, impacts, lon
 - **`engine.setMood('dusk')`** sets sun, fill light, sky, mist and grade by one name (`MOODS`, `mixMoods`), at once or eased over seconds of game time; `null` gives the level its own light, sky and fog back. A mood is no part of `engine.look`, and a save-state holds it.
 - **`engine.impact('heavy', at)`** is a hit in one call: freeze, shake, flash, particles, sound and rumble (`IMPACTS`).
 - **`engine.hold(work, draw)`** runs a long work behind a loading screen that is up before it begins; the game's time, and its recording, stand still.
-- `Game.paused(ctx, dt)`, `ctx.signal`, `ctx.onUnload(fn)`; `physics.onRemove(f)`, `physics.moved(body)`; `restWhileHidden(root)`; `engine.state().memory` counts what the GPU holds; a touch button's `at.sideways` is its place on a phone held sideways; `PixelLook.contact` darkens the ground where something stands on it (0 where a look draws no lines).
+- `Game.paused(ctx, dt)`, `ctx.signal`, `ctx.onUnload(fn)`; `engine.realDt` is a frame's time whatever the game's speed, for a menu over a game that stands still; `physics.onRemove(f)`, `physics.moved(body)`; `restWhileHidden(root)`; `engine.state().memory` counts what the GPU holds; a touch button's `at.sideways` is its place on a phone held sideways; `PixelLook.contact` darkens the ground where something stands on it (0 where a look draws no lines).
 
 **52in1 sessions**
 
@@ -29,7 +29,7 @@ Two audits' worth of repairs, and a few things to reach for: moods, impacts, lon
 
 **Repaired**
 
-- A save-state and a replay have the input exactly as the live frame read it. `engine.restore()` reads a save-state whole before it changes anything. Recordings take a fraction of the memory, and in live play a game with save-states keeps its level's last minutes (`Recording.from`), not its first hour.
+- A save-state and a replay have the input exactly as the live frame read it; a pad button held as a replay ends is no press of the live game. `engine.restore()` reads a save-state whole before it changes anything. Recordings take a fraction of the memory, and in live play a game with save-states keeps its level's last minutes (`Recording.from`), not its first hour.
 - What leaves the scene, or a level that is left, leaves the GPU, on three's WebGL half too. Freeing an object no longer calls a game's own `dispose()`.
 - `quality: 'auto'` is judged by play alone, again as each long load begins. *Changed*: `setQuality(level)` is `useQuality(level)`: a level you set stays.
 - Using a body, collider or joint that was removed throws an error that names it, where it locked the physics. A callback that throws keeps none of the others from hearing. Triggers follow `Rewind` and ragdolls. Conveyors carry by friction (their speed is the belt's own now: *changed*, lower one you had raised to make up for it).

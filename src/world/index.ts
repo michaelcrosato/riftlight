@@ -31,19 +31,22 @@ class FirstRoom extends RoomGame {
   }
 }
 
+/** What a room is made from: the page's `?room=`, or a recording's `RoomGame.args`. */
+export type WorldArgs = Partial<RoomGame['args']>;
+
 /**
- * The first room: `args.room` (the page's `?room=<id>`), else the Atrium, entered by the door
- * `args.from` (a recording's `RoomGame.args`). Sets `window.__WORLD__` once it runs. A `room` that
- * names no room (a wing's id, a typo) opens the Atrium with a console error.
+ * The first room: `args.room` (the page's `?room=<id>`), else the Atrium, entered as `args` say (a
+ * recording's: the door, and whether through a transition). Sets `window.__WORLD__` once it runs. A
+ * `room` that names no room (a wing's id, a typo) opens the Atrium with a console error.
  */
-export function worldGame(args: { room?: string; from?: string | null } = worldArgsFromUrl()): Game {
+export function worldGame(args: WorldArgs = worldArgsFromUrl()): Game {
   const def = roomById(args.room ?? 'atrium');
   if (!def) console.error(`[world] ?room=${args.room} names no room (a wing's id is not one; the rooms: ROOMS in src/world/rooms, docs/WORLD.md): opening the Atrium`);
-  return new FirstRoom(def ?? ROOMS[0]!, args.from ?? null);
+  return new FirstRoom(def ?? ROOMS[0]!, args.from ?? null, args.covered);
 }
 
 /** `?room=<id>` from the page (nothing in Node). */
-export function worldArgsFromUrl(search = typeof location === 'undefined' ? '' : location.search): { room?: string } {
+export function worldArgsFromUrl(search = typeof location === 'undefined' ? '' : location.search): WorldArgs {
   const room = new URLSearchParams(search).get('room');
   return room ? { room } : {};
 }

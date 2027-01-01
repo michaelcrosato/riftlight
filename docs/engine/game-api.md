@@ -301,6 +301,9 @@ transitions keep running. `Engine.step()` applies both, so tests see them frame-
 At speed 0 key presses are dropped, like a pause (a menu's Space must not jump the hero when
 it closes); presses made during a hitstop still count afterwards (a buffered jump). Values that
 aren't numbers are ignored (`GameClock`, `src/engine/clock.ts`, unit-tested).
+`engine.realDt` is the time the frame stands for whatever the speed: a menu over a game frozen with
+`timeScale = 0` runs on it (`menu.events(ctx.input, ctx.engine.realDt)`), never on the wall clock, and
+so replays (a recording keeps it).
 `loadGame` resets the speed to 1 and ends a pause. `state()` reports `timeScale` and `hitstop`.
 
 **Slow frames.** A frame of the render loop stands for the real time since the one before, 0.1 s at

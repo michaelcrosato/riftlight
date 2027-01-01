@@ -392,7 +392,7 @@ export class SaveStore {
   readonly volatile: boolean;
   /** The run this page plays in a slot, as the slot held it when it was loaded or last stored: what may be written over unasked. */
   private readonly ours = new Map<number, string | null>();
-  /** A run storage refused (it is full), by slot: what this page reads there, and tries again. */
+  /** A run storage refused (it is full), by slot: what this page reads there, and tries again (`retry`). */
   private readonly refused = new Map<number, string>();
   /** What storage refused of the player's for good. */
   private refusedProfile: Profile | null = null;
@@ -474,7 +474,8 @@ export class SaveStore {
    * Store the run played in a slot whole, in one write (true: it is stored; nothing is written when
    * nothing changed). The slot saved last always has the latest time, whatever the clock did since.
    * `over`: the save there that the player agreed to replace with it (`SlotSummary.rev`). What
-   * storage refuses stays this page's, and is tried again.
+   * storage refuses stays this page's, and is tried again (`retry`); one that is stored shows that there
+   * may be room for another slot's.
    */
   save(slot: number, data: SaveData, now = Date.now(), over?: string): boolean { // real time: the save's timestamp
     this.lastError = '';
@@ -491,7 +492,23 @@ export class SaveStore {
     const ok = there !== undefined && this.put(slot, text);
     if (!ok) this.refused.set(slot, text);
     if (there !== undefined) this.ours.set(slot, ok ? text : there);
+    if (ok) this.retry();
     return ok;
+  }
+
+  /**
+   * What found no room before, tried again: a run only where nobody else wrote since, whichever slot is
+   * played now. True when less waits than did: it is stored, or another tab's run is there now.
+   */
+  retry(): boolean {
+    const waiting = () => this.refused.size + (this.refusedProfile ? 1 : 0);
+    const before = waiting();
+    this.lastError = '';
+    for (const [slot, text] of [...this.refused]) {
+      if (this.stored(KEY(slot)) !== undefined && this.read(slot) === text && this.put(slot, text)) this.ours.set(slot, text);
+    }
+    if (this.refusedProfile) this.saveProfile(newProfile());
+    return waiting() < before;
   }
 
   /** The envelope around a run's text. */
@@ -499,13 +516,12 @@ export class SaveStore {
     return JSON.stringify(envelope(slot, this.latest, null)).replace(/null}$/, () => `${run}}`);
   }
 
-  /** Forget the run in a slot, if it is the one the player was asked about (`rev`). What found no room before may find it now. */
+  /** Forget the run in a slot, if it is the one the player was asked about (`rev`). What found no room before may find it now (`retry`). */
   remove(slot: number, rev = this.rev(slot)): boolean {
     this.lastError = '';
     if (this.rev(slot) !== rev) return this.elsewhere(slot);
     if (!this.put(slot, null)) return false;
-    for (const [s, text] of [...this.refused]) if (this.read(s) === text && this.put(s, text)) this.ours.set(s, text);
-    if (this.refusedProfile) this.saveProfile(newProfile());
+    this.retry();
     return true;
   }
 
@@ -593,7 +609,10 @@ export class SaveStore {
     const stored = this.stamped(slot, runText(parseSave(text)));
     const data = parseSave(stored);
     if (this.rev(slot) !== rev) this.elsewhere(slot);
-    else if (this.put(slot, stored)) return data;
+    else if (this.put(slot, stored)) {
+      this.retry();
+      return data;
+    }
     throw new Error(this.lastError);
   }
 }

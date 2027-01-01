@@ -867,6 +867,7 @@ export class Input {
     return this._playing;
   }
   set playing(on: boolean) {
+    const over = this._playing && !on;
     this._playing = on;
     if (on) this.closed = false; // a run of its own, whatever became of the live one
     this.dropped = false;
@@ -882,6 +883,7 @@ export class Input {
     }
     this.rumbleWant = null;
     if (on) this.outbox = []; // what was sent before a replay is not part of it
+    if (over) this.pollGamepads(0, undefined, false, true); // no poll saw them meanwhile: a button held now is no press in the next
   }
   private _playing = false;
   /** Nobody is heard any more (`close`). */
@@ -1847,7 +1849,8 @@ export class Input {
     this.queued.set(code, this.now);
   }
 
-  private pollGamepads(dt: number, pads?: readonly (GamepadLike | null)[], runs = true): void {
+  /** One poll of the pads (`beginFrame`). `quiet`: only for the next one to know what they hold now. */
+  private pollGamepads(dt: number, pads?: readonly (GamepadLike | null)[], runs = true, quiet = false): void {
     let list: readonly (GamepadLike | null)[] = pads ?? this.fakePads ?? [];
     if (!pads && !this.fakePads) {
       try {
@@ -2006,6 +2009,7 @@ export class Input {
       if (index === this._padIndex) rumblePad = pad;
     }
     this.padSeen = seenNow;
+    if (quiet) return;
     for (const index of [...this.joinHold.keys()]) if (!seenNow.has(index) || this.joined.has(index)) this.joinHold.delete(index); // gone, or joined
     this.pollOwn(owns);
     // a button held through release() reads as up until it is let go

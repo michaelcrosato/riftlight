@@ -39,7 +39,8 @@ page's `hub:saves`: https://52in1.com/lib/hub/saves.md); everything else is the 
 
 Every access is in try/catch; blocked storage (or `?save=memory`) keeps saves in memory for the
 session. A write that finds no room is said (once in the feed as play goes on, and in the slots menu),
-tried again with the next save or once a run is deleted, and until then this page reads what it could not store; an import that
+and tried again (`SaveStore.retry`) after each write that goes through, whichever slot that is for, once a run is
+deleted, on the title and as the page is hidden; until then this page reads what it could not store. An import that
 can't be stored is refused. Export / import is the same envelope as a
 JSON file (Load / Import menu with the keyboard and mouse outside 52in1, `slotFiles`; or
 `__RIFTLIGHT__.exportSave()`). `saves.test.ts` closes the page, fills its storage and opens it twice at
