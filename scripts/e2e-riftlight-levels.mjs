@@ -134,24 +134,37 @@ export async function runRiftlightLevels(h) {
           await e.renderer.capture();
         }
       };
+      const { backend } = e.renderer.renderer;
+      const create = backend.createRenderPipeline;
+      let built = [];
+      backend.createRenderPipeline = function (o, ...more) {
+        built.push(`${o.material.name || o.material.type} (${o.object.name || o.object.parent?.name})`);
+        return create.call(this, o, ...more);
+      };
       rl.newRun({ slot: 0, seed: 42 });
       rl.give({ levels: 12 });
       const out = [];
       for (const depth of [1, 2, 1]) {
         await rl.enterDepth(depth);
+        await draw(4, 1); // the first frames, as a page draws them: one of each kind of thing is in them
+        built = [];
         rl.bot.start();
+        let signs = 0;
         for (let i = 0; i < 24; i++) {
           rl.bot.advance(20);
+          signs += rl.game.level.telegraphs().length;
           await e.renderer.capture();
         }
+        const fight = { depth, signs, built: [...built] };
         const level = e.state().memory;
         rl.toTown();
         await draw(60, 20);
-        out.push({ depth, level, town: e.state().memory });
+        out.push({ depth, level, town: e.state().memory, fight });
       }
       return out;
     });
     const [first, , last] = visits;
+    for (const { fight } of visits.slice(0, 2)) check(fight.signs > 3 && !fight.built.length, `a fight in level ${fight.depth} waits for no shader (${fight.signs} attacks shown${fight.built.length ? `; built ${fight.built.join(', ')}` : ''})`);
     const line = (m) => `${m.renderObjects} records, ${m.geometries} geometries, ${m.mb} MB`;
     // (in megabytes: a monster is a mesh or two, and a level's few dozen body shapes weigh more than the town)
     check(first.level.mb > first.town.mb * 2, `a level holds more than the town (${line(first.level)}; town ${line(first.town)})`);

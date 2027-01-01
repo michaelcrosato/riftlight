@@ -1,7 +1,9 @@
-import { Group, type Mesh, type Object3D, type SkinnedMesh, Vector3 } from 'three/webgpu';
+import { BoxGeometry, Group, Mesh, type Object3D, type SkinnedMesh, Vector3 } from 'three/webgpu';
 import { sq } from '../../engine/math';
-import type { GameContext, Song } from '../../engine';
+import { type GameContext, PALETTE, type Song } from '../../engine';
 import { Actor, type ActorState, setActorIds } from '../actors/Actor';
+import { createTelegraph, createWave } from '../combat/telegraph';
+import { projectileMesh } from '../combat/visuals';
 import { more, StatSheet } from '../core/mods';
 import { Rng } from '../core/rng';
 import { type ActorIndex, type ActorRef, refOf, type Vec } from '../core/saved';
@@ -15,6 +17,7 @@ import { MECHANIC_ORDER } from '../levels/mechanics';
 import { mechanicText } from '../lang/levels';
 import { levelSpec } from '../levels/rift';
 import { ARCHETYPES, BOSS_ATTACKS, type BossDef, bossSkills, type BrainWorld, buildMonster, designedBoss, generateBoss, generateGenome, genomeBudget, MonsterSkins, Pack, type PackState, PLANS, type MonsterEvent } from '../monsters';
+import { windupMaterial } from '../monsters/runtime';
 import type { Slot } from '../monsters/types';
 import type { ResolvedSkill } from '../skills/types';
 import { justArrived, RealHero } from './hero';
@@ -113,7 +116,14 @@ function planSignature(p: LevelPlan, spec: LevelSpec): string {
 function shaderKind(m: Mesh): string {
   const { skeleton } = m as Partial<SkinnedMesh>;
   const materials = Array.isArray(m.material) ? m.material : [m.material];
-  return [m.type, skeleton?.bones.length ?? 0, Object.keys(m.geometry.attributes).join(), ...materials.flatMap((x) => [x.customProgramCacheKey(), x.transparent, x.side, x.blending, x.depthWrite, x.vertexColors, !!(x as { map?: unknown }).map])].join('|');
+  return [m.type, m.receiveShadow, skeleton?.bones.length ?? 0, !!m.geometry.index, Object.keys(m.geometry.attributes).join(), ...materials.flatMap((x) => [x.customProgramCacheKey(), x.transparent, x.side, x.blending, x.depthWrite, x.vertexColors, !!(x as { map?: unknown }).map])].join('|');
+}
+
+/** One of each kind of thing a fight draws and a level at rest does not: what attacks show on the floor, what shines in a wind-up, flies or falls. */
+function fightKinds(): Object3D[] {
+  const signs = (['circle', 'cone', 'line'] as const).map((shape) => createTelegraph({ shape, size: 1 }).object);
+  const flying = (['arrow', 'rock'] as const).map((shape) => projectileMesh({ color: 'white', shape }));
+  return [...signs, ...flying, createWave('physical', 1, () => 1).mesh, new Mesh(new BoxGeometry(), windupMaterial(PALETTE.white))];
 }
 
 /** Whether `test` holds for anything under `root`. */
@@ -254,19 +264,24 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     // the first frames draw one of each kind of thing, wherever it stands: its shader is built behind
     // the loading screen, not when the first one walks into view
     const kinds = new Set<string>();
-    const warm = (o: Object3D) => {
-      const m = o as Mesh;
-      if (!m.isMesh || !m.frustumCulled || kinds.has(shaderKind(m)) || !kinds.add(shaderKind(m))) return;
-      m.frustumCulled = false;
-      this.warm.push(m);
+    /** The first of their kind under `root` are drawn from now on, in view or not; whether there are any. */
+    const warm = (root: Object3D): boolean => {
+      const had = kinds.size;
+      root.traverse((o) => {
+        const m = o as Mesh;
+        if (!m.isMesh || kinds.has(shaderKind(m))) return;
+        kinds.add(shaderKind(m));
+        if (!m.frustumCulled) return; // (it is anyway)
+        m.frustumCulled = false;
+        this.warm.push(m);
+      });
+      return kinds.size > had;
     };
-    this.root.traverse(warm);
+    warm(this.root);
     this.warmFrames = 2;
-    // and a body of each kind that only comes later, summoned: there, with no size
-    for (const add of adds) {
-      const first = this.warm.length;
-      add.traverse(warm);
-      if (this.warm.length === first) continue;
+    // and what only comes later, bodies summoned and what a fight draws: there, with no size
+    for (const add of [...adds, ...fightKinds()]) {
+      if (!warm(add)) continue;
       add.scale.setScalar(0);
       this.root.add(add);
       this.warmAdds.push(add);
