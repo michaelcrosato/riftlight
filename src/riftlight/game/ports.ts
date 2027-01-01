@@ -42,6 +42,8 @@ export interface ShellServices {
   readonly rng: Rng;
   /** Current difficulty sliders (read live; they change while playing). */
   difficulty(): DifficultyTuning;
+  /** The deepest level the run on now has cleared (0: none): a boss that falls for the first time leaves its trophy. */
+  deepest(): number;
   /** The `difficulty` Mod source for one side (see game/difficulty.ts). */
   difficultyMods(side: 'hero' | 'enemy'): readonly Mod[];
   /** Player settings the systems may honour (damage numbers, screen shake, loot filter). */

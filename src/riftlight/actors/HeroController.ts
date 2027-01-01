@@ -334,8 +334,13 @@ export class HeroController {
 
   // ------------------------------------------------------------------ skills
 
-  /** Re-resolve every skill for the hero's current stats (after gear / tree / level changes). */
+  /** Re-resolve every skill for the hero's current stats (after gear / tree / level changes); what is on goes on as the bar has it now. */
   rebuild(): void {
+    this.resolve();
+    this.keepAuras();
+  }
+
+  private resolve(): void {
     const s = this.actor.stats;
     const r = (spec: SlotSpec) => buildSkill(spec.skill, spec.supports ?? [], s, { level: spec.level });
     this.basic = r(this.specs.basic);
@@ -351,6 +356,21 @@ export class HeroController {
     const has = (flag: string) => s.has(flag);
     this.weapons.equip(weaponClassOf(has), s.has('weapon.twohand'));
     this.weapons.hold(offhandOf(has));
+  }
+
+  /**
+   * An aura that is on is the bar's: with its gem out of the bar it goes off, with other links, a
+   * level or another sheet it goes on with those (its reach, its buff, what it reserves), and where
+   * the pool has no room for it any more it goes off too.
+   */
+  private keepAuras(): void {
+    for (const e of [...this.combat.effects]) {
+      if (!e.refit || e.caster !== this.actor) continue;
+      const now = this.slots.find((s) => s?.id === e.skill);
+      if (now && e.refit(now)) continue;
+      this.combat.stop(this.actor, e.skill);
+      if (now) this.fail(this.actor.reservesLife ? 'NO LIFE' : 'NO MANA');
+    }
   }
 
   /** The controller as data (save-states). */
@@ -394,7 +414,7 @@ export class HeroController {
   load(s: HeroControllerState, actors: ActorIndex): void {
     this.actor.load(s.actor, actors);
     this.specs = structuredClone(s.specs) as HeroControllerState['specs'];
-    this.rebuild();
+    this.resolve(); // (the combat on now is not this moment's yet: its effects load last)
     this.statsVersion = s.statsVersion;
     this.state = s.state;
     this.cooldowns.clear();
@@ -427,7 +447,14 @@ export class HeroController {
 
   /** Put a gem in a slot (0..4 = RMB / 1 / Q, 2 / E, 3 / R, 4 / T, the Arena's F). */
   setSlot(i: number, spec: SlotSpec | null): void {
-    this.specs.slots[i] = spec;
+    const slots = [...this.specs.slots];
+    slots[i] = spec;
+    this.setSlots(slots);
+  }
+
+  /** The whole bar at once, so a gem moved from one slot to another is never out of it. */
+  setSlots(specs: readonly (SlotSpec | null)[]): void {
+    this.specs.slots = [...specs];
     this.rebuild();
   }
 

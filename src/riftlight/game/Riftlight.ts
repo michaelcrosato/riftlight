@@ -21,7 +21,7 @@ import { EventBus } from '../core/events';
 import type { Mod } from '../core/mods';
 import { Rng } from '../core/rng';
 import { RANK, SCALING } from '../core/scaling';
-import { type ActorLike, DAMAGE_COLORS, type DifficultyTuning, dominantType, type GameEvents, type LevelSpec, type SaveData } from '../core/types';
+import { type ActorLike, DAMAGE_COLORS, type DifficultyTuning, dominantType, type GameEvents, type Hit, type HitResult, type LevelSpec, type SaveData } from '../core/types';
 import { loadRiftlightPacks } from '../packs';
 import { type Interactable, Town, type TownState } from '../town/Town';
 import { drawHud, drawMap, type FeedLine, hudBoxes, hudGeometry, type HudModel, mapView, type MinimapModel, secondsLeft } from '../ui/hud';
@@ -43,7 +43,7 @@ import { type NewsId, talkText } from '../town/npcs';
 import { beacon, bubble, Floaters, hitbox, lootLabel, thingLabel, worldBox } from '../ui/world';
 import { installApi } from './api';
 import { registerAudio, SONGS, type SongName } from './audio';
-import { cameraBasis, CONTROLS, type ControlDevice, KEYS, MOUSE, ndcToArt, type Page, PAGES, Pointer, type PointerState, readActions, SHELL_MENU_BINDINGS, SHOUT_SKILL, touchpadSwipes } from './controls';
+import { cameraBasis, CONTROLS, type ControlDevice, KEYS, MOUSE, type Page, PAGES, Pointer, type PointerState, readActions, SHELL_MENU_BINDINGS, SHOUT_SKILL, touchpadSwipes } from './controls';
 import { difficultyMods, presetOf, sanitizeTuning } from './difficulty';
 import { registerFx } from './fx';
 import { LevelEnd, type LevelEndState } from './clear';
@@ -82,7 +82,7 @@ import { ClientWorld, HostWorld, type SharedShell } from '../session/shared';
 import { LevelStage } from '../wire/levels';
 import { lang, pageLanguage, t } from '../lang';
 import { mechanicName, mechanicText, shrineEffect, shrineName } from '../lang/levels';
-import { bossNameShown, bossShortName } from '../lang/monsters';
+import { bossHint, bossNameShown, bossShortName, hintLines } from '../lang/monsters';
 import { gemName, itemLabel } from '../loot/names';
 
 export type Screen = 'title' | 'town' | 'level' | 'loading';
@@ -92,7 +92,7 @@ const ELITES_WITHIN = 11;
 /** What ends the build of a level that was left before it was done. */
 const LEFT = new Error('left while it was built');
 /** What a save-state's shape is called: raised when one from before could not be restored whole. */
-const SNAPSHOT_FORMAT = 2;
+const SNAPSHOT_FORMAT = 3;
 /** Art rows the HUD takes across the top of the screen at least: the heroes are kept under them. */
 const TOP_ROWS = 40;
 /** Seconds a hero who arrives in a level and does nothing yet can't be hurt: long enough to read its name. */
@@ -195,6 +195,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   private streak: { count: number; age: number } | null = null;
   private levelUpAge = 99;
   private hurt = 0;
+  /** When the hero was last hurt (`playtime`: the steps of one frame share it). */
+  private hurtAt = -1;
   private goldShown = 0;
   /** Seconds in the current level (clear time). */
   levelTime = 0;
@@ -237,6 +239,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   botIntent: (HeroIntent & { interact?: boolean }) | null = null;
   /** The frame's commands `frameInput` took last (it runs once a frame). */
   private frameTaken: readonly unknown[] | null = null;
+  /** What the pointer did this frame (`frameInput`), for the panels (`update`). */
+  private pointerEvents: UiEvent[] = [];
   /**
    * Motion aim on the pad (a DualSense through 52in1): the ground direction (unit) the controller's
    * turns keep and turn (`turnAim`) and the right stick sets, and the seconds since it was last
@@ -406,6 +410,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
         return rng();
       },
       difficulty: () => this.save.difficulty,
+      deepest: () => this.save.deepest,
       difficultyMods: (side) => difficultyMods(this.save.difficulty, side),
       settings: () => this.settings,
       dev: () => this.dev,
@@ -493,13 +498,14 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   private listen(): void {
     const on = <K extends keyof GameEvents>(k: K, fn: (p: GameEvents[K]) => void) => this.unsubs.push(this.events.on(k, fn));
     on('hit', ({ target, result, hit }) => {
-      if (this.hero && target === this.hero.actor) {
-        this.recap.record(hit, result);
-        this.session.damageTaken += result.total;
-        this.hurt = Math.min(1, this.hurt + 0.3 + result.total / Math.max(1, this.hero.vitals().maxLife));
-        this.services.shake(0.15 + Math.min(0.4, result.total / 40), 0.15);
-        this.ctx.audio.play('hurt', { volume: 0.5 });
-        if (result.total > 0) this.feel.rumble(RUMBLE.hurt(result.total / Math.max(1, this.hero.vitals().maxLife)));
+      const own = this.hero && target === this.hero.actor;
+      // a blow that did nothing hurts nobody: rolled through, missed or blocked, a word says so
+      if ((own || this.coop?.guestOf(target)) && (result.evaded || result.blocked)) {
+        if (this.settings.damageNumbers) this.floaters.say(target.position.clone().setY(1.6), t(result.evaded ? 'hud.evaded' : 'hud.blocked'), 'mist', target.id);
+        return;
+      }
+      if (own) {
+        if (result.total > 0) this.hurtBy(hit, result);
         return;
       }
       // a couch guest's pad rumbles for its own hero (`PadPlayer.rumble`): hit, its crits (its fall: 'death')
@@ -556,6 +562,20 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       else if (item.rarity === 'rare' || item.rarity === 'unique') this.feel.rumble(RUMBLE.rare);
     });
     on('levelClear', () => (this.clearEmitted = true));
+  }
+
+  /** The hero lost life (or shield): the recap notes it, the screen flinches, once for all that lands in one step (the ailments of several monsters tick together). */
+  private hurtBy(hit: Hit, result: HitResult): void {
+    const vitals = this.hero.vitals();
+    this.recap.record(hit, result, this.playtime, vitals); // (a pause is no time in the fight)
+    this.session.damageTaken += result.total;
+    const share = result.total / Math.max(1, vitals.maxLife);
+    const again = this.hurtAt === this.playtime;
+    this.hurtAt = this.playtime;
+    this.hurt = Math.min(1, this.hurt + (again ? 0 : 0.3) + share);
+    this.services.shake(0.15 + Math.min(0.4, result.total / 40), 0.15);
+    if (!again) this.ctx.audio.play('hurt', { volume: 0.5 });
+    this.feel.rumble(RUMBLE.hurt(share));
   }
 
   /** The hero touched a shrine: its name and what it does, on a banner. */
@@ -770,6 +790,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.combatHeat = 0;
     this.combatSince = 0;
     this.hurt = 0;
+    this.hurtAt = -1;
     this.levelUpAge = 99;
     this.gifts = 0;
   }
@@ -980,6 +1001,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.layer.closeAll(); // the fight went on under the item windows: they shut as the hero falls (what was in hand goes back)
     this.motionAim = null;
     this.deathTimer = 0;
+    this.recap.fell(this.playtime, this.hero, this.level?.spec.depth ?? 0, (this.level?.boss() && this.level.bossDef?.()) || null);
     this.session.deaths++;
     if (!this.round) {
       // what a death costs is taken at once and saved: closing the page before the recap keeps nothing back
@@ -1489,6 +1511,18 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (m && this.screen !== 'title') this.feedLine(t('feed.codex', { mechanic: mechanicName(m.id) }), 'cyan');
   }
 
+  /** A boss's bar comes up that this player has never fought: its name and how to beat it, once for good (kept with the guide's steps). */
+  private meetBoss(): void {
+    const id = this.level?.boss() ? this.level.bossDef?.()?.id : undefined;
+    const taught = (this.save.taught ??= []);
+    if (!id || taught.includes(`boss:${id}`)) return;
+    const hint = bossHint(id);
+    if (!hint) return;
+    taught.push(`boss:${id}`);
+    this.stepForward();
+    if (this.save.stats?.best?.[this.level!.spec.depth] === undefined) this.banners.push('boss', hint.boss, hintLines(hint.hint)); // (beaten before: known)
+  }
+
   /** Something the player would miss happened since the last save. */
   private stepped = false;
   /** Seconds of play since the last save of it. */
@@ -1840,13 +1874,15 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   /**
    * What input brings once a frame, taken as early as it can be (before the first fixed step, or in
-   * `update` on a frame without one): an agent's input (`agentInput`), the controller's turn
-   * (`turnAim`) and the couch guests who joined (`coop.frame`).
+   * `update` on a frame without one): where the pointer is and was pressed (a click aims there in its
+   * first step), an agent's input (`agentInput`), the controller's turn (`turnAim`) and the couch
+   * guests who joined (`coop.frame`).
    */
   private frameInput(ctx: GameContext): void {
     const commands = ctx.input.commands;
     if (commands === this.frameTaken) return;
     this.frameTaken = commands;
+    this.pointerEvents = this.pointer.frame();
     this.agentInput(commands);
     this.turnAim(ctx);
     this.coop.frame(); // pads that joined this frame take their seats
@@ -1959,6 +1995,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const input = ctx.input;
     const i = this.intent;
     const panelOpen = !!this.layer.top;
+    const held = (codes: readonly string[]) => this.showcase.presses.held(input, codes); // not what a panel took
     // a window on top takes navigation (every panel does: the item windows, the character sheet,
     // the menus): its d-pad, left stick, WASD and arrows move its focus and hold the hero still,
     // as Engine World's panels do; the world runs on under a window that is not modal (a touch
@@ -1967,10 +2004,20 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     cameraBasis(ctx.engine, this.right, this.forward);
     i.move.x = this.right.x * axis.x + this.forward.x * axis.y;
     i.move.z = this.right.z * axis.x + this.forward.z * axis.y;
-    // the mouse aims where it points; a pad's right stick (while the pad is the device in use,
-    // recorded) along itself, snapped to a monster close to that line (aim assist), and so does
-    // motion aim along the direction the controller's turns keep (`turnAim`; the stick sets that
-    // direction while it leans); else, and with a finger, the nearest monster ahead (`autoAim`)
+    // the mouse buttons are keys: held, or pressed since the last step (a click shorter than a
+    // frame); a press is used up here even when a panel takes it, so it never fires later
+    const fingerPress = input.consumeAny(FINGER);
+    const mousePress = input.consumeAny(MOUSE_LEFT);
+    const rightPress = input.consumeAny(MOUSE.right);
+    const press = fingerPress || mousePress;
+    // where it went down: a press counts there, however far the mouse has gone since
+    const click = mousePress ? this.pointer.pressedAt('MouseLeft') : null;
+    const rightClick = rightPress ? this.pointer.pressedAt('MouseRight') : null;
+    const down = click ? { ...click, touch: false } : fingerPress ? touched(this.pointer.pressedAt(TOUCH_KEY)) : null;
+    // the mouse aims where it points, a click where it was made; a pad's right stick (while the pad is
+    // the device in use, recorded) along itself, snapped to a monster close to that line (aim assist),
+    // and so does motion aim along the direction the controller's turns keep (`turnAim`; the stick sets
+    // that direction while it leans); else, and with a finger, the nearest monster ahead (`autoAim`)
     const mouseAim = input.device !== 'pad' && !this.pointer.touch && this.pointer.known && this.pointer.idle < AIM.hold;
     const hp = this.hero.actor.position;
     const look = input.lookAxis;
@@ -1982,18 +2029,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       stickAim(hp, dx, dz, this.level?.actors() ?? [], hostile, i.aim);
       if (motion) Object.assign(motion, { x: dx / Math.hypot(dx, dz), z: dz / Math.hypot(dx, dz), idle: 0 });
     } else if (motion) stickAim(hp, motion.x, motion.z, this.level?.actors() ?? [], hostile, i.aim);
-    else if (mouseAim && this.pointer.ground(this.tmp, hp.y)) i.aim.copy(this.tmp);
+    else if (mouseAim && this.pointer.ground(this.tmp, hp.y, click ?? rightClick ?? this.pointer.art)) i.aim.copy(this.tmp);
     else i.aim.copy(this.autoAim());
     const overUi = panelOpen && this.layer.top && this.ui.hover(this.layer.top.rect);
-    // the mouse buttons are keys: held, or pressed since the last step (a click shorter than a
-    // frame); a press is used up here even when a panel takes it, so it never fires later
-    const fingerPress = input.consumeAny(FINGER);
-    const mousePress = input.consumeAny(MOUSE_LEFT);
-    const press = fingerPress || mousePress;
-    const hold = input.anyDown(MOUSE.left);
-    // a press this frame counts where it went down (a tap's finger: the pointer is placed after this step)
-    let down: { x: number; y: number; touch: boolean } | null = null;
-    for (const e of input.buttonEvents) if (e.down && (MOUSE.left as readonly string[]).includes(e.code)) down = { ...ndcToArt(ctx.engine, e.x, e.y), touch: e.code === TOUCH_KEY };
+    const hold = held(MOUSE.left);
     // a click on a thing in the world (a townsperson, a loot label, the portal) goes there, and a
     // finger's tap on a loot label or the interact prompt does it (`update`); a finger on the loot
     // feed or the centre banner may swipe it away: no swing while that button stays down (nor
@@ -2010,17 +2049,17 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     // a finger's press never swings by itself, only a finger still down past the wait: a pinch's
     // first finger let go before a step read it (a frame with no fixed step) is no swing either
     const left = (mousePress || hold) && !this.pressTaken && !(finger && this.fingerHeld <= FINGER_WAIT);
-    const right = input.consumeAny(MOUSE.right) || input.anyDown(MOUSE.right);
+    const right = rightPress || held(MOUSE.right);
     const onHud = this.pointerOnHud(down ?? this.pointer.art);
     // the keys' and buttons' actions (a couch guest's pad reads the same: `readActions`), then the mouse's
-    readActions(input, i);
+    readActions(input, i, held);
     // a shout into the microphone (52in1's: `input.voice`, a recorded press) uses War Cry from the
     // bar as its button does; a button pressed with it wins, and the shout is used up either way
     if (input.consumeAny(KEYS.shout) && i.skill < 0) i.skill = this.shoutSlot();
     i.attack = !overUi && (i.attack || (left && !onHud));
     if (right && !overUi) i.skill = 0;
     // held skill keys keep channels (whirlwind, beams) going
-    if (input.anyDown(MOUSE.right) && !overUi) i.held |= 1;
+    if (held(MOUSE.right) && !overUi) i.held |= 1;
     if (panelOpen) {
       i.attack = false;
       i.skill = -1;
@@ -2403,10 +2442,11 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     // rows and tabs a thumb tall on a page with touch controls (the art size: recorded)
     this.layer.tap = tapArt(ctx.engine.renderer);
     // pointer and menu input → the panel stack, then game hotkeys
-    const events: UiEvent[] = [...this.pointer.frame(dt), ...this.menuInput.events(ctx.input, dt)].map((e) => this.shellEvent(ctx, e));
+    const events: UiEvent[] = [...this.pointerEvents, ...this.menuInput.events(ctx.input, dt)].map((e) => this.shellEvent(ctx, e));
     ui.pointer.x = this.pointer.art.x;
     ui.pointer.y = this.pointer.art.y;
     ui.pointer.used = this.pointer.idle < 4 && !this.pointer.touch;
+    this.pointer.rest(dt);
     this.syncTouch();
     this.feel.update(dt);
     this.lightBar();
@@ -2418,6 +2458,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     }
     this.layer.update(dt);
     // Options from any screen of play: it pauses, and on the pause menu it resumes (a press no menu reads)
+    const under = { panel: !!this.layer.top, still: this.layer.modal }; // what this frame's presses were made under
     let consumed = ctx.input.wasPressed(...KEYS.options) && this.options();
     for (const e of events) {
       // a swipe dismisses what it started on: a panel, the NPC's line, a banner, the loot feed
@@ -2435,19 +2476,13 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       const strip = e.kind === 'pointer' && e.type === 'down' ? this.pageStrip.find((r) => inside(r, e.x, e.y)) : undefined;
       if ((dir && this.page(dir)) || (strip && this.showPage(strip.page))) {
         consumed = true;
-        if (strip) ctx.input.clearQueued(...MOUSE.left, ...MOUSE.right);
         continue;
       }
       // a tap (or click) on an NPC's line puts it away, a swipe on it ends the talk (`swipe`): the
       // press is the line's, never the window's under it
-      if (e.kind === 'pointer' && this.talkPointer(ctx, e)) {
-        ctx.input.clearQueued(...MOUSE.left, ...MOUSE.right);
-        continue;
-      }
+      if (e.kind === 'pointer' && this.talkPointer(ctx, e)) continue;
       if (this.layer.top && this.layer.input(e)) {
         consumed ||= e.kind !== 'pointer';
-        // a click a panel took (Resume, a close box) is not an attack once the panel is gone
-        if (e.kind === 'pointer' && e.type === 'down') ctx.input.clearQueued(...MOUSE.left, ...MOUSE.right);
         continue;
       }
       // a click or tap on the corner map opens the level's map, one on the map closes it
@@ -2482,6 +2517,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
         }
       }
     }
+    // what was pressed under a panel is no play once it is gone (the Circle or the click that closed it),
+    // nor while it stays held; while the world stands still under it, no guest's press is either
+    if (under.panel || this.layer.top) this.showcase.presses.take(ctx.input, !(under.still || this.layer.modal));
     this.arrive();
     this.keepInReach();
     // a key a menu used this frame (Esc closing a panel) must not also reopen one
@@ -2863,6 +2901,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.feed = this.feed.filter((f) => f.t < 4.5);
     this.banners.update(dt);
     if (playing && this.guideSeen()) this.guide.update(dt, () => this.guideView());
+    if (playing && !this.round && !this.dead) this.meetBoss();
     if (this.screen === 'town') this.ending.update(dt);
     if (this.streak) this.streak.age += dt;
     this.levelUpAge += dt;
@@ -3564,6 +3603,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
         session: this.session,
         interactQueued: this.interactQueued,
         pressTaken: this.pressTaken,
+        panelHeld: this.showcase.presses.save(),
         fingerHeld: this.fingerHeld,
         map: this.mapOpen,
         worldFocus: this.worldFocus,
@@ -3708,6 +3748,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     Object.assign(this.session, t.session);
     this.interactQueued = t.interactQueued;
     this.pressTaken = t.pressTaken ?? false;
+    this.showcase.presses.load(t.panelHeld ?? []);
     this.fingerHeld = t.fingerHeld ?? 0;
     this.mapOpen = t.map ?? false;
     this.worldFocus = t.worldFocus ?? null;
@@ -3721,6 +3762,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.walkTo = t.walk?.nav ? { target: t.walk.target, time: t.walk.time, best: t.walk.best, since: t.walk.since, nav: HeroWalk.load(t.walk.nav) } : null;
     this.levelUpAge = t.levelUpAge;
     this.hurt = t.hurt;
+    this.hurtAt = -1;
     this.goldShown = t.goldShown;
     this.streak = t.streak ? { ...t.streak } : null;
     this.feed = t.feed.map((f) => ({ ...f }));
@@ -3781,6 +3823,8 @@ const SHIFT = ['ShiftLeft', 'ShiftRight'] as const;
 
 /** `MOUSE.left`'s finger and its mouse button, apart (`readIntent`: a finger's swing waits, the mouse's doesn't). */
 const FINGER = [TOUCH_KEY] as const;
+/** A finger's press, where it was made. */
+const touched = (at: { x: number; y: number } | null) => at && { ...at, touch: true };
 /** The move a window on top leaves the hero (`readIntent`): none. */
 const HELD: Readonly<{ x: number; y: number }> = { x: 0, y: 0 };
 /** The windows a townsperson or the stash opens at their place, by the interactable's action (`keepInReach`). */
@@ -3865,6 +3909,8 @@ interface RiftSnapshot {
     readonly interactQueued: boolean;
     /** A held press a thing in the world or the map took (left out by snapshots from before it). */
     readonly pressTaken?: boolean;
+    /** Controls held from a press a panel took (`HeldPresses`; left out by older snapshots). */
+    readonly panelHeld?: readonly string[];
     /** Steps a finger alone has been down on the world (`Riftlight.fingerHeld`; left out by older snapshots). */
     readonly fingerHeld?: number;
     /** The map is open (left out by snapshots from before it). */

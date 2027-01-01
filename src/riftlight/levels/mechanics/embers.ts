@@ -33,6 +33,7 @@ export const EMBERS: LevelMechanicDef = {
   name: 'Embers',
   tags: ['fire', 'explosive', 'destructible'],
   color: 0xef7d57,
+  element: 'brazier',
   description: 'Explosive braziers: hit one to blast everything near it; blasts ignite nearby braziers.',
   bypass: 'Fight normally; braziers only explode when hit.',
   exploit: 'Pull packs onto braziers and chain the blasts: each link hits harder and stacks an XP and fire-damage buff.',
@@ -123,7 +124,7 @@ export const EMBERS: LevelMechanicDef = {
         if (!a.alive || !inBlast(level, b.at, b.reach, a)) continue;
         if (a === hero && selfIgnite) {
           st.ignitedFor = SELF_IGNITE;
-          a.stats.setCondition('ignited', true);
+          level.condition(a, 'ignited', true, SELF_IGNITE);
           level.burst('ember-blast', [a.position.x, 1, a.position.z], { count: 8 });
           level.emit('embers', 'selfIgnite', a.position);
           continue;
@@ -148,8 +149,7 @@ export const EMBERS: LevelMechanicDef = {
         const hero = level.hero();
         if (st.ignitedFor > 0) {
           st.ignitedFor -= dt;
-          if (st.ignitedFor <= 0) hero?.stats.setCondition('ignited', false);
-          else if (hero && Math.floor((st.ignitedFor + dt) * 6) !== Math.floor(st.ignitedFor * 6)) level.burst('ember', [hero.position.x, 1.2, hero.position.z]);
+          if (st.ignitedFor > 0 && hero && Math.floor((st.ignitedFor + dt) * 6) !== Math.floor(st.ignitedFor * 6)) level.burst('ember', [hero.position.x, 1.2, hero.position.z]);
         }
         for (const b of braziers) {
           if (b.fuse >= 0) {
@@ -189,7 +189,6 @@ export const EMBERS: LevelMechanicDef = {
         });
       },
       dispose() {
-        level.hero()?.stats.setCondition('ignited', false);
         for (const b of braziers) {
           level.removeTarget(b.target);
           b.light?.release();

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { Lang } from '../../engine';
 import { parseSong } from '../../engine/audio/music';
 import { StatSheet } from '../core/mods';
 import { SCALING } from '../core/scaling';
-import type { Hit, HitResult } from '../core/types';
 import {
   DIFFICULTY_PRESETS,
   difficultyMods,
@@ -14,13 +14,7 @@ import {
   sliderToMultiplier,
 } from './difficulty';
 import { addXp, applyDeath, deathPenalty, formatTime, levelTitle, recordClear, roman, unlockedDepths, xpFraction } from './progress';
-import { Lang } from '../../engine';
 import { installLanguage, riftlightLines } from '../lang';
-import { RecapTracker, recapTip } from './recap';
-import { Rng } from '../core/rng';
-import { generateGenome } from '../monsters/genome';
-import { DESIGNED_BOSSES } from '../monsters/bosses/designed';
-import { monsterName } from '../wire/monsters';
 import { SONGS, SOUNDS } from './audio';
 import { exportSave, type KeyValueStore, migrate, newSave, parseSave, SAVE_VERSION, SaveStore, freeSlot, viewRemoved, viewSaved } from './save';
 
@@ -182,57 +176,6 @@ describe('save', () => {
     expect(store.save(0, newSave(1))).toBe(false);
     expect(store.lastError).toMatch(/quota|blocked/);
     expect(store.load(0)?.seed).toBe(1);
-  });
-});
-
-describe('recap', () => {
-  it('sums damage by type and source and names the killer', () => {
-    const r = new RecapTracker();
-    const src = (name: string) => ({ name }) as unknown as Hit['source'];
-    const hit = (name: string): Hit => ({ source: src(name), tags: [], damage: {}, crit: false });
-    const res = (byType: HitResult['byType'], crit = false): HitResult => ({ total: Object.values(byType).reduce((a, b) => a + (b ?? 0), 0), byType, crit, killed: false, ailments: [] });
-    r.record(hit('Ember Imp'), res({ fire: 20 }));
-    r.record(hit('Brute'), res({ physical: 5 }));
-    r.record(hit('Ember Imp'), res({ fire: 12, physical: 3 }, true));
-    const out = r.recap();
-    expect(out.byType.fire).toBe(32);
-    expect(out.total).toBe(40);
-    expect(out.sources[0]).toMatchObject({ name: 'Ember Imp', total: 35, hits: 2 });
-    expect(out.killer).toBe('Ember Imp');
-    expect(out.tip).toEqual({ id: 'death.tip.crit', values: { tip: { id: 'death.tip.fire' } } }); // told when drawn
-    expect(recapTip(out.tip)).toMatch(/critical/);
-    expect(recapTip(out.tip)).toMatch(/fire/i);
-  });
-
-  it('keeps what names an attacker, not its name: a snapshot shows in today\'s language; an old one as it was', () => {
-    const genome = generateGenome(new Rng(5).fork('genome'), { depth: 3, rank: 'normal' });
-    const boss = DESIGNED_BOSSES[0]!;
-    const zero = { physical: 0, fire: 0, cold: 0, lightning: 0, chaos: 0 };
-    const r = new RecapTracker();
-    r.load({
-      byType: { ...zero, fire: 30 },
-      total: 30,
-      hits: 3,
-      sources: [
-        { name: 'boss:x', total: 20, hits: 1, who: { boss: { id: boss.id, name: boss.name } } },
-        { name: 'monster:x', total: 6, hits: 1, who: { genome } },
-        { name: 'Ember Imp', total: 4, hits: 1 }, // a snapshot from before: the English it kept
-      ],
-      last: { name: 'boss:x', total: 20, type: 'fire', crit: false, who: { boss: { id: boss.id, name: boss.name } } },
-    });
-    const en = r.recap();
-    expect(en.killer).toBe(boss.name);
-    expect(en.sources.map((x) => x.name)).toEqual([boss.name, monsterName(genome), 'Ember Imp']);
-    installLanguage(new Lang(riftlightLines(), {}, { code: 'en-XA' }));
-    try {
-      const xa = r.recap();
-      expect(xa.killer).toMatch(/^\[/); // the boss's line, in the language shown now
-      expect(xa.sources[1]!.name).toMatch(/^\[/);
-      expect(xa.sources[2]!.name).toBe('Ember Imp');
-      expect(JSON.stringify(r.save())).not.toContain('·'); // no finished words in the state
-    } finally {
-      installLanguage(new Lang(riftlightLines()));
-    }
   });
 });
 

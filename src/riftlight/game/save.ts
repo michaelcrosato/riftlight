@@ -76,7 +76,7 @@ const emptySlot = (slot: number): SlotSummary => ({ slot, empty: true, level: 0,
 export interface Profile {
   /** Mechanics met (the codex). */
   codex: string[];
-  /** Steps of the guide done (game/guide.ts): never taught twice. */
+  /** Steps of the guide done (game/guide.ts) and bosses met (`boss:<id>`): never taught twice. */
   taught: string[];
   /** The best result of each trial. */
   trials: Record<string, TrialRecord>;

@@ -308,8 +308,12 @@ export function armourReduction(armour: number, damage: number): number {
 
 /** Effective resistance: capped at 75% and what `res.max.<type>` adds (at most `MOST_RES`), lowered by penetration, floored at −200%. */
 export function resistance(stats: StatSheet, type: DamageType, pen = 0): number {
-  const max = Math.min(MOST_RES, DEFAULT_RES_MAX + stats.get(`res.max.${type}`));
-  return Math.max(MIN_RES, Math.min(stats.get(`res.${type}`), max) - pen);
+  return Math.max(MIN_RES, Math.min(stats.get(`res.${type}`), resistanceCap(stats, type)) - pen);
+}
+
+/** The most of `type` this sheet can resist, however much it adds up to. */
+export function resistanceCap(stats: StatSheet, type: DamageType): number {
+  return Math.min(MOST_RES, DEFAULT_RES_MAX + stats.get(`res.max.${type}`));
 }
 
 export function blockChance(stats: StatSheet, tags: readonly string[]): number {
@@ -333,7 +337,7 @@ export function mitigateType(d: Defender, type: DamageType, amount: number, hit:
   if (amount <= 0) return 0;
   let a = amount;
   if (type === 'chaos' && d.stats.has('immune.chaos')) return 0; // keystone: Chaos Inoculation
-  if (type === 'physical') a *= 1 - Math.min(ARMOUR_CAP, armourReduction(armourOf(d.stats), amount) + Math.max(0, d.stats.get('res.physical')));
+  if (type === 'physical') a *= 1 - physicalReduction(d.stats, amount);
   else a *= 1 - resistance(d.stats, type, hit.penetration?.[type] ?? 0);
   return a * takenMultiplier(d, type, hit.tags);
 }
@@ -359,6 +363,11 @@ const NOTHING: Mitigated = {
   toLife: 0,
   apply: [],
 };
+
+/** What this sheet takes off one physical hit of `damage`: its armour's share and its flat `res.physical`, capped together. */
+export function physicalReduction(stats: StatSheet, damage: number): number {
+  return Math.min(ARMOUR_CAP, armourReduction(armourOf(stats), damage) + Math.max(0, stats.get('res.physical')));
+}
 
 /** Armour, plus evasion with the `evasion.toArmour` keystone. */
 export function armourOf(stats: StatSheet): number {

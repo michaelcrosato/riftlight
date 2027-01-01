@@ -79,6 +79,12 @@ export function shiftTheme(theme: LevelTheme, s: PaletteShift): LevelTheme {
   };
 }
 
+/** The hue of a theme's floor, in degrees: the colour most of a level's picture has. */
+export function floorHue(theme: LevelTheme): number {
+  tmp.setHex(theme.palette.floor);
+  return tmp.getHSL(hsl, SRGBColorSpace).h * 360;
+}
+
 /** A random shift for a rift (bigger swings deeper, contrast within ±20%). */
 export function riftShift(rng: Rng, depth: number): PaletteShift {
   const swing = Math.min(180, 40 + depth * 3);

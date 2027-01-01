@@ -1,7 +1,7 @@
 import { FLOOR, flood } from './layout/grid';
 import { buildGeometry } from './layout/geometry';
-import { compatibleSet, MECHANICS } from './mechanics';
-import { bypassReachable } from './mechanics/common';
+import { compatibleSet, MECHANICS, playable } from './mechanics';
+import { bypassReachable, roomsShut } from './mechanics/common';
 import { type LevelPlan, planLevel } from './plan';
 import type { LevelSpec } from '../core/types';
 import { loadPacksSync } from '../nodePacks';
@@ -16,7 +16,8 @@ import { loadPacksSync } from '../nodePacks';
  *    every combat room has a pack, ≤ 12 monsters per pack and ≤ 400 per level, one boss;
  *  - **no overlaps**: elements, packs, props, chests and shrines never share a cell, and
  *    nothing sits on a solid cell;
- *  - **mechanics**: known, mutually compatible, and the name matches;
+ *  - **mechanics**: known, mutually compatible, each with something in the level to play it by
+ *    (`LevelMechanicDef.element`), and the name matches;
  *  - **build time**: plan + geometry under `maxMs` (default 1500 ms; tools warn above 500).
  */
 export interface LevelReport {
@@ -38,11 +39,7 @@ export function validatePlan(plan: LevelPlan, buildMs: number, maxMs = 1500): Le
   // Reachability.
   const reach = flood(W, layout.height, layout.start, floor);
   if (!reach[layout.exit.z * W + layout.exit.x]) problems.push('exit unreachable from the start');
-  for (const r of layout.rooms) {
-    let ok = false;
-    for (let z = r.z; z < r.z + r.h && !ok; z++) for (let x = r.x; x < r.x + r.w; x++) if (reach[z * W + x] && layout.roomOf[z * W + x] === r.id) ok = true;
-    if (!ok) problems.push(`room ${r.id} (${r.tags[0]}) unreachable`);
-  }
+  for (const r of roomsShut(layout, floor)) problems.push(`room ${r.id} (${r.tags[0]}) unreachable`);
   if (!layout.path.length) problems.push('no critical path');
 
   // Bypass guarantee: every element cell blocked, the exit must still be reachable.
@@ -85,7 +82,7 @@ export function validatePlan(plan: LevelPlan, buildMs: number, maxMs = 1500): Le
   // Mechanics.
   for (const id of spec.mechanics) if (!MECHANICS.has(id)) problems.push(`unknown mechanic ${id}`);
   if (!compatibleSet(spec.mechanics)) problems.push(`incompatible mechanics: ${spec.mechanics.join(' + ')}`);
-  for (const id of spec.mechanics) if (!plan.elements.some((e) => e.mechanic === id)) warnings.push(`${id} placed no elements`);
+  for (const id of spec.mechanics) if (MECHANICS.has(id) && !playable(id, plan.elements)) problems.push(`${id} promised, and no ${MECHANICS.get(id).element} to play it by`);
   if (spec.depth <= 12 && spec.name !== MECHANICS.get(spec.mechanics[0]!).name) problems.push(`designed level ${spec.depth} is named "${spec.name}", not after its mechanic`);
 
   // Build time.

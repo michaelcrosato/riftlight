@@ -161,6 +161,11 @@ export interface MechanicLevel extends LevelRuntimeContext {
    * `hooks.applyHit` when the game has a combat pipeline. Returns what the hit did.
    */
   damage(target: ActorLike, amounts: Partial<Record<DamageType, number>>, mechanic: string, extra?: { knockback?: number; from?: Vector3; ailments?: Partial<Record<string, number>> }): HitResult | null;
+  // ---- on an actor's sheet: through the level alone, which takes it all off again as the actor falls or leaves, or the level goes (levels/marks.ts)
+  /** A source that stays while the actor is in the level, its mods under a condition (`when`): set once, so ask each step. */
+  mark(actor: ActorLike, source: string, mods: readonly Mod[]): void;
+  /** A condition (`inMud`) on or off; `seconds`: it ends by itself. */
+  condition(actor: ActorLike, name: string, on: boolean, seconds?: number): void;
   /** A timed stat source on an actor (expires by itself; re-applying refreshes it); on a hero, on all of `heroes`: what a level gives is the party's. */
   buff(actor: ActorLike, source: string, mods: readonly Mod[], seconds: number): void;
 }
@@ -188,6 +193,8 @@ export interface LevelMechanicRuntime extends MechanicRuntime {
 export interface LevelMechanicDef extends MechanicDef {
   /** Map/legend colour (RGB hex). */
   readonly color: number;
+  /** The kind of element its rule is played by: a level promised this mechanic has at least one (`playable`). */
+  readonly element: string;
   /** Places elements into the layout (data only; runs headless in the CLI). */
   place(ctx: PlaceContext): void;
   /** `level` is a `MechanicLevel` when built by `buildLevel`. */

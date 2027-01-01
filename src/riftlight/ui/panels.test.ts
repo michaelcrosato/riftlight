@@ -4,13 +4,17 @@ import { Lang, textWidthPx } from '../../engine';
 import { ACTOR_BASE } from '../combat/tuning';
 import { describeMod, flat, inc, StatSheet } from '../core/mods';
 import { Rng } from '../core/rng';
+import { DAMAGE_COLORS } from '../core/types';
 import type { MechanicInfo, WorldLoot } from '../game/ports';
 import { controlLabel } from '../game/controls';
-import { type Recap, RecapTracker } from '../game/recap';
+import { type Recap, RecapTracker, recapTip } from '../game/recap';
 import { installLanguage, lang, riftlightLines, t } from '../lang';
+import { bossHint, bossNameShown } from '../lang/monsters';
+import { riftlightTranslations } from '../lang/translations';
 import { skillNumbers, starterSockets } from '../loot/sockets';
+import { DESIGNED_BOSSES } from '../monsters/bosses/designed';
 import { HERO_BASE_STATS, starterWeapon } from '../wire/progression';
-import { miniWidth, type UiCanvas } from './kit';
+import { miniCovers, miniWidth, type UiCanvas } from './kit';
 import { CharacterSheet, Codex, DeathRecap, dialogue, LootWindow, SHEET_PAGES, SHEET_STATS, sourceLabel, talkPlace } from './panels';
 
 // The panels' words are lines (docs/game/lang.md): drawn under the test language en-XA, every word
@@ -54,6 +58,27 @@ function strays(drawn: readonly string[]): string[] {
 /** Text cut to fit (`clip` ends it with a `.` where under en-XA a line ends with `]`). */
 const cut = (drawn: readonly string[]) => drawn.filter((s) => /[^\].0-9]\.$/.test(s) && s.startsWith('['));
 
+type Box = { x: number; y: number; w: number; h: number };
+const meets = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** A recorder that also keeps where each word and each filled box stands. */
+function placed(w: number, h: number) {
+  const { ui } = recorder(w, h);
+  const words: (Box & { s: string })[] = [];
+  const fills: (Box & { color: string })[] = [];
+  const note = (x: number, y: number, s: string, width: number, height: number, align = 'left') => (words.push({ x: align === 'right' ? x - width : align === 'center' ? Math.round(x - width / 2) : x, y, w: width, h: height, s }), width);
+  Object.assign(ui, {
+    rect: (x: number, y: number, bw: number, bh: number, color: string) => void fills.push({ x, y, w: bw, h: bh, color }),
+    text: (x: number, y: number, s: string, o: { align?: string; scale?: number } = {}) => note(x, y, s, textWidthPx(s, o.scale), 7 * (o.scale ?? 1), o.align),
+    mini: (x: number, y: number, s: string, _c: string, align?: string) => note(x, y, s, miniWidth(s), miniCovers(s) ? 5 : 7, align),
+    button: (r: Box, label: string) => (note(r.x + r.w / 2, r.y + r.h / 2 - 4, label, textWidthPx(label), 7, 'center'), r),
+  });
+  return { ui, words, fills, rows: () => words.map((x) => x.s) };
+}
+
+/** Is `text` among the drawn rows from its first letter to its last, wherever it wraps (a word longer than a row breaks in two)? */
+const whole = (drawn: readonly string[], text: string) => drawn.join('').replaceAll(' ', '').includes(text.replaceAll(' ', ''));
+
 const RECT = (w: number, h: number) => ({ x: 10, y: 10, w, h });
 
 describe('the panels in any language', () => {
@@ -69,6 +94,7 @@ describe('the panels in any language', () => {
 
   it('under en-XA every word the panels write is a line (wide and on a phone)', () => {
     installLanguage(new Lang(riftlightLines(), {}, { code: 'en-XA' }));
+    lang().controlLabel = (a) => controlLabel(a, 'keyboard');
     const outside = new Set<string>();
     const sheet = new StatSheet({ life: 120, mana: 40, 'move.speed': 4.2, 'crit.chance': 0.05 });
     const mod = flat('life', 25);
@@ -83,7 +109,9 @@ describe('the panels in any language', () => {
       sources: [{ name: '[Çíñdér Hóúñd]', total: 140, hits: 6 }],
       killer: '[Çíñdér Hóúñd]',
       killingBlow: { total: 52, type: 'fire', crit: true },
-      tip: { id: 'death.tip.fire' },
+      last: { seconds: 5, total: 110, causes: [{ label: '[Çíñdér Hóúñd: blást]', type: 'fire', total: 80 }, { label: '[Thórñs]', type: 'physical', total: 30 }] },
+      tips: [{ id: 'death.tip.blow', values: { share: { share: 0.6 } } }, { id: 'death.tip.resist', values: { type: { type: 'fire' }, share: { share: 0.7 }, resist: { share: 0.1 }, cap: { share: 0.75 } } }, { id: 'death.tip.flask', values: { count: 2 } }],
+      hint: { boss: '[Vórgáth]', hint: '[Lúré ít.]' },
     };
     const loot = [{ label: '[Íróñ Swórd]', color: 'white' }] as unknown as WorldLoot[];
     for (const [w, h] of [
@@ -109,7 +137,7 @@ describe('the panels in any language', () => {
         codex.input({ kind: 'confirm' });
         codex.draw(ui, fit(codex));
       }
-      for (const r of [recap, { ...recap, killer: null, killingBlow: null, sources: [] }]) {
+      for (const r of [recap, { ...recap, killer: null, killingBlow: null, sources: [], last: { seconds: 5, total: 0, causes: [] }, tips: [], hint: null }]) {
         const death = new DeathRecap(r, { xp: 1200, gold: 45 } as never, '[Déptħ 3]', () => {});
         death.draw(ui, fit(death));
         death.input({ kind: 'tab', dir: 1 }); // its tables
@@ -121,9 +149,13 @@ describe('the panels in any language', () => {
       }
       dialogue(ui, talkPlace(ui, 'town.npc.brann.talk.1', [{ ...RECT(200, 100), y: 60 }])); // room above the panel: one wide box
       const titles = [character, codex, new DeathRecap(recap, { xp: 0, gold: 0 } as never, '', () => {}), new LootWindow(() => [], () => [], () => true, () => {})].map((p) => p.title);
+      const tips = recap.tips.map(recapTip); // (a wrapped tip's row may end with one of its sentences)
+      const told = tips.filter((tip) => drawn.some((s) => s.length > 9 && tip.startsWith(s)));
+      expect(told, 'what matters most is told').toContain(tips[0]);
+      for (const tip of told) expect(whole(drawn, tip), `told whole: ${tip}`).toBe(true);
       expect(strays([...drawn, ...titles].filter((s) => !outside.has(s))), `${w}x${h}`).toEqual([]);
       // the wide panels make room for a longer language; a phone's sheet shortens its labels (the last resort)
-      if (w > 300) expect(cut(drawn), 'cut to fit').toEqual([]);
+      if (w > 300) expect(cut(drawn.filter((s) => !tips.some((tip) => tip.includes(s)))), 'cut to fit').toEqual([]);
       expect(drawn.length).toBeGreaterThan(40);
     }
   });
@@ -202,7 +234,7 @@ describe('the panels in any language', () => {
   });
 
   it('the death recap’s tables say what their numbers are: damage, and in how many hits', () => {
-    const recap = { byType: { physical: 0, fire: 170, cold: 0, lightning: 0, chaos: 0 }, total: 170, hits: 22, sources: [{ name: 'Ember Imp', total: 169, hits: 21 }, { name: 'Brute', total: 1, hits: 1 }], killer: null, killingBlow: null, tip: { id: 'death.tip.fire' } } satisfies Recap;
+    const recap = { byType: { physical: 0, fire: 170, cold: 0, lightning: 0, chaos: 0 }, total: 170, hits: 22, sources: [{ name: 'Ember Imp', total: 169, hits: 21 }, { name: 'Brute', total: 1, hits: 1 }], killer: null, killingBlow: null, last: { seconds: 5, total: 0, causes: [] }, tips: [], hint: null } satisfies Recap;
     const death = new DeathRecap(recap, { xp: 0, gold: 0 } as never, '', () => {});
     death.input({ kind: 'tab', dir: 1 });
     const { ui, drawn } = recorder();
@@ -210,34 +242,61 @@ describe('the panels in any language', () => {
     expect(drawn).toEqual(expect.arrayContaining(['169 in 21 hits', '1 in 1 hit']));
   });
 
-  it('the death recap’s bars end before their numbers on a phone, however deep the rift', () => {
-    const byType = { physical: 15, fire: 124337, cold: 0, lightning: 1234, chaos: 0 };
-    const death = new DeathRecap({ byType, total: 125586, hits: 7, sources: [], killer: null, killingBlow: null, tip: { id: 'death.tip.fire' } } satisfies Recap, { xp: 0, gold: 0 } as never, '', () => {});
-    const { ui } = recorder(130, 282);
-    const bars: number[] = [];
-    const numbers: number[] = [];
-    Object.assign(ui, {
-      bar: (x: number, _y: number, w: number) => void bars.push(x + w),
-      mini: (x: number, _y: number, s: string, _c: string, align = 'left') => (align === 'right' && /^[\d,]+$/.test(s) && numbers.push(x - miniWidth(s)), miniWidth(s)),
-    });
-    death.fit(118, 240);
-    death.draw(ui, RECT(118, 236));
-    expect([bars.length, numbers.length]).toEqual([5, 5]);
-    expect(Math.max(...bars)).toBeLessThan(Math.min(...numbers));
+  it('the death recap’s last seconds: each cause its bar against the worst, clear of every word, on a TV and on a phone, however deep the rift', () => {
+    const causes = [{ label: 'Hasted Cinder Hound: ground', type: 'fire' as const, total: 124337 }, { label: 'Vexithas: blast', type: 'chaos' as const, total: 62000 }, { label: 'Thorns', type: 'physical' as const, total: 15 }];
+    const recap: Recap = { byType: { physical: 15, fire: 124337, cold: 0, lightning: 0, chaos: 62000 }, total: 186352, hits: 7, sources: [], killer: 'Vexithas', killingBlow: null, last: { seconds: 5, total: 186352, causes }, tips: [], hint: null };
+    for (const [w, h] of [[300, 170], [118, 236]] as const) {
+      const death = new DeathRecap(recap, { xp: 0, gold: 0 } as never, '', () => {});
+      const { ui, words, fills } = placed(w + 20, h + 20);
+      death.fit(w, h);
+      death.draw(ui, RECT(w, h));
+      const bars = fills.filter((f) => f.h <= 4 && causes.some((c) => DAMAGE_COLORS[c.type] === f.color));
+      expect(bars.map((f) => f.color), `${w} wide`).toEqual(causes.map((c) => DAMAGE_COLORS[c.type]));
+      expect(bars[1]!.w / bars[0]!.w).toBeCloseTo(0.5, 1);
+      expect(bars[2]!.w, 'a little is still seen').toBeGreaterThan(0);
+      const all = words.map((x) => x.s).join(' ');
+      for (const c of causes) expect(all, `${w} wide`).toContain(lang().formatNumber(c.total));
+      expect(all, 'each named whole').toContain('Hasted Cinder Hound: ground');
+      for (const f of bars) expect([words.filter((x) => meets(f, x)).map((x) => x.s), f.x + f.w <= 10 + w - 3], `${w} wide: a bar clear of the words, in the panel`).toEqual([[], true]);
+    }
   });
+
+  it('the death recap’s advice, in every stored language: what matters most first, each line whole or not at all, nothing over anything else', () => {
+    const tips = ['blow', 'flask', 'resist', 'armour'].map((id) => ({ id: `death.tip.${id}`, values: { share: { share: 0.72 }, count: 2, type: { type: 'lightning' as const }, resist: { share: 0.12 }, cap: { share: 0.75 }, armour: { share: 0.12 } } }));
+    const causes = [{ label: 'Hasted Cinder Hound: ground', type: 'fire' as const, total: 1243 }, { label: 'Vexithas: blast', type: 'chaos' as const, total: 620 }, { label: 'Thorns', type: 'physical' as const, total: 15 }];
+    const boss = DESIGNED_BOSSES.reduce((a, b) => (b.flavour.length > a.flavour.length ? b : a));
+    const translations = riftlightTranslations();
+    for (const code of ['en', ...Object.keys(translations)]) {
+      installLanguage(new Lang(riftlightLines(), code === 'en' ? {} : { [code]: translations[code]! }, { code }));
+      const hint = bossHint(boss.id)!;
+      const recap: Recap = { byType: { physical: 15, fire: 1243, cold: 0, lightning: 0, chaos: 620 }, total: 1900, hits: 7, sources: [], killer: bossNameShown(boss), killingBlow: { total: 620, type: 'chaos', crit: true }, last: { seconds: 5, total: 1878, causes }, tips, hint };
+      for (const [w, h, tap] of [[300, 170, 0], [300, 169, 22], [118, 236, 15], [118, 184, 15], [150, 236, 15]] as const) {
+        const death = new DeathRecap(recap, { xp: 1200, gold: 45 } as never, 'XI · Gravewell', () => {});
+        const { ui, words, rows } = placed(w + 20, h + 20);
+        death.fit(w, h, tap);
+        death.draw(ui, RECT(death.size.w, Math.min(h, death.size.h)));
+        const at = `${code}, ${w}×${h}`;
+        const told = [recapTip(tips[0]!), t('panel.death.hint', hint), ...tips.slice(1).map(recapTip)].filter((line) => rows().some((s) => s.length > 9 && line.startsWith(s)));
+        expect(told[0], `${at}: what matters most`).toBe(recapTip(tips[0]!));
+        for (const line of told) expect(whole(rows(), line), `${at}: whole: ${line}`).toBe(true);
+        expect(words.flatMap((a, i) => words.slice(i + 1).filter((b) => meets(a, b)).map((b) => `${a.s} / ${b.s}`)), `${at}: words over words`).toEqual([]);
+      }
+    }
+  }, 30_000);
 
   it('the death recap’s tip names the control of the device in use when it is drawn, not when the hero died', () => {
     let device: 'keyboard' | 'pad' = 'pad'; // what the engine's controls follow (input.device)
     lang().controlLabel = (a) => controlLabel(a, device);
     const tracker = new RecapTracker();
-    tracker.record({ source: null } as never, { total: 30, byType: { physical: 30 }, crit: true, killed: true, ailments: [] }); // a crit: its tip wraps the physical one
+    tracker.record({ source: { id: 7, name: 'Brute' }, tags: [], damage: { physical: 90 } } as never, { total: 90, byType: { physical: 90 }, crit: true, killed: true, ailments: [] }, 1, { life: 0, es: 0, maxLife: 100, maxEs: 0 }); // one great blow: to be rolled
+    tracker.fell(1, { actor: { stats: new StatSheet(), level: 5 } as never }, 1, null);
     const death = new DeathRecap(tracker.recap(), { xp: 0, gold: 0 } as never, '', () => {});
     const tip = () => {
       const { ui, drawn } = recorder();
       death.draw(ui, RECT(330, 200));
       return drawn.join(' ');
     };
-    expect(tip()).toContain('critical strike');
+    expect(tip()).toContain('One blow took 90%');
     expect(tip()).toContain('(Circle)'); // died on a pad
     device = 'keyboard'; // then the keyboard is used, the recap still open
     expect(tip()).toContain('(Space)');

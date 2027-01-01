@@ -458,6 +458,23 @@ describe('the rows of a menu', () => {
     expect(calls, 'the rows in view alone').toBeLessThan(80);
   });
 
+  it('asks for a deep run’s levels as the list opens, never again while it is drawn; in another language, anew', () => {
+    let asked = 0;
+    const title = (depth: number) => `${t('menu.rift.cleared')} ${depth}`;
+    const menu = riftMenu(host({ depths: () => (asked++, Array.from({ length: 200 }, (_, i) => ({ depth: i + 1, title: title(i + 1), next: i === 199 }))), enterDepth: () => {} }));
+    const frame = () => menu.draw(painted().ui, { x: 100, y: 20, w: menu.size.w, h: 200 });
+    for (let k = 0; k < 30; k++) frame();
+    expect(asked).toBe(1);
+    installLanguage(new Lang(riftlightLines(), { fr: { by: 'test', lines: { 'menu.rift.cleared': 'Vaincus' } } }, { code: 'fr' }));
+    try {
+      for (let k = 0; k < 30; k++) frame();
+      expect(asked).toBe(2);
+      expect(menu.items().find((w) => w.id === 'depth7')).toMatchObject({ label: 'Vaincus 7' });
+    } finally {
+      installLanguage(new Lang(riftlightLines()));
+    }
+  });
+
   it('every cleared depth is on the obelisk’s list, its best time whole in a column of its own, on a wide screen and a phone', () => {
     const depths = Array.from({ length: 31 }, (_, i) => ({ depth: i + 1, title: i < 12 ? `${i + 1} · Frostglass` : `Rift ${i + 1}: Thornweave Riftgates Stormspire`, best: 71 + i, next: false }));
     const menu = riftMenu(host({ depths: () => [...depths, { depth: 32, title: 'Rift 32: Mire', next: true }], enterDepth: () => {} }));

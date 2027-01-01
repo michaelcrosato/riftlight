@@ -69,9 +69,9 @@ export function levelName(spec: Pick<LevelSpec, 'depth' | 'mechanics'>): string 
   return riftName(spec.depth, spec.mechanics);
 }
 
-/** A rift's name: "Rift 37: Frostglass Gravewell" (its first three mechanics, as `riftSpec` names it). */
+/** A rift's name: "Rift 37: Frostglass Gravewell" (its first three mechanics, as `riftSpec` names it). Where it breaks over two rows, it does between them: a name of several words has no-break spaces. */
 export function riftName(depth: number, mechanics: readonly string[]): string {
-  const [first, second, third] = mechanics.slice(0, 3).map(mechanicName);
+  const [first, second, third] = mechanics.slice(0, 3).map((id) => mechanicName(id).replaceAll(' ', '\u00a0'));
   const names = third ? t('level.rift.mechanics.three', { first: first!, second: second!, third }) : second ? t('level.rift.mechanics.two', { first: first!, second }) : (first ?? '');
   return t('level.rift.name', { depth, mechanics: names });
 }

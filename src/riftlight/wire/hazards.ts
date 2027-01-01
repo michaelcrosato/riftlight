@@ -240,7 +240,7 @@ class Strike implements Effect {
     if (!this.landed) {
       this.landed = true;
       this.tele.decal?.dispose();
-      for (const v of this.hz.victims(src, at, radius)) this.hz.hit(src, v, type, this.mult, { from: at, ailment: this.ailment });
+      for (const v of this.hz.victims(src, at, radius)) this.hz.hit(src, v, type, this.mult, { from: at, ailment: this.ailment, how: 'blast' });
       const host = this.hz.host;
       const fx = host.ctx;
       const p = at.clone().setY(0.3);
@@ -401,7 +401,7 @@ class Zone implements Effect {
     this.tick -= dt;
     if (this.tick <= 0) {
       this.tick = 0.5;
-      for (const v of this.hz.victims(this.src, this.at, this.radius)) this.hz.hit(this.src, v, this.type, this.mult, { knockback: 0, ailment: this.ailment });
+      for (const v of this.hz.victims(this.src, this.at, this.radius)) this.hz.hit(this.src, v, this.type, this.mult, { knockback: 0, ailment: this.ailment, how: 'ground' });
     }
     return this.t < this.warn + this.duration;
   }
@@ -583,7 +583,9 @@ class Darkness implements Effect {
 
   step(dt: number): boolean {
     this.t += dt;
-    this.hz.host.heroActor()?.stats.setCondition('inDark', true);
+    const { level } = this.hz.host;
+    const hero = this.hz.host.heroActor();
+    if (hero) level.condition(hero, 'inDark', true);
     return this.t < this.duration;
   }
 
@@ -592,7 +594,8 @@ class Darkness implements Effect {
     const env = host.level.env;
     env.ambient /= DARK;
     env.sun /= DARK;
-    if (!host.level.spec.mechanics.includes('gloom')) host.heroActor()?.stats.setCondition('inDark', false);
+    const hero = host.heroActor();
+    if (hero && !host.level.spec.mechanics.includes('gloom')) host.level.condition(hero, 'inDark', false);
   }
 
   drop(): void {}
@@ -1124,13 +1127,13 @@ export class Hazards {
     return inside.filter((x) => this.wall(center, x.position) === null);
   }
 
-  /** One hazard hit: the source's damage scaling (depth, rank, phase, difficulty) on the base. */
-  hit(src: Actor, target: Actor, type: DamageType, mult: number, o: { from?: Vector3; knockback?: number; ailment?: AilmentType } = {}): void {
+  /** One hazard hit: the source's damage scaling (depth, rank, phase, difficulty) on the base. `how` it came, for the death recap: a circle that burst, a patch they stand in. */
+  hit(src: Actor, target: Actor, type: DamageType, mult: number, o: { from?: Vector3; knockback?: number; ailment?: AilmentType; how?: 'blast' | 'ground' } = {}): void {
     const q = new StatQuery(src.stats);
     const scale = q.scale(['damage', `${type}.damage`], ['hazard', 'area', type]);
     const amount = H.damage * mult * scale * this.host.rng.range(0.85, 1.15);
     const ailment = o.ailment ?? AILMENT[type];
-    target.takeHit({ source: src, skill: 'hazard', tags: ['hazard', 'area', type], damage: { [type]: amount }, crit: false, knockback: o.knockback ?? 3, from: o.from, ailments: ailment ? { [ailment]: 0.35 } : undefined, hitStop: 2 });
+    target.takeHit({ source: src, skill: 'hazard', tags: ['hazard', 'area', type, ...(o.how ? [o.how] : [])], damage: { [type]: amount }, crit: false, knockback: o.knockback ?? 3, from: o.from, ailments: ailment ? { [ailment]: 0.35 } : undefined, hitStop: 2 });
   }
 
   /** A telegraphed circle that lands after `delay`. */

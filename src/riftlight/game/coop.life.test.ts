@@ -308,7 +308,7 @@ describe('a couch guest’s life', () => {
       }
       expect(mine().map((a) => a.name).sort(), 'what it raised').toEqual(['Fireball totem', 'minion', 'minion', 'minion']);
       expect(running().sort(), 'what it cast').toEqual(expect.arrayContaining(['aura', 'summon', 'totem']));
-      const level = stage.level as unknown as { buff(a: Actor, source: string, mods: [], seconds: number): void; buffs: Map<string, { actor: Actor }> };
+      const level = stage.level as unknown as { buff(a: Actor, source: string, mods: [], seconds: number): void; timedBuffs(a: Actor): readonly unknown[] };
       level.buff(actor, 'shrine:test', [], 60);
       const at = foe.actor.position.clone();
       stage.world.combat.cast(actor, { ...guestSkill(guest), repeats: 3 }, at); // repeats still to come
@@ -317,10 +317,10 @@ describe('a couch guest’s life', () => {
       expect([foe.actor.alive, foe.brain.target?.id]).toEqual([true, actor.id]);
       STEPS['a guest leaves']!.go(w);
       expect([mine().length, running(), books(stage.world).queue.length], 'nothing of it is left').toEqual([0, [], 0]);
-      expect(stage.level.save().buffs.map(([id]) => id), 'nor does a save-state keep a buff of it').not.toContain(actor.id);
+      expect(stage.level.save().marks.map(([ref]) => ref), 'nor does a save-state keep a buff of it').not.toContain(actor.id);
       const left = await engine.snapshot();
       engine.step(2);
-      expect([foe.brain.target === actor, [...level.buffs.values()].some((b) => b.actor === actor)], 'nobody is after it, nothing waits to end on it').toEqual([false, false]);
+      expect([foe.brain.target === actor, level.timedBuffs(actor).length > 0], 'nobody is after it, nothing waits to end on it').toEqual([false, false]);
       sound(w, 'it left');
       await engine.restore(left);
       engine.step(30);

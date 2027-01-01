@@ -107,8 +107,8 @@ export class HudLayout {
   }
 }
 
-/** `boon`: a shrine's blessing, on the smaller plate a level-up has. */
-export type BannerKind = 'card' | 'clear' | 'levelup' | 'boon' | 'notice';
+/** `boon`: a shrine's blessing, on the smaller plate a level-up has; `boss`: one met for the first time and how to beat it, on that plate too. */
+export type BannerKind = 'card' | 'clear' | 'levelup' | 'boon' | 'boss' | 'notice';
 
 export interface Banner {
   kind: BannerKind;
@@ -129,9 +129,9 @@ export interface Banner {
 /** Seconds a banner's plate takes to open sideways (its words show once it is open). */
 export const BANNER_OPENS = 0.2;
 
-/** Higher first: a level clear cuts a level-up short, a level-up waits for the level card. */
-const PRIORITY: Readonly<Record<BannerKind, number>> = { clear: 3, card: 2, levelup: 1, boon: 1, notice: 0 };
-const DURATION: Readonly<Record<BannerKind, number>> = { card: 3.2, clear: 4, levelup: 2.4, boon: 3.2, notice: 2 };
+/** Higher first: a level clear cuts a level-up short, a level-up waits for the level card and for a boss's hint. */
+const PRIORITY: Readonly<Record<BannerKind, number>> = { clear: 3, card: 2, boss: 2, levelup: 1, boon: 1, notice: 0 };
+const DURATION: Readonly<Record<BannerKind, number>> = { card: 3.2, clear: 4, levelup: 2.4, boon: 3.2, boss: 6, notice: 2 };
 
 export class BannerQueue {
   current: Banner | null = null;

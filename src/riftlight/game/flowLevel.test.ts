@@ -7,9 +7,11 @@ import type { Color } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { settle } from '../../engine/node';
 import { type HeadlessRiftlight, headlessRiftlight, headlessTrial } from '../headless';
+import { DESIGNED_BOSSES } from '../monsters/bosses/designed';
 import { TRIALS } from '../trials/table';
 import type { Menu } from '../ui/menu';
 import type { Worlds } from '../wire/world';
+import type { Recap } from './recap';
 import { SaveStore } from './save';
 import type { LevelStage } from '../wire/levels';
 import type { MonsterUnit } from '../wire/monsters';
@@ -198,8 +200,9 @@ describe('Riftlight flow: menus in a level, death, reload and Continue', () => {
       let rs = rl.state();
       expect(rs.dead, 'dying').toBe(true);
       expect(rs.ui, 'opens the death recap').toContain('death');
-      const recap = rl.game.layer.find('death') as unknown as { recap: { killer: string | null } } | undefined;
+      const recap = rl.game.layer.find('death') as unknown as { recap: Recap } | undefined;
       expect(recap?.recap.killer, 'the recap names the boss as the killer').toBe(boss!.name);
+      expect(recap?.recap.hint, 'and gives its hint').toEqual({ boss: 'Vorgath', hint: DESIGNED_BOSSES[0]!.flavour });
       engine.step(60); // (a press of the fight is no answer to it: it takes none at first)
       rs = rl.press('Enter');
       expect(rs.screen, 'Enter on the recap respawns in town').toBe('town');

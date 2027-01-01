@@ -21,7 +21,7 @@ title (town at dusk behind the logo) ─ Continue / New Run (slot) / Load·Impor
   └▶ town (Emberfall): talk to Vex at the obelisk ─▶ rift menu (every cleared depth + the next)
        └▶ level: name card "III · GALE" ─▶ fight ─▶ the boss dead = clear (time, autosave)
             ├▶ portal ─▶ loot window (what's still on the floor, the best first: take, to the stash, take all / leave) ─▶ town
-            └▶ death ─▶ recap (killer, damage by type, worst enemies, tip, penalty) ─▶ town
+            └▶ death ─▶ recap (killer, the last seconds' causes, what would have helped, penalty) ─▶ town
 ```
 
 - **Stages swap inside the game**, not through `engine.loadGame`: the town is built once and
@@ -80,7 +80,9 @@ title (town at dusk behind the logo) ─ Continue / New Run (slot) / Load·Impor
   (`worldAt`), so one where the mouse came to rest (its label gone) still goes there. A pad keeps
   the proximity prompts. A window on top (an item window, the character sheet, a menu) takes the
   d-pad, the left stick, WASD and the arrows for its focus and holds the hero still (the world runs
-  on under the item windows and the sheet); the stash, the vendor and the bench close once the
+  on under the item windows and the sheet). **What is pressed under a panel is the panel's** and no
+  play, then or while it stays held after (`showcase/held.ts`: the Circle that closes the pause rolls
+  nobody); while the world stands still under it, no couch guest's press is play either. The stash, the vendor and the bench close once the
   hero is out of their reach.
 - **What the controller says back** (`game/padFeel.ts`, outputs only: nothing headless, in a
   replay or off the pad): `RUMBLE` pulses on a hit taken (by its share of life), a crit dealt, a

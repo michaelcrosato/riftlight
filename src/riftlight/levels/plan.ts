@@ -6,8 +6,8 @@ import type { LevelSpec } from '../core/types';
 import { resolveTheme } from './designed';
 import { generateLayout, pathCorridor } from './layout/generate';
 import { clearance, FLOOR, type Layout, WALL } from './layout/grid';
-import { Placement, solidify } from './mechanics/common';
-import { MECHANICS } from './mechanics';
+import { Placement, roomsShut, solidify } from './mechanics/common';
+import { MECHANICS, playable } from './mechanics';
 import { LevelNav } from './nav';
 import type { MechanicElement } from './mechanics/types';
 import { PROPS } from './themes/props';
@@ -118,19 +118,30 @@ export function planLevel(spec: LevelSpec): LevelPlan {
   let t0 = now();
   const theme = resolveTheme(spec.theme);
   const rng = new Rng(spec.seed).fork(`level:${spec.depth}`);
-  const layout = generateLayout({ style: spec.layout.style, rooms: spec.layout.rooms, size: spec.layout.size, seed: spec.seed });
-  timings.layout = now() - t0;
-
-  // ---- mechanics (data), with the bypass guarantee
-  t0 = now();
-  const clr = clearance(layout.width, layout.height, (i) => layout.cells[i] === FLOOR);
-  const placement = new Placement(layout, clr);
-  for (const id of spec.mechanics) MECHANICS.get(id).place(placement.context(id, spec.mechanics, rng.fork(`mechanic:${id}`), spec.depth));
+  // ---- layout and mechanics (data), with the bypass guarantee: a layout with no room for one of the
+  // level's rules (which is placed first the next time), or that an element shuts a room of, is laid
+  // out again; a style with no room for them (an arena's five rooms) gives way to a dungeon
+  let placement!: Placement;
+  let missing: string | undefined;
+  timings.mechanics = 0;
+  const suits = (l: Layout) => {
+    const t = now();
+    placement = new Placement(l, clearance(l.width, l.height, (i) => l.cells[i] === FLOOR));
+    for (const id of missing ? [missing, ...spec.mechanics.filter((m) => m !== missing)] : spec.mechanics) MECHANICS.get(id).place(placement.context(id, spec.mechanics, rng.fork(`mechanic:${id}`), spec.depth));
+    const solid = new Set(placement.elements.flatMap((e) => (e.block === 'solid' ? e.cells : [])));
+    missing = spec.mechanics.find((id) => !playable(id, placement.elements));
+    const shut = roomsShut(l, (i) => l.cells[i] === FLOOR && !solid.has(i)).length;
+    timings.mechanics! += now() - t;
+    return missing ? `no room for ${missing}` : shut ? 'a room shut off' : null;
+  };
+  const lay = (style: string) => generateLayout({ style, rooms: spec.layout.rooms, size: spec.layout.size, seed: spec.seed }, suits);
+  let layout = lay(spec.layout.style);
+  if (missing) layout = lay('dungeon');
   solidify(layout, placement.elements);
+  timings.layout = now() - t0 - timings.mechanics;
   const W = layout.width;
   const dynamicFloor = new Uint8Array(W * layout.height);
   for (const e of placement.elements) if (e.data.dynamicFloor) for (const c of e.cells) dynamicFloor[c] = 1;
-  timings.mechanics = now() - t0;
 
   // ---- encounters + features (before props, so props stay out of their way)
   t0 = now();

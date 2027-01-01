@@ -12,6 +12,7 @@ import type { LevelMechanicDef } from './types';
  * the thorns make feeds a stacking XP harvest buff.
  */
 const TICK = 0.5;
+const SNAGGED = [inc('move.speed', -0.35, undefined, 'inThorns')];
 const spikeGeo = new ConeGeometry(0.5, 1, 4);
 spikeGeo.userData.shared = true;
 
@@ -20,6 +21,7 @@ export const THORNWEAVE: LevelMechanicDef = {
   name: 'Thornweave',
   tags: ['nature', 'hazard', 'physical'],
   color: 0x38b764,
+  element: 'thorns',
   description: 'Vine traps that hurt and slow anyone inside, monsters included.',
   bypass: 'Step around the thorn patches.',
   exploit: 'Kite packs through the thorns: kills the thorns make grant a stacking XP harvest.',
@@ -67,8 +69,7 @@ export const THORNWEAVE: LevelMechanicDef = {
       level.root.add(m);
     }
 
-    // per actor, by id: has the source, seconds to its next thorn tick, inside the thorns now
-    const tracked = new Set<number>();
+    // per actor, by id: seconds to its next thorn tick, inside the thorns now
     const timers = new Map<number, number>();
     const inThornsNow = new Set<number>();
     const st = { harvest: 0 };
@@ -81,15 +82,12 @@ export const THORNWEAVE: LevelMechanicDef = {
     });
     return {
       affect(actor, dt) {
-        if (!tracked.has(actor.id)) {
-          tracked.add(actor.id);
-          actor.stats.set('mechanic:thornweave', [inc('move.speed', -0.35, undefined, 'inThorns')]);
-        }
+        level.mark(actor, 'mechanic:thornweave', SNAGGED);
         const i = cellIndexOf(level.layout, actor.position);
         // `thorns.immune` (Thornmother's Embrace): the vines part for the hero, no harm, no slow
         const hero = actor.faction === 'hero';
         const inside = i >= 0 && thorns.has(i) && !(hero && heroHas(actor, 'thorns.immune'));
-        actor.stats.setCondition('inThorns', inside);
+        level.condition(actor, 'inThorns', inside);
         if (!inside) {
           inThornsNow.delete(actor.id);
           timers.delete(actor.id);
@@ -111,21 +109,16 @@ export const THORNWEAVE: LevelMechanicDef = {
         level.emit('thornweave', 'thornHit', actor.position);
       },
       save() {
-        return { harvest: st.harvest, tracked: [...tracked], timers: [...timers], inside: [...inThornsNow] };
+        return { harvest: st.harvest, timers: [...timers], inside: [...inThornsNow] };
       },
       load(raw) {
-        const s = raw as { harvest: number; tracked: number[]; timers: [number, number][]; inside: number[] };
+        const s = raw as { harvest: number; timers: [number, number][]; inside: number[] };
         st.harvest = s.harvest;
-        refill(tracked, s.tracked);
         refillMap(timers, s.timers);
         refill(inThornsNow, s.inside);
       },
       dispose() {
         offKill();
-        for (const a of level.actors()) {
-          a.stats.remove('mechanic:thornweave');
-          a.stats.setCondition('inThorns', false);
-        }
       },
     };
   },

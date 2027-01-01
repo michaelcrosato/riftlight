@@ -329,13 +329,17 @@ export class RealHero implements HeroPort {
     this.shelter(0); // (the shell says so where a hero arrives)
     this.actor.facing = facing;
     this.actor.impulse.set(0, 0, 0);
-    this.actor.stats.setCondition('inDark', false); // the stage says so, if it has dark corners
-    // Riftwalker: more damage per mechanic in the level
-    const per = this.actor.stats.get('damage.morePerMechanic');
-    const mechanics = stage.kind === 'level' ? ((stage as { spec?: { mechanics: readonly string[] } }).spec?.mechanics.length ?? 0) : 0;
-    if (per > 0 && mechanics > 0) this.actor.stats.set('keystone:riftwalker', [{ stat: 'damage', kind: 'more', value: per * mechanics }]);
-    else this.actor.stats.remove('keystone:riftwalker');
+    this.riftwalk();
     this.ensureLight(stage.kind === 'town');
+  }
+
+  /** Riftwalker: more damage for each mechanic of the level the hero is in, by the sheet and the stage as they are now. */
+  private riftwalk(): void {
+    const { stats } = this.actor;
+    const mechanics = this.stage?.kind === 'level' ? ((this.stage as { spec?: { mechanics: readonly string[] } }).spec?.mechanics.length ?? 0) : 0;
+    const value = stats.get('damage.morePerMechanic') * mechanics;
+    if (value > 0) stats.set('keystone:riftwalker', [{ stat: 'damage', kind: 'more', value }]);
+    else stats.remove('keystone:riftwalker');
   }
 
   private ensureLight(town: boolean): void {
@@ -386,14 +390,12 @@ export class RealHero implements HeroPort {
   /** The skill bar from the save's sockets (the shell calls it after a load, a new run and `changed('skills')`). */
   setSkills(skills: SaveData['hero']['skills']): void {
     this.sockets = skills;
-    slotsFromSave({ skills } as SaveData['hero'], this.level, this.actor.stats).forEach((spec, i) => {
+    const specs = slotsFromSave({ skills } as SaveData['hero'], this.level, this.actor.stats);
+    const same = (spec: SlotSpec | null, i: number) => {
       const s = this.hc.slots[i];
-      const same = !!s && !!spec && s.id === spec.skill && s.level === (spec.level ?? 1) && JSON.stringify(s.supports) === JSON.stringify(spec.supports ?? []);
-      if (!same && (s || spec)) this.hc.setSlot(i, spec);
-    });
-    // an aura whose gem has left the bar goes with it: nothing there could turn it off, or give its mana back
-    const combat = this.world?.combat;
-    for (const e of [...(combat?.effects ?? [])]) if (e.kind === 'aura' && e.caster === this.actor && !this.hc.slots.some((s) => s?.id === e.skill)) combat!.stop(this.actor, e.skill);
+      return s && spec ? s.id === spec.skill && s.level === (spec.level ?? 1) && JSON.stringify(s.supports) === JSON.stringify(spec.supports ?? []) : !s && !spec;
+    };
+    if (!specs.every(same)) this.hc.setSlots(specs);
   }
 
   setMods(source: string, mods: readonly Mod[]): void {
@@ -405,6 +407,7 @@ export class RealHero implements HeroPort {
     if (mods.length) this.sources.set(source, mods);
     else this.sources.delete(source);
     if (source !== 'starter') this.refreshStarter();
+    this.riftwalk();
     // gear's "+1 to the level of fire skill gems" re-levels the bar, put on or taken off
     if (levels) {
       this.setSkills(this.sockets);

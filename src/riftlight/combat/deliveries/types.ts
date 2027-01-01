@@ -83,6 +83,8 @@ export interface CombatEffect {
   step(dt: number): boolean;
   /** Per rendered frame: purely visual animation. */
   render?(dt: number): void;
+  /** One that stays on (an aura) goes on as its skill is now (its links, its level, the caster's sheet); false: it can't. */
+  refit?(skill: ResolvedSkill): boolean;
   /** It ends (finished, stopped, its caster left): visuals go, and what it held is given back. */
   dispose(): void;
   /** Its state as data (save-states); `RESTORE` in deliveries/index.ts makes it again. */
@@ -126,7 +128,7 @@ export abstract class EffectBase implements CombatEffect {
   protected readonly visuals: Object3D[] = [];
   age = 0;
 
-  constructor(protected readonly c: CastContext) {
+  constructor(protected c: CastContext) {
     this.caster = c.caster;
     this.skill = c.skill.id;
   }

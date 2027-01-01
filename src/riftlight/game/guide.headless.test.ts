@@ -133,7 +133,8 @@ describe('a new player’s first rift', () => {
       expect(said()).toEqual(['portal']);
       game.goTown('portal');
       seconds(1);
-      expect([...game.save.taught!].sort()).toEqual([...TAUGHT].sort());
+      const known = [...TAUGHT, 'boss:vorgath']; // every step, and the boss whose hint they had on the way
+      expect([...game.save.taught!].sort()).toEqual([...known].sort());
 
       rl.newRun({ slot: 1, seed: 12 });
       seconds(1);
@@ -144,7 +145,7 @@ describe('a new player’s first rift', () => {
       game.store.save(2, game.save);
       rl.load(2);
       seconds(1);
-      expect([said(), game.save.taught!.length]).toEqual([[], TAUGHT.length]);
+      expect([said(), game.save.taught!.length]).toEqual([[], known.length]);
       expect(engine.errors).toEqual([]);
     },
     T,

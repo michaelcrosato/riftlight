@@ -695,12 +695,13 @@ function bossPlace(W: number, m: HudModel, g: ReturnType<typeof hudGeometry>): B
   if (!m.boss) return null;
   const top = bossTop(W, m, g);
   if (top) return { x: Math.floor((W - top.w) / 2), y: 18, w: top.w, top: true, name: bossName(top.room, m.boss.name) };
-  const name = bossName(W, m.boss.name);
+  const w = W - 12 - pipsRoom(m.boss);
+  const name = bossName(w + 12, m.boss.name); // centred on the bar, which its pips push left of the middle
   const map = minimapZone(W, m, g);
   const where = whereZone(W, m, g);
   const gold = goldZone(W, m, g);
   const above = Math.max(map ? map.y + map.h : 0, where.y + where.h, gold.y + gold.h) + 1;
-  return { x: 6, y: above + (name.mini ? 8 : 11), w: W - 12 - pipsRoom(m.boss), top: false, name };
+  return { x: 6, y: above + (name.mini ? 8 : 11), w, top: false, name };
 }
 
 /** A boss's name and bar (top centre, or under the minimap: `bossPlace`), or null without a boss. */
@@ -812,19 +813,21 @@ function bannerSub(sub: string, room: number, most: number): BannerSub {
   return { rows: rows.map((r) => clip(r, room, pick.measure)), mini: pick.mini, key: key && wrapText(lines.at(-1)!, room, pick.measure).length, cut: pick.rows.length > BANNER_SUB_ROWS };
 }
 
-/** Banners on the smaller plate: a level gained, a shrine's blessing. */
-const SMALL_BANNERS: ReadonlySet<BannerKind> = new Set(['levelup', 'boon']);
+/** Banners on the smaller plate, over a fight: a level gained, a shrine's blessing, a boss met. */
+const SMALL_BANNERS: ReadonlySet<BannerKind> = new Set(['levelup', 'boon', 'boss']);
 
 /** Rows of a banner's line under its title, apart: the mini font's, and the normal font's (room for accents). */
 const SUB_ROW = { mini: 7, normal: 9 } as const;
+/** Rows of a title broken in two, apart. */
+const TITLE_ROW = 9;
 
-/** The banner as placed (`bannerRect`): its plate, whether it is the big one, its line under the title, and the column its words are centred on. */
-type BannerPlace = Box & { readonly big: boolean; readonly sub: BannerSub; readonly cx: number };
+/** The banner as placed (`bannerRect`): its plate, whether it is the big one, its title's rows, its line under them, and the column its words are centred on. */
+type BannerPlace = Box & { readonly big: boolean; readonly title: readonly string[]; readonly sub: BannerSub; readonly cx: number };
 
 /**
- * The banner's rect (null when none shows), whether it is the big plate, and its line under the
- * title: its plate grows a row for each row more that line takes, keeps clear of the minimap, and
- * goes under a moment's seconds left. A phone held upright has it under the minimap and the level
+ * The banner's rect (null when none shows), whether it is the big plate, its title and its line under
+ * it: its plate grows a row for each row more they take (a title wider than the widest plate there is
+ * room for breaks between its words), keeps clear of the minimap, and goes under a moment's seconds left. A phone held upright has it under the minimap and the level
  * label. Where that plate would cover the couch guests' strips, a touch control, the skill bar,
  * an orb, the XP bar, the minimap, a boss's bar or a moment's seconds left (`BANNER_NEVER`: on a
  * landscape phone's 195 rows and fewer the action cluster reaches up the right side), it moves
@@ -861,10 +864,11 @@ function bannerSpot(W: number, H: number, m: HudModel, g: ReturnType<typeof hudG
   let y = boss && !boss.top ? boss.y + 9 : upright ? (gold ? gold.y + gold.h + 1 : boss ? 60 : 50) : boss ? 34 : big ? 24 : 26;
   // beside the minimap on a wide screen (one held upright has it under the minimap)
   const wide = Math.min(W - 8, big ? 280 : 200, !upright && m.minimap ? W - 2 * (g.map.col + 10) : Infinity);
+  const title = wrapText(c.title, wide - 4);
   const plate = (x: number, top: number, w: number, cx = x + w / 2): BannerPlace => {
     const sub = bannerSub(subtitle, w - 6, W >= 300 ? 4 : 2); // at ten feet the normal font: a level's rule and its goal
-    const h = (big ? 34 : 22) + Math.max(0, sub.rows.length - 1) * (sub.mini ? SUB_ROW.mini : SUB_ROW.normal);
-    return { x, y: top, w, h, big, sub, cx };
+    const h = (big ? 34 : 22) + (title.length - 1) * TITLE_ROW + Math.max(0, sub.rows.length - 1) * (sub.mini ? SUB_ROW.mini : SUB_ROW.normal);
+    return { x, y: top, w, h, big, title, sub, cx };
   };
   const x = Math.floor((W - wide) / 2);
   const left = timeLeftRect(W, m, g);
@@ -876,7 +880,7 @@ function bannerSpot(W: number, H: number, m: HudModel, g: ReturnType<typeof hudG
   const heroes = c.heroes ?? [];
   const band = heroRows(W, heroes);
   const onPlay = (p: Box) => heroes.reduce((sum, z) => sum + HERO_COVER * overlapArea(p, z), 0) + (band ? BAND_COVER * overlapArea(p, band) : 0);
-  const least = textWidthPx(c.title) + 4;
+  const least = Math.max(...title.map((row) => textWidthPx(row))) + 4;
   const overHero = (p: Box) => heroes.some((z) => overlaps(p, z, 0));
   const cheapest = (places: readonly BannerPlace[], cost: (p: Box) => number) => places.reduce<BannerPlace | null>((b, p) => (!b || cost(p) < cost(b) ? p : b), null);
   /** The place clear of what it must never cover (`never`, and the strips), or null with none. */
@@ -1269,17 +1273,17 @@ function drawBanner(ui: UiCanvas, m: HudModel, g: ReturnType<typeof hudGeometry>
   const ww = Math.max(2, Math.round(rect.w * open));
   const cx = rect.cx; // the middle of the screen, or of the plate where it moved aside (`bannerRect`)
   const x = Math.round(cx - ww / 2);
-  const accent: PaletteColor = kind === 'levelup' ? 'lime' : kind === 'clear' || kind === 'boon' ? 'cyan' : 'sand';
+  const accent: PaletteColor = kind === 'levelup' ? 'lime' : kind === 'clear' || kind === 'boon' ? 'cyan' : kind === 'boss' ? 'orange' : 'sand';
   ui.rect(x, rect.y, ww, rect.h, 'ink');
   ui.rect(x, rect.y, ww, 1, accent);
   ui.rect(x, rect.y + rect.h - 1, ww, 1, accent);
   if (open < BANNER_WORDS) return;
   const big = rect.big;
-  const scale = big && ui.measure(c.title, 2) <= rect.w - 8 ? 2 : 1;
+  const scale = big && rect.title.length === 1 && ui.measure(c.title, 2) <= rect.w - 8 ? 2 : 1;
   const flash = kind === 'levelup' && a < 0.6 && a % 0.2 < 0.1;
   const titleColor: PaletteColor = flash ? 'white' : accent;
   const ty = rect.y + (big ? 6 : 4) + (scale === 1 && big ? 3 : 0);
-  ui.text(cx, ty, c.title, { align: 'center', scale, color: titleColor, shadow: kind === 'levelup' ? 'green' : 'plum' });
+  rect.title.forEach((row, i) => void ui.text(cx, ty + i * TITLE_ROW, row, { align: 'center', scale, color: titleColor, shadow: kind === 'levelup' ? 'green' : 'plum' }));
   // the line under the title, its last row where a one-row line goes
   const { rows, mini, key } = rect.sub;
   const gap = mini ? SUB_ROW.mini : SUB_ROW.normal;

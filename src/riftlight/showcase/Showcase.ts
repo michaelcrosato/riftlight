@@ -19,6 +19,7 @@ import { Vector3 } from 'three/webgpu';
 import type { CameraConfig, CameraPreset, GameContext, Look, MenuEvent, RenderMode } from '../../engine';
 import { KEYMAP, lookFromFilters, OrthoRig } from '../../engine';
 import { SONGS } from '../game/audio';
+import { PLAY_KEYS } from '../game/controls';
 import { sourceLang, t } from '../lang';
 import { CAMERA, type Riftlight } from '../game/Riftlight';
 import type { Rect, UiCanvas, UiEvent } from '../ui/kit';
@@ -85,8 +86,8 @@ interface Saved {
 
 const SWOOP = 0.8;
 const OPEN = 0.55;
-/** What a mode's hero reads held (the Hall's walk, the arcade's run): a press of one a menu or a card took stays theirs while held. */
-const SHOWCASE_HELD: readonly string[] = [...new Set<string>([...Object.values(KEYMAP).flat(), ...Object.values(ARCADE_KEYS).flat()])];
+/** What the hero reads in play, and a mode's hero (the Hall's walk, the arcade's run): a press of one a panel, a menu or a card took stays theirs while held. */
+const WATCHED: readonly string[] = [...new Set<string>([...PLAY_KEYS, ...Object.values(KEYMAP).flat(), ...Object.values(ARCADE_KEYS).flat()])];
 
 export class Showcase {
   readonly arcade: ArcadeMode;
@@ -101,10 +102,12 @@ export class Showcase {
   /** The pause over a mode (Options, Esc, ≡: `pause.ts`), or null. */
   pause: StagePause | null = null;
   /**
-   * Presses photo mode, the pause, the Hall's card or a transition took (`held.ts`): a mode's hero
-   * reads its held moves through `presses.mask`, so the Circle that closed one never crouches it.
+   * Presses a panel of the shell's, photo mode, the pause, the Hall's card or a transition took
+   * (`held.ts`): the hero in play reads what is held through `presses.held` (`Riftlight.readIntent`),
+   * a mode's hero its held moves through `presses.mask`, so the Circle that closed one never rolls or
+   * crouches it.
    */
-  readonly presses = new HeldPresses(SHOWCASE_HELD);
+  readonly presses = new HeldPresses(WATCHED);
   private readonly target = new Vector3();
   private readonly unsubs: (() => void)[] = [];
   private time = 0;

@@ -17,6 +17,14 @@ import { GridMover, openFloor, type Mover } from './movers';
 
 export { ACTOR_BASE, ES_DELAY, LEECH_RATE, LOW_LIFE, RECENTLY } from '../combat/tuning';
 
+/** Damage over time one source's ailment has done since it was last told. */
+interface Dot {
+  readonly source: ActorLike | null;
+  readonly id: AilmentType;
+  readonly type: DamageType;
+  total: number;
+}
+
 export interface AilmentInstance {
   readonly id: AilmentType;
   magnitude: number;
@@ -55,7 +63,7 @@ export interface ActorState {
   readonly curses: ReturnType<Curses['save']>;
   readonly reserved: readonly (readonly [string, number])[];
   readonly leech: { life: number; mana: number };
-  readonly since: { hit: number; kill: number; es: number; dotShown: number; dotTimer: number; dotTypes?: HitResult['byType'] };
+  readonly since: { hit: number; kill: number; es: number; dotTimer: number; dots: readonly (Omit<Dot, 'source'> & { readonly source: ActorRef })[] };
   /** Until when it can't be stopped again or pricked by thorns, and the hit-stop of the last half second. */
   readonly spared: { stops: number; thorns: number; held: number };
   readonly stats: StatSheetState;
@@ -258,9 +266,8 @@ export class Actor implements ActorLike {
   private sinceHit = 99;
   private sinceKill = 99;
   private esTimer = 0;
-  private dotShown = 0;
-  /** The same by type: what the next damage-over-time number and the death recap say it was. */
-  private dotTypes: HitResult['byType'] = {};
+  /** Damage over time taken since it was last told (`tellDots`), each ailment's of each source apart: whose it is, and what it was. */
+  private dots: Dot[] = [];
   private dotTimer = 0;
   private readonly tmp = new Vector3();
 
@@ -337,7 +344,10 @@ export class Actor implements ActorLike {
   }
   /** Reserve `fraction` of the pool for `key` (an aura); false (nothing reserved) when it doesn't fit. */
   reserve(key: string, fraction: number): boolean {
-    if (fraction <= 0) return true;
+    if (fraction <= 0) {
+      this.unreserve(key);
+      return true;
+    }
     if (!this.canReserve(key, fraction)) return false;
     this.reserved.set(key, fraction);
     this.clampPools();
@@ -350,6 +360,10 @@ export class Actor implements ActorLike {
     if (!this.reserved.size) return;
     this.mana = Math.min(this.mana, this.unreservedMana);
     if (this.reservesLife) this.life = Math.min(this.life, this.unreservedLife);
+  }
+  /** Whose ailments are on it, and whose damage over time it has yet to tell (a save-state keeps them, gone or not). */
+  get afflictedBy(): readonly (ActorLike | null)[] {
+    return [...this.ailments, ...this.dots].map((x) => x.source);
   }
   /** Strongest active ailment of a kind (0 if none). */
   ailment(id: AilmentType): number {
@@ -543,6 +557,7 @@ export class Actor implements ActorLike {
       toLife -= toMana;
       const spared = this.lose(toLife);
       if (spared > 0) result = { ...result, spared };
+      if (toMana > 0) result = { ...result, mana: toMana };
       if ((toMana > 0 || this.floor > 0) && this.life > 0) result = { ...result, killed: false };
       this.counters.hitsTaken++;
       this.counters.damageTaken += result.total;
@@ -637,7 +652,8 @@ export class Actor implements ActorLike {
     this.flask?.step(dt);
     // ailments: tick damage over time, expire
     let dot = 0;
-    let dotSource: ActorLike | null = null;
+    let worst: Dot | null = null;
+    let most = 0;
     const acting = this.ailments.length > 1 ? this.ailments.filter((a) => AILMENTS.get(a.id).stacks || !this.ailments.some((x) => x.id === a.id && x.magnitude > a.magnitude)) : this.ailments;
     for (let i = this.ailments.length - 1; i >= 0; i--) {
       const a = this.ailments[i]!;
@@ -646,8 +662,10 @@ export class Actor implements ActorLike {
         const type = def.dotType as DamageType;
         const d = mitigateDot(this, type, a.magnitude * Math.min(dt, a.remaining));
         dot += d;
-        this.dotTypes[type] = (this.dotTypes[type] ?? 0) + d;
-        dotSource = a.source;
+        let of = this.dots.find((x) => x.source === a.source && x.id === a.id);
+        if (!of) this.dots.push((of = { source: a.source, id: a.id, type, total: 0 }));
+        of.total += d;
+        if (d > most) [worst, most] = [of, d];
       }
       a.remaining -= dt;
       if (a.remaining <= 0) this.ailments.splice(i, 1);
@@ -659,20 +677,16 @@ export class Actor implements ActorLike {
       this.es -= toEs;
       this.mana -= toMana;
       this.lose(dot - toEs - toMana);
-      this.dotShown += dot;
       this.counters.damageTaken += dot;
     }
-    // damage-over-time numbers: one event every 0.5 s, not every step, and the last one as it kills
+    // told every half second, not every step, and as it kills
     this.dotTimer += dt;
-    if ((this.dotTimer >= 0.5 || this.life <= 0) && this.dotShown > 0) {
-      const result: HitResult = { total: this.dotShown, byType: this.dotTypes, crit: false, killed: this.life <= 0, ailments: [] };
-      this.events?.emit('hit', { target: this, result, hit: { source: dotSource, tags: ['dot'], damage: {}, crit: false } });
-      this.dotShown = 0;
-      this.dotTypes = {};
+    if (this.dotTimer >= 0.5 || this.life <= 0) {
       this.dotTimer = 0;
-    } else if (this.dotTimer >= 0.5) this.dotTimer = 0;
+      this.tellDots(this.life <= 0 ? worst : null);
+    }
     if (this.life <= 0) {
-      this.die(dotSource);
+      this.die(worst?.source ?? null);
       return;
     }
     // regeneration, leech, energy shield recharge
@@ -706,6 +720,16 @@ export class Actor implements ActorLike {
     s.setCondition('recentlyKilled', this.sinceKill < RECENTLY);
     s.setCondition('moving', this.velocity.lengthSq() > 0.25);
     for (const def of AILMENTS.all()) s.setCondition(def.id, this.ailments.some((a) => a.id === def.id));
+  }
+
+  /** A `hit` for each source's each ailment since the last telling; `killer` (what did most of the step that killed) last, as the killing blow. */
+  private tellDots(killer: Dot | null): void {
+    const told = this.dots.filter((d) => d.total > 0).sort((a, b) => Number(a === killer) - Number(b === killer));
+    this.dots = [];
+    for (const d of told) {
+      const result: HitResult = { total: d.total, byType: { [d.type]: d.total }, crit: false, killed: d === killer, ailments: [] };
+      this.events?.emit('hit', { target: this, result, hit: { source: d.source, skill: d.id, tags: ['dot', d.id], damage: {}, crit: false } });
+    }
   }
 
   /** Start a scripted movement (replaces any running one). */
@@ -750,7 +774,7 @@ export class Actor implements ActorLike {
       curses: this.curses.save(),
       reserved: [...this.reserved],
       leech: { ...this.leechPool },
-      since: { hit: this.sinceHit, kill: this.sinceKill, es: this.esTimer, dotShown: this.dotShown, dotTimer: this.dotTimer, dotTypes: { ...this.dotTypes } },
+      since: { hit: this.sinceHit, kill: this.sinceKill, es: this.esTimer, dotTimer: this.dotTimer, dots: this.dots.map((d) => ({ ...d, source: refOf(d.source) })) },
       spared: { ...this.spared, held: this.held },
       stats: this.stats.save(),
       rng: this.rng.state,
@@ -799,12 +823,11 @@ export class Actor implements ActorLike {
     this.sinceHit = s.since.hit;
     this.sinceKill = s.since.kill;
     this.esTimer = s.since.es;
-    this.dotShown = s.since.dotShown;
     this.dotTimer = s.since.dotTimer;
+    this.dots = s.since.dots.map((d) => ({ ...d, source: actors(d.source) }));
     this.spared.stops = s.spared.stops;
     this.spared.thorns = s.spared.thorns;
     this.held = s.spared.held;
-    this.dotTypes = { ...s.since.dotTypes };
     this.rng.state = s.rng;
     this.rampage = s.rampage;
     if (s.flask) this.flask?.load(s.flask);

@@ -1,20 +1,25 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { type AspectMode, computeFraming, RESOLUTIONS, touchScale } from '../../engine/framing';
 import { Vector3 } from 'three/webgpu';
 import { HUB_WAKE, type HudColor, Lang, textWidthPx, type TouchButton } from '../../engine';
 import { RIFTLIGHT_HUB_TOUCH_BUTTONS, RIFTLIGHT_TOUCH_BUTTONS, touchLayout } from '../game/touch';
 import { RIFTLIGHT_OPTIONS } from '../index';
 import { installLanguage, riftlightLines, t } from '../lang';
-import { bossNameShown } from '../lang/monsters';
+import { mechanicName, shrineEffect, shrineName } from '../lang/levels';
+import { bossHint, bossNameShown, hintLines } from '../lang/monsters';
 import { riftlightTranslations } from '../lang/translations';
+import { levelTitle } from '../game/progress';
+import { MECHANIC_ORDER } from '../levels/mechanics';
+import { SHRINES } from '../levels/plan';
 import { designedBoss } from '../monsters/bosses';
+import { DESIGNED_BOSSES } from '../monsters/bosses/designed';
 import { TRIALS } from '../trials/table';
 import { trialGoal } from '../trials/words';
 import type { SkillSlotView } from '../game/ports';
 import { buffIcon } from './buffs';
 import { drawHud, type GuestStrip, type HudBox, hudBoxes, hudGeometry, type HudModel, hudZones, mapView, secondsLeft } from './hud';
 import { type Align, miniCovers, miniWidth, UiCanvas } from './kit';
-import { type Box, HudLayout, overlaps } from './layout';
+import { type BannerKind, type Box, HudLayout, overlaps } from './layout';
 
 /**
  * The touch controls of a phone screen in art pixels, from the button data and the engine's
@@ -849,6 +854,7 @@ describe('a 52in1 moment: its seconds left and its goal, on a phone and a wide s
 });
 
 describe('couch co-op: the guests’ strips (players 2 to 4) on phones held both ways, touch and pad, and wider screens', () => {
+  afterEach(() => void installLanguage(new Lang(riftlightLines())));
   /** Phones held both ways (with touch controls, and on a pad without them), the narrowest phone, a laptop, the hub's frame of one player. */
   const SCREENS = [
     ['390×844 phone', 390, 844, 3],
@@ -1142,6 +1148,67 @@ describe('couch co-op: the guests’ strips (players 2 to 4) on phones held both
       expect(banner.y + banner.h, `${vw}×${vh} at DPR ${dpr}, three guests, ${tuned} tuned: the banner ${JSON.stringify(banner)} above the heroes ${JSON.stringify(heroes)}`).toBeLessThanOrEqual(Math.min(...heroes.map((b) => b.y)));
     }
   }, 30_000);
+
+  it('a banner’s title is whole in every language, however long: a rift’s breaks between its mechanics’ names, the plate a row taller, on screen and over nothing it never covers; a boss met says its hint whole', () => {
+    const translations = riftlightTranslations();
+    const words = (s: string) => s.replace(/[\s\u2066-\u2069]+/gu, '');
+    let broken = 0;
+    for (const code of ['en', ...Object.keys(translations)]) {
+      installLanguage(new Lang(riftlightLines(), translations, { code }));
+      const long = [...MECHANIC_ORDER].sort((a, b) => textWidthPx(mechanicName(b)) - textWidthPx(mechanicName(a)));
+      const shrine = SHRINES.all().map((x) => x.id).sort((a, b) => textWidthPx(shrineName(b)) - textWidthPx(shrineName(a)))[0]!;
+      const hints = DESIGNED_BOSSES.map((b) => bossHint(b.id)!).sort((a, b) => textWidthPx(b.hint) - textWidthPx(a.hint)).slice(0, 2);
+      const cards: { kind: BannerKind; title: string; subtitle: string }[] = [
+        { kind: 'card', title: levelTitle({ depth: 1000, mechanics: long.slice(0, 3) }), subtitle: '' },
+        { kind: 'card', title: levelTitle({ depth: 13, mechanics: long.slice(3, 5) }), subtitle: t('hud.goal.portal') },
+        { kind: 'clear', title: t('banner.clear'), subtitle: '' },
+        { kind: 'boon', title: shrineName(shrine), subtitle: shrineEffect(shrine) },
+        ...hints.map((x) => ({ kind: 'boss' as const, title: x.boss, subtitle: hintLines(x.hint) })),
+      ];
+      for (const [name, vw, vh, dpr] of SCREENS) {
+        const f = controlsFor(vw, vh, dpr);
+        const { W, H } = f;
+        for (const card of cards) {
+          const m: HudModel = { ...model(f.boxes, { guests: 0, boss: card.kind === 'boss', tuned: 0, map: true }), card: { ...card, age: 1, heroes: heroesOn(W, H, 0) } };
+          const z = hudBoxes(W, H, m);
+          const plate = z.find((b) => b.id === 'banner')!;
+          const where = `${code}, ${name} (${W}×${H}), ${card.kind} “${card.title}”`;
+          expect(plate.x >= 0 && plate.y >= 0 && plate.x + plate.w <= W && plate.y + plate.h <= H, `${where}: on screen ${JSON.stringify(plate)}`).toBe(true);
+          for (const b of z) if (['control', 'bar', 'life', 'mana', 'xp', 'minimap', 'boss'].includes(b.id)) expect(overlaps(plate, b, 0), `${where}: over the ${b.id}`).toBe(false);
+          const under = new Set(drawn(W, H, { ...m, card: null }).map((x) => `${x.s}@${x.x},${x.y}`));
+          const rows = drawn(W, H, m).filter((x) => !under.has(`${x.s}@${x.x},${x.y}`)); // the banner's own words
+          for (const r of rows) expect(r.x >= plate.x && r.x + r.w <= plate.x + plate.w + 1 && r.y + r.h <= plate.y + plate.h, `${where}: “${r.s}” on its plate`).toBe(true);
+          const said = words(rows.map((r) => r.s).join(''));
+          expect(said, `${where}: the title whole`).toContain(words(card.title));
+          if (card.kind === 'boss') expect(said, `${where}: what to do, whole`).toContain(words(card.subtitle.split('\n').at(-1)!));
+          if (card.title.includes(':') && !rows.some((r) => r.s === card.title)) {
+            broken++;
+            const plain = (s: string) => s.replaceAll('\u00a0', ' ');
+            for (const name of long.slice(0, 5).map(mechanicName)) {
+              // (a hyphen may end a row)
+              if (plain(card.title).includes(name) && !name.includes('-') && textWidthPx(name) < plate.w - 4) expect(rows.some((r) => plain(r.s).includes(name)), `${where}: ${name} in one piece`).toBe(true);
+            }
+          }
+        }
+      }
+    }
+    expect(broken, 'phones break the longest').toBeGreaterThan(20);
+  }, 60_000);
+
+  it('a boss’s name over its bar is on a phone’s screen, the pips beside the bar or not, in every language', () => {
+    const translations = riftlightTranslations();
+    for (const code of ['en', ...Object.keys(translations)]) {
+      installLanguage(new Lang(riftlightLines(), translations, { code }));
+      for (const [W, H] of [[120, 246], [130, 282], [144, 256], [180, 320]] as const)
+        for (const b of DESIGNED_BOSSES) {
+          const m = model([], { guests: 0, boss: true, tuned: 0, map: true });
+          const name = bossNameShown(b);
+          const words = drawn(W, H, { ...m, boss: { ...m.boss!, name } }).filter((x) => x.s.length > 1 && name.toUpperCase().startsWith(x.s.toUpperCase().replace(/\.$/, '')));
+          expect(words.length, `${code}, ${W} wide: ${name}`).toBeGreaterThan(0);
+          for (const x of words) expect(x.x >= 1 && x.x + x.w <= W, `${code}, ${W} wide: “${x.s}” at ${x.x}, ${x.w} wide`).toBe(true);
+        }
+    }
+  });
 
   it('a level card always says the goal whole, and the rule over it whole or not at all', () => {
     const rule = 'Explosive braziers: hit one to blast everything near it; blasts ignite nearby braziers.';

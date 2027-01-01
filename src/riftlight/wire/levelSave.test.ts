@@ -89,6 +89,7 @@ function services(): ShellServices & { lights: never } {
     lights: null as never,
     rng: new Rng(7),
     difficulty: () => NORMAL,
+    deepest: () => 0,
     difficultyMods: () => [],
     settings: () => ({ damageNumbers: false, lootFilter: 0, screenShake: 0 }),
     dev: () => ({ god: false, ai: false, hitboxes: false }),
