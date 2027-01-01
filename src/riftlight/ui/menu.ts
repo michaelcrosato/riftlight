@@ -446,7 +446,7 @@ export class Menu implements Panel {
           ui.rect(cx + 1, y + 3, 15, 7, on ? 'green' : 'night');
           ui.rect(on ? cx + 9 : cx + 1, y + 3, 7, 7, off ? 'slate' : focus ? UI.focus : 'white');
           const word = t(on ? 'menu.on' : 'menu.off');
-          ui.text(cx + 22, y + 3, word, { color: on ? UI.good : 'slate' });
+          ui.text(cx + 22, y + 3, word, { color: on ? UI.good : UI.dim });
           // a meter in the rest of the row: what the microphone hears, a mark where a shout counts
           const m = w.meter?.();
           const mx = cx + 22 + ui.measure(word) + 6;
@@ -479,7 +479,7 @@ export class Menu implements Panel {
     if (!foot) return;
     const { lines, mini } = this.footLines(foot, this.footW(r.w) - 2, h);
     const step = mini ? MINI_LINE : LABEL_LINE;
-    const color = (!hint && this.o.footerColor) || 'slate';
+    const color = (!hint && this.o.footerColor) || UI.dim;
     lines.forEach((line, i) => {
       const y = r.y + r.h - (mini ? 9 : 10) - (lines.length - 1 - i) * step;
       if (mini) ui.mini(r.x + r.w / 2, y, line, color, 'center');

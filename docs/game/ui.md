@@ -72,6 +72,11 @@ that closes it on its frame (Esc, or a tap on the map, closes it too).
 
 ## At ten feet (`ui/legend.ts`)
 
+**Words stand out from their plate by 4.5 to 1** (`legible.headless.test.ts` opens every window and reads
+each line against what is behind it): on `ink` and `night` that is `mist` (`UI.dim`), never `slate`, which is for
+what is switched off or not yet found. **No window cuts a word of the HUD in two**: what an open window would show
+only a piece of is left out meanwhile (`HudModel.windows`), all of it where the world is dimmed.
+
 A TV at ten feet reads the normal 5×7 font (28 px tall at 1080p); the 3×5 mini font is for
 digits on icons (costs, cooldowns, stacks, the orbs) and for a phone's compact layouts. The top
 framed panel shows a **legend** under its frame for the device in use (`Panel.legend`, else

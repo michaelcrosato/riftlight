@@ -24,7 +24,7 @@ import { gearScore, type TownReport, type TownVisitOptions, townVisit } from './
 import { sanitizeTuning } from './difficulty';
 import type { GuestView } from './coop';
 import type { FlaskView, HeroIntent } from './ports';
-import type { BotAct, Riftlight, SavedIntent } from './Riftlight';
+import type { BotAct, PanelId, Riftlight, SavedIntent } from './Riftlight';
 import { viewSaved } from './save';
 import { HeroWalk } from './walk';
 import type { MonsterKind } from './ports';
@@ -429,7 +429,8 @@ export function createApi(game: Riftlight) {
     dev: game.dev,
     ui: {
       stack: () => game.layer.stack.map((o) => o.panel.id),
-      open: (id: Parameters<Riftlight['openPanel']>[0]) => !!game.openPanel(id),
+      /** Open a window or menu by name (`PANEL_IDS`; false where there is no use for it, as the bag on the title). */
+      open: (id: PanelId) => !!game.openPanel(id),
       close: (id?: string) => game.layer.close(id),
       /** Widgets of the top menu: id, kind, rect (art pixels), focus. */
       widgets: () => {

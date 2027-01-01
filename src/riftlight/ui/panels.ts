@@ -273,7 +273,7 @@ export class CharacterSheet implements Panel {
       const on = i === this.page;
       ui.rect(rect.x, rect.y, rect.w, rect.h, on ? 'navy' : 'ink');
       if (on) ui.rect(rect.x, rect.y + rect.h - 1, rect.w, 1, 'sand');
-      ui.text(rect.x + 4, ty, clip(names[i]!, rect.w - 6, (s) => ui.measure(s)), { color: on ? 'sand' : ui.hover(rect) ? 'white' : 'slate' });
+      ui.text(rect.x + 4, ty, clip(names[i]!, rect.w - 6, (s) => ui.measure(s)), { color: on ? 'sand' : ui.hover(rect) ? 'white' : 'mist' });
       tx += rect.w + 3;
     });
   }
@@ -329,7 +329,7 @@ export class CharacterSheet implements Panel {
     if (main) {
       // the skill whose number it is, and what makes it
       for (const [text, color] of [
-        [t('item.skill.title', { name: main.name, level: main.level }), 'slate'],
+        [t('item.skill.title', { name: main.name, level: main.level }), 'mist'],
         [main.hit > 0 ? t('item.skill.hit', { hit: num(main.hit, 1), type: main.types[0] ? damageName(main.types[0]) : '' }).trim() : t('item.skill.no_damage'), 'sky'],
         ...(main.hit > 0 ? [[t('panel.character.hits', { rate: num(main.hitsPerSecond, 2) }), 'sky'] as const] : []),
       ] as const)
@@ -338,12 +338,12 @@ export class CharacterSheet implements Panel {
           ui.text(x, y, l, { color });
           y += 9;
         }
-    } else if (!parts.length) ui.text(x, y, t('panel.character.base_only'), { color: 'slate' });
+    } else if (!parts.length) ui.text(x, y, t('panel.character.base_only'), { color: 'mist' });
     // each source in the normal font, its bonus under it: as many as there is room for
     for (const p of parts) {
       const lines = wrap(describeMod(p.mod), colW);
       if (y + 9 * (1 + Math.min(1, lines.length)) > bottom) break;
-      ui.text(x, y, clip(sourceLabel(p.source), colW, (s) => ui.measure(s)), { color: p.source === 'difficulty' ? 'orange' : 'slate' });
+      ui.text(x, y, clip(sourceLabel(p.source), colW, (s) => ui.measure(s)), { color: p.source === 'difficulty' ? 'orange' : 'mist' });
       y += 9;
       for (const line of lines) {
         if (y + 9 > bottom) break;
@@ -460,7 +460,7 @@ export class Codex implements Panel {
       const known = open.has(m.id);
       // a list row is as wide as it is: a long name is cut (the entry shows it whole)
       const name = known ? clip(m.name, rect.w - (narrow ? 14 : 5), (s) => ui.measure(s)) : '? ? ?';
-      ui.text(r.x + 3, y + 1 + (narrow ? 3 : 0), name, { color: known ? (i === this.focus ? 'white' : 'mist') : 'slate' });
+      ui.text(r.x + 3, y + 1 + (narrow ? 3 : 0), name, { color: known ? (i === this.focus ? 'white' : 'mist') : i === this.focus ? 'mist' : 'slate' });
       if (narrow) ui.text(r.x + r.w - 4, y + 4, '>', { color: 'slate', align: 'right' });
     });
     if (narrow) return;
@@ -478,9 +478,9 @@ export class Codex implements Panel {
       y += 9;
     };
     if (!known) {
-      line(t('panel.codex.not_seen'), 'slate');
+      line(t('panel.codex.not_seen'), 'mist');
       y += 5;
-      for (const l of wrap(t('panel.codex.unlock_hint'), w)) line(l, 'slate');
+      for (const l of wrap(t('panel.codex.unlock_hint'), w)) line(l, 'mist');
       return;
     }
     if (ui.measure(m.name, 2) <= w) {
@@ -636,7 +636,7 @@ export class DeathRecap implements Panel {
     const big = measure(slain) * 2 <= r.w - 8;
     ui.text(r.x + r.w / 2, r.y + 2, big ? slain : clip(slain, r.w - 8, measure), { align: 'center', color: 'red', scale: big ? 2 : 1 });
     let y = r.y + (big ? 19 : 12);
-    ui.text(r.x + r.w / 2, y, clip(this.where, r.w - 8, measure), { align: 'center', color: 'slate' });
+    ui.text(r.x + r.w / 2, y, clip(this.where, r.w - 8, measure), { align: 'center', color: 'mist' });
     y += 10;
     for (const l of wrap(this.blow() ?? '', r.w - 8).filter(Boolean).slice(0, 2)) {
       ui.text(r.x + r.w / 2, y, l, { align: 'center', color: 'orange' });
@@ -777,7 +777,7 @@ export class DeathRecap implements Panel {
       ui.text(r.x + r.w / 2, y, l, { align: 'center', color: 'red' });
       y += 9;
     }
-    ui.mini(r.x + r.w / 2, y, clip(this.where, w, miniWidth), 'slate', 'center');
+    ui.mini(r.x + r.w / 2, y, clip(this.where, w, miniWidth), 'mist', 'center');
     y += miniStep(this.where, 7);
     const blow = this.blow();
     if (blow) {
@@ -848,8 +848,8 @@ export class LootWindow implements Panel {
   private shown = 1;
   /** The most things listed since it opened: it keeps the height they took, so nothing moves under a thumb as they go. */
   private most = 0;
-  /** The bag had no room for something just taken: the window says why it is still there. */
-  private full = false;
+  /** What had no room for the thing just taken or sent: the window says why it is still there (the game's own word of it is in the dimmed feed behind). */
+  private full: 'bag' | 'stash' | null = null;
   /** The rows in view, then the two buttons, as drawn last. */
   private rects: Rect[] = [];
   /** A press waiting to see a tap or a drag (a finger's, or any on a list that scrolls). */
@@ -894,7 +894,7 @@ export class LootWindow implements Panel {
     return this.words(Math.min(WIDEST, this.room.w)).h + (this.narrow ? 2 : 1) * (this.buttonH + 2) + 2;
   }
 
-  /** The words over the rows in a window `w` wide, broken into lines: the summary, what is said of the floor (`full`: the bag is), and how tall they are with the longest that could be said of it. */
+  /** The words over the rows in a window `w` wide, broken into lines: the summary, what is said of the floor (`full`: the bag is, or the stash), and how tall they are with the longest that could be said of it. */
   private words(w: number): { summary: string[]; note: string[]; full: boolean; h: number } {
     const measure = (s: string) => textWidthPx(s);
     const summary = this.summary().flatMap((s) => {
@@ -909,12 +909,12 @@ export class LootWindow implements Panel {
       return lines.flatMap((x) => wrap(x, w - 6));
     });
     const items = this.items.length;
-    const full = this.full && items > 0;
+    const full = items > 0 ? this.full : null;
     // in the normal font (a phone: the mini font, where it can draw it)
     const lines = (said: string) => (this.narrow ? wrapText(said, w - 6, miniWidth) : [clip(said, w - 6, measure)]);
     const tall = (note: string[]) => (this.narrow ? note.reduce((n, l) => n + miniStep(l, 8), 0) : 10);
-    const notes = [lines(t('panel.loot.still_on_floor')), lines(t('panel.loot.bag_full')), lines(t('panel.loot.nothing_left'))];
-    return { summary, note: notes[full ? 1 : items ? 0 : 2]!, full, h: 4 + summary.length * (this.narrow ? 9 : 10) + Math.max(...notes.map(tall)) };
+    const notes = [lines(t('panel.loot.still_on_floor')), lines(t('panel.loot.bag_full')), lines(t('panel.loot.nothing_left')), lines(t('feed.stash_full'))];
+    return { summary, note: notes[full === 'stash' ? 3 : full ? 1 : items ? 0 : 2]!, full: !!full, h: 4 + summary.length * (this.narrow ? 9 : 10) + Math.max(...notes.map(tall)) };
   }
 
   get narrow(): boolean {
@@ -947,7 +947,7 @@ export class LootWindow implements Panel {
 
   private actions(): { id: string; label: string; run: () => void }[] {
     return [
-      { id: 'takeAll', label: t('panel.loot.take_all'), run: () => (this.full = this.items.filter((l) => !this.take(l)).length > 0) },
+      { id: 'takeAll', label: t('panel.loot.take_all'), run: () => void (this.full = this.items.filter((l) => !this.take(l)).length ? 'bag' : null) },
       { id: 'leave', label: t('panel.button.return_to_town'), run: this.leave },
     ];
   }
@@ -974,8 +974,8 @@ export class LootWindow implements Panel {
   private act(stash = false): void {
     const thing = this.row === null ? undefined : this.items[this.row];
     if (!thing) this.actions()[this.button]!.run();
-    else if (stash) this.chest?.send(thing);
-    else this.full = !this.take(thing);
+    else if (stash) this.full = this.chest && !this.chest.send(thing) ? 'stash' : null;
+    else this.full = this.take(thing) ? null : 'bag';
     // on the way home once nothing is left; while something is, a second press never leaves it behind
     this.items = [...this.loot()];
     const left = this.items.length;
@@ -1020,8 +1020,8 @@ export class LootWindow implements Panel {
     const more = items.length - first - shown;
     if (more > 0) {
       const text = t('panel.loot.more', { count: more });
-      if (narrow) ui.mini(r.x + 4, top + shown * rowH + 1, text, 'slate');
-      else ui.text(r.x + 4, top + shown * rowH + 1, text, { color: 'slate' });
+      if (narrow) ui.mini(r.x + 4, top + shown * rowH + 1, text, 'mist');
+      else ui.text(r.x + 4, top + shown * rowH + 1, text, { color: 'mist' });
     }
     if (this.scrolls) scrollBar(ui, r, top, shown * rowH, items.length * rowH, first * rowH);
     const bh = this.buttonH;

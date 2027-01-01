@@ -155,7 +155,7 @@ which are input.
 | `spawn({archetype, plan, elite, rank, seed, x, z})`, `attack(id, 'slam')` | a monster of your choice, attacking when you say (docs/game/monsters.md *Test and look at an attack*) |
 | `give({xp, gold, items, levels})`, `setDifficulty({...})`, `dev` (god, ai, hitboxes), `setTimeOfDay(t)` (0 to 1; the town's clock stops there) | dev tools |
 | `hero(stat?, tags?)`, `actors()`, `loot()`, `log()` | inspect (`hero('damage')` returns `explain` sources) |
-| `ui.stack()`, `ui.open(id)`, `ui.close()`, `ui.widgets()`, `ui.click(id)`, `ui.hud()` | menus as data; the fixed HUD's rects and the touch controls |
+| `ui.stack()`, `ui.open(id)`, `ui.close()`, `ui.widgets()`, `ui.click(id)`, `ui.hud()` | menus as data (every window by name: `PANEL_IDS`); the fixed HUD's rects and the touch controls |
 | `save(slot)`, `load(slot)`, `exportSave(slot)`, `importSave(slot, json)`, `slots()` | saves |
 | `bot.run({maxFrames})`, `bot.start()`, `bot.advance(n)`, `bot.report()`, `bot.decide()`, `bot.town()` | the playtest bot (`town()`: its town visit) |
 | `gems()`, `gearScore()` | socketed gems with level and XP; item power of what the hero wears |

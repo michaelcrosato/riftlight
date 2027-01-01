@@ -1936,7 +1936,7 @@ export class ItemsUi {
         const cost = n.channel ? t('item.skill.row_channel', { cost: num(n.cost) }) : t(n.cooldown > 0 ? 'item.skill.row_cost_cooldown' : 'item.skill.row_cost', { cost: num(n.cost), cooldown: num(n.cooldown) });
         rowText(p, tx, row.y, tw, mini, n.name, on ? PALETTE.white : PALETTE.mist, cost, PALETTE.sky);
         if (n.unsupported.length) p.rect(r.x + r.w - 5, row.y + 11, 2, 5, PALETTE.red);
-      } else rowText(p, tx, row.y, tw, mini, t('item.skill.empty'), PALETTE.slate);
+      } else rowText(p, tx, row.y, tw, mini, t('item.skill.empty'), UI.dim);
     }
     // details of the selected slot: a pocket `npm run combat -- dps`
     const top = r.y + HEADER + 2 + SKILL_SLOTS * 21 + 1;
@@ -1950,7 +1950,7 @@ export class ItemsUi {
    * them. `width` (art pixels) decides whether the gem's XP fits on the title line.
    */
   skillLines(n: SkillNumbers | null, width = 118, gem: Item | null = null): { text: string; color: number }[] {
-    if (!n) return [{ text: t('item.skill.slot_empty', { slot: this.skillSlot + 1 }), color: UI.dim }, { text: this.hint('item.skill.hint', 'PadX'), color: PALETTE.slate }];
+    if (!n) return [{ text: t('item.skill.slot_empty', { slot: this.skillSlot + 1 }), color: UI.dim }, { text: this.hint('item.skill.hint', 'PadX'), color: UI.dim }];
     // the gem's XP toward its next level when it fits on the title line
     const prog = gem ? gemProgress(gem, this.store.heroLevel) : null;
     const name = { name: n.name, level: n.level };

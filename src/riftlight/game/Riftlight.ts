@@ -16,6 +16,7 @@
 import { type Camera, Color, Vector3 } from 'three/webgpu';
 import { pow } from '../../engine/math';
 import { chooseLanguage, defaultLook, GAMEPAD_BUTTONS, type Game, type GameContext, HubSession, type Look, LOOK_PRESETS, lookPresetOf, looksEqual, MAX_PADS, MenuInput, OrthoRig, PALETTE, pageLanguageSources, type PaletteColor, playBegan, rebindDebugKeys, SWIPE_KEYS, type SwipeDirection, TOUCH_KEY, wrapText } from '../../engine';
+import { unknownName } from '../../engine/names';
 import { HERO_MODEL } from '../../game/hero';
 import { EventBus } from '../core/events';
 import type { Mod } from '../core/mods';
@@ -29,7 +30,7 @@ import { BannerQueue, type Box, HudLayout } from '../ui/layout';
 import { clip, inside, miniCovers, miniWidth, type UiCanvas, UiCanvas as Canvas, type UiEvent } from '../ui/kit';
 import { drawPrompt } from '../ui/prompt';
 import { tapArt, UiLayer } from '../ui/layer';
-import { drawPageStrip, LEGEND_ROOM, type PageStrip, pagesLegend } from '../ui/legend';
+import { drawPageStrip, LEGEND_ROOM, type PageStrip, pagesLegend, pageStripBox } from '../ui/legend';
 import { drawLogo, drawRift, logoScale } from '../ui/logo';
 import type { Menu } from '../ui/menu';
 import { type LookHost, lookStudio } from '../ui/lookStudio';
@@ -37,7 +38,7 @@ import { ControlsPage } from '../ui/controlsPage';
 import { endingMenu } from '../ui/ending';
 import { drawElites, type EliteView } from '../ui/elites';
 import { drawGuideLine, guideTouch } from '../ui/guideLine';
-import { devMenu, type MenuHost, pauseMenu, riftMenu, settingsMenu, slotsMenu, titleMenu, tuningMenu } from '../ui/menus';
+import { controllerMenu, coopMenu, devMenu, type MenuHost, pauseMenu, riftMenu, settingsMenu, slotsMenu, titleMenu, tuningMenu } from '../ui/menus';
 import { CharacterSheet, Codex, DeathRecap, dialogue, LootWindow, talkPlace, type TalkPlace, talkSeconds } from '../ui/panels';
 import { type NewsId, talkText } from '../town/npcs';
 import { beacon, bubble, Floaters, hitbox, lootLabel, thingLabel, worldBox } from '../ui/world';
@@ -1812,8 +1813,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     };
   }
 
-  openPanel(id: 'inventory' | 'skills' | 'tree' | 'character' | 'codex' | 'vendor' | 'stash' | 'crafting' | 'respec' | 'rift' | 'pause' | 'tuning' | 'settings' | 'dev' | 'slots' | 'look'): Panel | null {
-    if (this.screen === 'title' && !['settings', 'slots', 'look'].includes(id)) return null;
+  openPanel(id: PanelId): Panel | null {
+    if (!PANEL_IDS.includes(id)) throw new Error(unknownName('window', id, PANEL_IDS));
+    if (this.screen === 'title' && !ON_TITLE.includes(id)) return null;
     const self: { panel?: Panel; as?: string } = { as: id };
     const host = this.panelHost(self);
     const loot = this.ports.loot;
@@ -1879,6 +1881,18 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       case 'look':
         this.lookStudio();
         return this.layer.top?.panel ?? null;
+      case 'controls':
+        this.controlsPage();
+        return this.layer.top?.panel ?? null;
+      case 'controller':
+        panel = controllerMenu(this);
+        break;
+      case 'coop':
+        panel = coopMenu(this);
+        break;
+      case 'trials':
+        panel = trialsMenu(this);
+        break;
     }
     self.panel = panel;
     this.layer.open(panel, { modal, onClose: () => this.endTalk() });
@@ -2245,6 +2259,21 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const label = this.touchable.loot.find((l) => inside(l.rect, x, y));
     if (label) return { kind: 'loot', id: label.id };
     return !this.round && this.level.exitOpen && on(worldBox(this.level.exit, 2.2, 1.6, cam, ui)) ? { kind: 'portal' } : null;
+  }
+
+  /**
+   * What is open over the HUD, art pixels (`HudModel.windows`): the item windows or a panel's frame, and the
+   * character screens' strip; the whole screen where the world is dimmed, in rows that make noise of words.
+   */
+  private openBoxes(): Box[] {
+    const top = this.layer.top;
+    if (!top || (this.layer.peeking && top.peek)) return [];
+    if (this.layer.dims) return [{ x: 0, y: 0, w: this.ui.w, h: this.ui.h }];
+    const { x, y, w, h } = top.rect;
+    const page = pageOf(top.panel);
+    const strip = page && page !== 'tree' ? pageStripBox(this.ui, page) : null;
+    const own = top.panel.boxes?.() ?? (w ? [{ x: x - 6, y: y - 16, w: w + 12, h: h + 22 }] : []);
+    return strip ? [...own, strip] : [...own];
   }
 
   /**
@@ -3371,6 +3400,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const left = this.round?.timeLeft() ?? null;
     return {
       time: this.time,
+      windows: this.openBoxes(),
       vitals: this.hero.vitals(),
       levelUpAge: this.levelUpAge,
       level: this.save.hero.level,
@@ -3885,6 +3915,12 @@ const MOUSE_LEFT = ['MouseLeft'] as const;
  * is no swing; a tap shorter than that is none either.
  */
 const FINGER_WAIT = 2;
+
+/** What `openPanel` opens: the windows and menus, by name. */
+export const PANEL_IDS = ['inventory', 'skills', 'tree', 'character', 'codex', 'vendor', 'stash', 'crafting', 'respec', 'rift', 'trials', 'pause', 'settings', 'controls', 'controller', 'coop', 'look', 'slots', 'tuning', 'dev'] as const;
+export type PanelId = (typeof PANEL_IDS)[number];
+/** Those there is a use for on the title, before a run. */
+const ON_TITLE: readonly PanelId[] = ['settings', 'controls', 'controller', 'slots', 'look'];
 
 /** A character screen's id (`PAGES`). */
 const isPage = (id: string | undefined): id is Page => (PAGES as readonly string[]).includes(id ?? '');

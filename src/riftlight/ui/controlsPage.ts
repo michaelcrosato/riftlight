@@ -129,7 +129,7 @@ export class ControlsPage implements Panel {
       } else for (const a of p.row.actions) x += ui.glyph(x, y, a) + 2;
       p.lines.forEach((l, i) => ui.text(r.x + p.textX, r.y + p.textY + i * LINE, l, { color: 'mist' }));
     }
-    note.forEach((l, i) => ui.text(r.x + 4, r.y + h - (note.length - i) * LINE, l, { color: 'slate' }));
+    note.forEach((l, i) => ui.text(r.x + 4, r.y + h - (note.length - i) * LINE, l, { color: 'mist' }));
   }
 
   /** Nothing here to press: back (Esc, Circle, the close box) is the layer's. */

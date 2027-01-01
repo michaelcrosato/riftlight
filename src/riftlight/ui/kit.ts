@@ -255,7 +255,7 @@ export class UiCanvas {
     const ty = r.y + Math.floor((r.h - 7 - (lines.length - 1) * 9) / 2);
     if (state.value) {
       lines.forEach((l, i) => this.text(r.x + 5, ty + i * 9, l, { color }));
-      this.text(r.x + r.w - 5, ty, state.value, { align: 'right', color: hot ? 'sand' : color });
+      this.text(r.x + r.w - 5, ty, state.value, { align: 'right', color: hot && !state.accent ? 'sand' : color });
       return r;
     }
     if (!glyph) {

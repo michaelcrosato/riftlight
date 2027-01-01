@@ -5,7 +5,18 @@ import { css, pack, PixelBuffer, textWidth } from './pixels';
 import { t } from '../../lang';
 import { tipControl, treeHints, type TreeHintMode } from './TreeView';
 import { startNode, TreeCursor } from './cursor';
+import { nameAt } from './labels';
 import { defaultTree } from '../../tree/tree';
+
+describe('a name on the tree', () => {
+  it('moves aside for the nodes beside it, as little as it must, and stays under its own', () => {
+    expect(nameAt(100, 50, 30, [])).toBe(100);
+    expect(nameAt(100, 50, 30, [[150, 53, 5], [90, 20, 5]]), 'near, not touching').toBe(100);
+    expect(nameAt(100, 50, 30, [[132, 53, 5]]), 'one at its right end').toBe(96);
+    expect(nameAt(100, 50, 30, [[98, 53, 5]]), 'one at its left end').toBe(104);
+    expect(nameAt(100, 50, 30, [[98, 53, 5], [132, 53, 5]]), 'no room between two: where it was').toBe(100);
+  });
+});
 
 describe('tree camera', () => {
   const cam = { x: 100, y: -50, zoom: 0.25 };

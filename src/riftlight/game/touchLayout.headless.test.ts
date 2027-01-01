@@ -145,7 +145,7 @@ describe('the item windows on every screen', () => {
       expect(rl.ui.open('inventory')).toBe(true);
       engine.step(3);
       const zones = (game as unknown as { hudZonesShown: (Box & { weight: number })[] }).hudZonesShown;
-      expect(zones.length).toBeGreaterThan(4);
+      expect(zones.length).toBeGreaterThanOrEqual(4); // the orbs, the bar, the flask (what the window would cut is gone)
       const ui = itemsUi(h);
       const w = 120; // Select, Back and L1 R1 Screens with the keyboard's caps
       // where the shell's layer asks the open view (the inventory's panel) to put it

@@ -128,6 +128,8 @@ export interface Banner {
 
 /** Seconds a banner's plate takes to open sideways (its words show once it is open). */
 export const BANNER_OPENS = 0.2;
+/** And to shut: quicker, as an empty plate only hides the fight. */
+export const BANNER_SHUTS = 0.1;
 
 /** Higher first: a level clear cuts a level-up short, a level-up waits for the level card and for a boss's hint. */
 const PRIORITY: Readonly<Record<BannerKind, number>> = { clear: 3, card: 2, boss: 2, levelup: 1, boon: 1, notice: 0 };

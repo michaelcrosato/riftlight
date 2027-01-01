@@ -14,7 +14,7 @@ import { lang, t } from '../lang';
 import { bossShortName } from '../lang/monsters';
 import { buffIcon, buffName } from './buffs';
 import { clip, controlGlyphWidth, miniCovers, miniWidth, UI, type UiCanvas, wrapTo } from './kit';
-import { BANNER_OPENS, type BannerKind, type Box, type HudLayout, overlaps } from './layout';
+import { BANNER_OPENS, BANNER_SHUTS, type BannerKind, type Box, type HudLayout, overlaps } from './layout';
 
 export interface FeedLine {
   text: string;
@@ -39,6 +39,8 @@ export interface MinimapModel {
 
 export interface HudModel {
   time: number;
+  /** What is open over the HUD, art pixels: a part one of these would show only a piece of is left out (`cut`). */
+  windows?: readonly Box[];
   vitals: Vitals;
   /** Seconds since the last level-up (big = none recently). */
   levelUpAge: number;
@@ -360,8 +362,12 @@ export function hudBoxes(W: number, H: number, m: HudModel): HudBox[] {
   if (b) z.push({ id: 'banner', x: b.x, y: b.y, w: b.w, h: b.h });
   const guests = guestsRect(W, H, m, g);
   if (guests) z.push({ id: 'guests', x: guests.x, y: guests.y, w: guests.w, h: guests.h });
-  return z;
+  return m.windows?.length ? z.filter((b) => !CUT.has(b.id) || !cut(m, b)) : z;
 }
+
+/** What a window leaves out where it reaches it (`HudModel.windows`): words, maps and bars, of which a piece says nothing. The orbs and the skill bar stay. */
+const CUT: ReadonlySet<HudBox['id']> = new Set(['where', 'minimap', 'gold', 'boss', 'time', 'banner', 'guests']);
+const cut = (m: HudModel, b: Box | null): boolean => !!b && !!m.windows?.some((w) => overlaps(b, w, 0));
 
 /** The zones that stay put (`hudBoxes` but the centre banner and the guests' strips, which are placed around them). */
 function fixedBoxes(W: number, H: number, m: HudModel, g: ReturnType<typeof hudGeometry>): HudBox[] {
@@ -1137,38 +1143,42 @@ export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn
 
   // minimap, gold under it (top-right; or beside it: `goldY`); the counter glows while it rolls up
   const mw = g.map.w;
-  if (m.minimap) drawMinimap(ui, m.minimap, W - mw - 4, g.map.y + 2, mw, g.map.h, time);
+  if (m.minimap && !cut(m, { x: W - mw - 6, y: g.map.y, w: mw + 4, h: g.map.h + 4 })) drawMinimap(ui, m.minimap, W - mw - 4, g.map.y + 2, mw, g.map.h, time);
   const gy = goldY(m, g);
   const gr = goldRight(W, m, g);
   const gold = goldText(m);
   const gw = ui.measure(gold) + 8;
   const purse = goldZone(W, m, g);
-  ui.rect(purse.x, purse.y, purse.w, purse.h, 'ink');
-  ui.sprite(gr - gw, gy, ['.ooo.', 'oyyyo', 'oywyo', 'oyyyo', '.ooo.'], { o: 'orange', y: 'sand', w: 'white' });
-  ui.text(gr, gy - 1, gold, { color: m.goldShown < m.gold - 0.5 ? 'white' : 'sand', align: 'right', shadow: false });
+  if (!cut(m, purse)) {
+    ui.rect(purse.x, purse.y, purse.w, purse.h, 'ink');
+    ui.sprite(gr - gw, gy, ['.ooo.', 'oyyyo', 'oywyo', 'oyyyo', '.ooo.'], { o: 'orange', y: 'sand', w: 'white' });
+    ui.text(gr, gy - 1, gold, { color: m.goldShown < m.gold - 0.5 ? 'white' : 'sand', align: 'right', shadow: false });
+  }
 
   // top-left: where you are, the goal, the clock, progress, difficulty (`leftRows`: right of the
   // touch menu button, clear of the minimap and a boss's name and bar; a long name wraps under
   // itself), in the normal font read from the couch (a phone's compact HUD: the mini font), on a plate
   const left0 = leftRows(W, m, g);
   const plate = wherePlate(left0, g);
-  ui.rect(plate.x, plate.y, plate.w, plate.h, 'ink');
-  for (const row of left0) {
-    if (g.compact) ui.mini(g.textX, row.y, row.text, row.color);
-    else ui.text(g.textX, row.y, row.text, { color: row.color, shadow: false });
+  if (!cut(m, plate)) {
+    ui.rect(plate.x, plate.y, plate.w, plate.h, 'ink');
+    for (const row of left0) {
+      if (g.compact) ui.mini(g.textX, row.y, row.text, row.color);
+      else ui.text(g.textX, row.y, row.text, { color: row.color, shadow: false });
+    }
   }
 
   // couch guests' strips under the top-left block
   const guests = guestsRect(W, H, m, g);
-  if (guests) drawGuests(ui, m, guests);
+  if (guests && !cut(m, guests)) drawGuests(ui, m, guests);
 
   // a moment's seconds left (top centre, placed clear of the rest)
   const left = timeLeftRect(W, m, g);
-  if (left && m.timeLeft) ui.text(left.x, left.y, timeLeftText(W, m.timeLeft.text), { color: m.timeLeft.urgent ? 'red' : 'white', shadow: 'ink' });
+  if (left && m.timeLeft && !cut(m, left)) ui.text(left.x, left.y, timeLeftText(W, m.timeLeft.text), { color: m.timeLeft.urgent ? 'red' : 'white', shadow: 'ink' });
 
   // boss bar: centred at the top beside the minimap, or across the screen under it (`bossPlace`)
   const boss = bossPlace(W, m, g);
-  if (m.boss && boss) {
+  if (m.boss && boss && !cut(m, bossZone(W, m, g))) {
     const { x, y, w: bw, name } = boss;
     // a long name in the mini font, its epithet ("…, the Ember Tyrant") dropped, and cut to its room
     const cx = boss.top ? W / 2 : x + bw / 2;
@@ -1190,9 +1200,11 @@ export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn
     const y = Math.floor(H / 2) - 20;
     const box = { x: 8, y, w: Math.max(textWidthPx(count, 3), textWidthPx(word)) + 1, h: 8 * 3 + 9 };
     const x = guests && overlaps(box, guests, 1) ? guests.x + guests.w + 4 : 8;
-    ui.text(x, y, count, { scale: s, color: m.streak.count >= 10 ? 'orange' : 'sand' });
-    ui.text(x, y + 8 * s, word, { color: m.streak.age > 2.5 ? 'slate' : 'white' });
-    layout?.reserve({ ...box, x });
+    if (!cut(m, { ...box, x })) {
+      ui.text(x, y, count, { scale: s, color: m.streak.count >= 10 ? 'orange' : 'sand' });
+      ui.text(x, y + 8 * s, word, { color: m.streak.age > 2.5 ? 'slate' : 'white' });
+      layout?.reserve({ ...box, x });
+    }
   }
 
   // loot feed: newest first, at most 4 (2 on a small screen), each line placed around whatever else is
@@ -1219,7 +1231,7 @@ export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn
     const step = h + 2;
     const want = aside ? { x: g.textX, y: feedTop + shown * step, w, h } : { x: feedRight - w, y: feedBottom - shown * step, w, h };
     const at = layout ? layout.place(want, aside ? { tries: 6, step, dir: 1 } : { tries: 3, step }) : want;
-    if (!at) continue;
+    if (!at || cut(m, { ...want, y: at.y })) continue;
     shown++;
     feedRects.push({ x: want.x - 1, y: at.y - 1, w: w + 2, h: h + 2 });
     if (mini) ui.mini(want.x, at.y, text, color, 'left', 'ink');
@@ -1253,10 +1265,10 @@ function drawBuffs(ui: UiCanvas, buffs: readonly BuffView[], at: { readonly x: n
   ui.text(x + 3, at.y - 12, said.name, { color: 'white', shadow: false });
 }
 
-/** How far a banner's plate is open (0 shut, 1 open): it opens over `BANNER_OPENS` s and closes over its last 0.3 s. */
+/** How far a banner's plate is open (0 shut, 1 open): it opens over `BANNER_OPENS` s and closes over its last `BANNER_SHUTS`, wordless only for a blink. */
 export function bannerOpen(c: { readonly age: number; readonly duration?: number }): number {
   const dur = c.duration ?? 4;
-  return Math.min(1, c.age / BANNER_OPENS) * Math.min(1, (dur - c.age) / 0.3);
+  return Math.min(1, c.age / BANNER_OPENS) * Math.min(1, (dur - c.age) / BANNER_SHUTS);
 }
 
 /** A banner's words show once its plate is this far open. */
@@ -1269,7 +1281,7 @@ export const BANNER_WORDS = 0.9;
 function drawBanner(ui: UiCanvas, m: HudModel, g: ReturnType<typeof hudGeometry>): void {
   const c = m.card;
   const rect = bannerRect(ui.w, ui.h, m, g);
-  if (!c || !rect) return;
+  if (!c || !rect || cut(m, rect)) return;
   const a = c.age;
   const kind = c.kind ?? 'card';
   const open = bannerOpen(c);

@@ -408,7 +408,7 @@ function sectionPage(h: LookHost, st: StudioState, sec: (typeof LOOK_SECTIONS)[n
       for (const def of defs) {
         if (target !== 'scene' && def.sceneOnly) {
           // a warp on one layer would no longer line up with the other
-          w.push({ kind: 'label', id: def.id, label: t('look.filter_scene_only', { filter: filterName(def.id) }), color: 'slate' });
+          w.push({ kind: 'label', id: def.id, label: t('look.filter_scene_only', { filter: filterName(def.id) }), color: 'mist' });
           continue;
         }
         const on = lookFilters(look, target).find((f) => f.id === def.id);

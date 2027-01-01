@@ -97,7 +97,36 @@ export interface PageStrip {
  * open one alone between the controls. Nothing on a touch screen.
  */
 export function drawPageStrip(ui: UiCanvas, open: Page): PageStrip {
-  if (ui.device === 'touch') return { rects: [] };
+  const s = layPageStrip(ui, open);
+  if (!s) return { rects: [] };
+  const { shown, label, gl, prev, next, box } = s;
+  ui.rect(box.x, box.y, box.w, box.h, 'ink');
+  ui.outline(box.x, box.y, box.w, box.h, 'night');
+  let x = box.x + 4;
+  const y = box.y + 3;
+  drawGlyphs(ui, x, y, prev);
+  x += gl + 6;
+  const rects: (Rect & { page: Page })[] = [];
+  for (const n of shown) {
+    const text = label(n);
+    const w = ui.measure(text);
+    const here = n.page === open;
+    const rect = { x: x - 2, y: y - 2, w: w + 4, h: 11, page: n.page };
+    if (here) ui.rect(rect.x, rect.y, rect.w, rect.h, 'navy');
+    ui.text(x, y, text, { color: here ? 'sand' : ui.hover(rect) ? 'white' : 'mist' });
+    rects.push(rect);
+    x += w + GAP;
+  }
+  drawGlyphs(ui, x - GAP + 6, y, next);
+  return { rects };
+}
+
+/** The strip's own box (`drawPageStrip`), or null on a touch screen, which has none. */
+export const pageStripBox = (ui: UiCanvas, open: Page): Rect | null => layPageStrip(ui, open)?.box ?? null;
+
+/** Which names the strip shows, and where it goes. */
+function layPageStrip(ui: UiCanvas, open: Page) {
+  if (ui.device === 'touch') return null;
   const names = PAGES.map((p) => ({ page: p, text: t(PAGE_LINES[p]) }));
   const prev: readonly ControlAction[] = swipes(ui) ? ['page_swipe_prev', 'page_prev'] : ['page_prev'];
   const next: readonly ControlAction[] = swipes(ui) ? ['page_next', 'page_swipe_next'] : ['page_next'];
@@ -109,23 +138,5 @@ export function drawPageStrip(ui: UiCanvas, open: Page): PageStrip {
   const label = (n: { text: string }) => (shown.length > 1 ? n.text : clip(n.text, room, (s) => ui.measure(s)));
   const width = shown.reduce((w, n, i) => w + ui.measure(label(n)) + (i ? GAP : 0), 0);
   const total = gl + 6 + width + 6 + gr;
-  let x = Math.round((ui.w - total) / 2);
-  const y = 4;
-  ui.rect(x - 4, y - 3, total + 8, 13, 'ink');
-  ui.outline(x - 4, y - 3, total + 8, 13, 'night');
-  drawGlyphs(ui, x, y, prev);
-  x += gl + 6;
-  const rects: (Rect & { page: Page })[] = [];
-  for (const n of shown) {
-    const text = label(n);
-    const w = ui.measure(text);
-    const here = n.page === open;
-    const rect = { x: x - 2, y: y - 2, w: w + 4, h: 11, page: n.page };
-    if (here) ui.rect(rect.x, rect.y, rect.w, rect.h, 'navy');
-    ui.text(x, y, text, { color: here ? 'sand' : ui.hover(rect) ? 'white' : 'slate' });
-    rects.push(rect);
-    x += w + GAP;
-  }
-  drawGlyphs(ui, x - GAP + 6, y, next);
-  return { rects };
+  return { shown, label, gl, prev, next, box: { x: Math.round((ui.w - total) / 2) - 4, y: 1, w: total + 8, h: 13 } };
 }

@@ -17,9 +17,9 @@ import { TRIALS } from '../trials/table';
 import { trialGoal } from '../trials/words';
 import type { SkillSlotView } from '../game/ports';
 import { buffIcon } from './buffs';
-import { drawHud, type GuestStrip, type HudBox, hudBoxes, hudGeometry, type HudModel, hudZones, mapView, secondsLeft } from './hud';
+import { BANNER_WORDS, bannerOpen, drawHud, type GuestStrip, type HudBox, hudBoxes, hudGeometry, type HudModel, hudZones, mapView, secondsLeft } from './hud';
 import { type Align, miniCovers, miniWidth, UiCanvas } from './kit';
-import { type BannerKind, type Box, HudLayout, overlaps } from './layout';
+import { BannerQueue, type BannerKind, type Box, HudLayout, overlaps } from './layout';
 
 /**
  * The touch controls of a phone screen in art pixels, from the button data and the engine's
@@ -1279,4 +1279,18 @@ describe('couch co-op: the guests’ strips (players 2 to 4) on phones held both
     }
     expect(checked).toBe(SCREENS.length * PAGES.length * 3 * 2 * 2);
   }, 30_000);
+});
+
+it('a banner is an empty plate for no more than a blink as it opens and shuts', () => {
+  for (const kind of ['levelup', 'clear', 'card', 'notice'] as const) {
+    const q = new BannerQueue();
+    q.push(kind, 'Title');
+    const wordless: number[] = [];
+    for (let f = 0; q.current; f++) {
+      if (bannerOpen(q.current) < BANNER_WORDS) wordless.push(f);
+      q.update(1 / 60);
+    }
+    expect(wordless.length, kind).toBeGreaterThan(5);
+    expect(wordless.length, kind).toBeLessThan(20);
+  }
 });
