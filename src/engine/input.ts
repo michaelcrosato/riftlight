@@ -488,6 +488,13 @@ export interface KeyReader {
   readonly triggers: { readonly left: number; readonly right: number };
 }
 
+/** What a player's view of the input asks of it: the time, whether a press of then still waits to be used, and to note codes nobody knows. */
+interface PressClock {
+  readonly now: number;
+  waits(t: number): boolean;
+  askedFor(codes: readonly string[]): void;
+}
+
 /**
  * One pad on its own (`input.player(slot)`, couch co-op), read the way the merged input is: its
  * buttons' `Pad*` codes (the d-pad's arrows too) held, pressed this frame and queued for fixed-step
@@ -520,7 +527,7 @@ export class PadPlayer implements KeyReader {
   constructor(
     /** Its `navigator.getGamepads()` slot. */
     readonly slot: number,
-    private readonly input: Pick<Input, 'now' | 'waits' | 'askedFor'>,
+    private readonly input: PressClock,
   ) {}
 
   isDown(...codes: string[]): boolean {
