@@ -90,6 +90,19 @@ export interface CapturedFrame {
   pixels: Uint8Array;
 }
 
+/**
+ * The pixels the GPU handed back (`raw`) as a `CapturedFrame` holds them: no padding between rows
+ * (WebGPU pads each to 256 bytes), the top one first (WebGL reads from the bottom up).
+ */
+export function capturedRows(raw: Uint8Array, width: number, height: number, bottomUp: boolean): Uint8Array {
+  const row = width * 4;
+  const padded = Math.ceil(row / 256) * 256;
+  const stride = raw.length >= (height - 1) * padded + row ? padded : row;
+  const pixels = new Uint8Array(row * height);
+  for (let y = 0; y < height; y++) pixels.set(raw.subarray(y * stride, y * stride + row), (bottomUp ? height - 1 - y : y) * row);
+  return pixels;
+}
+
 export interface GpuErrorRecord {
   api: string;
   type: string;
@@ -223,6 +236,8 @@ export class PixelRenderer implements View {
   private dprQuery: MediaQueryList | null = null;
   private captureTarget: RenderTarget | null = null;
   private loop: ((time: number) => void) | null = null;
+  /** Frames drawn on the canvas so far. */
+  drawn = 0;
   private disposed = false;
   private recovering = false;
   private warnedStaleCapture = false;
@@ -335,7 +350,7 @@ export class PixelRenderer implements View {
         p.getTextureNode('depth');
         await p.compileAsync(r);
       }
-      await this.rawNode.compileAsync(r);
+      if (this._mode === 'raw') await this.rawNode.compileAsync(r); // a mode for looking at a game, compiled as it is chosen
     } catch (e) {
       console.info('[PixelRenderer] precompile skipped:', e);
     }
@@ -607,6 +622,7 @@ export class PixelRenderer implements View {
   render(): void {
     this.books.sweep();
     this.renderFrame();
+    this.drawn++;
   }
 
   /**
@@ -641,15 +657,9 @@ export class PixelRenderer implements View {
     r.setRenderTarget(previous);
     const raw = (await r.readRenderTargetPixelsAsync(target, 0, 0, width, height)) as Uint8Array;
 
-    // WebGPU pads rows to 256 bytes
-    const row = width * 4;
-    const stride = raw.length >= (height - 1) * Math.ceil(row / 256) * 256 + row && row % 256 !== 0 ? Math.ceil(row / 256) * 256 : row;
-    const pixels = new Uint8Array(row * height);
-    for (let y = 0; y < height; y++) {
-      const src = y * stride;
-      pixels.set(raw.subarray(src, src + row), y * row);
-    }
-    return { width, height, pixels };
+    // (52in1 draws this on WebGL where a device has no WebGPU, and its backend says it is WebGPU's: its context tells)
+    const webgl = !!(r.backend as { gl?: unknown }).gl;
+    return { width, height, pixels: capturedRows(raw, width, height, webgl) };
   }
 
   /**

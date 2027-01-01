@@ -34,7 +34,7 @@ import { SettingsPanel } from './SettingsPanel';
 import { unknownName } from './names';
 import { PALETTE } from './palette';
 import { Physics } from './physics/Physics';
-import { FrameLimiter, QUALITY, QUALITY_LEVELS, type QualityLevel, type QualityOption, defaultQuality, qualityForFps } from './quality';
+import { defaultQuality, FrameLimiter, FrameLog, judgeQuality, QUALITY, QUALITY_LEVELS, type QualityLevel, type QualityOption } from './quality';
 import { FILTER_IDS } from './render/filters';
 import { type Look, LOOK_PRESETS, lookOf, lookPresetName, lookPresetOf } from './render/look';
 import { LightPool } from './render/lights';
@@ -579,10 +579,15 @@ export class Engine {
   private fpsFrames = 0;
   private fpsSince = -1;
   /** `auto` quality: one measurement after start-up (the seconds of frames so far, and the frames counted), then done. */
-  private autoQuality: { seconds: number; frames: number } | null = null;
+  /** `auto` quality: whether it is in use, the frames of play since it last judged, and the page's work in the last one (ms). */
+  private autoQuality = false;
+  private readonly played = new FrameLog();
+  private worked = 0;
   /** The level `auto` gives: the device's, then what the measurement chose. */
   private autoLevel: QualityLevel;
   private autoMeasured = false;
+  /** It went back up a level once: from then on it only goes down. */
+  private autoRaised = false;
   private readonly sunDirection = new Vector3().copy(DEFAULT_SUN);
   private readonly moods = new MoodSetter(this);
   // Light-space axes perpendicular to the sun, for snapping the shadow frustum to texels.
@@ -727,7 +732,7 @@ export class Engine {
     this.qualityOption = options.quality ?? 'auto';
     this.autoLevel = defaultQuality({ coarsePointer: coarsePointer() });
     this._quality = this.qualityOption === 'auto' ? this.autoLevel : this.qualityOption;
-    if (this.qualityOption === 'auto') this.autoQuality = { seconds: 0, frames: 0 };
+    this.autoQuality = this.qualityOption === 'auto';
 
     // One directional light (with hard shadow map) + modest ambient fill. The shadow box
     // follows the camera and scales with the view (see updateShadow).
@@ -853,16 +858,36 @@ export class Engine {
 
   /**
    * Quality by option: a level, or `auto`: the device's level (low on phones and tablets, else
-   * medium), lowered once if a few seconds of frames are slow (measured once, then remembered).
+   * medium), judged by the frames of play (`judge`).
    */
   useQuality(option: QualityOption): void {
-    if (option !== 'auto') {
-      this.autoQuality = null; // a level asked for: a running measurement won't lower it
-      this.setQuality(option);
-      return;
+    this.autoQuality = option === 'auto';
+    this.played.clear();
+    this.setQuality(option === 'auto' ? this.autoLevel : option);
+  }
+
+  /**
+   * `auto` looks at the frames of play since it last did (`judgeQuality`): after the first seconds of
+   * the page, and as a level's load or a `hold` begins, once there were enough. Up again once at most,
+   * to no more than the device's own level.
+   */
+  private judge(): void {
+    const { played, _quality: was } = this;
+    const device = defaultQuality({ coarsePointer: coarsePointer() });
+    const next = judgeQuality(was, played, this.maxFps > 0 ? this.maxFps : 60, this.autoMeasured && !this.autoRaised ? device : was);
+    if (next !== was) {
+      console.info(`[engine] three frames in four within ${played.typical} ms, ${Math.round(played.busy * 100)}% of it the page's work: quality ${was} → ${next}`);
+      if (QUALITY_LEVELS.indexOf(next) > QUALITY_LEVELS.indexOf(was)) this.autoRaised = true;
+      this.setQuality(next);
     }
-    this.setQuality(this.autoLevel);
-    if (!this.autoMeasured && !this.autoQuality) this.autoQuality = { seconds: 0, frames: 0 };
+    this.autoLevel = next;
+    this.autoMeasured = true;
+    played.clear();
+  }
+
+  /** A load begins: a good time to change quality (its shaders are built behind it), if there was play enough to judge by. */
+  private judgeAtLoad(): void {
+    if (this.autoQuality && this.autoMeasured && this.played.seconds >= AUTO_QUALITY.again) this.judge();
   }
 
   /** Whether the debug panel is showing. */
@@ -907,8 +932,9 @@ export class Engine {
       (done.renderer ? 0.2 : 0) + (done.physics ? 0.2 : 0) + assetProgress() * 0.45 + (done.setup ? 0.1 : 0);
     const ticker = loading ? setInterval(() => loading.set(progress()), 100) : 0;
     let gpu: PixelRenderer | null = null;
+    let engine: Engine | null = null;
     try {
-      return await Engine.boot(game, options, {
+      engine = await Engine.boot(game, options, {
         view: (scene, camera) =>
           PixelRenderer.create({
             container,
@@ -939,6 +965,7 @@ export class Engine {
           loading?.set(1);
         },
       });
+      return engine;
     } catch (e) {
       // Starting failed (a game's setup threw, no GPU at all...): say so on screen too.
       if (!container.querySelector('.fatal')) {
@@ -950,7 +977,9 @@ export class Engine {
       throw e;
     } finally {
       clearInterval(ticker);
-      loading?.done();
+      // (in manual time no frame comes by itself)
+      if (engine && !engine.manual) loading?.doneOnce(() => gpu!.drawn > 0 || engine!.disposed);
+      else loading?.done();
     }
   }
 
@@ -1383,6 +1412,7 @@ export class Engine {
       if (game.assets) preloadModels(game.assets);
       this.ready = false;
       this.unloadGame();
+      this.judgeAtLoad();
       this._game = game;
       if (options.camera) this.useCamera(options.camera);
       this.reseed(game);
@@ -1502,6 +1532,7 @@ export class Engine {
    * no frame is coming (manual time: `step()`, a replay; headless) nothing waits for one.
    */
   async hold<T>(work: (breathe: () => Promise<void>) => Promise<T>, draw?: (dt: number) => void): Promise<T> {
+    if (!this.holds.size) this.judgeAtLoad();
     const hold = { draw };
     this.holds.add(hold);
     let last = -Infinity;
@@ -1884,11 +1915,13 @@ export class Engine {
     const dt = this.lastTime < 0 ? 1 / 60 : Math.min(t - this.lastTime, 0.1);
     this.lastTime = t;
     if (this.manual) return;
+    const began = performance.now(); // real time: how much of a frame is the page's own work (auto quality)
     try {
       this.liveFrame(timeMs, dt);
     } catch (e) {
       this.reportError(e); // drawing it (a mesh without a geometry), its status line...
     } finally {
+      this.worked = performance.now() - began; // real time: see above
       // whatever threw, the frame ends: a press stays one press
       if (!this.disposed) this.endFrame();
     }
@@ -1897,9 +1930,7 @@ export class Engine {
   /** One frame of the render loop, up to its end (`tick`). */
   private liveFrame(timeMs: number, dt: number): void {
     const running = this.ready && !this.paused && !this.holds.size;
-    // a loading screen's few frames say nothing of the game's: auto quality is judged afresh after it
-    if (this.holds.size) this.autoQuality &&= { seconds: 0, frames: 0 };
-    this.measure(timeMs, dt);
+    this.measure(timeMs, dt, running); // (a menu's frames, or a loading screen's, say nothing of the game's)
     let gameDt = 0; // game time stops while paused, loading or held
     if (running) gameDt = this.startFrame(dt);
     else {
@@ -2000,7 +2031,7 @@ export class Engine {
    * frames' own seconds (`dt`, 0.1 s at most each), not the clock's: while a tab is hidden or a
    * level's pipelines compile no frame can run, and that says nothing about how fast they do.
    */
-  private measure(now: number, dt: number): void {
+  private measure(now: number, dt: number, playing: boolean): void {
     if (this.fpsSince < 0) this.fpsSince = now;
     this.fpsFrames++;
     if (now - this.fpsSince >= 500) {
@@ -2008,21 +2039,9 @@ export class Engine {
       this.fpsFrames = 0;
       this.fpsSince = now;
     }
-    const a = this.autoQuality;
-    if (!a) return;
-    a.seconds += dt;
-    if (a.seconds < AUTO_QUALITY.skip) return; // start-up hitches (first compiles, uploads)
-    a.frames++;
-    if (a.seconds < AUTO_QUALITY.skip + AUTO_QUALITY.over) return;
-    const fps = a.frames / (a.seconds - AUTO_QUALITY.skip);
-    const next = qualityForFps(this._quality, fps, this.maxFps > 0 ? this.maxFps : 60);
-    if (next !== this._quality) {
-      console.info(`[engine] ${fps.toFixed(1)} fps at start-up: quality ${this._quality} → ${next}`);
-      this.setQuality(next);
-    }
-    this.autoLevel = next;
-    this.autoMeasured = true;
-    this.autoQuality = null;
+    if (!this.autoQuality || !playing) return;
+    this.played.add(dt * 1000, this.worked);
+    if (!this.autoMeasured && this.played.seconds >= AUTO_QUALITY.first) this.judge();
   }
 
   /**
@@ -2168,8 +2187,8 @@ function newLevel(): { signal: AbortSignal; end: () => void; last: (() => void)[
   return { signal: controller.signal, end: () => controller.abort(), last: [] };
 }
 
-/** `auto` quality's measurement: how many seconds of frames it skips at start-up, and how many it counts after them. */
-const AUTO_QUALITY = { skip: 1.5, over: 3 } as const;
+/** Seconds of play `auto` quality judges by: the page's first, and at least as many again before a later load. */
+const AUTO_QUALITY = { first: 4.5, again: 6 } as const;
 
 /** `Game.args` as plain JSON (a copy, taken when the level starts), for its recording. */
 function gameArgs(game: Game): { args?: unknown } {

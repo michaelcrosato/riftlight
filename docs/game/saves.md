@@ -15,7 +15,7 @@ page's `hub:saves`: https://52in1.com/lib/hub/saves.md); everything else is the 
 
 - **When.** A find, gold, XP, a purchase or a codex entry (`stepForward`) is written at the end of its frame, every
   `SAVE_EVERY` seconds at the most while a fight brings more, as the page is hidden or goes away
-  (`saveNow`: a phone drops a page without a word), and before a level is built (no frame runs then).
+  (`saveNow`: a phone drops a page without a word; a level waits with the pause menu up: `pauseLeft`), and before a level is built (no frame runs then).
   Crafting and moving items count. Going home, a clear and leaving save too (`autosave`), and what a
   trial earned is stored as it is decided (`trialDone`), not once its banner is read. `saveNow` works on a copy and changes nothing of the game: an item on the cursor is saved where
   it came from and stays on the cursor. Nothing is written before the player goes on or starts anew.

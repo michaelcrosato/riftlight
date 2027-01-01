@@ -89,6 +89,8 @@ export class PhotoMode {
   private tapOn: string | null = null;
   private readonly target = new Vector3();
   private readonly dir = new Vector3();
+  /** The height the game's camera looked at as photo mode opened: about the floor there. */
+  private floor = 0;
   private flash = 0;
   private toast = '';
   private toastAge = 99;
@@ -128,6 +130,7 @@ export class PhotoMode {
       dayLength: game.town.dayLength,
     };
     this.base = { sun: e.sun.intensity, ambient: e.ambient.intensity };
+    this.floor = rig.focus.y;
     this.look = Math.max(0, PHOTO_LOOKS.findIndex((l) => l.filters.join() === e.filters.join()));
     this.sunScale = this.ambientScale = 1;
     this.fill = 0;
@@ -499,11 +502,15 @@ export class PhotoMode {
     drawHints(ui, hintsAt(ui, help, controlBoxes(game, PHOTO_BUTTONS), { font: hintFont(game, ui), avoid: [this.panelRect] }), 'mist', 'ink');
   }
 
-  /** The free camera's focus: a point ahead of it (the light pool lights what it looks at). */
+  /**
+   * The free camera's focus, which the shadows and the lamps follow: where it looks at the floor, 6 to
+   * 60 m ahead of it; 12 m ahead where it doesn't look down.
+   */
   cameraTarget(): Vector3 {
     const cam = this.engine.camera.camera;
     cam.getWorldDirection(this.dir);
-    return this.target.copy(cam.position).addScaledVector(this.dir, 6);
+    const ahead = this.dir.y < -0.05 ? (cam.position.y - this.floor) / -this.dir.y : 12;
+    return this.target.copy(cam.position).addScaledVector(this.dir, Math.min(60, Math.max(6, ahead)));
   }
 }
 

@@ -35,4 +35,10 @@ export class LoadingScreen {
   done(): void {
     this.root.remove();
   }
+
+  /** Gone once `drawn` says a frame is there to see, asked each display frame: the first one builds the shaders a compile ahead can't reach. */
+  doneOnce(drawn: () => boolean): void {
+    const look = () => void (drawn() ? this.done() : requestAnimationFrame(look));
+    requestAnimationFrame(look);
+  }
 }

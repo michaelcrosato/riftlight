@@ -336,6 +336,27 @@ describe('riftlight showcase: the arcade and the Hall of Beasts', () => {
     T,
   );
 
+  it('photo mode looks at the floor the camera sees, so the shadows and the lamps of the place stay with it', () => {
+    const { rl, engine } = h;
+    const sc = rl.game.showcase;
+    const lit = () => engine.lights.stats().lit;
+    engine.step(30);
+    const [at, before] = [engine.camera.focus.clone(), lit()];
+    expect(before, 'the town has lamps near').toBeGreaterThan(0);
+    sc.photo.open();
+    engine.step(30);
+    expect(engine.camera.focus.distanceTo(at), 'from where play stood: the same place').toBeLessThan(3);
+    expect(lit()).toBe(before);
+    // near the ground, looking along it: a little ahead, never behind or under the floor's far end
+    const rig = engine.camera as FreeRig;
+    rig.camera.position.set(at.x, at.y + 1.5, at.z);
+    rig.pitch = 0.1;
+    engine.step(2);
+    expect(engine.camera.focus.distanceTo(rig.camera.position)).toBeCloseTo(12, 1);
+    sc.photo.close();
+    engine.step(5);
+  });
+
   it(
     'a press the card, the pause or photo mode took is theirs: Cross or Space on the card\'s Back, or Cross on photo mode\'s Back to game, never jumps the hero; the Circle that closed one never crouches it while held',
     async () => {
