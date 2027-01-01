@@ -177,6 +177,38 @@ describe('the engine under 52in1’s companion', () => {
     audio.dispose();
   });
 
+  it('a hidden tab and the hub’s hush, whichever comes first and whichever ends first: the sound plays only once both are over', async () => {
+    const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    vi.stubGlobal('document', page);
+    const look = (visibilityState: 'visible' | 'hidden') => {
+      page.visibilityState = visibilityState;
+      page.dispatchEvent(new Event('visibilitychange'));
+    };
+    for (const order of [
+      ['hidden', 'hush', 'visible', 'lift'],
+      ['hidden', 'hush', 'lift', 'visible'],
+      ['hush', 'hidden', 'visible', 'lift'],
+      ['hush', 'hidden', 'lift', 'visible'],
+    ]) {
+      const b = browser('?lang=en');
+      vi.stubGlobal('AudioContext', b.AudioContext);
+      const audio = new AudioManager(new EventTarget());
+      audio.unlock();
+      await settle();
+      const ctx = b.AudioContext.made[0]!;
+      const states: string[] = [];
+      for (const what of order) {
+        if (what === 'hush' || what === 'lift') b.say({ hubFrame: 'hush', on: what === 'hush' });
+        else look(what as 'visible' | 'hidden');
+        await settle();
+        states.push(ctx.state);
+      }
+      expect(states, order.join(', ')).toEqual(['suspended', 'suspended', 'suspended', 'running']);
+      expect(audio.play('coin')).toBe(true);
+      audio.dispose();
+    }
+  });
+
   it('on the wall (no ?aihub) it plays at once, at the game’s master behind the hub’s, and the hub can still hush it', async () => {
     const b = browser('?lang=en');
     vi.stubGlobal('AudioContext', b.AudioContext);

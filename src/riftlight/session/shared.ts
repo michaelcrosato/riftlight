@@ -16,7 +16,7 @@
  *   shows at once, and takes life when the host says so.
  *
  * The host reports the round when the boss falls or time runs out: in co-op a team win or loss,
- * standings by kills; in versus (`info.play`), every player for themselves, by score (`versusScores`).
+ * standings by kills; in versus (`info.play`), every player for themselves, by points (`versusPoints`).
  */
 import { Vector3 } from 'three/webgpu';
 import { type HubPlayer, type HubSession, lerpAngle, RemoteClock, RemoteTrack } from '../../engine';
@@ -83,12 +83,9 @@ export function killStandings(players: readonly number[], kills: ReadonlyMap<num
   return [...by.entries()].sort((a, b) => b[0] - a[0]).map(([, ids]) => ids);
 }
 
-/**
- * Versus scores: what a parallel round scores each player (`SessionRound.score`), shared out in one
- * world: their kills, up to 50 for their share of the boss's life, and 100 for felling it.
- */
-export function versusScores(players: readonly number[], kills: ReadonlyMap<number, number>, bossDamage: ReadonlyMap<number, number>, bossLife: number, bossKiller: number | null): Map<number, number> {
-  return new Map(players.map((id) => [id, (kills.get(id) ?? 0) + Math.round(Math.min(1, (bossDamage.get(id) ?? 0) / Math.max(1, bossLife)) * 50) + (bossKiller === id ? 100 : 0)]));
+/** Versus points, as the hub's card says them (scripts/hub/riftlight.mjs `CARD.versus`): 1 per kill, and up to 50 for the share of the boss's life a player took, whoever's blow was the last. */
+export function versusPoints(players: readonly number[], kills: ReadonlyMap<number, number>, bossDamage: ReadonlyMap<number, number>, bossLife: number): Map<number, number> {
+  return new Map(players.map((id) => [id, (kills.get(id) ?? 0) + Math.round(Math.min(1, (bossDamage.get(id) ?? 0) / Math.max(1, bossLife)) * 50)]));
 }
 
 // ------------------------------------------------------------------ the host
@@ -119,9 +116,8 @@ const FRAME = {
 export class HostWorld extends OtherHeroes implements MonsterObserver {
   /** Kills by player. */
   readonly kills = new Map<number, number>();
-  /** Versus: each player's damage to the boss, and who felled it. */
+  /** Versus: how much of the boss's life each player took. */
   readonly bossDamage = new Map<number, number>();
-  bossKiller: number | null = null;
   private readonly owner = new Map<ActorLike, number>();
   private readonly told = new Map<number, Told>();
   /** Damage since the last frame, by monster and player: [monster, damage, crit, player]. */
@@ -151,13 +147,13 @@ export class HostWorld extends OtherHeroes implements MonsterObserver {
           const key = `${target.id}:${who}`;
           const n = this.numbers.get(key) ?? [target.id, 0, 0, who];
           this.numbers.set(key, [target.id, n[1] + result.total, n[2] || (result.crit ? 1 : 0), who]);
-          if (who >= 0 && target === this.boss) this.bossDamage.set(who, (this.bossDamage.get(who) ?? 0) + result.total);
+          // what it took of its life: a last blow's damage past it is nobody's share
+          if (who >= 0 && target === this.boss) this.bossDamage.set(who, (this.bossDamage.get(who) ?? 0) + result.total - (result.spared ?? 0) + Math.min(0, target.life));
         }),
-        events.on('kill', ({ target, killer, rank }) => {
+        events.on('kill', ({ target, killer }) => {
           if (target.faction !== 'monster') return;
           const who = this.playerOf(killer);
           if (who >= 0) this.kills.set(who, (this.kills.get(who) ?? 0) + 1);
-          if (rank === 'boss' && who >= 0) this.bossKiller = who;
           this.told.delete(target.id);
           this.session.send({ d: [target.id, who] } satisfies HostMessage);
         }),
@@ -257,11 +253,11 @@ export class HostWorld extends OtherHeroes implements MonsterObserver {
     this.report(false);
   }
 
-  /** The round is over: co-op a team result by kills, versus standings by score (no team result: the standings say who won). */
+  /** The round is over: co-op a team result by kills, versus standings by points (no team result: the standings say who won). */
   private report(won: boolean): void {
     const ids = this.session.players.map((p) => p.id);
     const versus = this.session.info.play === 'versus';
-    const by = versus ? versusScores(ids, this.kills, this.bossDamage, this.boss?.maxLife ?? 1, this.bossKiller) : new Map(ids.map((id) => [id, this.kills.get(id) ?? 0]));
+    const by = versus ? versusPoints(ids, this.kills, this.bossDamage, this.boss?.maxLife ?? 1) : new Map(ids.map((id) => [id, this.kills.get(id) ?? 0]));
     const scores: Record<number, number> = Object.fromEntries(by);
     // the results show the stats' names as written: in the host's language
     const stats = Object.fromEntries(ids.map((id) => [id, { [t('round.stat.kills')]: this.kills.get(id) ?? 0 }]));

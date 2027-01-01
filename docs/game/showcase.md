@@ -43,16 +43,16 @@ swiping (a click at once). A press the card, the pause or photo mode took is the
 hero, and the Circle that closed one never crouches it while it is held. On a
 phone (`Showcase.touch()` → `TouchPad.sync`) the stick, A, B (it jumps), ≡ and the mode's own
 interact (the Hall's LOOK, only at an exhibit; the nearest is enough there) show, no skill icons;
-none of them over the Hall's card, whose hint names its way back there as the swipe (`card_back`:
+the stick and ≡ alone in photo mode, none of them over the Hall's card, whose hint names its way back there as the swipe (`card_back`:
 Esc, Circle, a swipe from the card; photo mode's `back` is the ≡, Options or Esc, which leave it
 there); HUDs keep clear of the buttons (`touchFloor`, `touchLeft`; `controlBoxes` gives them
 where the page lays them out, or from their data without a page, as a replay of a phone's
 recording draws them), and hints along the bottom sit in a gap between the stick and the buttons
 where one holds them, else over them (`hintsAt`, `drawHints`; the prompt over them, `clearAbove`),
 never over what `avoid` names (photo mode's panel, its hints clear of only the buttons it shows:
-`STAGE_BUTTONS`); in the normal font on an ink plate on a TV, the mini font on a phone
+`PHOTO_BUTTONS`); in the normal font on an ink plate on a TV, the mini font on a phone
 (`hintFont`). `phone.headless.test.ts` checks the Hall and photo mode on phones held either way,
-390×844, 844×390, 360×800 and 740×360 (there photo mode's panel narrows before B and rises beside ≡).
+390×844, 844×390, 360×800 and 740×360.
 
 **The hero as a platformer** (`showcase/visitor.ts`). `Visitor` is the hero model on the engine's
 `PlatformerCharacter` (the whole Mario-64 moveset) with the playground's sounds and dust, clips
@@ -97,7 +97,7 @@ Both stages walk with it.
 
 - **Records**: every hero kill is counted by species in `save.showcase.bestiary`
   (`showcase/save.ts`: `speciesKey` is plan + archetype + parts, bosses by name; the genome is kept
-  so the exhibit can be rebuilt; at most `BESTIARY_LIMIT` species, bosses always stay). The
+  so the exhibit can be rebuilt, and stored packed: docs/game/saves.md *The format*; at most `BESTIARY_LIMIT` species, bosses always stay). The
   monster's genome reaches the kill event through `object.userData.genome`
   (`wire/monsters.ts`).
 - **The hall** (`hall.ts`) is primitives from the town's kit, Rapier boxes and cylinders, ten

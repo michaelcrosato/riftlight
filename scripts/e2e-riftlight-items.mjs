@@ -212,7 +212,9 @@ export async function runRiftlightItems(h) {
       engine.step(1);
       rl.press('KeyP');
       engine.step(2);
-      const view = rl.game.layer.find('tree').view;
+      const { view, state } = rl.game.layer.find('tree');
+      state.points = state.spent; // no point to spend: what one could take breathes, a frame each half second
+      view.refresh();
       await wait(300); // it draws on its own frames, then idles
       const before = view.debug();
       await wait(300);
@@ -355,10 +357,10 @@ export async function runRiftlightItems(h) {
         g.ports.loot.spawn([{ kind: 'item', item }], g.hero.actor.position.clone(), g.level, g.services.rng);
         window.__PIXEL_ENGINE__.step(40);
         const l = g.ports.loot.ground().find((x) => x.drop.kind === 'item');
-        const v = l.position.clone().project(g.ctx.engine.camera.camera);
+        const { rect } = g.touchable.loot.find((x) => x.id === l.id); // its label, as drawn (clear of the hero it fell on)
         const res = g.ctx.engine.renderer.resolution;
-        const ax = Math.round(((v.x + 1) / 2) * res.width);
-        const ay = Math.round(((1 - v.y) / 2) * res.height) - 14 + 5;
+        const ax = Math.round(rect.x + rect.w / 2);
+        const ay = Math.round(rect.y + rect.h / 2);
         const c = g.ctx.engine.renderer.renderer.domElement.getBoundingClientRect();
         return { x: c.left + ((ax + 0.5) / res.width) * c.width, y: c.top + ((ay + 0.5) / res.height) * c.height };
       });

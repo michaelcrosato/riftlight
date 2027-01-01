@@ -92,19 +92,20 @@ export class Globes {
     this.rng.state = s.rng;
   }
 
-  /** Fixed step: the hero picks up what it touches. */
-  fixedUpdate(dt: number, hero: Actor | null): void {
+  /** Fixed step: a hero picks up what it touches (the nearest to it, of several). */
+  fixedUpdate(dt: number, heroes: readonly Actor[]): void {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const g = this.list[i]!;
       g.age += dt;
-      const taken = hero && hero.alive && Math.hypot(hero.position.x - g.at.x, hero.position.z - g.at.z) < G.reach;
-      if (taken) {
+      const from = (h: Actor) => Math.hypot(h.position.x - g.at.x, h.position.z - g.at.z);
+      const hero = heroes.filter((h) => h.alive && from(h) < G.reach).sort((a, b) => from(a) - from(b))[0];
+      if (hero) {
         hero.heal(hero.maxLife * G.heal);
         hero.mana = Math.min(hero.maxMana, hero.mana + hero.maxMana * G.mana);
         this.ctx.particles.burst('sparkle', g.at, { count: 10, colors: ['red', 'orange', 'white'] });
         this.ctx.audio.play('rl.gold', { pitch: -5, volume: 0.6 });
       }
-      if (taken || g.age > G.life) {
+      if (hero || g.age > G.life) {
         g.mesh.removeFromParent();
         this.list.splice(i, 1);
       }

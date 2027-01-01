@@ -8,6 +8,7 @@
  *   attack    LMB / J / pad Cross (A) / touch A          dodge   Space / pad Circle (B) / touch B
  *   skills    RMB or 1 Q · 2 E · 3 R · 4 T / pad Square Triangle L1 R1 (X Y LB RB) / touch 1-4; a shout
  *             into the microphone uses War Cry from the bar (52in1, its Voice setting on: `KEYS.shout`)
+ *   flask     5 or X / pad L2 (LT) / touch's flask button
  *   interact  F / pad R2 (RT) / touch TALK…                pause   Esc / pad Options (Menu) / touch ≡
  *   panels    I inventory · G skills · P passive tree · C character · K codex (pad Create = inventory;
  *             the rest in the pause menu: Options opens it from any screen, and Options or Circle resume);
@@ -39,6 +40,8 @@ export const KEYS = {
     ['Digit3', 'KeyR', 'PadLB'],
     ['Digit4', 'KeyT', 'PadRB'],
   ],
+  /** A draught from the flask: 5 or X, L2 (in a window they are its own). */
+  flask: ['Digit5', 'KeyX', 'PadLT'],
   interact: ['KeyF', 'PadRT'],
   /** Couch co-op: Cross on another pad joins (`input.joinWith`, `game/coop.ts`). */
   join: ['PadA'],
@@ -125,26 +128,32 @@ export interface Actions {
   skill: number;
   held: number;
   dodge: boolean;
+  flask: boolean;
 }
 
 /**
  * The actions a player's keys and buttons ask for this fixed step, into `i`: the attack held, the
  * skill pressed (the last of the four wins), the skills held (channels go on while held, a bit
- * each) and the dodge. One rule for player 1 (the merged input; the shell adds the mouse's buttons)
- * and a couch guest's pad (`input.player(slot)`).
+ * each), the dodge and the flask. One rule for player 1 (the merged input; the shell adds the mouse's buttons)
+ * and a couch guest's pad (`input.player(slot)`). `down`: how a held control reads (player 1's: not
+ * one a panel took, `HeldPresses.held`).
  */
-export function readActions(input: KeyReader, i: Actions): void {
-  i.attack = input.anyDown(KEYS.attack);
+export function readActions(input: KeyReader, i: Actions, down: (codes: readonly string[]) => boolean = (codes) => input.anyDown(codes)): void {
+  i.attack = down(KEYS.attack);
   i.skill = -1;
   for (let s = 0; s < 4; s++) if (input.consumeAny(KEYS.skill[s]!)) i.skill = s;
   let held = 0;
-  for (let s = 0; s < 4; s++) if (input.anyDown(KEYS.skill[s]!)) held |= 1 << s;
+  for (let s = 0; s < 4; s++) if (down(KEYS.skill[s]!)) held |= 1 << s;
   i.held = held;
   i.dodge = input.consumeAny(KEYS.dodge);
+  i.flask = input.consumeAny(KEYS.flask);
 }
 
 /** The pointer's buttons as the engine's keys (`MOUSE_BUTTONS`, `TOUCH_KEY`): left (or a finger on the world) attacks, right is skill 1. */
 export const MOUSE = { left: ['MouseLeft', 'Touch'], right: ['MouseRight'] } as const;
+
+/** Every control of player 1's that acts in play: pressed under a panel it is the panel's, and no play while it stays held (`HeldPresses`). */
+export const PLAY_KEYS: readonly string[] = [...KEYS.attack, ...KEYS.dodge, ...KEYS.skill.flat(), ...KEYS.flask, ...KEYS.shout, ...MOUSE.left, ...MOUSE.right];
 
 /**
  * The hero controller's action tokens (actors/controls.ts `HERO_KEYS`) as the game's keys, mouse
@@ -208,6 +217,8 @@ export const CONTROLS = {
   skill2: { key: 'Digit2', pad: 'PadY', touch: '2' },
   skill3: { key: 'Digit3', pad: 'PadLB', touch: '3' },
   skill4: { key: 'Digit4', pad: 'PadRB', touch: '4' },
+  /** A draught from the flask: an icon on a phone too (`key.touch.flask`). */
+  flask: { key: 'Digit5', pad: 'PadLT', touch: 'TouchFlask' },
   interact: { key: 'KeyF', pad: 'PadRT', touch: 'TouchInteract' },
   pause: { key: 'Escape', pad: 'PadStart', touch: '≡' },
   inventory: { key: 'KeyI', pad: 'PadBack', touch: '≡' },
@@ -220,6 +231,8 @@ export const CONTROLS = {
   hide: { key: 'KeyH', pad: 'PadY', touch: '≡' },
   zoom: { key: 'Wheel', pad: 'PadStart', touch: '≡' },
   map: { key: 'Tab', pad: 'PadR3', touch: 'TouchTap' },
+  /** Every item's name on the ground (the loot filter off and on). */
+  labels: { key: 'AltLeft' },
   // the showcase (showcase/: ArcadeStage, BestiaryMode, PhotoMode)
   move: { key: 'WASD', pad: 'PadLStick', touch: 'TouchStick' },
   jump: { key: 'Space', pad: 'PadA', touch: 'B' },
@@ -238,6 +251,8 @@ export const CONTROLS = {
   heading_prev: { key: 'ShiftTab', pad: 'PadLB' },
   heading_next: { key: 'Tab', pad: 'PadRB' },
   details: { key: 'Tab', pad: 'PadY' },
+  /** The loot window: the thing under the focus into the stash (`KEYS.quick`, as in the item windows). */
+  quick: { key: 'KeyV', pad: 'PadY' },
   turn: { key: 'MouseOrQE', pad: 'PadRStick', touch: 'TouchDrag' },
   drag: { key: 'MouseDrag', pad: 'PadRStick', touch: 'TouchDrag' },
   orbit: { key: 'DragOrQE', pad: 'PadRStick', touch: 'TouchDrag' },
@@ -291,6 +306,8 @@ export interface PointerState {
   readonly touch: boolean;
   /** Where the last finger went down (absent in older save-states: none). */
   readonly touchDown?: readonly [number, number] | null;
+  /** Presses no step has read yet, and where (absent in older save-states: none). */
+  readonly pressed?: readonly (readonly [code: string, x: number, y: number])[];
 }
 
 export class Pointer {
@@ -303,6 +320,8 @@ export class Pointer {
   touch = false;
   /** Where the last finger went down, art pixels (from the recorded touches): a swipe started there. Null before any. */
   touchDown: { x: number; y: number } | null = null;
+  /** Where each button last went down, until the step that reads its press takes it (`pressedAt`). */
+  private readonly pressed = new Map<string, { x: number; y: number }>();
   private readonly ray = new Raycaster();
   private readonly ndc = new Vector2();
 
@@ -319,14 +338,13 @@ export class Pointer {
   }
 
   /**
-   * Start of a frame: what the pointer did since the last frame as UI events, in order (each
-   * button pressed or let go where it was: `input.buttonEvents`, so a drag shorter than a frame
-   * still runs from where it started), then where it is now (while it is over the canvas: a
-   * tap's finger has gone by the frame after, and the tap stays where it was).
+   * Start of a frame, before anything reads the pointer: what it did since the last frame as UI
+   * events, in order (each button pressed or let go where it was: `input.buttonEvents`, so a drag
+   * shorter than a frame still runs from where it started), then where it is now (while it is over the
+   * canvas: a tap's finger has gone by the frame after, and the tap stays where it was).
    */
-  frame(dt: number): UiEvent[] {
-    // a button held is the mouse in use, moved or not (holding the attack on a boss with a still mouse keeps its aim)
-    if (this.buttons === 0) this.idle += dt;
+  frame(dt = 0): UiEvent[] {
+    this.rest(dt);
     const input = this.engine.input;
     this.touch = input.pointer.touch;
     const out: UiEvent[] = [];
@@ -343,6 +361,7 @@ export class Pointer {
       if (!b) continue;
       moveTo(e.x, e.y);
       out.push({ kind: 'pointer', type: e.down ? 'down' : 'up', x: this.art.x, y: this.art.y, button: b[0], touch: e.code === 'Touch' });
+      if (e.down) this.pressed.set(e.code, { x: this.art.x, y: this.art.y });
       if (e.down && e.code === 'Touch') this.touchDown = { x: this.art.x, y: this.art.y };
       this.buttons = e.down ? this.buttons | b[1] : this.buttons & ~b[1];
       this.idle = 0;
@@ -351,11 +370,23 @@ export class Pointer {
     return out;
   }
 
-  /** The ground point (y = `groundY`) under the pointer, into `out`. False when unknown. */
-  ground(out: Vector3, groundY = 0): boolean {
-    if (this.art.x < 0) return false;
+  /** `dt` seconds go by. A button held is the mouse in use, moved or not (holding the attack on a boss with a still mouse keeps its aim). */
+  rest(dt: number): void {
+    if (this.buttons === 0) this.idle += dt;
+  }
+
+  /** Where the press of `code` a fixed step reads now was made, in art pixels (null: no pointer made it): asked once a press, as `Input.consumeAny` says there was one. */
+  pressedAt(code: string): { x: number; y: number } | null {
+    const at = this.pressed.get(code) ?? null;
+    this.pressed.delete(code);
+    return at;
+  }
+
+  /** The ground point (y = `groundY`) under `at` (art pixels: default the pointer), into `out`. False when unknown. */
+  ground(out: Vector3, groundY = 0, at: { readonly x: number; readonly y: number } = this.art): boolean {
+    if (at.x < 0) return false;
     const res = this.engine.renderer.resolution;
-    this.ndc.set(((this.art.x + 0.5) / res.width) * 2 - 1, -(((this.art.y + 0.5) / res.height) * 2 - 1));
+    this.ndc.set(((at.x + 0.5) / res.width) * 2 - 1, -(((at.y + 0.5) / res.height) * 2 - 1));
     this.ray.setFromCamera(this.ndc, this.engine.camera.camera);
     const { origin, direction } = this.ray.ray;
     if (Math.abs(direction.y) < 1e-5) return false;
@@ -371,7 +402,7 @@ export class Pointer {
 
   /** Where it was and what it held, as data (save-states). */
   save(): PointerState {
-    return { art: [this.art.x, this.art.y], buttons: this.buttons, idle: this.idle, touch: this.touch, touchDown: this.touchDown ? [this.touchDown.x, this.touchDown.y] : null };
+    return { art: [this.art.x, this.art.y], buttons: this.buttons, idle: this.idle, touch: this.touch, touchDown: this.touchDown ? [this.touchDown.x, this.touchDown.y] : null, pressed: [...this.pressed].map(([code, p]) => [code, p.x, p.y] as const) };
   }
 
   load(s: PointerState): void {
@@ -380,6 +411,8 @@ export class Pointer {
     this.idle = s.idle;
     this.touch = s.touch;
     this.touchDown = s.touchDown ? { x: s.touchDown[0], y: s.touchDown[1] } : null;
+    this.pressed.clear();
+    for (const [code, x, y] of s.pressed ?? []) this.pressed.set(code, { x, y });
   }
 
   /** Nothing to let go of: the pointer is the engine's. */

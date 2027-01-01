@@ -15,14 +15,14 @@ ctx.audio.register('laser', {
   volume: 0.3, arp: [0, 7], arpRate: 0.05,       // optional arpeggio (semitones)
   layers: [{ wave: 'noise', freq: 4000, decay: 0.05, volume: 0.1 }],
 });
-ctx.audio.playMusic(MY_SONG, 'level1');          // loops; playMusic(null) stops
+ctx.audio.playMusic(MY_SONG, 'level1');          // loops; playMusic(null) stops, music from a file too
 await ctx.audio.load('door', 'assets/door.ogg'); // optional audio files, then play('door')
 ctx.audio.setVolume('music', 0.4);               // 'master' | 'sfx' | 'music', persisted (not during a replay)
 ctx.audio.toggleMute();                          // also the settings' Sound box (and, with ?debug=1, M)
 ```
 
 Built-in SFX: `jump`, `doubleJump`, `land`, `coin`, `step`, `skid`, `punch`, `groundPound`,
-`whoosh`, `hurt`, `fanfare`. A song is patterns of note strings per track:
+`clang`, `explosion`, `whoosh`, `hurt`, `fanfare`. A song is patterns of note strings per track:
 
 ```ts
 const MY_SONG: Song = {
@@ -39,17 +39,18 @@ const MY_SONG: Song = {
 };
 ```
 
-`parseSong` throws on a typo (bad note, uneven pattern), so `npm test` catches it. Browsers
-allow sound only after a user gesture: the AudioContext is created on the first key /
-pointer / touch input (`touchend` / `click` on iOS), and the engine keeps listening until it
-is actually running; it resumes again after the tab comes back or iOS interrupts audio
-(at the next input if the browser insists on one). Before that, and without Web Audio (headless), every call is a
-silent no-op that still counts plays in `audio.counts` / `audio.log`, so tests can assert on
-sounds. Volumes and mute live in `localStorage` per game, beside its settings
-(`pixel-engine:audio:<settings key>`, `audioStorageKey`; no key, as in the labs: this session
-only), with try/catch. 52in1's games share one origin, so no key is shared: a game with no volumes
-of its own yet takes those of the key every game once shared (`pixel-engine:audio`) once, saves them
-as its own, and never writes that key.
+`parseSong` throws on a typo (bad note, uneven pattern), so `npm test` catches it. Browsers allow
+sound only after a user gesture: the AudioContext is created on the first key / pointer / touch
+input (`touchend` / `click` on iOS), and the engine keeps listening until it is actually running. It
+is suspended while the tab is hidden, as the game stands still then, and resumes when the tab comes
+back or after iOS interrupts audio (at the next input if the browser insists on one). Before that,
+and without Web Audio (headless), every call is a silent no-op that still counts plays in
+`audio.counts` / `audio.log`, so tests can assert on sounds (a name no sound has is not one: it is
+warned about once). Volumes and mute live in `localStorage` per game, beside its settings
+(`pixel-engine:audio:<settings key>`, `audioStorageKey`; no key, as in the labs: this session only),
+with try/catch. 52in1's games share one origin, so no key is shared: a game with no volumes of its
+own yet takes those of the key every game once shared (`pixel-engine:audio`) once, saves them as its
+own, and never writes that key.
 
 Hero sounds without touching the character: compare `hero.stats`, `hero.state`,
 `hero.jumpKind` and `hero.anim` with last step's values in `fixedUpdate`, as

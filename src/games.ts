@@ -12,7 +12,7 @@ import { LootLab } from './riftlight/loot/lootlab';
 import { LevelLab, type LevelLabOptions } from './riftlight/levels/levelLab';
 import { ARENA_TOUCH_BUTTONS, Arena, type ArenaOptions } from './riftlight/combat/arena';
 import { ARCADE_OPTIONS, ArcadeGame } from './riftlight/showcase/arcade/ArcadeGame';
-import { ROOMS, WORLD_OPTIONS, worldArgsFromUrl, worldGame } from './world';
+import { ROOMS, WORLD_OPTIONS, type WorldArgs, worldArgsFromUrl, worldGame } from './world';
 
 export interface GameEntry {
   /** `?game=<id>`. */
@@ -41,7 +41,7 @@ export const GAMES: readonly GameEntry[] = [
   // Riftlight's arcade cabinet on its own: a side-scroller template
   { id: 'arcade', name: 'Rift Runner', options: ARCADE_OPTIONS, make: () => new ArcadeGame() },
   // Engine World: the engine's tech demo, a room per technique (&room=<id>)
-  { id: 'world', name: 'Engine World', options: WORLD_OPTIONS, argsFromUrl: (search) => worldArgsFromUrl(search), make: (args) => worldGame(args as { room?: string; from?: string | null }) },
+  { id: 'world', name: 'Engine World', options: WORLD_OPTIONS, argsFromUrl: (search) => worldArgsFromUrl(search), make: (args) => worldGame(args as WorldArgs) },
 ];
 
 export const DEFAULT_GAME = 'riftlight';
@@ -61,8 +61,7 @@ export function gameForRecording(rec: { readonly game: string; readonly args?: u
     const entry = gameById('world')!;
     const room = ROOMS.find((r) => r.title === rec.game.slice(ROOM_PREFIX.length));
     if (!room) return null;
-    const args = (rec.args ?? { room: room.id }) as { room?: string; from?: string | null };
-    return { entry, make: () => entry.make(args) };
+    return { entry, make: () => entry.make(rec.args ?? { room: room.id }) };
   }
   const entry = GAMES.find((g) => g.name === rec.game);
   return entry ? { entry, make: () => entry.make(rec.args) } : null;

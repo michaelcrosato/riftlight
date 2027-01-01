@@ -8,7 +8,8 @@ import { requiredLevel } from '../loot/itemMods';
 import { gemItem, starterSockets } from '../loot/sockets';
 import { defaultTree, pointBudget } from '../tree/tree';
 import { HERO_BASE_STATS, levelMods, starterWeapon } from '../wire/progression';
-import { evaluate, GAMBLING, gearScore, rig, townVisit } from './botTown';
+import { evaluate, rig } from '../loot/worth';
+import { GAMBLING, gearScore, townVisit } from './botTown';
 import { killXp } from './progress';
 import { newSave } from './save';
 

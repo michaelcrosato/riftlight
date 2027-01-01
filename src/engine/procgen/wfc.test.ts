@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { patternTiles, Wfc, type WfcTile } from './wfc';
 
 /** A small dungeon set: rock, corridors (straight, corner, T, cross, dead end), rooms. */
@@ -39,6 +39,12 @@ function check(wfc: Wfc, tiles: readonly WfcTile[], border?: string) {
 }
 
 describe('patternTiles', () => {
+  it('a pattern that is not square is refused, by name', () => {
+    expect(() => patternTiles([{ name: 'hall', pattern: ['###', '...'] }])).toThrow('patternTiles: "hall" has 2 rows of 3, 3 characters; a pattern is square');
+    expect(() => patternTiles([{ pattern: ['#.#', '#.', '#.#'] }])).toThrow(/"tile0" has 3 rows of 3, 2, 3 characters/);
+    expect(() => patternTiles([{ pattern: [] }])).toThrow(/square/);
+  });
+
   it('reads edges off the pattern and makes each distinct quarter turn', () => {
     const [corner, ...turns] = patternTiles([{ name: 'c', pattern: ['#.#', '#..', '###'] }]);
     expect(corner!.edges).toEqual(['#.#', '#.#', '###', '###']); // north, east (top to bottom), south, west
@@ -101,6 +107,20 @@ describe('Wfc', () => {
     expect(new Wfc(tiles, 4, 4).run()).toBe(true); // a fits beside a, b beside b: either fills it
   });
 
+  it('one tile fills the map, or fits nowhere', () => {
+    const wfc = new Wfc([{ name: 'floor', edges: ['.', '.', '.', '.'] }], 3, 2);
+    expect(wfc.run()).toBe(true);
+    expect(Array.from(wfc.result)).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  it('works out an entropy only where the options changed (a large map takes a moment, not many seconds)', () => {
+    const wfc = new Wfc(DUNGEON, 48, 48, { seed: 1, border: '###' });
+    const worked = vi.spyOn(wfc, 'entropy');
+    expect(wfc.run()).toBe(true);
+    expect(wfc.choices).toBeGreaterThan(300);
+    expect(worked.mock.calls.length / (48 * 48)).toBeLessThan(10); // a few times per cell, not once per cell per choice
+  });
+
   it('step by step ends where run does, collapsing one choice at a time', () => {
     const a = new Wfc(DUNGEON, 9, 7, { seed: 6, border: '###' });
     let steps = 0;
@@ -129,5 +149,66 @@ describe('Wfc', () => {
     expect(ok.run()).toBe(true);
     one.run();
     expect(Array.from(ok.result)).toEqual(Array.from(one.result)); // the default seed is 1
+  });
+
+  /** The parts of a solved map (the cells that reach each other through open edges), as sizes, largest first. */
+  const parts = (wfc: Wfc, tiles: readonly WfcTile[]): number[] => {
+    const { width: w, height: h } = wfc;
+    const seen = new Set<number>();
+    const sizes: number[] = [];
+    const open = (c: number, d: number) => tiles[wfc.result[c]!]!.edges[d] !== '###';
+    for (let c = 0; c < w * h; c++) {
+      if (seen.has(c) || ![0, 1, 2, 3].some((d) => open(c, d))) continue;
+      const queue = [c];
+      seen.add(c);
+      for (const at of queue) {
+        for (let d = 0; d < 4; d++) {
+          const x = (at % w) + DX[d]!;
+          const y = Math.floor(at / w) + DY[d]!;
+          if (!open(at, d) || x < 0 || y < 0 || x >= w || y >= h || seen.has(x + y * w)) continue;
+          seen.add(x + y * w);
+          queue.push(x + y * w);
+        }
+      }
+      sizes.push(queue.length);
+    }
+    return sizes.sort((a, b) => b - a);
+  };
+
+  it('connected: every room is reached and the neighbours still fit; a map that needs nothing stays as it is', () => {
+    const hall = DUNGEON.findIndex((t) => t.name === 'hall');
+    let sealed = 0;
+    let joins = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const entry = 5 + 5 * 11;
+      const o = { seed, border: '###', fixed: { [entry]: hall } };
+      const plain = new Wfc(DUNGEON, 11, 6, o);
+      const wfc = new Wfc(DUNGEON, 11, 6, { ...o, connected: true });
+      expect(plain.run() && wfc.run(), `seed ${seed}`).toBe(true);
+      const was = parts(plain, DUNGEON);
+      if (was.length > 1) sealed++;
+      expect(parts(wfc, DUNGEON).length, `seed ${seed}: ${was.join(' + ')} cells`).toBe(1);
+      expect(wfc.result[entry]).toBe(hall);
+      check(wfc, DUNGEON);
+      joins += wfc.joins;
+      if (was.length === 1) expect(Array.from(wfc.result)).toEqual(Array.from(plain.result));
+      // the cells and the wave say the same
+      for (let c = 0; c < wfc.result.length; c++) expect(wfc.wave[c * DUNGEON.length + wfc.result[c]!]).toBe(1);
+    }
+    expect(sealed, 'left to themselves, most have sealed rooms').toBeGreaterThan(30);
+    expect(joins).toBeGreaterThan(60);
+  });
+
+  it('connected: with no tile for a way through, the sealed parts are filled in; with none to fill them, it gives up', () => {
+    const loops = patternTiles([{ name: 'rock', pattern: ['###', '###', '###'], weight: 3 }, { name: 'corner', pattern: ['#.#', '#..', '###'] }]);
+    const wfc = new Wfc(loops, 12, 10, { seed: 3, border: '###', connected: true });
+    expect(wfc.run()).toBe(true);
+    expect(parts(wfc, loops).length).toBe(1);
+    expect(wfc.joins).toBe(0);
+    check(wfc, loops, '###');
+    const stuck = new Wfc(patternTiles([{ pattern: ['#.#', '#..', '###'] }]), 6, 6, { seed: 3, border: '###', connected: true, attempts: 4 });
+    expect(stuck.run()).toBe(false);
+    expect(stuck.failed).toBe(true);
+    expect(() => new Wfc(loops, 4, 4, { connected: true })).toThrow(/`connected` needs `border`/);
   });
 });

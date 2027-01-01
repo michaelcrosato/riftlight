@@ -1,5 +1,6 @@
 import { type AmbientLight, Color, type DirectionalLight, Group, type Mesh, type Node, type Object3D, type Scene, Vector3 } from 'three/webgpu';
 import { fog, max, positionWorld, rangeFogFactor, smoothstep, uniform } from 'three/tsl';
+import { sq } from '../../engine/math';
 import type { AudioManager } from '../../engine/audio/AudioManager';
 import { disposeObject } from '../../engine/lifecycle';
 import type { Particles } from '../../engine/particles/Particles';
@@ -15,6 +16,7 @@ import type { ActorLike, DamageType, GameEventBus, Hit, HitResult, LevelSpec } f
 import { LEVEL_PARTICLES, LEVEL_SOUNDS } from './fx';
 import { buildGeometry, type LevelGeometry } from './layout/geometry';
 import { FLOOR, type Layout, VOID } from './layout/grid';
+import { Marks, type MarksState } from './marks';
 import { MECHANICS } from './mechanics';
 import { box, OctaGeo, mesh, PropTarget, type PropTargetState } from './mechanics/common';
 import type { LevelEnv, LevelHooks, LevelMechanicDef, LevelMechanicRuntime, MechanicElement, MechanicLevel, MechanicState, MonsterSpawn } from './mechanics/types';
@@ -86,8 +88,8 @@ export interface LevelState {
   readonly encounters: readonly { readonly spawned: boolean; readonly actors: readonly ActorRef[] }[];
   /** Rank of each spawned monster (`kill` events of mechanic deaths carry it). */
   readonly ranks: readonly (readonly [number, Rank])[];
-  /** Timed stat sources: [actor, source, until] in the order they were set (the sources themselves are on the actor's sheet). */
-  readonly buffs: readonly (readonly [ActorRef, string, number])[];
+  /** What the level has on its actors' sheets (the sheets themselves are the actors'). */
+  readonly marks: MarksState;
   /** Chests and shrines opened, by index in `features`, in the order they opened. */
   readonly opened: readonly number[];
   readonly lastSafe: Vec;
@@ -131,6 +133,10 @@ export interface Level {
   targets(): readonly ActorLike[];
   /** Timed stat sources (shrines, mechanic rewards) on an actor, with seconds left (buff bars). */
   timedBuffs(actor: ActorLike): { source: string; remaining: number }[];
+  /** A condition on an actor that is the level's doing (a boss puts the lights out: `inDark`): it comes off as all the level puts on one does. */
+  condition(actor: ActorLike, name: string, on: boolean): void;
+  /** An actor left the level while it goes on (a couch guest went home): what the level had on its sheet comes off. */
+  release(actor: ActorLike): void;
   /** Spawned monsters still alive. */
   monsters(): ActorLike[];
   isWalkable(x: number, z: number): boolean;
@@ -154,6 +160,21 @@ export function buildLevel(spec: LevelSpec, ctx: LevelContext, hooks: LevelHooks
 }
 
 const tmpColor = new Color();
+
+/** The share of a torch's reach that counts as standing in its light. */
+const LIT = 0.75;
+/** Ambient light under this is a blackout (a boss snuffs the lights): dark wherever one stands. */
+const BLACKOUT = 0.8;
+/** Themes with more ambient light than this have no dark corners. */
+const OPEN_AIR = 0.8;
+/**
+ * The fog every level stands in: everything below the floor (cliffs, pits, the void under
+ * bridges) sinks into the theme's fog, plus a light haze far up the screen. One node for all of
+ * them, its numbers uniforms: the materials' shaders depend on it, so one per level (or a theme's
+ * distances written into the code) would compile them all again at every depth.
+ */
+const FOG = { color: uniform(new Color()), near: uniform(0), far: uniform(1) };
+const LEVEL_FOG = fog(FOG.color, max(smoothstep(-0.2, -6, positionWorld.y), rangeFogFactor(FOG.near, FOG.far).mul(0.55))) as unknown as Node;
 
 /** Set cells of a 0/1 grid as runs: start, length, start, length… (save-states: the explored map). */
 function runsOf(cells: Uint8Array): number[] {
@@ -196,7 +217,8 @@ class LevelRuntime implements Level {
   private readonly everTargets = new Map<number, ActorLike>();
   /** Spawned monsters' ranks, by actor id. */
   private readonly ranks = new Map<number, Rank>();
-  private readonly buffs = new Map<string, { actor: ActorLike; source: string; until: number }>();
+  /** All that the level and its mechanics put on their actors' sheets. */
+  private readonly marks = new Marks();
   private readonly offs: (() => void)[] = [];
   private readonly dynamicColliders = new Map<number, RAPIER.Collider>();
   private body: RAPIER.RigidBody | null = null;
@@ -207,8 +229,6 @@ class LevelRuntime implements Level {
   private lastSafe = new Vector3();
   private revealTimer = 0;
   private readonly mctx: MechanicLevel;
-  /** Fog colour (a uniform: tints change it without recompiling anything). */
-  private readonly fogColor = uniform(new Color());
 
   constructor(
     readonly plan: LevelPlan,
@@ -245,6 +265,8 @@ class LevelRuntime implements Level {
     this.buildPortal();
     ctx.scene.add(this.root);
 
+    this.shadowy = this.theme.ambientIntensity < OPEN_AIR && !plan.spec.mechanics.includes('gloom');
+
     // Mechanics.
     this.mctx = this.mechanicContext();
     for (const id of plan.spec.mechanics) {
@@ -253,8 +275,10 @@ class LevelRuntime implements Level {
     }
     this.applyTheme();
 
-    // Kills: boss → portal; rank bookkeeping.
     this.offs.push(
+      // who falls, hero or monster, lies there without the level's rules on it, and rises without them
+      ctx.events.on('death', ({ actor }) => this.marks.release(actor)),
+      // the boss's death opens the portal
       ctx.events.on('kill', ({ target }) => {
         if (target === this.boss && !this.cleared) this.clear();
       }),
@@ -268,9 +292,15 @@ class LevelRuntime implements Level {
   }
 
   timedBuffs(actor: ActorLike): { source: string; remaining: number }[] {
-    const out: { source: string; remaining: number }[] = [];
-    for (const b of this.buffs.values()) if (b.actor === actor) out.push({ source: b.source, remaining: Math.max(0, b.until - this.time) });
-    return out;
+    return [...this.marks.timed(actor)].map((m) => ({ source: m.name, remaining: Math.max(0, m.until - this.time) }));
+  }
+
+  condition(actor: ActorLike, name: string, on: boolean): void {
+    this.marks.condition(actor, name, on);
+  }
+
+  release(actor: ActorLike): void {
+    this.marks.release(actor);
   }
 
   monsters(): ActorLike[] {
@@ -322,21 +352,20 @@ class LevelRuntime implements Level {
       for (const h of heroes.length ? heroes : [hero]) {
         this.activateEncounters(h);
         this.touchFeatures(h);
+        if (this.shadowy) this.marks.condition(h, 'inDark', this.darkAt(h.position));
       }
       this.touchPortal(hero);
       this.revealTimer -= dt;
       if (this.revealTimer <= 0) {
         this.revealTimer = 0.25;
-        this.reveal(hero.position, 9);
+        for (const h of this.party()) this.reveal(h.position, 9);
       }
     }
     for (const m of this.mechanics) m.runtime.update?.(dt);
-    // Expire timed buffs.
-    for (const [k, b] of this.buffs) {
-      if (b.until > this.time) continue;
-      b.actor.stats.remove(b.source);
-      this.buffs.delete(k);
-    }
+    this.marks.expire(this.time);
+    // what a level gives is the party's: one who rises or joins meanwhile has what is left of it too
+    const [first, ...rest] = this.party();
+    for (const h of rest) this.marks.share(first!, h);
     this.animate();
     this.applyEnv();
   }
@@ -356,7 +385,7 @@ class LevelRuntime implements Level {
       boss: refOf(this.boss),
       encounters: this.encounters.map((e) => ({ spawned: e.spawned, actors: e.actors.map(refOf) })),
       ranks: [...this.ranks],
-      buffs: [...this.buffs.values()].map((b) => [refOf(b.actor), b.source, b.until] as const),
+      marks: this.marks.save(),
       opened: [...this.openedFeatures].map((f) => this.features.indexOf(f)),
       lastSafe: this.lastSafe.toArray(),
       revealTimer: this.revealTimer,
@@ -387,7 +416,7 @@ class LevelRuntime implements Level {
     };
     const packs = s.encounters.map((x) => x.actors.map((ref) => actor(ref, 'monster')));
     const boss = s.boss === null ? null : actor(s.boss, 'boss');
-    const buffs = s.buffs.map(([ref, source, until]) => ({ actor: actor(ref, 'buffed actor'), source, until }));
+    const marks = s.marks.map(([ref, on]) => [actor(ref, 'marked actor'), on] as const);
     const opened = s.opened.map((i) => this.features[i]!);
     if (opened.some((f) => !f)) throw notSame(`features ${s.opened.join(', ')} opened, ${this.features.length} built`);
     const targets = s.targets.map((t) => {
@@ -407,8 +436,7 @@ class LevelRuntime implements Level {
     this.boss = boss;
     this.ranks.clear();
     for (const [id, rank] of s.ranks) this.ranks.set(id, rank);
-    this.buffs.clear();
-    for (const b of buffs) this.buffs.set(`${b.actor.id}:${b.source}`, b);
+    this.marks.load(marks);
     // chests and shrines: open what was open, close what wasn't
     for (const f of this.features) this.showFeature(f, opened.includes(f));
     this.openedFeatures.clear();
@@ -447,8 +475,7 @@ class LevelRuntime implements Level {
     for (const h of this.lightHandles) h.release();
     for (const f of this.featureMeshes.values()) f.light?.release();
     this.portal?.light?.release();
-    for (const b of this.buffs.values()) b.actor.stats.remove(b.source);
-    this.buffs.clear();
+    this.marks.clear();
     const physics = this.ctx.physics;
     if (physics && this.body) physics.world.removeRigidBody(this.body);
     // The engine resets scene.fog on unload, not a fog node: ours goes with the level.
@@ -464,6 +491,13 @@ class LevelRuntime implements Level {
   hero(): ActorLike | null {
     for (const a of this.ctx.actors()) if (a.faction === 'hero' && a.alive) return a;
     return null;
+  }
+
+  /** The heroes standing who are played here (never one another copy of a 52in1 round owns), the player's own first. */
+  private party(): readonly ActorLike[] {
+    const own = (h: ActorLike) => h.alive && !(h as { puppet?: boolean }).puppet;
+    const hero = this.hero();
+    return this.ctx.heroes?.().filter(own) ?? (hero ? [hero] : []);
   }
 
   private light(o: LightRequestOptions): LightHandle | null {
@@ -516,6 +550,8 @@ class LevelRuntime implements Level {
       elementsOf: (id) => byMechanic.get(id) ?? [],
       time: () => this.time,
       hero: () => this.hero(),
+      heroes: () => this.party(),
+      awake: (a) => a.faction !== 'monster' || (this.hooks.awake?.(a) ?? true),
       light: (o) => this.light(o),
       burst: (preset, at, o) => {
         this.ctx.particles?.burst(preset, at, o as Parameters<Particles['burst']>[2]);
@@ -531,14 +567,18 @@ class LevelRuntime implements Level {
       removeTarget: (t) => this.propTargets.delete(t),
       setCell: (x, z, v) => this.setCell(x, z, v),
       isWalkable: (x, z) => this.isWalkable(x, z),
+      wall: (from, to) => this.nav.wall(from, to, true),
       damage: (t, a, m, e) => this.damage(t, a, m, e),
+      mark: (actor, source, mods) => this.marks.source(actor, source, mods),
+      condition: (actor, name, on, seconds = Infinity) => this.marks.condition(actor, name, on, this.time + seconds),
       buff: (actor, source, mods, seconds) => this.buff(actor, source, mods, seconds),
     };
   }
 
+  /** A timed source on an actor; on a hero, on the whole party: what a level gives is theirs together. */
   private buff(actor: ActorLike, source: string, mods: readonly Mod[], seconds: number): void {
-    actor.stats.set(source, mods);
-    this.buffs.set(`${actor.id}:${source}`, { actor, source, until: this.time + seconds });
+    const party = this.party();
+    for (const a of party.includes(actor) ? party : [actor]) this.marks.buff(a, source, mods, this.time + seconds);
   }
 
   /** Runtime grid change (Collapse): nav follows via layout.version; colliders too. */
@@ -624,6 +664,15 @@ class LevelRuntime implements Level {
 
   // ------------------------------------------------------------------ per frame
 
+  /** A place where a hero can stand in the dark: not in the open, and no Gloom, whose lanterns say it themselves. */
+  private readonly shadowy: boolean;
+
+  /** Out of reach of every light that stands in the level (a hero's own lights only itself), or the lights are out. */
+  private darkAt(p: Vector3): boolean {
+    if (this.env.ambient < BLACKOUT) return true;
+    return !this.geometry.glows.some((g) => sq(p.x - g.position.x) + sq(p.z - g.position.z) < sq(g.radius * LIT));
+  }
+
   private activateEncounters(hero: ActorLike): void {
     const reach = this.ctx.activation ?? 16;
     const heroRoom = this.layout.roomAt(Math.floor(hero.position.x), Math.floor(hero.position.z));
@@ -636,7 +685,7 @@ class LevelRuntime implements Level {
       const level = SCALING.monsterLevel(this.spec.depth);
       for (const m of e.pack.members) {
         const spawn: MonsterSpawn = {
-          archetype: e.pack.archetype,
+          archetype: m.escort ?? e.pack.archetype,
           rank: m.rank,
           position: new Vector3(m.x, 0, m.z),
           level,
@@ -754,12 +803,9 @@ class LevelRuntime implements Level {
     if (!w) return;
     const t = this.theme;
     w.scene.background = new Color(t.palette.sky);
-    // Height fog: everything below the floor (cliffs, pits, the void under bridges) sinks
-    // into the theme's fog, plus a light haze far up the screen. The ortho camera sits 40 m
-    // from its focus, so the range part starts a little past the focus.
-    const below = smoothstep(-0.2, -6, positionWorld.y);
-    const haze = rangeFogFactor(40 + t.fog.near, 40 + t.fog.far).mul(0.55);
-    (w.scene as Scene & { fogNode: Node | null }).fogNode = fog(this.fogColor, max(below, haze)) as unknown as Node;
+    FOG.near.value = 40 + t.fog.near; // the ortho camera sits 40 m from its focus: a little past that
+    FOG.far.value = 40 + t.fog.far;
+    (w.scene as Scene & { fogNode: Node | null }).fogNode = LEVEL_FOG;
     this.applyEnv();
   }
 
@@ -770,12 +816,16 @@ class LevelRuntime implements Level {
     const e = this.env;
     w.sun.color.setHex(t.sun);
     w.ambient.color.setHex(t.ambient);
-    this.fogColor.value.setHex(t.palette.fog);
+    FOG.color.value.setHex(t.palette.fog);
+    const sky = w.scene.background instanceof Color ? w.scene.background.setHex(t.palette.sky) : null;
     if (e.tint !== null && e.tintAmount > 0) {
       tmpColor.setHex(e.tint);
       w.sun.color.lerp(tmpColor, e.tintAmount);
       w.ambient.color.lerp(tmpColor, e.tintAmount);
-      this.fogColor.value.lerp(tmpColor, e.tintAmount * 0.5);
+      // the fog and the sky together, what sinks into the one being seen against the other; a tenth
+      // as much, so they stay the dark behind the level (they are not lit: a tint shows whole)
+      FOG.color.value.lerp(tmpColor, e.tintAmount * 0.1);
+      sky?.lerp(tmpColor, e.tintAmount * 0.1);
     }
     w.sun.intensity = t.sunIntensity * e.sun;
     w.ambient.intensity = t.ambientIntensity * e.ambient;

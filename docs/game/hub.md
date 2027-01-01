@@ -56,7 +56,7 @@ uses them, couch co-op to one device.
 ## What a player reaches in the file
 
 `riftlight.html` carries every `?game=` (src/games.ts), but the hub opens the page with none: a
-player reaches Riftlight, and from its title and the Engine Workshop in town Engine World and its
+player reaches Riftlight, and from its title's Extras and the Engine Workshop in town Engine World and its
 Asset Gallery (`?game=world`). Those are player-facing and play fully on a pad (Options the menu,
 Circle back, Create the room list), with a mouse and keys, and on a phone, with prompts for the
 input in use (docs/WORLD.md *Playing it*). The World's own words stay English, the engine's tech
@@ -83,8 +83,9 @@ the hub's page speaks to it by postMessage (`hubFrame`): to the game `pads` {wan
 - **Volumes.** The hub's master is the companion's gain in front of the speakers; music and effects
   are the engine's buses (`engine.hubSettings`).
 - **The wake band.** A touch, or the mouse, in the top 90 CSS px brings the hub's bar back (`wake`).
-  On a touch page no tap target sits there (docs/game/ui.md), and a finger landing there is the
-  hub's: it neither swings, held, nor taps anything (`Riftlight.inWake`).
+  On a touch page no control sits there, in any of the file's games (docs/engine/touch.md *In 52in1*),
+  nor any tap target of Riftlight's HUD (docs/game/touch.md), and a finger landing there in play is the
+  hub's: it neither swings, held, nor taps anything (`Riftlight.inWake`). Only a menu's rows take a tap there.
 - **The DualSense.** Its motion and touches come as `ds-input` once the game reads them (`ds-want`).
 
 **Checking it**: the `hub` e2e suite, after the harness (`scripts/e2e-hub-companion.mjs`), serves
@@ -95,7 +96,8 @@ in `engine.hubSettings`; the volumes, and a change applied live; the mouse, or a
 band wakes the hub each time and Riftlight does nothing with it (no panel, map, swing, move or
 press), while below it a finger wakes nothing and is the game's; no console errors. On the desktop a
 fake DualSense: its motion reaches `input.motion` (52in1's own Motion aim keeps off the right stick),
-a touchpad swipe pages the character screens, the light bar goes out. Then a game night: the
+a touchpad swipe pages the character screens, the light bar goes out. Every game of the page on small
+phones held either way: no control in the band or off the screen (`nothingInTheBand`). Then a game night: the
 vendored harness's parallel round for two with the hub's side in its page, hushed as it loads: a
 copy clicked under the cards keeps its context held, has its sound back once the round starts, and
 the harness's checks pass. `src/engine/hub/companion.test.ts` runs the real companion headless.

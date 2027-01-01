@@ -31,16 +31,16 @@
 //   - portrait: the pause menu, codex, loot window and death recap fit the screen with tap
 //     targets of at least 40 CSS px; on a 360×800 phone (120 art columns) the character sheet's
 //     labels and header and the save slots' entries are whole (two rows where long), never cut
-//   - in 52in1 (window.AIHubSettings on the page; landscape at 740×360 and 882×344 too): ≡ below the
+//   - in 52in1 (window.AIHubSettings on the page; landscape at 740×360 and 734×343 too): ≡ below the
 //     hub's wake band (its top at 90 CSS px or lower), the top-left block right of it, the data's
 //     layout the page's; the corner map and the gold wholly below the band, the map a thumb across,
 //     over no touch control's DOM rect and none of the HUD, three couch guests and a boss's bar too;
-//     a real tap on the map opens it, one in the band above it nothing. At 882×344 (a Galaxy Z
-//     Fold's cover screen) no map a thumb across fits there: it stays at the top, drawn in the band
-//     (shrunk to clear the controls, the gold under it, over nothing), a tap on it opens nothing,
-//     and ≡'s pause menu has Map, which a tap opens; in a 52in1 round there (faked: the round's
-//     command with no hub behind it) ≡ is hidden and the Map button in its place (below the band, a
-//     thumb across, drawn as a map) opens the level's map with a real tap, and closes it
+//     a real tap on the map opens it, one in the band above it nothing. At 734×343 (an iPhone in
+//     Safari) no map a thumb across fits there: it stays at the top, drawn in the band (shrunk to
+//     clear the controls, the gold under it, over nothing), a tap on it opens nothing, and ≡'s pause
+//     menu has Map, which a tap opens; in a 52in1 round there (faked: the round's command with no hub
+//     behind it) ≡ is hidden and the Map button in its place (below the band, a thumb across, drawn as
+//     a map) opens the level's map with a real tap, and closes it
 //   - a Pixel's DPR 2.625 (portrait 412×839; landscape 863×360 and 923×340, under Chrome's bar):
 //     about two CSS px an art pixel (5 device px; landscape about 180 rows, as at DPR 2 or 3), every
 //     title entry in view, the bag's, the vendor's and the stash's windows on screen, no HUD element
@@ -201,6 +201,13 @@ export async function runRiftlightPhone(h, orientation) {
     check(dense.mode === 'floating' && !!dense.zone && dense.zone.x === 0 && !!map && !inZone(map), `${orientation}: the joystick floats in the lower left and the corner map is out of its zone (${JSON.stringify(dense.zone)})`);
     await shot('level');
     await agree('in a level');
+    // turned in the hand, each goes to its place on a screen held that way (the flask has another), and back
+    await page.setViewportSize({ width: viewport.height, height: viewport.width });
+    await page.waitForFunction((w) => window.__PIXEL_ENGINE__.renderer.viewport.width === w, viewport.height);
+    await agree('turned');
+    await page.setViewportSize(viewport);
+    await page.waitForFunction((w) => window.__PIXEL_ENGINE__.renderer.viewport.width === w, viewport.width);
+    await agree('turned back');
 
     // a pad picked up: the touch controls step aside and the HUD takes the pad's layout, its own
     // skill bar drawn (never neither); the next touch brings the touch layout back
@@ -690,7 +697,7 @@ export async function runRiftlightPhone(h, orientation) {
         rl.dev.ai = false;
         rl.save(0);
         e.input.noteTouch();
-        e.step(10);
+        e.step(420); // the level's card gone, with the sentence of its rule
         /** The texts the next frame draws. */
         const frame = () => {
           window.__PIXEL_TEXT_LOG__ = new Set();
@@ -738,11 +745,11 @@ export async function runRiftlightPhone(h, orientation) {
 
     // in 52in1 (its companion sets window.AIHubSettings before the game's first script): ≡ below the
     // hub's wake band (a touch above 90 CSS px brings the hub's bar over the game), the top-left
-    // text right of it, the data's layout the page's; held sideways at 740×360 too (the shortest
-    // phone the corner map has room on below the band), and at 882×344 (a Galaxy Z Fold's cover
-    // screen, too short for one there: it stays at the top, drawn in the band, and takes no tap; the
-    // pause menu opens the level's map)
-    for (const vp of portrait ? [viewport] : [viewport, { width: 740, height: 360 }, { width: 882, height: 344, short: true }]) {
+    // text right of it, the data's layout the page's; held sideways at 740×360 too (a small phone the
+    // corner map still has room on below the band), and at 734×343 (an iPhone in Safari, too short for
+    // one there: it stays at the top, drawn in the band, and takes no tap; the pause menu opens the
+    // level's map)
+    for (const vp of portrait ? [viewport] : [viewport, { width: 740, height: 360 }, { width: 734, height: 343, short: true }]) {
       const at = `${orientation}${vp === viewport ? '' : ` ${vp.width}×${vp.height}`} in 52in1`;
       const shotTag = `${tag}${vp === viewport ? '' : `-${vp.width}`}`;
       ctx = await launch(exe, s, { viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
@@ -953,7 +960,14 @@ export async function runRiftlightPhone(h, orientation) {
       const inBand = await tapMap(45);
       const opened = await tapMap((map.top + map.bottom) / 2);
       await pageH.screenshot({ path: new URL(`${shotTag}-hub-map.png`, OUT).pathname });
-      const shut = !(await tapMap(vp.height / 2, vp.width / 2)); // a tap on the big map (the screen's middle) closes it
+      const big = await pageH.evaluate(() => {
+        const g = window.__RIFTLIGHT__.game;
+        const room = g.mapRoom(); // the big map is in its middle
+        const c = window.__PIXEL_ENGINE__.renderer.renderer.domElement.getBoundingClientRect();
+        const k = c.width / g.ui.w;
+        return { x: c.left + (room.x + room.w / 2) * k, y: c.top + (room.y + room.h / 2) * k };
+      });
+      const shut = !(await tapMap(big.y, big.x)); // a tap on the big map closes it
       check(!inBand && opened && shut, `${at}: a tap on the corner map opens the level's map, one in the band above it nothing, one on the big map closes it (a tap in the band opened ${inBand ? 'the map' : 'nothing'}, on the map ${opened ? 'the map' : 'nothing'}; ${shut ? 'closed' : 'still open'}; the gold ${Math.round(gold.left)}-${Math.round(gold.right)} CSS px)`);
       await pageH.evaluate(() => (window.__PIXEL_ENGINE__.manual = false));
       await pageH.waitForTimeout(1000);

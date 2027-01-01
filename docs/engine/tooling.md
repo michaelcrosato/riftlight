@@ -38,8 +38,8 @@
   `RotationBlend` so they never flip), not three's
   `crossFadeFrom`: every outgoing clip fades from the weight it has *now*, and
   locomotion-to-locomotion switches start in step with the outgoing stride.
-- `engine.setFilters(ids)`, `engine.availableFilters`, `engine.setLook(look)`, `engine.look`,
-  `engine.lookPresets`, `engine.camera.setZoom(z)`, `engine.camera.describe()`.
+- `engine.setFilters(ids)`, `engine.availableFilters`, `engine.setLook(look or name)`, `engine.look`,
+  `engine.lookPresets`, `engine.setMood(name)`, `engine.availableMoods`, `engine.camera.setZoom(z)`, `engine.camera.describe()`.
 
 ## Command-line tools
 

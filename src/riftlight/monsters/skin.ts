@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, BufferGeometry, Color, Matrix3, type Matrix4, type Mesh, MeshBasicNodeMaterial, MeshToonNodeMaterial, type Node, SRGBColorSpace, Vector3 } from 'three/webgpu';
+import { Box3, BufferAttribute, BufferGeometry, Color, InterleavedBuffer, InterleavedBufferAttribute, type Material, Matrix3, type Matrix4, MeshBasicNodeMaterial, type MeshBasicNodeMaterialParameters, MeshToonNodeMaterial, type MeshToonNodeMaterialParameters, type Node, Vector3 } from 'three/webgpu';
 import { attribute, clamp, dot, float, floor, fract, hash, length, materialEmissive, materialReference, max, mix, normalView, screenCoordinate, sin, step, vec3 } from 'three/tsl';
 import { snappedClipPosition, toonGradient } from '../../engine/render/toon';
 import { Rng } from '../core/rng';
@@ -10,10 +10,11 @@ import type { PaletteSlot } from './types';
 /**
  * Monster skin: every monster body is drawn with ONE shared toon material whose colour
  * comes from vertex attributes, so a whole bestiary costs one shader (plus one unlit glow
- * material), and a joint's parts merge into one mesh whatever their colours: a monster is a
- * draw call or two per moving joint.
+ * material), and its parts merge whatever their colours: into one mesh for the whole body, its
+ * joints the bones (`mergeBody`: what a game draws, a draw call or two a monster), or into one per
+ * joint (`mergePieces`: what the sheets, the metrics and the portraits read).
  *
- * Per vertex (written when the joint's pieces are merged, see `mergePieces`):
+ * Per vertex (written when the pieces are merged):
  *
  * - `color`  base colour (linear), `skinB` belly colour, `skinM` marking colour, `skinR` rim
  *   light colour (the palette's glow);
@@ -57,12 +58,28 @@ const VEIN_DUTY = 0.14;
 class SkinToonMaterial extends MeshToonNodeMaterial {
   emissiveNode: Node | null = null;
   /** 0 = solid, 1 = gone (BodyFx.dissolve, on per-body clones). */
-  dissolve = 0;
+  declare dissolve: number;
+  constructor(parameters?: MeshToonNodeMaterialParameters) {
+    super(parameters);
+    dissolvable(this);
+  }
 }
 
 /** The glow parts' unlit material, dissolvable with the body. */
 class SkinGlowMaterial extends MeshBasicNodeMaterial {
-  dissolve = 0;
+  declare dissolve: number;
+  constructor(parameters?: MeshBasicNodeMaterialParameters) {
+    super(parameters);
+    dissolvable(this);
+  }
+}
+
+/**
+ * Gives a material its `dissolve`, not enumerable: three tells shaders apart by whether each number it
+ * can list is 0, so a body first seen when it is already going would compile the same shader again.
+ */
+function dissolvable(m: Material): void {
+  Object.defineProperty(m, 'dissolve', { value: 0, writable: true, configurable: true });
 }
 
 let skinMat: SkinToonMaterial | null = null;
@@ -251,11 +268,45 @@ export function mergePieces(pieces: readonly Piece[], skin: Skin): Merged {
   return { skin: lit.length ? build(lit, skin, false) : null, glow: glow.length ? build(glow, skin, true) : null };
 }
 
+/**
+ * Merge a whole body the same way: every vertex stays in its own joint's space and is bound to that
+ * joint alone (`skinIndex`: the joint's place in `joints`), so the body moves exactly as its joints'
+ * own meshes do. For drawing only: no `triColors`.
+ */
+export function mergeBody(joints: readonly (readonly Piece[])[], skin: Skin): Merged {
+  const merge = (glow: boolean): BufferGeometry | null => {
+    const pieces = joints.map((list) => list.filter((p) => p.glow === glow));
+    return pieces.some((list) => list.length) ? build(pieces.flat(), skin, glow, pieces.flatMap((list, bone) => list.map(() => bone))) : null;
+  };
+  return { skin: merge(false), glow: merge(true) };
+}
+
+/** The hull points of a joint's lit pieces and of its glowing ones, in its space: what the floor clamp keeps above the floor (anim/bake). */
+export function hullsOf(pieces: readonly Piece[]): { lit: Float32Array; glow: Float32Array } {
+  const hull = (glow: boolean) => {
+    const out: number[] = [];
+    for (const { geometry, matrix, glow: glows } of pieces) {
+      if (glows !== glow) continue;
+      const e = matrix.elements;
+      const h = unitHull(geometry);
+      for (let i = 0; i < h.length; i += 3) {
+        const x = h[i]!;
+        const y = h[i + 1]!;
+        const z = h[i + 2]!;
+        out.push(e[0]! * x + e[4]! * y + e[8]! * z + e[12]!, e[1]! * x + e[5]! * y + e[9]! * z + e[13]!, e[2]! * x + e[6]! * y + e[10]! * z + e[14]!);
+      }
+    }
+    return new Float32Array(out);
+  };
+  return { lit: hull(false), glow: hull(true) };
+}
+
 function triCount(g: BufferGeometry): number {
   return (g.index ? g.index.count : g.getAttribute('position').count) / 3;
 }
 
-function build(pieces: readonly Piece[], skin: Skin, glow: boolean): BufferGeometry {
+/** The geometry of `pieces`; with `bones` (each piece's), a whole body's. */
+function build(pieces: readonly Piece[], skin: Skin, glow: boolean, bones: readonly number[] | null = null): BufferGeometry {
   let verts = 0;
   let tris = 0;
   for (const p of pieces) {
@@ -271,12 +322,12 @@ function build(pieces: readonly Piece[], skin: Skin, glow: boolean): BufferGeome
   const skX = glow ? null : new Float32Array(verts * 4);
   const skK = glow ? null : new Float32Array(verts * 4);
   const index = verts > 65535 ? new Uint32Array(tris * 3) : new Uint16Array(tris * 3);
-  const triColors = new Uint8Array(tris * 4);
+  const triColors = bones ? null : new Uint8Array(tris * 4);
+  const boneOf = bones ? new Uint32Array(verts * 4) : null;
   const belly = lin(skin.belly);
   const mark = lin(skin.mark);
   const rim = lin(skin.rim);
   const bd = new Vector3(...skin.bellyDir).normalize();
-  const hullOut: number[] = [];
   const X = [0, 0, 0, 0] as [number, number, number, number];
   const K = [0, 0, 0, 0] as [number, number, number, number];
   let v0 = 0;
@@ -304,13 +355,6 @@ function build(pieces: readonly Piece[], skin: Skin, glow: boolean): BufferGeome
     const ne = _nm.elements;
     const P = gp.array as ArrayLike<number>;
     const N = gn.array as ArrayLike<number>;
-    const hull = unitHull(g);
-    for (let i = 0; i < hull.length; i += 3) {
-      const x = hull[i]!;
-      const y = hull[i + 1]!;
-      const z = hull[i + 2]!;
-      hullOut.push(e[0]! * x + e[4]! * y + e[8]! * z + e[12]!, e[1]! * x + e[5]! * y + e[9]! * z + e[13]!, e[2]! * x + e[6]! * y + e[10]! * z + e[14]!);
-    }
     // vertices, transformed once
     const count = gp.count;
     for (let i = 0; i < count; i++) {
@@ -340,6 +384,7 @@ function build(pieces: readonly Piece[], skin: Skin, glow: boolean): BufferGeome
       col[o3] = base[0];
       col[o3 + 1] = base[1];
       col[o3 + 2] = base[2];
+      if (boneOf) boneOf[(v0 + i) * 4] = bones![pieceIndex]!;
       if (skB && skM && skR && skX && skK) {
         skB[o3] = belly[0];
         skB[o3 + 1] = belly[1];
@@ -372,6 +417,10 @@ function build(pieces: readonly Piece[], skin: Skin, glow: boolean): BufferGeome
       index[t * 3] = a;
       index[t * 3 + 1] = flip ? c : b;
       index[t * 3 + 2] = flip ? b : c;
+      if (!triColors) {
+        t++;
+        continue;
+      }
       let rgb = piece.hex;
       let unlit = glow;
       if (skX && skK) {
@@ -397,38 +446,34 @@ function build(pieces: readonly Piece[], skin: Skin, glow: boolean): BufferGeome
   });
   const out = new BufferGeometry();
   out.setIndex(new BufferAttribute(index, 1));
-  out.setAttribute('position', new BufferAttribute(pos, 3));
-  out.setAttribute('normal', new BufferAttribute(nor, 3));
-  out.setAttribute('color', new BufferAttribute(col, 3));
-  if (skB && skM && skR && skX && skK) {
-    out.setAttribute('skinB', new BufferAttribute(skB, 3));
-    out.setAttribute('skinM', new BufferAttribute(skM, 3));
-    out.setAttribute('skinR', new BufferAttribute(skR, 3));
-    out.setAttribute('skinX', new BufferAttribute(skX, 4));
-    out.setAttribute('skinK', new BufferAttribute(skK, 4));
-  }
+  const attributes: [name: string, array: Float32Array, size: number][] = [['position', pos, 3], ['normal', nor, 3], ['color', col, 3]];
+  if (skB && skM && skR && skX && skK) attributes.push(['skinB', skB, 3], ['skinM', skM, 3], ['skinR', skR, 3], ['skinX', skX, 4], ['skinK', skK, 4]);
+  if (boneOf) {
+    interleave(out, attributes, verts);
+    out.setAttribute('skinIndex', new BufferAttribute(boneOf, 4));
+    out.setAttribute('skinWeight', new BufferAttribute(new Uint8Array(verts * 4).map((_, i) => (i % 4 ? 0 : 255)), 4, true));
+  } else for (const [name, array, size] of attributes) out.setAttribute(name, new BufferAttribute(array, size));
+  if (!triColors) return out; // (its vertices are in many joints' spaces: its bounds are the body's to know)
   out.computeBoundingBox();
   out.computeBoundingSphere();
   out.userData.triColors = triColors;
-  // the floor clamp's hull (anim/bake): the pieces' unit hulls, transformed
-  out.userData.hull = new Float32Array(hullOut);
   return out;
+}
+
+/** Attributes in one buffer, vertex after vertex: with a whole body's bones they are ten, and WebGPU reads eight vertex buffers at most. */
+function interleave(g: BufferGeometry, attributes: readonly [name: string, array: Float32Array, size: number][], verts: number): void {
+  const stride = attributes.reduce((n, [, , size]) => n + size, 0);
+  const buffer = new InterleavedBuffer(new Float32Array(verts * stride), stride);
+  let offset = 0;
+  for (const [name, array, size] of attributes) {
+    for (let v = 0; v < verts; v++) for (let k = 0; k < size; k++) buffer.array[v * stride + offset + k] = array[v * size + k]!;
+    g.setAttribute(name, new InterleavedBufferAttribute(buffer, size, offset));
+    offset += size;
+  }
 }
 
 /** Linear-space RGB of an sRGB hex (three's working colour space). */
 function lin(hex: number): [number, number, number] {
   _c.setHex(hex);
   return [_c.r, _c.g, _c.b];
-}
-
-/** sRGB hex of a mesh's preset triangle colour (tests, inspectors). */
-export function srgbOf(c: Color): number {
-  const o = { r: 0, g: 0, b: 0 };
-  c.getRGB(o, SRGBColorSpace);
-  return (Math.round(o.r * 255) << 16) | (Math.round(o.g * 255) << 8) | Math.round(o.b * 255);
-}
-
-/** Meshes of a monster that use the shared skin (inspectors, tests). */
-export function isSkinMesh(m: Mesh): boolean {
-  return m.material === skinMat || m.material === glowMat;
 }

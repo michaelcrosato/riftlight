@@ -68,6 +68,9 @@ for (const f of await readdir(`${root}public/assets`)) {
 const jsFile = (await readdir(`${tmp}/assets`)).find((f) => f.endsWith('.js'));
 const code = jsFile ? await readFile(`${tmp}/assets/${jsFile}`, 'utf8') : '';
 const packBytes = { full: 0, embedded: 0 };
+const dataUrl = (json) => `data:application/json;base64,${Buffer.from(json).toString('base64')}`;
+/** The packs embedded and how much of each: the index says the same (Engine World's shelves ask it). */
+const embedded = new Map();
 for (const url of new Set(code.match(/packs\/[a-z0-9-]+\.json/g) ?? [])) {
   if (url === 'packs/index.json') continue;
   const pack = JSON.parse(await readFile(`${root}public/${url}`, 'utf8'));
@@ -79,9 +82,12 @@ for (const url of new Set(code.match(/packs\/[a-z0-9-]+\.json/g) ?? [])) {
   const json = JSON.stringify(cut);
   packBytes.full += JSON.stringify(pack).length;
   packBytes.embedded += json.length;
-  assets[url] = `data:application/json;base64,${Buffer.from(json).toString('base64')}`;
+  assets[url] = dataUrl(json);
+  embedded.set(url.slice('packs/'.length), { models: cut.models.length, textures: cut.textures?.length ?? 0 });
   console.log(`  ${url}: ${cut.models.length} of ${pack.models.length} models, ${(json.length / 1024).toFixed(0)} KB`);
 }
+const index = JSON.parse(await readFile(`${root}public/packs/index.json`, 'utf8'));
+assets['packs/index.json'] = dataUrl(JSON.stringify({ ...index, packs: index.packs.filter((p) => embedded.has(p.file)).map((p) => ({ ...p, ...embedded.get(p.file) })) }));
 if (packBytes.full) console.log(`  packs: ${(packBytes.embedded / 1024).toFixed(0)} KB of ${(packBytes.full / 1024).toFixed(0)} KB embedded`);
 
 // The hub's head: the session client first, the catalogue and session tags, the game's lines.
@@ -115,7 +121,12 @@ const jsFiles = files.filter((f) => f.endsWith('.js'));
 if (jsFiles.length !== 1) throw new Error(`expected one JS chunk, got ${jsFiles.join(', ')}`);
 const js = (await readFile(`${tmp}/assets/${jsFiles[0]}`, 'utf8')).replaceAll('</script', '<\\/script');
 const assetScript = `<script>window.__PIXEL_ASSETS__=${JSON.stringify(assets)};</script>`;
-html = html.replace(new RegExp(`<script type="module"[^>]*${jsFiles[0]}[^>]*></script>`), () => `${assetScript}\n<script type="module">${js}</script>`);
+// the big scripts last: the page's style and its LOADING sign are up while they arrive
+const entry = new RegExp(`\\s*<script type="module"[^>]*${jsFiles[0]}[^>]*></script>`);
+if (!entry.test(html)) throw new Error('no entry script in the page');
+html = html.replace(entry, '');
+const end = html.lastIndexOf('</body>');
+html = `${html.slice(0, end)}${assetScript}\n<script type="module">${js}</script>\n  ${html.slice(end)}`;
 
 if (/(src|href)="\/(assets|favicon)/.test(html)) throw new Error('unresolved external reference left in HTML');
 const out = opt('out');

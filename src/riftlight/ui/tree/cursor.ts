@@ -45,6 +45,9 @@ export function startNode(tree: PassiveTree, allocated: ReadonlySet<string>): Tr
   return id ? tree.get(id) : undefined;
 }
 
+/** Where the tree opens (`TreeCursor.openAt`): near enough for the notables' names to show (`TreeView`'s closest tier), and no nearer than shows the ring of starts whole (`ring` tree units across, room around it). */
+const OPENING = { zoom: 0.32, ring: 560 } as const;
+
 /** The d-pad: its codes (`GAMEPAD_BUTTONS`) and the way each steps. */
 const STEPS: readonly (readonly [string, number, number])[] = [
   ['ArrowUp', 0, -1],
@@ -55,7 +58,7 @@ const STEPS: readonly (readonly [string, number, number])[] = [
 
 export class TreeCursor {
   readonly index: PointIndex<TreeNode>;
-  cam: TreeCam = { x: 0, y: 0, zoom: 0.12 };
+  cam: TreeCam = { x: 0, y: 0, zoom: OPENING.zoom };
   cursor = { x: 240, y: 135 };
   /** The pad drives the cursor (its cross shows, the hints name the pad). */
   padCursor = false;
@@ -70,6 +73,14 @@ export class TreeCursor {
     public height = 270,
   ) {
     this.index = new PointIndex(tree.nodes, 120);
+  }
+
+  /** The camera as the tree opens: where it was left (`last`), else on what the hero has taken, else on the ring of starts. */
+  openAt(last: TreeCam | null, allocated: ReadonlySet<string>): void {
+    const own = [...allocated].flatMap((id) => this.tree.get(id) ?? []);
+    const mean = (of: (n: TreeNode) => number) => own.reduce((s, n) => s + of(n), 0) / Math.max(1, own.length);
+    const zoom = Math.min(OPENING.zoom, this.width / OPENING.ring, (this.height - TOP - BOTTOM) / OPENING.ring);
+    this.cam = this.clamp(last ?? { x: mean((n) => n.x), y: mean((n) => n.y), zoom });
   }
 
   /** One game frame of the pad (`dt` seconds): the cursor and the camera move, and what it asks of the tree. */

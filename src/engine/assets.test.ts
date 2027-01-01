@@ -3,7 +3,7 @@
 // a file the build embedded in `__PIXEL_ASSETS__` (the kit's built-in models), as a page doesn't.
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadModel, setAssetReader } from './assets';
+import { loadModel, loadPack, setAssetReader } from './assets';
 import { dataUrlBytes } from './dataUrl';
 
 const g = globalThis as { __PIXEL_ASSETS__?: Record<string, string> };
@@ -33,5 +33,23 @@ describe('assets without a page', () => {
     expect(asked, 'the reader is not asked for an embedded file').toEqual([]);
     await loadModel('assets/coin.glb');
     expect(asked).toEqual(['assets/coin.glb']);
+  });
+
+  it('a pack that failed to load is tried again the next time, as a model is (the network is back)', async () => {
+    const file = readFileSync(new URL('../../public/packs/index.json', import.meta.url), 'utf8');
+    const pack = `packs/${(JSON.parse(file) as { packs: { file: string }[] }).packs[0]!.file}`;
+    let online = false;
+    let reads = 0;
+    setAssetReader(async () => {
+      reads++;
+      if (!online) throw new Error('network down');
+      const b = readFileSync(new URL(`../../public/${pack}`, import.meta.url));
+      return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+    });
+    await expect(loadPack(pack)).rejects.toThrow('network down');
+    online = true;
+    expect((await loadPack(pack)).all().length).toBeGreaterThan(0);
+    await loadPack(pack);
+    expect(reads).toBe(2); // loaded, it is kept
   });
 });

@@ -5,8 +5,20 @@
 Riftlight's keys are `KEYS` and `MOUSE` in `game/controls.ts` (its header lists them), the pad's
 buttons the engine's `Pad*` codes (`GAMEPAD_BUTTONS`): WASD / left stick moves (camera-relative).
 LMB / J / pad Cross is the 3-hit combo (hold to keep swinging), RMB or 1 Q · 2 E · 3 R · 4 T / pad
-Square Triangle L1 R1 are the skill bar, Space / pad Circle is the dodge roll, F / pad R2 interacts.
+Square Triangle L1 R1 are the skill bar, Space / pad Circle is the dodge roll, 5 or X / pad L2 drinks
+from the flask, F / pad R2 interacts.
 Pad buttons are `Pad*` codes, not keys, so menus tell Cross = confirm from Space = dodge.
+
+**The Ember Flask** (`actors/flask.ts`, `Actor.flask`) is the healing the player decides on: three
+draughts (`FLASK.charges`), each 35% of life and 25% of mana over 1.6 s, one at a time. Kills fill it
+(`FLASK.fill` by rank, `draught` to one; everyone's in a co-op level), and a level, town, a rise and a
+level-up leave it full. Gear and passives read `flask.charges`, `flask.effect`, `flask.fill`. The health
+globes some kills drop heal on top of it. Its state is in save-states; the playtest bot drinks at half life.
+
+**Two weapons**: a one-handed melee weapon fits the off hand too (docs/game/loot.md). The hero carries
+what the off hand holds (`offhand.<look>` flags, `HeroWeapons.hold`): the second weapon or a shield in the
+left fist, a quiver on the back, a focus over the palm (`npm run anim -- sheet Idle --weapon sword
+--offhand kite-shield`).
 
 **A shout uses War Cry** (52in1's microphone: `RIFTLIGHT_OPTIONS.settings.voice`, docs/engine/hub-settings.md
 *Shouts*): while War Cry (`SHOUT_SKILL`) is on the bar in town or a level, the shell listens
@@ -23,7 +35,8 @@ hint names the voice there. Without a microphone, or War Cry, the game plays as 
 
 **Aim, one rule** (`actors/aim.ts`, the shell's `readIntent` and `HeroController.updateAim` alike):
 the mouse aims at the ground under the cursor (while it is in use: moved, clicked, or a button
-held); a pad's right stick (`input.lookAxis`, past `AIM.stick`) aims along itself, snapped to the
+held), a click at where it was made (`Pointer.pressedAt`), however far the mouse has gone by the step
+that reads it; a pad's right stick (`input.lookAxis`, past `AIM.stick`) aims along itself, snapped to the
 nearest monster within `AIM.assist` (18°) of it and `AIM.range` m (aim assist), else `AIM.reach` m
 along it. **Motion aim** (a DualSense through 52in1: `RIFTLIGHT_OPTIONS.settings.motion`, so the
 engine reads the gyro while the player has it on, `engine.motionOn`, and 52in1's own Motion aim
@@ -49,7 +62,7 @@ motion aim is the pad's only.
 Presses buffer for 0.2 s, any action cancels into a dodge or the next action after its hit frame,
 casting slows movement instead of locking it (the legs keep running under the arms), and attack
 clips play at the rate attack / cast speed asks for. On a phone the touch buttons are the bar
-(docs/game/ui.md *On a touch screen*). The shell moves the engine's debug hotkeys P, R and M to F8,
+(docs/game/touch.md). The shell moves the engine's debug hotkeys P, R and M to F8,
 F7 and F9 (`rebindDebugKeys`: M is the map). One key map: `HeroController` asks for its actions
 as tokens (`HERO_KEYS` in `actors/controls.ts`: `attack`, `dodge`, `slot:0`..`slot:4`), and the
 game's map says which keys press them (`heroCodes` in `game/controls.ts`); the shell hands the
@@ -103,6 +116,11 @@ the press), so the presentation does the smoothing, with no say over gameplay:
   (`combat/deliveries/dash.ts` `ROLL_PROFILE`, `DASH_PROFILE`; `Motion.profile`): the roll
   brakes as its feet come down, then creeps on exactly as fast as the clip slides them back
   under the rising body. Walk and Run share one phase; a stop finishes the stride in the air.
+- **Never lost** (`actors/silhouette.ts`): where a boss, a wall or a roof covers the hero, a chequered
+  silhouette shows through: the body's parts in one skinned mesh (a bone a part) drawn after the world
+  and before the hero, only where the depth there is nearer (`GreaterDepth`), writing none. What the
+  hero holds is no part of it, but draws after it as the body does (`Silhouette.over`), and so do
+  effects (`renderOrder` 2 in `combat/visuals.ts`, `statusFx.ts`): a bolt before the hero shows whole.
 - **Weapons** (`actors/weapons.ts`): one mesh per weapon class (sword, axe, mace, sceptre,
   dagger, wand, staff in the right fist; a bow in the left, its string drawn to the right hand
   between a bow clip's `draw` frames and let go at its hit frame). Each is the engine library's

@@ -6,6 +6,7 @@
  * data, saved with the run); `levelName(spec)` is the name shown, made from its depth and
  * mechanics in the player's language.
  */
+import { describeMod } from '../core/mods';
 import type { LevelSpec } from '../core/types';
 import { DESIGNED_LEVELS } from '../levels/designed';
 import { MECHANIC_ORDER, MECHANICS } from '../levels/mechanics';
@@ -68,9 +69,9 @@ export function levelName(spec: Pick<LevelSpec, 'depth' | 'mechanics'>): string 
   return riftName(spec.depth, spec.mechanics);
 }
 
-/** A rift's name: "Rift 37: Frostglass Gravewell" (its first three mechanics, as `riftSpec` names it). */
+/** A rift's name: "Rift 37: Frostglass Gravewell" (its first three mechanics, as `riftSpec` names it). Where it breaks over two rows, it does between them: a name of several words has no-break spaces. */
 export function riftName(depth: number, mechanics: readonly string[]): string {
-  const [first, second, third] = mechanics.slice(0, 3).map(mechanicName);
+  const [first, second, third] = mechanics.slice(0, 3).map((id) => mechanicName(id).replaceAll(' ', '\u00a0'));
   const names = third ? t('level.rift.mechanics.three', { first: first!, second: second!, third }) : second ? t('level.rift.mechanics.two', { first: first!, second }) : (first ?? '');
   return t('level.rift.name', { depth, mechanics: names });
 }
@@ -84,4 +85,9 @@ export function themeName(id: string): string {
 /** A shrine's name (`level.shrine.<id>`). */
 export function shrineName(id: string): string {
   return SHRINES.has(id) ? t(lineKey('level.shrine', id)) : id;
+}
+
+/** What touching a shrine does, in the words an item's mods have ("30% increased movement speed, 20% increased attack speed..."). */
+export function shrineEffect(id: string): string {
+  return SHRINES.has(id) ? SHRINES.get(id).mods.map(describeMod).join(', ') : '';
 }

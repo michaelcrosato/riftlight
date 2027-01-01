@@ -38,6 +38,7 @@ export const COLLAPSE: LevelMechanicDef = {
   tags: ['earth', 'surface', 'speed'],
   excludes: ['riftgates'],
   color: 0xd06a30,
+  element: 'crumble',
   description: 'Floors crumble behind you and drop into the void (they rise back a while later).',
   bypass: 'Keep moving on the solid main road.',
   exploit: 'Fastest clears earn collapse bonus loot; grab the caches on crumbling islands before they fall.',
@@ -94,7 +95,9 @@ export const COLLAPSE: LevelMechanicDef = {
     const cm = new Matrix4();
     const place = (k: number, tile: Matrix4) => {
       tiles.setMatrixAt(k, tile);
-      cracks.setMatrixAt(k, cm.multiplyMatrices(tile, local[k]!));
+      // from the tile as it is stored (32-bit), which is also what a save keeps: a load draws the same crack
+      tiles.getMatrixAt(k, cm);
+      cracks.setMatrixAt(k, cm.multiply(local[k]!));
     };
     cells.forEach((c, k) => {
       const x = c % W;
@@ -166,7 +169,7 @@ export const COLLAPSE: LevelMechanicDef = {
             st.lastCell = c;
           }
           for (const cache of caches) {
-            if (cache.taken || Math.hypot(hero.position.x - cache.at.x, hero.position.z - cache.at.z) > 0.9) continue;
+            if (cache.taken || !level.heroes().some((h) => Math.hypot(h.position.x - cache.at.x, h.position.z - cache.at.z) <= 0.9)) continue;
             cache.taken = true;
             for (const p of cache.parts) p.visible = false;
             cache.light?.release();

@@ -29,7 +29,9 @@ T stash, U vendor, Alt filter).
   (weapon damage, armour); anything else goes to the StatSheet as written. A tier may carry a
   `when` condition (`inDark`, `onIce`, ...). Tooltips call the best tier T1.
 - **Add a unique**: an entry in `uniques.ts` with `base`, `level`, `mods` (any stat, flags
-  for mechanic hooks such as `brazier.selfIgnite`, `well.immune`) and `flavour`.
+  for mechanic hooks such as `brazier.selfIgnite`, `well.immune`) and `flavour`. With `boss: '<id>'` it
+  is a **trophy**: only that boss drops it, for sure the first time it falls and `DROPS.trophy` of the
+  time after (more with increased rarity). Each boss of the twelve designed levels has one.
 - **Add a currency**: an entry in `currency.ts` naming a `CraftAction`; a new action is a pure
   function `(rng, item) → CraftResult` in `craft.ts` plus its blocker in `craftBlocker`.
   Kindling Shard (normal → magic), Ember Bead (augment), Shifting Ash (reroll magic), Crown
@@ -64,13 +66,29 @@ T stash, U vendor, Alt filter).
 weapons give `weapon.<type>.min/max`, `attack.speed.base`, `crit.chance.base`, `weapon.range`
 and a `weapon.<class>` flag; armour gives flat `armour`, `evasion`, `energy.shield`,
 `block.chance`. `applyEquipment(sheet, equipment)` keeps one source per slot (`item:weapon`,
-`item:ring1`, ...). Resistances, leech, block and crit multiplier are fractions.
+`item:ring1`, ...). Resistances, leech, block and crit multiplier are fractions. **Two weapons** strike
+as the average of both (each gives half its own numbers) and `DUAL_WIELD.attackSpeed` faster, with
+everything else on both; `weapon.dual` tags the attacks `dualwield`, which the Twin Blades passives scale.
 
 **Inventory, stash, vendors** (`inventory.ts`, `vendor.ts`) are immutable and pure:
-`pickUp`, `equip` (level check; a two-hander and an offhand push each other out, except bow
-+ quiver), `unequip`, `transfer` (stash tabs), `sell`/`buy` (sell price by rarity and level,
+`pickUp` (a bag with no spot an item's size is packed again first), `tidy` (the bag in order: gear,
+the biggest and rarest first, then gems, then orbs; the shell does it as the hero comes home, never
+while a window is open), `equip` (level check; a two-hander and an offhand push each other out,
+except bow + quiver; a one-handed melee weapon fits either hand, a right-click takes the main one), `unequip`, `transfer` (stash tabs), `sell`/`buy` (sell price by rarity and level,
 ×4 to buy), `vendorStock(seed, depth, visit, 'smith' | 'gems' | 'gamble')`, and
-`lootToSave`/`lootFromSave`/`writeSave` (grid positions in `SaveData.positions`).
+`lootToSave`/`lootFromSave`/`writeSave` (grid positions in `SaveData.positions`). The vendor's
+**Sold** tab has the `BUY_BACK` things sold last, for what they brought (`askingPrice`), while
+the run is played on: another run, a trial from the board or a new page empties it.
+
+**Moving things by hand** (`move.ts`): `lift` what lies at a `Place` (cells of the bag or a stash tab, an
+equipment slot, a socket), `lay` it at another; what it takes the place of is in hand then. Until nothing
+is, the hero's things stay as they were and the windows alone show the exchange (`Move.rest`): a save, or
+whatever else reads the store in the middle of one, has every item, and putting it back (right-click, Esc,
+Circle: `ItemsUi.putBack`) undoes all of it. As the windows close, what is in hand goes where the first
+thing came from if it may be there, else into the bag (`finish`); with room for neither, nothing has moved.
+Where a thing may lie is asked in one place for each kind: `dropAt`, `equipItem`, `socketItem`. What comes
+in meanwhile (gold, a find, a gem's XP) goes to the hero's things, and the same move is made on them
+`again`. `move.test.ts` and `ui/items/moves.headless.test.ts` press everything at random and count.
 
 **Gold sinks** (`vendor.ts`), so gold is worth having at any depth. Ilsa's **gems** tab adds
 `HONED_GEMS.count` honed gems to its ten level 1 ones: levelled to within 3 of what a hero of the
@@ -90,8 +108,23 @@ fallback is a fixed pool of three PointLights, so materials never recompile mid-
 **The loot filter** is data (`data/filter.ts`): rules checked top to bottom, first match wins,
 `when` matches rarity, slot, base tags, depth range and item level, and the tier is `loud`
 (border, beam, louder sound), `show`, `dim` or `hide`. The default hides normal items from
-depth 6 and dims magic ones from depth 16; uniques and valuable orbs are loud. Alt toggles the
-filter off and on.
+depth 4 and dims magic ones from depth 16; uniques and valuable orbs are loud. In the game what it
+hides still lies there, without a label (`WorldLoot.quiet`; the prompt names it once the hero
+stands by it), and the setting (`LOOT_FILTERS`) can leave plain gear or everything under rare out
+altogether, or label it all. Alt toggles the filter off and on.
+
+**Labels and gold** (`game/looting.ts`): the drop in reach has its label first, then the loud ones,
+then the nearest; with a monster near, only the loud and the nearest have one, and none covers a
+hero. Gold flies to the hero from `GOLD.pull` metres (`LootPort.pull`), in the player's own levels
+only: the gold trial is tuned to walking over it.
+
+**At the portal** (`ui/panels.ts` `LootWindow`, opened by the shell's `atPortal`): what the hero would leave
+behind (`leftBehind`) is listed the best first (`bestFirst`, `loot/filter.ts`: a boss's trophy, uniques, orbs, rares, gems,
+then plain gear), and Take all takes it in that order, as the playtest bot does, so a full bag leaves the
+least. The list scrolls through all of it: a pad or the arrow keys (left and right a page), the wheel, a finger's drag. A row the bag has no
+room for says so, however the bag is packed (`LootPort.room`). Its chest, or Triangle / V on it, sends a thing straight to the stash
+(`stow`: the first tab with room). The focus starts on Take all and stays there while anything is left, so a second press
+never leaves things behind.
 
 **UI** (`ui/items/`; item icons: docs/game/ui.md *Item icons*): `new ItemsUi(ctx, new ItemsStore({ sheet, heroLevel, rng }))`, then
 `InventoryView`, `StashView` and `VendorView` (`open`/`close`/`isOpen`); call `ui.update(dt)`
@@ -104,8 +137,15 @@ round the whole item, slot, socket or orb under it, in the window that last gain
 pad's buttons then (`item.*.hint_pad`, in the player's button style); hosted, the keys drive the
 same focus (Enter, X, V: `WINDOW_KEYS`) and the hints name those keys while they do (`hintMode`). Tabs (the stash's, the
 vendor's) are Tab / Shift+Tab and L2 / R2, and L1 / R1 or Q / E there too; in the inventory and the
-skill panel L1 / R1 page the character screens instead (docs/game/shell.md). Tooltips compare against the equipped item on a
-clone of the hero's StatSheet (`StatSheet.clone()`); one taller than the screen scrolls (the right
+skill panel L1 / R1 page the character screens instead (docs/game/shell.md). An empty equipment slot
+is the piece's shape, dark, and says its name; the weapon's shows the starter sword until one is worn.
+
+**Is it better?** A tooltip answers right under the item's name: what wearing it does to the hero's
+damage and toughness, in percent (`loot/worth.ts` `verdict`: the bar's damage a second, the first skill
+counting most, for as long as its mana lasts, and life with armour, evasion, block and resistances against the hits of the next depth: the playtest bot shops by
+the same figures), then its price. Below, each stat against what is worn, on a clone of the hero's
+StatSheet (`compareEquip`), the most telling first (`mostTelling`) and `COMPARED` lines at most (Alt
+shows all). A tooltip taller than the screen scrolls (the right
 stick, the wheel, a finger's drag: docs/game/ui.md). In the game shell the windows are hosted
 (`new ItemsUi(ctx, store, { hosted: true })`): the shell routes keys and the pad through
 `handle(UiEvent)` and closes them (docs/game/wire.md), and they add the crafting

@@ -14,7 +14,8 @@ presentation's (shake, damage numbers, sound pitch: a restored moment shakes as 
 counters (actors from 1, props from 1,000,000), the hero (`RealHero.saveState`: the controller
 and its actor with every stat source in order, the action in progress, cooldowns, charges,
 curses, the animation blend's clocks and weights and how the body is drawn (gait clocks, hips,
-hops), the town's combat world), the loot
+hops), the town's combat world), the couch's guests (`LocalCoop.save`: seats, pads and a hero each,
+saved the same way), the loot
 (`RealLoot.saveState`: bags, gear, sockets, this visit's vendor stock, the crafting stream, the
 item windows' tabs), the town (`Town.saveState`: its clock and time of day, each townsperson's
 walk, timers, random stream and clip, the cat, the extensions' own) and what the shell keeps
@@ -34,8 +35,8 @@ that still fails part way (a level that loads differently from its plan) leaves 
 title, never half a moment.
 
 A snapshot is taken in town or in a level, mid-fight included (effects in flight, telegraphs
-winding up, hazards staged, adds and minions out, loot on the ground), with no panel open, nobody
-talked to and no couch guest; the title, loading, the showcase and a 52in1 round (its state is the
+winding up, hazards staged, adds and minions out, loot on the ground), with no panel open and nobody
+talked to (and a moment after a couch guest joins, their hero made); the title, loading, the showcase and a 52in1 round (its state is the
 hub's as much as the game's: a round replays from its recording) are refused, saying so.
 
 **A level is built again, then loaded.** Entering a level is deterministic from the save, the
@@ -43,15 +44,16 @@ run's random stream and the id counters, so `snapshot()` keeps what it was built
 (`LevelEntry`: the spec, the shell's random stream and the actor and prop id counters as
 `ports.levels.build` was called) and the level's own state (`LevelStage.saveState`: its monsters
 and hazards, its runtime and props, its combat world). `restore()` builds it again the same way
-(the same layout, props and monsters with the same ids and genomes), enters the hero, and loads,
+(the same layout, props and monsters with the same ids and genomes), enters the hero and the guests'
+(`LocalCoop.load`: made again, whoever plays now gone), and loads,
 in an order that lets everything find what it points at: the actors combat made (minions,
 totems, trap stand-ins: `CombatWorld.make`), the monsters (`loadUnits`: adds made since entry
 made again from their genomes with their own ids, monsters gone since taken away, then every
-unit's state, packs, brains, hazards), the runtime and props (`loadRuntime`), then the hero
+unit's state, packs, brains, hazards), the runtime and props (`loadRuntime`), then the heroes
 through the full index, the combat world last (it re-links motions in progress). An actor is
 always made again with its own id (`setActorIds(id)` right before), never by replaying who was
 made in what order, and the counters go back to the snapshot's after. The shell's level fields
-(time, cleared, the recap, combat heat and music, the loot under the pointer) come back with
+(time, cleared, the recap, the guide's line, the ending, combat heat and music, the loot under the pointer) come back with
 it. `Riftlight.fingerprint` includes the town (townsfolk, the cat, the time of day, its random
 stream) as well as the hero, every living monster and the loot, so a level or a town that went
 on differently shows. A monster's target or attack that has left the world (a minion that died)
@@ -60,8 +62,8 @@ kept, because they are pictures that play never reads: particles, light flicker,
 progress and the feet foot placement has planted (a restore lets them go, so a stride may settle
 a few frames differently).
 
-Tests: headless, `src/riftlight/game/snapshot.*.test.ts` (town and every designed depth,
-mid-fight, restored and played on to the same fingerprint; the `riftlight-snapshot` e2e suite
+Tests: headless, `src/riftlight/game/snapshot.*.test.ts` (town, every designed depth and a couch of
+four, mid-fight, restored and played on to the same fingerprint; the `riftlight-snapshot` e2e suite
 restores one of each in the browser for its frames) and the unit tests that
 round-trip each part (`actors/saved.test.ts`, `town/saved.test.ts`, `combat/saved.test.ts`,
 `wire/monsters-saved.test.ts`, `levels/saveState.test.ts`, `wire/levelSave.test.ts`).

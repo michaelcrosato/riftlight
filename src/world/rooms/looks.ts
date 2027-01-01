@@ -11,6 +11,8 @@ import {
   FILTER_PRESETS,
   FILTERS,
   type FilterGroup,
+  filterParams,
+  getFilter,
   type Look,
   LOOK_PRESETS,
   lookPresetLabel,
@@ -21,7 +23,7 @@ import {
 } from '../../engine';
 import { animate, diorama } from '../kit/diorama';
 import { shell } from '../shell';
-import type { PadDef, RoomDef, RoomRuntime } from '../types';
+import type { Knob, PadDef, RoomDef, RoomRuntime } from '../types';
 
 const ROOM_W = 30;
 const ROOM_D = 26;
@@ -35,7 +37,7 @@ function lookPad(name: string, i: number, note: string): PadDef {
     group: 'look',
     initial: name === 'none',
     note,
-    apply: (room) => room.ctx.engine.setLook(LOOK_PRESETS[name]!),
+    apply: (room) => room.ctx.engine.setLook(name),
   };
 }
 
@@ -247,7 +249,7 @@ export const FILTER_BENCH: RoomDef = {
         const pad = kit.pad(
           [-14 + (i % 10) * 2.6, 0, -11 + (row + Math.floor(i / 10)) * 2.6],
           {
-            label: f.label,
+            label: f.label.replace(/ \(.*/, ''), // what it is; the note has the rest
             color: COLORS[BENCH_GROUPS.indexOf(group) % COLORS.length],
             note: `${f.label}, ${f.space === 'art' ? 'once per art pixel' : 'once per screen pixel'}. On: added at the end of the stack; step again to take it off.`,
             apply: () => {
@@ -270,6 +272,22 @@ export const FILTER_BENCH: RoomDef = {
     kit.light({ position: [13.5, 3.5, 2], color: 0xffcd75, intensity: 8, radius: 8, flicker: 'torch' });
     e.setFilters([]);
     return {
+      /** Every parameter of every filter in the stack, in its order. */
+      get knobs() {
+        return stack.flatMap((id) =>
+          filterParams(getFilter(id)!).map((p): Knob => {
+            const params = () => e.look.scene.find((f) => f.id === id)?.params;
+            const set = (v: number) => {
+              const look = e.look; // a copy
+              const f = look.scene.find((x) => x.id === id);
+              if (f) f.params = { ...f.params, [p.key]: v };
+              e.setLook(look);
+            };
+            const format = (v: number) => (p.unit === '%' ? `${Math.round(v * 100)}%` : `${+v.toFixed(3)}${p.unit ?? ''}`);
+            return { id: `${id}-${p.key}`, label: `${id}: ${p.label}`, min: p.min, max: p.max, step: p.step, get: () => params()?.[p.key] ?? p.default, set, format, initial: p.default };
+          }),
+        );
+      },
       draw() {
         const text = stack.length ? `STACK: ${stack.join(' > ')}` : 'STACK: EMPTY';
         room.hudLine(text.toUpperCase(), 'sand');
@@ -381,7 +399,7 @@ if (ok) await e.screen.reveal(kind, { duration: speed, center });`,
         }
       },
     });
-    kit.pad([0, 0, 7], {
+    kit.pad([8, 0, 3], {
       label: 'USE FOR DOORS',
       color: 'sand',
       note: 'The last transition you played is now the one every door in Engine World uses (Tweak, {key:tweak}, changes it too).',

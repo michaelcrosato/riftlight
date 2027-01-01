@@ -87,11 +87,12 @@ draws as `?`.
 
 **Widths and wrapping.** Measure with `textWidthPx(text, scale)` (`hud.measure`), never by
 `text.length`. `wrapText(text, width, measure?, lang?)` breaks at `Intl.Segmenter` word boundaries
-(so Chinese and Japanese wrap between characters), keeps closing punctuation with the word before it
-(a French space before `?` too) and opening marks (`¿ ¡ « (` and a quote after a space) with the word
-after it, never breaks at a no-break space (`« BONJOUR »`, `12 500`), cuts a word wider than the
-line between whole letters, and starts a paragraph at each `\n`. A device-font line runs the way its
-first strong letter does, isolated runs skipped (`runsRtl`).
+(so Chinese and Japanese wrap between characters), never inside a number (+5%, #1, $20, 1/2, 12:30),
+keeps closing punctuation with the word before it (a French space before `?` too) and opening marks
+(`¿ ¡ « (` and a quote after a space) with the word after it, never breaks at a no-break space
+(`« BONJOUR »`, `12 500`), cuts a word wider than the line between whole letters, and starts a
+paragraph at each `\n`. A device-font line runs the way its first strong letter does, isolated runs
+skipped (`runsRtl`).
 
 **Typewriters** reveal `pieces(line, lang)` one step at a time (whole letters; whole words in Arabic
 script; a `{tag}` is one step that takes no time) and draw the revealed part as one string.

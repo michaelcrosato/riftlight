@@ -1,15 +1,27 @@
 // The player's progress as AI Hub Saves v1 asks (https://52in1.com/lib/hub/saves.md, *Test it*): the
 // real game headless on a storage of the test's own, closed at any moment and opened again.
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type HeadlessRiftlight, headlessRiftlight, pointAtArt, settle } from '../headless';
+import type { Actor } from '../actors/Actor';
 import { Rng } from '../core/rng';
 import type { Item } from '../core/types';
-import { BASES } from '../loot/content';
+import { BASES, GEMS } from '../loot/content';
+import { corrupt } from '../loot/craft';
 import { rollItem } from '../loot/generate';
-import { INVENTORY_SIZE, ITEM_SIZES, STASH_SIZE, STASH_TABS } from '../loot/inventory';
+import { emptyLoot, INVENTORY_SIZE, STASH_SIZE, STASH_TABS, writeSave } from '../loot/inventory';
+import { EQUIP_SLOTS } from '../loot/itemMods';
+import { gemItem, SKILL_SLOTS, SUPPORT_LINKS } from '../loot/sockets';
+import { ItemPacker, ownedFromSave } from '../loot/stored';
+import { counted } from '../loot/testOwned';
+import { recordKill, type ShowcaseSave } from '../showcase/save';
+import { defaultTree } from '../tree/tree';
+import { TRIALS } from '../trials/table';
 import { t } from '../lang';
+import type { Menu } from '../ui/menu';
 import type { RealLoot } from '../wire/loot';
-import { exportSave, type KeyValueStore, newSave, pageStorage, parseSave, PROGRESS_KEYS, SaveStore } from './save';
+import { TAUGHT } from './guide';
+import { exportSave, keepForGood, type KeyValueStore, newSave, pageStorage, parseSave, PROGRESS_KEYS, SaveStore } from './save';
 
 const T = 90_000;
 let open: HeadlessRiftlight | null = null;
@@ -234,10 +246,15 @@ describe('the player’s progress', () => {
       r.rl.ui.click('no');
       await step(r, 2);
       expect(storage.items.get('riftlight:slot:0')).toBe(before);
+      expect(r.rl.ui.widgets().some((w) => w.id === 'delete'), 'a new run only picks its slot').toBe(false);
+      r.rl.press('Escape');
+      r.rl.ui.click('load'); // what can be done to a save is on the Load page
       r.rl.ui.click('delete');
       expect(r.rl.ui.stack().at(-1)).toBe('ask');
       r.rl.ui.click('no');
       expect(storage.items.get('riftlight:slot:0')).toBe(before);
+      r.rl.press('Escape');
+      r.rl.ui.click('new');
       r.rl.ui.click('slot0');
       r.rl.ui.click('yes');
       await step(r, 5);
@@ -325,7 +342,7 @@ describe('the player’s progress', () => {
       const before = disk();
       r.game.chooseTrial('vorgath');
       for (let f = 0; f < 900 && !r.game.round?.playing; f++) await step(r, 1);
-      r.game.round!.trial!.targets[0]!.actor.takeHit({ source: r.game.hero.actor, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
+      (r.game.round!.trial!.targets[0]!.actor as Actor).die(r.game.hero.actor);
       await step(r, 30); // its boss fell, which ends the level too: the banner shows
       expect(r.game.round!.outcome).toBe('cleared');
       const { run, profile } = disk();
@@ -365,7 +382,7 @@ describe('the player’s progress', () => {
         expect(b.game.saves.slots[0]!.empty, 'as the menu lists it').toBe(true);
         b.rl.ui.click('slot0');
         await step(b, 2);
-        expect([b.game.screen, b.game.saves.slots[0]!.level], 'it looked again, and lists the run').toEqual(['title', 13]);
+        expect([b.game.screen, b.game.saves.slots[0]!.level, b.game.saves.lastError], 'it looked again, and lists the run: no run of theirs went on').toEqual(['title', 13, '']);
         b.rl.ui.click('slot0');
         await step(b, 1);
         expect(b.rl.ui.stack()).toContain('ask');
@@ -442,30 +459,182 @@ describe('the player’s progress', () => {
   );
 
   it(
-    'a question about replacing a run is asked again when another tab played on in it meanwhile',
+    'a question about replacing a run is asked again when another tab played on in it meanwhile, however little shows of that; told or not, nothing is replaced but the very save it was about',
     async () => {
       const storage = new Storage();
       const a = await page(storage);
       a.rl.newRun({ slot: 0, seed: 5 });
       a.rl.toTitle();
       await step(a, 2);
-      a.rl.ui.click('new');
-      await step(a, 1);
-      a.rl.ui.click('slot0');
-      await step(a, 1);
-      expect(a.rl.ui.stack()).toContain('ask');
+      const there = () => parseSave(storage.items.get('riftlight:slot:0')!).hero;
+      const asked = () => (a.game.layer.top!.panel as Menu).items().flatMap((w) => ('label' in w ? [w.label] : []));
+      /** The other tab: 190 XP, at the same level and depth as the list says; `told`: the page hears of it (`storage`). */
+      const playsOn = async (told: boolean) => {
+        const other = new SaveStore(storage);
+        const run = other.load(0)!;
+        run.hero.xp += 190;
+        other.save(0, run);
+        if (told) (a.game as unknown as { onStorage(e: { key: string }): void }).onStorage({ key: 'riftlight:slot:0' });
+        await step(a, 2);
+      };
+      for (const [menu, what] of [['load', 'delete'], ['new', 'slot0']] as const) {
+        const { xp } = there();
+        a.rl.ui.click(menu);
+        await step(a, 1);
+        a.rl.ui.click(what);
+        await step(a, 1);
+        expect(a.rl.ui.stack()).toContain('ask');
+        const first = asked();
+        await playsOn(true);
+        a.rl.ui.click('yes');
+        await step(a, 2);
+        expect([a.game.screen, a.rl.ui.stack().at(-1), there().xp], what).toEqual(['title', 'ask', xp + 190]);
+        expect(asked(), 'the same words, and why it asks').toEqual([t('menu.slots.error.elsewhere'), ...first]);
+        await playsOn(false); // and again, unheard: the slot is read as it is done
+        a.rl.ui.click('yes');
+        await step(a, 2);
+        expect([a.game.screen, a.rl.ui.stack().at(-1), there().xp], what).toEqual(['title', 'slots', xp + 380]);
+        expect(a.game.saves.lastError).toBe(t('menu.slots.error.elsewhere'));
+        a.rl.press('Escape');
+      }
+      // an import's file, chosen long after its question
+      const { rev } = a.game.saves.slots[0]!;
+      await playsOn(true);
+      a.game.importText(0, exportSave(newSave(3), 0), rev);
+      await step(a, 2);
+      expect([there().xp, a.game.saves.lastError]).toEqual([5 * 190, t('menu.slots.error.elsewhere')]);
+      // the other tab's save in the very frame the new run starts: the new run is the one that is not stored, and says so
+      const start = () => ['new', 'slot0', 'yes'].forEach((id) => a.rl.ui.click(id));
+      start();
+      await playsOn(false);
+      expect([a.game.screen, there().xp]).toEqual(['town', 6 * 190]);
+      expect(a.game.log.filter((l) => l.type === 'storage').map((l) => l.text)).toEqual([t('menu.slots.error.elsewhere')]);
+      a.rl.toTitle();
+      await step(a, 2);
+      start(); // the run that is there, as it was asked about
+      await step(a, 2);
+      expect([a.game.screen, there().xp]).toEqual(['town', 0]);
+      // the agent's save into another slot is its word to replace what that one holds
       const other = new SaveStore(storage);
-      const run = other.load(0)!;
-      run.hero.level = 13;
-      other.save(0, run);
-      a.engine.input.send({ rl: 'slots', saves: a.game.store.view() }); // what the page's `storage` event does
-      await step(a, 2);
-      a.rl.ui.click('yes');
-      await step(a, 2);
-      expect([a.game.screen, a.rl.ui.stack().at(-1), parseSave(storage.items.get('riftlight:slot:0')!).hero.level]).toEqual(['title', 'ask', 13]);
-      a.rl.ui.click('yes'); // now it is about the run that is there
-      await step(a, 2);
-      expect([a.game.screen, parseSave(storage.items.get('riftlight:slot:0')!).hero.level]).toEqual(['town', 1]);
+      other.save(2, newSave(3));
+      a.rl.give({ gold: 9 });
+      expect([a.rl.save(2), new SaveStore(storage).load(2)?.hero.gold]).toEqual([true, 9]);
+    },
+    T,
+  );
+
+  it(
+    'a run deleted in another tab while it is played here: the player is told once, it is not stored again, and the title has no such run',
+    async () => {
+      const storage = new Storage();
+      const a = await page(storage);
+      a.rl.newRun({ slot: 0, seed: 5 });
+      await step(a, 3 * 60);
+      expect(new SaveStore(storage).remove(0)).toBe(true);
+      for (let i = 0; i < 3; i++) {
+        a.rl.give({ gold: 8 });
+        await step(a, 3 * 60);
+      }
+      expect(storage.items.has('riftlight:slot:0')).toBe(false);
+      expect(a.game.log.filter((l) => l.type === 'storage').map((l) => l.text)).toEqual([t('menu.slots.error.deleted')]);
+      a.game.saveAndQuit();
+      await step(a, 3);
+      expect([storage.items.has('riftlight:slot:0'), a.game.saves.slots[0]!.empty, a.game.saves.last]).toEqual([false, true, null]);
+      expect(a.rl.ui.widgets()[0]!.id).toBe('new');
+    },
+    T,
+  );
+
+  it(
+    'a damaged file is refused and the slot keeps its run; one that is let in can be played, whatever is odd in it, and everything in it is there',
+    async () => {
+      const text = readFileSync(new URL('./fixtures/save-v1.json', import.meta.url), 'utf8');
+      const whole = [text, exportSave(parseSave(text), 0)];
+      const storage = new Storage();
+      const r = await page(storage);
+      r.rl.newRun({ slot: 0, seed: 9 });
+      r.rl.give({ gold: 777 });
+      r.game.saveAndQuit();
+      await step(r, 2);
+      const kept = storage.items.get('riftlight:slot:0')!;
+      const put = async (file: string) => {
+        storage.items.set('riftlight:slot:0', kept);
+        r.engine.input.send({ rl: 'slots', saves: r.game.store.view() });
+        await step(r, 2);
+        r.game.importText(0, file);
+        await step(r, 2);
+        return r.game.saves.lastError;
+      };
+      const damaged = { nothing: '[]', 'no item': { hero: { inventory: [null] } }, 'an item that is half there': { hero: { inventory: [{ uid: 'a', base: 'iron-ring' }] } } };
+      for (const [what, file] of Object.entries(damaged)) {
+        expect(await put(JSON.stringify(file)), what).not.toBe('');
+        expect([storage.items.get('riftlight:slot:0'), r.game.saves.slots[0]!.gold, r.game.saves.last], what).toEqual([kept, 777, 0]);
+      }
+      // parts of it lost, doubled, swapped and broken, at random
+      let played = 0;
+      for (let n = 0; n < 60; n++) {
+        const rng = new Rng(n).fork('damage');
+        const file = JSON.parse(rng.pick(whole)) as { data: object };
+        const parts: [Record<string, unknown>, string, string][] = [];
+        const walk = (v: unknown, path: string): void => {
+          if (!v || typeof v !== 'object') return;
+          for (const [k, x] of Object.entries(v)) {
+            parts.push([v as Record<string, unknown>, k, `${path}.${k}`]);
+            walk(x, `${path}.${k}`);
+          }
+        };
+        walk(file.data, '');
+        const depth = rng.int(2, 7);
+        const some = parts.filter(([, , path]) => path.split('.').length <= depth);
+        const [at, key, path] = rng.pick(some);
+        const other = rng.pick(some);
+        const junk = rng.pick([null, -1, 0, 1e15, 'x', 'cleave', [], {}, true, [null], structuredClone(other[0][other[1]])]);
+        if (rng.chance(0.25)) delete at[key];
+        else at[key] = junk;
+        const what = `#${n} ${path} = ${JSON.stringify(at[key])?.slice(0, 80)}`;
+        if (await put(JSON.stringify(file))) {
+          expect(storage.items.get('riftlight:slot:0'), what).toBe(kept);
+          continue;
+        }
+        played++;
+        r.rl.ui.click('continue');
+        await step(r, 2);
+        expect(r.game.screen, what).toBe('town');
+        for (const window of ['inventory', 'skills', 'stash', 'tree', 'codex', 'rift'] as const) {
+          r.rl.ui.open(window);
+          await step(r, 1);
+          const ui = (r.game.ports.loot as RealLoot).ui!;
+          for (const s of ui.isOpen ? (ui as unknown as { stops(): { x: number; y: number }[] }).stops() : []) {
+            ui.cursor = { x: s.x, y: s.y };
+            ui.tipText();
+          }
+          r.rl.ui.close();
+        }
+        const loot = r.game.ports.loot as RealLoot;
+        const owned = counted(loot.store);
+        r.game.saveAndQuit();
+        await step(r, 2);
+        expect(counted(ownedFromSave(r.game.store.load(0)!)), what).toEqual(owned);
+        expect(r.engine.errors, what).toEqual([]);
+      }
+      expect(played).toBeGreaterThan(15);
+      // more than the bags hold: played, what found no room waits in the save, and goes into the stash once that has some
+      const rings = Array.from({ length: 700 }, (_, i) => ({ uid: `ring-${i}`, base: 'iron-ring', rarity: 'normal', level: 1, name: '', affixes: [] }));
+      expect(await put(JSON.stringify({ hero: {}, stash: rings }))).toBe('');
+      r.rl.ui.click('continue');
+      await step(r, 2);
+      const loot = r.game.ports.loot as RealLoot;
+      const cells = 4 * 144 + 60;
+      expect([loot.counts(), r.game.save.aside?.length]).toEqual([{ inventory: 60, capacity: 60, stash: 4 * 144 }, 700 - cells]);
+      const { state } = loot.store;
+      loot.store.set({ ...state, stash: state.stash.map((g, i) => (i === 3 ? { ...g, items: [] } : g)) });
+      const all = [...loot.owned(), ...r.game.save.aside!].map((it) => it.uid).sort();
+      r.game.saveAndQuit();
+      await step(r, 2);
+      r.rl.ui.click('continue');
+      await step(r, 2);
+      expect([loot.counts().stash, r.game.save.aside]).toEqual([3 * 144 + 700 - cells, undefined]);
+      expect(loot.owned().map((it) => it.uid).sort()).toEqual(all);
     },
     T,
   );
@@ -496,6 +665,41 @@ describe('the player’s progress', () => {
       r = await page(other);
       expect(r.game.saves.profile.codex).toEqual(['embers', 'gale']);
       expect(r.game.store.load(1)!.seed).toBe(4);
+    },
+    T,
+  );
+
+  it(
+    'a run that found no room is stored once there is some, whatever its player does by then: they leave the page, go on in another slot, or only see the title',
+    async () => {
+      const storage = new Storage();
+      const r = await page(storage);
+      const stored = () => parseSave(storage.items.get('riftlight:slot:0')!).hero.gold;
+      let gold = 0;
+      /** The run in slot 1 played on with no room for it, and left for the title. */
+      const unsaved = async () => {
+        storage.full = true;
+        r.rl.give({ gold: 1000 });
+        r.game.saveAndQuit();
+        await step(r, 2);
+        expect([stored(), r.game.saves.lastError]).toEqual([gold, expect.stringMatching(/Quota/)]);
+        gold += 1000;
+        storage.full = false;
+      };
+      r.rl.newRun({ slot: 0, seed: 9 });
+      await unsaved();
+      r.game.saveNow(); // the page is hidden, or goes away
+      expect(stored()).toBe(gold);
+      await step(r, 2);
+      expect([r.game.saves.lastError, r.game.saves.slots[0]!.gold], 'the slots’ menu no longer says it could not be').toEqual(['', gold]);
+      r.game.loadSlot(0);
+      await unsaved();
+      r.rl.newRun({ slot: 1, seed: 4 });
+      expect(stored()).toBe(gold);
+      r.game.loadSlot(0);
+      await unsaved();
+      r.game.toTitle();
+      expect(stored()).toBe(gold);
     },
     T,
   );
@@ -540,30 +744,57 @@ describe('the player’s progress', () => {
     T,
   );
 
-  it('three full slots and the profile stay under what 52in1 carries for a game (1,000,000 bytes)', async () => {
-    const storage = new Storage();
-    const r = await page(storage);
-    for (let slot = 0; slot < 3; slot++) {
-      r.rl.newRun({ slot, seed: 9 + slot });
-      // the bag and every stash tab packed with deep rares of every kind, each taking the cells it takes
-      const rng = new Rng(slot + 1);
-      const fill = (cells: number) => {
-        const out: Item[] = [];
-        for (let left = cells, i = 0; left > 0; i++) {
-          const item = rollItem(rng.fork(`${i}`), { itemLevel: 80, rarity: 'rare' });
-          const base = BASES.get(item.base);
-          const [w, h] = ITEM_SIZES[base.slot] ?? ITEM_SIZES[base.look ?? ''] ?? [1, 1];
-          left -= w * h;
-          out.push(item);
-        }
-        return out;
+  it(
+    'three runs sixty levels deep with no cell free, everything worn, linked, learnt and met, leave room in what 52in1 carries for a game (1,000,000 bytes)',
+    async () => {
+      const storage = new Storage();
+      const r = await page(storage);
+      // things that fill a cell each, with as much to say as any: six affixes, corrupted to seven
+      const rng = new Rng(1);
+      const small = BASES.all().filter((b) => b.slot === 'ring' || b.slot === 'amulet').map((b) => b.id);
+      const length = (it: Item) => JSON.stringify(new ItemPacker().pack(it, { tab: 3, x: 11, y: 11 })).length;
+      const rolled = Array.from({ length: 1500 }, () => rollItem(rng, { itemLevel: 85, rarity: 'rare', base: rng.pick(small) })).flatMap((it) => {
+        const c = corrupt(rng, it);
+        return c.ok && c.note === 'implicit' ? [c.item] : [];
+      });
+      const longest = rolled.sort((x, y) => length(y) - length(x)).slice(0, 40);
+      let n = 0;
+      const thing = (it: Item = rng.pick(longest)): Item => ({ ...it, uid: `zik0zi${(1e6 + n++).toString(36)}00` }); // (as long as they get)
+      const gems = GEMS.all();
+      const bestiary = (): ShowcaseSave => {
+        const kept: ShowcaseSave = { arcade: { best: 123.456, coins: 99, plays: 999, clears: 999, paid: 99_999 }, bestiary: [], bred: 99 };
+        for (let depth = 1; depth <= 60; depth++)
+          for (const rank of ['normal', 'magic', 'rare', 'boss'] as const) recordKill(kept.bestiary, r.game.ports.monsters.genome(rng.int(1, 1e9), depth, rank), { name: `Somebody, the Long-named ${rng.int(1, 999)}`, rank, depth });
+        return kept;
       };
-      r.game.save.stash = fill(STASH_TABS * STASH_SIZE.w * STASH_SIZE.h);
-      r.game.save.hero.inventory = fill(INVENTORY_SIZE.w * INVENTORY_SIZE.h);
-      r.game.store.save(slot, r.game.save);
-    }
-    const bytes = [...storage.items].filter(([k]) => names(k)).reduce((n, [k, v]) => n + k.length + v.length, 0);
-    expect(bytes).toBeGreaterThan(50_000);
-    expect(bytes).toBeLessThan(1_000_000);
-  }, T);
+      for (let slot = 0; slot < 3; slot++) {
+        r.rl.newRun({ slot, seed: 9 + slot });
+        const save = r.game.save;
+        const full = (w: number, h: number) => ({ w, h, items: Array.from({ length: w * h }, (_, i) => ({ item: thing(), x: i % w, y: Math.floor(i / w) })) });
+        const state = { ...emptyLoot(), inventory: full(INVENTORY_SIZE.w, INVENTORY_SIZE.h), stash: Array.from({ length: STASH_TABS }, () => full(STASH_SIZE.w, STASH_SIZE.h)), equipment: Object.fromEntries(EQUIP_SLOTS.map((s) => [s, thing(rollItem(rng, { itemLevel: 85, rarity: 'rare', base: BASES.all().find((b) => b.slot === s.replace(/\d/, ''))!.id }))])) };
+        Object.assign(save, writeSave(save, state));
+        const gem = (support: boolean): Item => ({ ...gemItem(rng, rng.pick(gems.filter((g) => g.support === support)).id, 19), gem: { id: rng.pick(gems.filter((g) => g.support === support)).id, level: 19, support, xp: 1_234_567 } });
+        save.hero.skills = Array.from({ length: SKILL_SLOTS }, (_, i) => ({ slot: i, gem: gem(false), supports: Array.from({ length: SUPPORT_LINKS }, () => gem(true)) }));
+        save.hero.allocated = defaultTree().nodes.slice(0, 140).map((x) => x.id);
+        save.codex = r.game.ports.levels.mechanics().map((m) => m.id);
+        save.taught = [...TAUGHT];
+        save.trials = Object.fromEntries(TRIALS.all().map((t) => [t.id, { score: 100, seconds: 123.4, medal: 3 as const }]));
+        save.stats = { runs: 9999, clears: 9999, deaths: 9999, kills: 999_999, playtime: 999_999, best: Object.fromEntries(Array.from({ length: 200 }, (_, d) => [d + 1, 123.4])) };
+        save.showcase = bestiary();
+        save.bought = { visit: '4294967295:9999:200', uids: Array.from({ length: 40 }, (_, i) => `uid-of-what-${i}`) };
+        const keep = r.game.saves.profile;
+        keepForGood(keep, save);
+        expect([r.game.store.save(slot, save), r.game.store.saveProfile(keep)]).toEqual([true, true]);
+        const back = new SaveStore(storage).load(slot)!;
+        expect(counted(ownedFromSave(back)), 'every thing in it').toEqual(counted({ state, skills: save.hero.skills }));
+        expect({ ...back, positions: 0 }).toEqual({ ...JSON.parse(JSON.stringify(save)), positions: 0 });
+      }
+      const bytes = [...storage.items].filter(([k]) => names(k)).map(([k, v]) => Buffer.byteLength(k) + Buffer.byteLength(v));
+      expect(bytes).toHaveLength(4);
+      const total = bytes.reduce((a, b) => a + b, 0);
+      expect(total, `${bytes}`).toBeLessThan(650_000);
+      expect(total, 'all of it was there').toBeGreaterThan(450_000);
+    },
+    T,
+  );
 });

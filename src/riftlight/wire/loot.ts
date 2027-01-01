@@ -8,12 +8,13 @@
  * - **World**: R3's `WorldLoot` bursts drops out in an arc, lands them with particles and a
  *   sound by class, and gives rares, uniques and loud drops a beam and a light from the
  *   engine's `ctx.lights` pool (never a new PointLight). The shell draws the labels from
- *   `ground()`; `filtered` follows `settings().lootFilter` (0 show all, 1 hide normal gear,
- *   2 rares only; currency and gems always show) plus R3's filter rules, and Alt toggles it.
+ *   `ground()`; `filtered` and `quiet` follow `settings().lootFilter` (`LOOT_FILTERS`) and R3's
+ *   filter rules, and Alt toggles the filter. Gold near the hero flies to it (`pull`).
  * - **Items**: one `ItemsStore` (inventory grid, equipment, stash tabs, gold mirror, skill
  *   sockets) and one `ItemsUi` overlay. The views are overlay `Panel`s in the `items` group
  *   (inventory, stash, vendor with wares and gems tabs, the crafting bench, the skill panel);
  *   the shell routes keys and the pad to them and closes them.
+ *   The bag packs itself: when something new has no spot its size, and as the hero comes home (`tidy`).
  * - **Save**: `load` / `write` keep grid positions (`SaveData.positions`) and the skill
  *   sockets (`save.hero.skills`); a new run starts with four starter gems socketed.
  * - **To the shell**: equipment changes → `changed('gear')` (it re-reads `gearMods()`),
@@ -26,16 +27,17 @@ import { EventBus } from '../core/events';
 import type { Mod } from '../core/mods';
 import { Rng } from '../core/rng';
 import type { GameEvents, Item, Rarity, SaveData } from '../core/types';
-import { filterTier, itemClass } from '../loot/filter';
+import { filterTier, itemClass, LOOT_FILTERS } from '../loot/filter';
 import { rollDrops, rollItem } from '../loot/generate';
-import { allItems, findItem, INVENTORY_SIZE, type LootState, lootFromSave, lootToSave, pickUp, removeItem } from '../loot/inventory';
-import { EQUIP_SLOTS, itemMods, sourceKey } from '../loot/itemMods';
+import { allItems, findItem, INVENTORY_SIZE, isFull, type LootState, lootToSave, pickUp, removeItem, stow, tidy } from '../loot/inventory';
+import { EQUIP_SLOTS, equipmentMods, isEquipment, requiredLevel, sourceKey } from '../loot/itemMods';
 import { goldLabel, itemLabel } from '../loot/names';
-import { normalizeSockets, type SkillSocket, socketedGems, starterSockets } from '../loot/sockets';
+import { normalizeSockets, type SkillSocket, socketedGems } from '../loot/sockets';
+import { ownedFromSave } from '../loot/stored';
 import { vendorStock, type VendorKind } from '../loot/vendor';
 import { type GroundDrop, WorldLoot as WorldLootSystem, type WorldLootState } from '../loot/world';
 import { t } from '../lang';
-import { type Drop, ITEM_GROUP, type KillInfo, type LegendAvoid, type LootPort, type Panel, type PanelHost, type ShellServices, type StageWorld, type WorldLoot } from '../game/ports';
+import { type Drop, ITEM_GROUP, type KillInfo, type LegendAvoid, type LevelHandle, type LootPort, type Panel, type PanelHost, type ShellServices, type StageWorld, type WorldLoot } from '../game/ports';
 import { ItemsStore } from '../ui/items/store';
 import { type ItemsViewState, ItemsUi, type LeftPanel } from '../ui/items/ItemsUi';
 import type { Rect, UiCanvas, UiEvent } from '../ui/kit';
@@ -51,6 +53,7 @@ const titles = () => ({ stash: t('item.window.stash'), vendor: t('item.window.il
 interface PortDrop extends WorldLoot {
   readonly ground: GroundDrop;
   filtered: boolean;
+  quiet: boolean;
   tier: 'loud' | 'show' | 'dim';
 }
 
@@ -64,9 +67,12 @@ function portDrop(g: GroundDrop, drop: Drop, tier: PortDrop['tier'], filtered: b
     label: drop.kind === 'gold' ? goldLabel(drop.amount) : itemLabel(drop.item),
     color: drop.kind === 'gold' ? 'sand' : (CLASS_COLOR[itemClass(drop.item)] ?? 'white'),
     filtered,
+    quiet: false,
     tier,
   };
 }
+
+const isLevel = (stage: StageWorld): stage is LevelHandle => stage.kind === 'level' && 'spec' in stage;
 
 type View = 'inventory' | Exclude<LeftPanel, null>;
 
@@ -77,6 +83,7 @@ export interface RealLootState {
   readonly vendor: { readonly kind: VendorKind; readonly stock: readonly Item[] };
   readonly stocks: Partial<Record<VendorKind, readonly Item[]>>;
   readonly stockKey: string;
+  readonly stocked: readonly string[];
   readonly depth: number;
   /** The crafting stream, once the item windows forked it. */
   readonly crafting: number | null;
@@ -104,6 +111,8 @@ export class RealLoot implements LootPort {
   /** The gold the store had from the shell (`sync`, a load): a store change hands back only its own difference. */
   private lastGold = this.store.state.gold;
   private stockKey = '';
+  /** What this visit's vendors had to sell at first, by uid. */
+  private stocked: string[] = [];
   /** Has the crafting stream been forked from the run's (the first time the windows open)? */
   private crafting = false;
 
@@ -139,7 +148,7 @@ export class RealLoot implements LootPort {
     // 1 (0.3 = 30% increased); read the sheet the same way when it doesn't
     const sheet = this.heroStats();
     const frac = (given: number | undefined, stat: string) => given ?? (sheet ? Math.max(-0.9, sheet.get(stat) - 1) : 0);
-    const d = rollDrops(rng, { depth: kill.depth, rank: kill.rank, itemRarity: frac(kill.itemRarity, 'item.rarity'), itemQuantity: frac(kill.itemQuantity, 'item.quantity'), goldFind: frac(kill.goldFind, 'gold.find') });
+    const d = rollDrops(rng, { depth: kill.depth, rank: kill.rank, itemRarity: frac(kill.itemRarity, 'item.rarity'), itemQuantity: frac(kill.itemQuantity, 'item.quantity'), goldFind: frac(kill.goldFind, 'gold.find'), ...(kill.boss ? { boss: kill.boss, first: (this.services?.deepest() ?? 0) < kill.depth } : {}) });
     const out: Drop[] = d.items.map((item) => ({ kind: 'item', item }));
     if (d.gold > 0) out.push({ kind: 'gold', amount: d.gold });
     return out;
@@ -159,12 +168,6 @@ export class RealLoot implements LootPort {
       blocked: () => this.ui?.isOpen ?? false,
       place: (to) => this.stage?.collide(to, 0.25),
       onLand: (d) => d.item && this.services?.events.emit('landed', { item: d.item, at: d.to.clone(), loud: d.tier === 'loud' }),
-      lights: {
-        request: (at, color, intensity, distance) => {
-          const h = ctx.lights.request({ position: at, color, intensity, radius: distance, priority: 2, name: 'loot beam' });
-          return { release: () => h.release() };
-        },
-      },
     });
     this.world.root.removeFromParent();
     this.root.add(this.world.root);
@@ -177,6 +180,7 @@ export class RealLoot implements LootPort {
     const world = this.worldLoot();
     if (this.root.parent !== stage.root) stage.root.add(this.root);
     this.stage = stage;
+    if (isLevel(stage)) this.depth = stage.spec.depth;
     const out: WorldLoot[] = [];
     const from = at.clone().setY(stage.groundY(at.x, at.z));
     void rng; // landing spots come from WorldLoot's own fork per drop id
@@ -190,21 +194,27 @@ export class RealLoot implements LootPort {
     return out;
   }
 
-  /** Hidden by the settings' loot filter (Alt shows everything). */
+  /** The settings' loot filter now (`LOOT_FILTERS`); with Alt, everything shows. */
+  private filterNow(): (typeof LOOT_FILTERS)[number] {
+    return this.world && !this.world.filterEnabled ? 'all' : (LOOT_FILTERS[this.services?.settings().lootFilter ?? 0] ?? 'auto');
+  }
+
+  /** Hidden by the settings' loot filter. */
   private hides(item: Item): boolean {
-    if (this.world && !this.world.filterEnabled) return false; // Alt: show everything
-    const level = this.services?.settings().lootFilter ?? 0;
-    if (level <= 0) return false;
+    const filter = this.filterNow();
+    if (filter === 'auto' || filter === 'all') return false;
     const cls = itemClass(item);
     if (cls === 'currency' || cls === 'gem') return filterTier(item, this.depth) === 'hide';
-    if (item.rarity === 'normal' || (level >= 2 && item.rarity === 'magic')) return true;
+    if (item.rarity === 'normal' || (filter === 'rares' && item.rarity === 'magic')) return true;
     return filterTier(item, this.depth) === 'hide';
   }
 
   ground(): readonly WorldLoot[] {
     const out: PortDrop[] = [];
+    const auto = this.filterNow() === 'auto';
     for (const d of this.drops.values()) {
       d.filtered = d.drop.kind === 'item' && this.hides(d.drop.item);
+      d.quiet = auto && d.drop.kind === 'item' && filterTier(d.drop.item, this.depth) === 'hide';
       d.ground.mesh.visible = !d.filtered;
       if (d.ground.beam) d.ground.beam.visible = !d.filtered;
       out.push(d);
@@ -212,7 +222,7 @@ export class RealLoot implements LootPort {
     return out;
   }
 
-  pickup(loot: WorldLoot): { ok: boolean; gold: number; item?: Item } {
+  pickup(loot: WorldLoot, into: 'bag' | 'stash' = 'bag'): { ok: boolean; gold: number; item?: Item } {
     const d = this.drops.get(loot.id);
     if (!d) return { ok: false, gold: 0 };
     if (d.drop.kind === 'gold') {
@@ -221,12 +231,30 @@ export class RealLoot implements LootPort {
     }
     const item = d.drop.item;
     if (!allItems(this.store.state).some((x) => x.uid === item.uid)) {
-      const r = pickUp(this.store.state, item);
+      const r = (into === 'stash' ? stow : pickUp)(this.store.state, item);
       if (!r.ok) return { ok: false, gold: 0 };
       this.store.set(r.value);
     }
     this.removeDrop(d);
     return { ok: true, gold: 0, item };
+  }
+
+  /** What `room` found for each thing, while the bags are as they were then (`of`). */
+  private rooms = { of: this.store.state, by: new Map<Item, { bag: boolean; stash: boolean }>() };
+
+  room(loot: WorldLoot): { readonly bag: boolean; readonly stash: boolean } {
+    if (loot.drop.kind === 'gold') return { bag: true, stash: false };
+    const { item } = loot.drop;
+    const { state } = this.store;
+    if (this.rooms.of !== state) this.rooms = { of: state, by: new Map() };
+    let r = this.rooms.by.get(item);
+    if (!r) this.rooms.by.set(item, (r = { bag: pickUp(state, item).ok, stash: stow(state, item).ok }));
+    return r;
+  }
+
+  pull(loot: WorldLoot, to: Vector3, dt: number): boolean {
+    const d = this.drops.get(loot.id);
+    return !!d && !!this.world?.pull(d.ground, to, dt);
   }
 
   private removeDrop(d: PortDrop): void {
@@ -259,11 +287,8 @@ export class RealLoot implements LootPort {
 
   gearMods(): Readonly<Record<string, readonly Mod[]>> {
     const out: Record<string, readonly Mod[]> = {};
-    for (const slot of EQUIP_SLOTS) {
-      const item = this.store.state.equipment[slot];
-      out[sourceKey(slot)] = item ? itemMods(item) : [];
-    }
-    return out;
+    for (const slot of EQUIP_SLOTS) out[sourceKey(slot)] = [];
+    return { ...out, ...equipmentMods(this.store.state.equipment) };
   }
 
   load(save: SaveData): void {
@@ -272,11 +297,10 @@ export class RealLoot implements LootPort {
       this.ui?.closeAll();
       this.active = null;
       this.host = null; // the shell that opened a window last: the next window it opens hooks it up again
-      const state = lootFromSave({ hero: save.hero, stash: save.stash, positions: save.positions });
-      // gems in the sockets: a new run starts with the starter gems
-      const sockets = save.hero.skills.length ? normalizeSockets(save.hero.skills) : starterSockets(new Rng(save.seed).fork('starter'));
-      save.hero.skills = sockets.map((x) => ({ ...x, supports: [...x.supports] }));
-      this.store.skills = sockets;
+      const { state, skills, rest } = ownedFromSave(save);
+      if (rest.length) save.aside = [...(save.aside ?? []), ...rest];
+      save.hero.skills = skills.map((x) => ({ ...x, supports: [...x.supports] }));
+      this.store.skills = skills;
       this.store.set({ ...state, gold: save.hero.gold });
       this.lastEquipment = this.store.state.equipment;
       this.lastGold = save.hero.gold;
@@ -289,14 +313,18 @@ export class RealLoot implements LootPort {
   }
 
   write(save: SaveData): void {
-    // an item on the cursor is saved where it came from, and stays on the cursor
-    const { state, skills } = this.ui?.putBack() ?? this.store;
+    const { state, skills } = this.store;
     const l = lootToSave(state);
     save.hero.equipment = l.hero.equipment;
     save.hero.inventory = l.hero.inventory;
     save.stash = l.stash;
     save.positions = l.positions;
     save.hero.skills = skills.map((x) => ({ ...x, supports: [...x.supports] }));
+    if (this.stockKey) {
+      const { stocks, vendor } = this.store; // the open tab's stock is the vendor's
+      const left = new Set(Object.values({ ...stocks, [vendor.kind]: vendor.stock }).flatMap((s) => s.map((i) => i.uid)));
+      save.bought = { visit: this.stockKey, uids: this.stocked.filter((uid) => !left.has(uid)) };
+    }
   }
 
   /**
@@ -311,6 +339,7 @@ export class RealLoot implements LootPort {
       vendor: st.vendor,
       stocks: st.stocks,
       stockKey: this.stockKey,
+      stocked: [...this.stocked],
       depth: this.depth,
       crafting: this.crafting ? st.rng.state : null,
       world: this.world?.saveState() ?? null,
@@ -342,6 +371,7 @@ export class RealLoot implements LootPort {
       this.lastEquipment = st.state.equipment;
       this.lastGold = st.state.gold;
       this.stockKey = s.stockKey;
+      this.stocked = [...s.stocked];
       this.depth = s.depth;
       this.crafting = s.crafting !== null;
       if (s.crafting !== null) st.rng.state = s.crafting;
@@ -372,7 +402,7 @@ export class RealLoot implements LootPort {
   }
 
   peek(): unknown {
-    return { state: lootToSave(this.store.state), skills: this.store.skills, held: this.ui?.held?.item.uid ?? null };
+    return { state: lootToSave(this.store.state), skills: this.store.skills, held: this.ui?.held?.steps ?? null };
   }
 
   setSockets(skills: SaveData['hero']['skills']): void {
@@ -390,6 +420,23 @@ export class RealLoot implements LootPort {
     if (!r.ok) return null;
     this.store.set(r.value);
     return item;
+  }
+
+  gear(): { worn: boolean; spare: boolean } {
+    const { equipment, inventory } = this.store.state;
+    return { worn: Object.values(equipment).some(Boolean), spare: inventory.items.some(({ item }) => isEquipment(item) && requiredLevel(item) <= this.store.heroLevel) };
+  }
+
+  bagFull(): boolean {
+    return isFull(this.store.state.inventory);
+  }
+
+  tidy(): void {
+    if (this.ui?.isOpen) return; // never under the player's hands
+    const inventory = tidy(this.store.state.inventory);
+    this.quiet++;
+    this.store.set({ ...this.store.state, inventory });
+    this.quiet--;
   }
 
   /** Dev / tests: put a specific item in the bag (false when it doesn't fit). */
@@ -449,7 +496,7 @@ export class RealLoot implements LootPort {
     } else if (spent === 0) host.changed('items'); // moved, stashed, crafted
   }
 
-  /** This visit's vendor stock: one per trip to town (`stats.runs`), both tabs. */
+  /** This visit's vendor stock: one per trip to town (`stats.runs`), every tab; what was sold last stays to be bought back. */
   private stock(host: PanelHost): void {
     const save = host.save();
     const visit = save.stats?.runs ?? 0;
@@ -457,8 +504,13 @@ export class RealLoot implements LootPort {
     const key = `${save.seed}:${visit}:${depth}`;
     if (key === this.stockKey) return;
     this.stockKey = key;
-    const kinds: VendorKind[] = ['smith', 'gems', 'gamble'];
-    this.store.stocks = Object.fromEntries(kinds.map((k) => [k, vendorStock(save.seed, depth, visit, k)]));
+    const kinds = ['smith', 'gems', 'gamble'] as const;
+    const gone = new Set(save.bought?.visit === key ? save.bought.uids : []);
+    const all = Object.fromEntries(kinds.map((k) => [k, vendorStock(save.seed, depth, visit, k)]));
+    this.stocked = Object.values(all).flatMap((s) => s.map((i) => i.uid));
+    const { vendor, stocks } = this.store;
+    const sold = vendor.kind === 'sold' ? vendor.stock : (stocks.sold ?? []);
+    this.store.stocks = { ...Object.fromEntries(kinds.map((k) => [k, all[k]!.filter((i) => !gone.has(i.uid))])), sold };
     this.store.vendor = { kind: 'smith', stock: this.store.stocks.smith ?? [] };
   }
 
@@ -470,7 +522,7 @@ export class RealLoot implements LootPort {
     }
     if (!this.ui) {
       const ctx = this.ctx;
-      this.ui = new ItemsUi(ctx, this.store, { hosted: true, sheet: () => this.heroStats(), onClose: () => this.active?.host.close(), titles: titles() });
+      this.ui = new ItemsUi(ctx, this.store, { hosted: true, sheet: () => this.heroStats(), depth: () => (this.host?.save().deepest ?? 0) + 1, onClose: () => this.active?.host.close(), titles: titles() });
     }
     return this.ui;
   }

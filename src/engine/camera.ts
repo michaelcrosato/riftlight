@@ -2,6 +2,7 @@ import { type Camera, MathUtils, OrthographicCamera, PerspectiveCamera, Vector3 
 import { pow } from './math';
 import { type Resolution, snapToGrid, worldUnitsPerPixel } from './framing';
 import type { Input } from './input';
+import { unknownName } from './names';
 
 /**
  * Camera presets. A game picks ONE at startup (EngineOptions.camera / `?camera=`). For
@@ -45,8 +46,8 @@ export interface CameraConfig {
 
 /** What rigs may ask of the world (e.g. third-person wall avoidance). */
 export interface CameraWorld {
-  /** Distance from `from` along `dir` to the first obstacle, or null. */
-  raycast?(from: Vector3, dir: Vector3, maxDistance: number): number | null;
+  /** How far a ball of `radius` gets from `from` along `dir` before something solid stops it, or null when nothing does. */
+  castBall?(from: Vector3, dir: Vector3, maxDistance: number, radius: number): number | null;
 }
 
 export interface CameraUpdate {
@@ -98,8 +99,10 @@ export abstract class CameraRig {
   private wanted: number;
   /** Whether zoom applies (all presets except first person). */
   readonly zoomable: boolean = true;
-  /** First person hides the player model. */
-  readonly hidesTarget: boolean = false;
+  /** The camera is in the player's head, or so close that the model would fill the picture: don't draw it. */
+  get hidesTarget(): boolean {
+    return false;
+  }
   /** Side-scroller: characters should stay on their depth lane. */
   readonly lockDepth: boolean = false;
   /** False while the free camera is flying (input drives the camera, not the player). */
@@ -122,7 +125,7 @@ export abstract class CameraRig {
    * The ray through screen point (x, y) in normalised device coordinates (−1..1, y up, as
    * `input.pointer` gives them): where it starts (on the near plane) and its unit direction.
    * For picking things with the mouse, or aiming at it. An orthographic rig stands far back from
-   * what it frames (over a hundred metres for iso), so its rays start far from the scene: cast
+   * what it frames (40 m, more in a wide low view), so its rays start far from the scene: cast
    * them long (hundreds of metres).
    */
   rayAt(x: number, y: number, origin: Vector3, dir: Vector3): void {
@@ -258,6 +261,9 @@ export abstract class CameraRig {
   }
 }
 
+/** How far the ortho rigs stand from what they frame (m); fog and haze measure from there. */
+const ORTHO_DISTANCE = 40;
+
 /** Orthographic presets: classic 3/4 isometric, straight top-down, straight side-on. */
 export class OrthoRig extends CameraRig {
   readonly camera: OrthographicCamera;
@@ -271,6 +277,8 @@ export class OrthoRig extends CameraRig {
   private readonly tmp = new Vector3();
   /** World units per art pixel at the last update. */
   private pixel = 0.05;
+  /** How much further the ground is per metre up the picture (iso: the lower the view, the more). */
+  private readonly slant: number;
 
   protected override ownState(): Record<string, number> {
     return { pixel: this.pixel };
@@ -285,15 +293,16 @@ export class OrthoRig extends CameraRig {
     this.preset = preset;
     this.lockDepth = preset === 'side';
     this.baseViewHeight = config.viewHeight ?? (preset === 'side' ? 11 : preset === 'topdown' ? 16 : 13.5);
-    const distance = 40;
-    this.camera = new OrthographicCamera(-1, 1, 1, -1, 1, distance * 2);
+    const distance = ORTHO_DISTANCE;
+    const p = MathUtils.degToRad(config.pitch ?? 32);
+    this.slant = preset === 'iso' ? 1 / Math.max(0.01, Math.tan(p)) : 0;
+    this.camera = new OrthographicCamera();
     if (preset === 'topdown') {
       this.offset = new Vector3(0, distance, 0);
       this.camera.up.set(0, 0, -1); // screen-up = world -Z
     } else if (preset === 'side') {
       this.offset = new Vector3(0, 0, distance);
     } else {
-      const p = MathUtils.degToRad(config.pitch ?? 32);
       const y = MathUtils.degToRad(config.yaw ?? 45);
       this.offset = new Vector3(Math.sin(y) * Math.cos(p), Math.sin(p), Math.cos(y) * Math.cos(p)).multiplyScalar(distance);
     }
@@ -322,6 +331,11 @@ export class OrthoRig extends CameraRig {
     this.camera.right = h * aspect;
     this.camera.top = h;
     this.camera.bottom = -h;
+    // the planes reach past the ground at the top and the bottom of the picture (behind the camera,
+    // in a wide low view: an ortho picture is the same from anywhere along it)
+    const reach = Math.max(ORTHO_DISTANCE, h * this.slant + 8);
+    this.camera.near = ORTHO_DISTANCE + 1 - reach;
+    this.camera.far = ORTHO_DISTANCE + reach;
     this.camera.updateProjectionMatrix();
   }
 
@@ -348,6 +362,9 @@ export class OrthoRig extends CameraRig {
   }
 }
 
+/** Closer to the hero than this (m), the third-person camera sees past them: they aren't drawn. */
+const HIDE_WITHIN = 1.2;
+
 /** Over-the-shoulder orbit camera: mouse-drag or Q/E to orbit, wheel to zoom, avoids walls. */
 export class ThirdPersonRig extends CameraRig {
   readonly preset = 'third' as const;
@@ -367,10 +384,15 @@ export class ThirdPersonRig extends CameraRig {
     this.currentDistance = own.distance ?? this.currentDistance;
   }
 
+  override get hidesTarget(): boolean {
+    return this.currentDistance < HIDE_WITHIN;
+  }
+
   constructor(config: CameraConfig = {}) {
     super(config);
     this.snap = false;
-    this.camera = new PerspectiveCamera(config.fov ?? 50, this.aspect, 0.3, 160);
+    // (near enough that a ball the near plane fits in fits beside a hero who hugs a wall: `step`)
+    this.camera = new PerspectiveCamera(config.fov ?? 50, this.aspect, 0.1, 160);
     this.baseDistance = config.distance ?? 7;
     this.currentDistance = this.baseDistance;
     this.yaw = MathUtils.degToRad(config.yaw ?? 0);
@@ -391,12 +413,14 @@ export class ThirdPersonRig extends CameraRig {
 
     const dir = new Vector3(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch));
     const want = this.baseDistance / this.zoom;
-    const hit = u.world.raycast?.(this.focus, dir, want);
-    const allowed = hit != null ? Math.max(0.8, hit - 0.3) : want;
+    // a ball the near plane fits in goes out from the hero: where it stops, the picture cuts no wall open
+    const t = Math.tan(MathUtils.degToRad(this.camera.fov / 2));
+    const reach = this.camera.near * Math.hypot(1, t, t * this.aspect) * 1.1;
+    const allowed = u.world.castBall?.(this.focus, dir, want, reach) ?? want;
     // Pull in instantly when blocked, ease back out when clear.
     this.currentDistance = allowed < this.currentDistance ? allowed : MathUtils.lerp(this.currentDistance, allowed, 1 - Math.exp(-4 * u.dt));
     this.camera.position.copy(this.focus).addScaledVector(dir, this.currentDistance);
-    this.camera.lookAt(this.focus);
+    this.camera.lookAt(dir.negate().add(this.camera.position)); // along the ray, even where a wall leaves none of it
   }
 
   override describe() {
@@ -409,7 +433,9 @@ export class FirstPersonRig extends CameraRig {
   readonly preset = 'first' as const;
   readonly camera: PerspectiveCamera;
   override readonly zoomable = false;
-  override readonly hidesTarget = true;
+  override get hidesTarget(): boolean {
+    return true;
+  }
   yaw: number;
   pitch = 0;
 
@@ -568,6 +594,8 @@ export function createCameraRig(config: CameraConfig = {}): CameraRig {
     case 'free':
     case 'fixed':
       return new FreeRig(preset, config);
+    default:
+      throw new Error(unknownName('camera preset', preset, CAMERA_PRESETS));
   }
 }
 

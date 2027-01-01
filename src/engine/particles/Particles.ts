@@ -4,6 +4,7 @@ import {
   DynamicDrawUsage,
   Group,
   InstancedBufferAttribute,
+  InstancedBufferGeometry,
   OrthographicCamera,
   PerspectiveCamera,
   PlaneGeometry,
@@ -11,7 +12,8 @@ import {
   SpriteNodeMaterial,
   Vector3,
 } from 'three/webgpu';
-import { instancedBufferAttribute, uniform } from 'three/tsl';
+import { attribute, uniform } from 'three/tsl';
+import { unknownName, warnOnce } from '../names';
 import { PALETTE } from '../palette';
 import { type BurstOptions, ParticlePool, type ParticlePreset } from './pool';
 import { PARTICLES } from './presets';
@@ -29,10 +31,10 @@ export interface ParticleView {
 interface Emitter {
   pool: ParticlePool;
   sprite: Sprite;
+  geometry: InstancedBufferGeometry;
   offset: InstancedBufferAttribute;
   color: InstancedBufferAttribute;
   size: InstancedBufferAttribute;
-  material: SpriteNodeMaterial;
 }
 
 const linear = new Map<string, Color>();
@@ -45,7 +47,8 @@ const paletteColor = (name: string) => {
 /**
  * Pixel-art particles: CPU-simulated pools, drawn as camera-facing square sprites in flat
  * palette colors. One emitter (one instanced draw call, one pooled instance buffer) per
- * preset; sizes are whole art pixels, so in Pixel mode a particle is a crisp N×N block.
+ * preset, all drawn by one material, so an effect seen for the first time in a fight builds no
+ * shader; sizes are whole art pixels, so in Pixel mode a particle is a crisp N×N block.
  * Available as `ctx.particles`; emitters are created on first use and freed by `clear()`
  * (the engine calls it when a level unloads).
  *
@@ -62,7 +65,8 @@ export class Particles {
   /** Emitters by key: `@name` for registered presets, `#<json>` for inline preset objects. */
   private readonly emitters = new Map<string, Emitter>();
   private readonly inlineKeys = new WeakMap<ParticlePreset, string>();
-  private readonly geometry = new PlaneGeometry(1, 1);
+  /** One for every emitter: what differs is in each one's geometry (`emitter`). */
+  private readonly material = new SpriteNodeMaterial();
   private warnedMany = false;
   /** Where bursts get their randomness: the level's stream (the engine reseeds it per level). */
   private rng = new Rng('particles');
@@ -71,6 +75,11 @@ export class Particles {
   constructor(private readonly view: () => ParticleView) {
     this.group.name = 'particles';
     this.group.userData.engineOwned = true;
+    const { material } = this;
+    material.name = 'particles';
+    material.positionNode = attribute('offset', 'vec3');
+    material.colorNode = attribute('tint', 'vec3');
+    material.scaleNode = this.pixelWorld.mul(attribute('size', 'float'));
   }
 
   /** Add or replace a named preset. Replacing frees the old preset's emitter. */
@@ -91,7 +100,7 @@ export class Particles {
   burst(preset: string | ParticlePreset, at: Vector3 | readonly [number, number, number], options: BurstOptions = {}): number {
     const def = typeof preset === 'string' ? this.presets.get(preset) : preset;
     if (!def) {
-      console.warn(`[particles] unknown preset "${String(preset)}"`);
+      warnOnce(`[particles] ${unknownName('preset', preset, [...this.presets.keys()])}`);
       return 0;
     }
     const key = typeof preset === 'string' ? `@${preset}` : this.inlineKey(preset);
@@ -131,10 +140,7 @@ export class Particles {
         col[i * 3 + 2] = c.b;
         size[i] = pool.sizeAt(i);
       }
-      // Keep at least 2 instances: three keys its render cache on count > 1, and an
-      // instance of size 0 draws nothing.
-      if (n === 1) size[1] = 0;
-      e.sprite.count = Math.max(2, n);
+      e.geometry.instanceCount = n;
       e.offset.needsUpdate = e.color.needsUpdate = e.size.needsUpdate = true;
     }
   }
@@ -151,7 +157,7 @@ export class Particles {
 
   dispose(): void {
     this.clear();
-    this.geometry.dispose();
+    this.material.dispose();
     this.group.removeFromParent();
   }
 
@@ -163,7 +169,7 @@ export class Particles {
 
   private free(key: string, e: Emitter): void {
     e.sprite.removeFromParent();
-    e.material.dispose();
+    e.geometry.dispose();
     this.emitters.delete(key);
   }
 
@@ -179,18 +185,20 @@ export class Particles {
     const offset = attr(3);
     const color = attr(3);
     const size = attr(1);
-    const material = new SpriteNodeMaterial();
-    material.positionNode = instancedBufferAttribute(offset, 'vec3');
-    material.colorNode = instancedBufferAttribute(color, 'vec3');
-    material.scaleNode = this.pixelWorld.mul(instancedBufferAttribute(size, 'float'));
-    material.name = 'particles';
-    const sprite = new Sprite(material);
-    sprite.geometry = this.geometry; // with normals, for the pixelation pass's normal buffer
+    const sprite = new Sprite(this.material);
+    // a square with normals, for the pixelation pass's normal buffer; how many is the geometry's to say:
+    // an object with a `count` of its own gets a shader of its own from three
+    const square = new PlaneGeometry(1, 1);
+    const geometry = new InstancedBufferGeometry();
+    geometry.setIndex(square.index);
+    for (const [name, a] of [...Object.entries(square.attributes), ['offset', offset], ['tint', color], ['size', size]] as const) geometry.setAttribute(name, a);
+    geometry.instanceCount = 0;
+    sprite.geometry = geometry;
     sprite.frustumCulled = false;
     sprite.visible = false;
     sprite.name = 'particle-emitter';
     this.group.add(sprite);
-    e = { pool, sprite, offset, color, size, material };
+    e = { pool, sprite, geometry, offset, color, size };
     this.emitters.set(key, e);
     return e;
   }

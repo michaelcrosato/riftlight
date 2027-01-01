@@ -60,6 +60,12 @@ export interface Open {
   below?: () => number;
   /** A bare panel's legend all the same, under it (the title's tiles: ✕ Select, the first screen a pad meets). */
   legend?: boolean;
+  /**
+   * Seconds it takes no press after it opened: a window that comes up by itself in the middle of play
+   * (the death recap, the ending), where a roll or a swing already under way is no answer to it. Its
+   * legend shows from then on.
+   */
+  deaf?: number;
 }
 
 export type OpenOptions = {
@@ -74,7 +80,10 @@ export type OpenOptions = {
   peek?: string;
   below?: () => number;
   legend?: boolean;
+  deaf?: number;
 };
+
+const isDeaf = (o: Open): boolean => o.age < (o.deaf ?? 0);
 
 export class UiLayer {
   readonly stack: Open[] = [];
@@ -84,6 +93,11 @@ export class UiLayer {
 
   get top(): Open | undefined {
     return this.stack[this.stack.length - 1];
+  }
+
+  /** The top panel takes no press yet (`Open.deaf`). */
+  get deaf(): boolean {
+    return !!this.top && isDeaf(this.top);
   }
 
   get modal(): boolean {
@@ -116,6 +130,7 @@ export class UiLayer {
       peek: o.peek,
       below: o.below,
       legend: o.legend,
+      deaf: o.deaf,
     });
     panel.open?.();
     if (!o.silent) this.onSound?.('open');
@@ -195,6 +210,7 @@ export class UiLayer {
   input(e: UiEvent): boolean {
     const top = this.top;
     if (!top) return false;
+    if (isDeaf(top)) return true;
     if (this.peeking && top.peek) {
       // hidden: keys still drive the focused control; a press anywhere or back shows it again
       if (e.kind === 'pointer') {
@@ -308,7 +324,7 @@ export class UiLayer {
       }
       o.panel.draw(ui, o.rect, time);
       // under the frame, what the controls do here (none on a touch screen)
-      if (legend.length && open >= 1) drawLegend(ui, legend, x + w / 2, y + h + (o.bare ? 3 : 9), ui.w - 4);
+      if (legend.length && open >= 1 && !isDeaf(o)) drawLegend(ui, legend, x + w / 2, y + h + (o.bare ? 3 : 9), ui.w - 4);
     });
     const top = this.top;
     if (this.peeking && top?.peek) {

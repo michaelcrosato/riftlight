@@ -12,7 +12,7 @@
  * camera at 45° yaw, converted with `iso()`, so the data reads like the picture.
  */
 import { Color, CylinderGeometry, Group, Mesh, type Object3D, OctahedronGeometry, TorusGeometry, Vector3 } from 'three/webgpu';
-import { PALETTE, type PaletteColor, toonMaterial } from '../../engine';
+import { PALETTE, type PaletteColor, restWhileHidden, toonMaterial } from '../../engine';
 import { Rng } from '../core/rng';
 import type { ActorLike } from '../core/types';
 import type { PooledLight, ShellServices, StageWorld } from '../game/ports';
@@ -22,7 +22,7 @@ import { iso, screenOf, TOWN_LAYOUT } from './layout';
 import { TownNav } from './nav';
 import { bridgeDeck, buildOutskirts, groundPieces, onWater } from './outskirts';
 import { t } from '../lang';
-import { bubbleText, Npc, type NpcAction, npcName, NPCS, type NpcState, npcTitle } from './npcs';
+import { bubbleText, type NewsId, Npc, type NpcAction, npcName, NPCS, type NpcState, npcTitle } from './npcs';
 
 export { iso, screenOf, TOWN_LAYOUT } from './layout';
 
@@ -55,6 +55,10 @@ export interface Interactable {
   readonly title?: string;
   readonly position: Vector3;
   readonly radius: number;
+  /** In reach all round this as well as by its spot (a person from the side or behind, the obelisk from anywhere): its middle, live, and metres from it (`Town.reach`). */
+  readonly around?: { readonly at: Vector3; readonly radius: number };
+  /** Its size for the mouse (metres, from the ground), where it is no person's or a chest's. */
+  readonly size?: { readonly w: number; readonly h: number };
   /** `showcase`: one of the showcase pieces (arcade, bestiary), by `id` (showcase/Showcase.ts). */
   readonly action: NpcAction | 'stash' | 'showcase';
   readonly npc?: Npc;
@@ -107,6 +111,7 @@ export class Town implements StageWorld {
   constructor(private readonly services: ShellServices) {
     this.rng = services.rng.fork('town');
     this.root.name = 'town';
+    restWhileHidden(this.root); // it stays in the scene while the hero is in a level
   }
 
   /** Build everything (once). `tree` is the shared tree model (assets/tree.glb). */
@@ -549,11 +554,31 @@ export class Town implements StageWorld {
         },
         position: front,
         radius: def.id === 'vex' ? 2.2 : 2.0,
+        around: { at: n.position, radius: 2.4 },
         action: def.action,
         npc: n,
       });
     }
     void ilsa;
+    // the obelisk opens the rifts itself, from any side (walked to from the plaza's)
+    const [ox, oy] = TOWN_LAYOUT.obelisk;
+    this.interactables.push({
+      id: 'obelisk',
+      get name() {
+        return t('town.obelisk.name');
+      },
+      get verb() {
+        return t('town.verb.open');
+      },
+      get prompt() {
+        return t('town.prompt.obelisk');
+      },
+      position: isoV(ox, oy - 2.85),
+      radius: 0.2,
+      around: { at: isoV(ox, oy), radius: 3.05 }, // the hero home by the portal lands just out of it: F, pressed to go through, opens nothing
+      size: { w: 2.4, h: 5 },
+      action: 'rift',
+    });
   }
 
   /** A point in a building's local frame (x right, z toward the plaza), as a world offset. */
@@ -778,19 +803,30 @@ export class Town implements StageWorld {
   }
 
   /** Every bubble on screen (HUD): what it says in the player's language, where and how long it has shown. */
-  bubbles(): { text: string; at: Vector3; t: number; life: number }[] {
+  bubbles(but: Npc | null = null): { text: string; at: Vector3; t: number; life: number }[] {
     const out: { text: string; at: Vector3; t: number; life: number }[] = [];
-    for (const b of [...this.npcs.map((n) => n.bubble), this.cat.bubble]) if (b) out.push({ text: bubbleText(b), at: b.at, t: b.t, life: b.life });
+    for (const b of [...this.npcs.map((n) => (n === but ? null : n.bubble)), this.cat.bubble]) if (b) out.push({ text: bubbleText(b), at: b.at, t: b.t, life: b.life });
     return out;
   }
 
-  /** The interactable in reach of `p`, nearest first. */
+  /** The hero is home: what the town heard of the trip, the most telling first (each says one thing of it, once), and the English name of the boss that fell. */
+  tell(news: readonly NewsId[], boss: string | null = null): void {
+    for (const n of this.npcs) n.hear(news, boss);
+  }
+
+  /** How near `p` is to `it`, by its spot or all round it (`Interactable.around`): 0 there, in reach under 1, `slack` metres added to its reach. */
+  reach(it: Interactable, p: Vector3, slack = 0): number {
+    const from = (at: Vector3, radius: number) => Math.hypot(p.x - at.x, p.z - at.z) / (radius + slack);
+    return Math.min(from(it.position, it.radius), it.around ? from(it.around.at, it.around.radius) : Infinity);
+  }
+
+  /** The interactable in reach of `p`, nearest first (for its size). */
   nearest(p: Vector3): Interactable | null {
     let best: Interactable | null = null;
-    let bd = Infinity;
+    let bd = 1;
     for (const it of this.interactables) {
-      const d = Math.hypot(p.x - it.position.x, p.z - it.position.z);
-      if (d < it.radius && d < bd) {
+      const d = this.reach(it, p);
+      if (d < bd) {
         bd = d;
         best = it;
       }

@@ -45,6 +45,46 @@ describe('tree camera', () => {
   });
 });
 
+describe('where the tree opens', () => {
+  const tree = defaultTree();
+  /** Screens in art pixels, and whether notables' names show there (the closest tier: zoom 0.3). */
+  const SCREENS = [[534, 300, true], [480, 270, true], [422, 195, true], [130, 282, false]] as const;
+
+  it('with nothing taken, on the ring of starts, all of them in view and the names with them (a phone held upright has the ring)', () => {
+    for (const [w, h, names] of SCREENS) {
+      const nav = new TreeCursor(tree, w, h);
+      nav.openAt(null, new Set());
+      for (const id of tree.roots) {
+        const n = tree.node(id);
+        const [x, y] = toScreen(nav.cam, w, h, n.x, n.y);
+        expect(x > 0 && x < w && y > 12 && y < h - 10, `${id} at ${x},${y} on ${w}×${h}`).toBe(true);
+      }
+      expect(nav.cam.zoom >= 0.3, `${w}×${h}: zoom ${nav.cam.zoom}`).toBe(names);
+    }
+  });
+
+  it('else on what the hero has taken; and where it was left, once it was open', () => {
+    const start = [...tree.roots][1]!;
+    // a path out of one start
+    const taken = new Set<string>();
+    let at = start;
+    for (let i = 0; i < 12; i++) {
+      const next = tree.neighbours(at).filter((n) => !tree.roots.has(n) && !taken.has(n)).sort((a, b) => Math.hypot(tree.node(b).x, tree.node(b).y) - Math.hypot(tree.node(a).x, tree.node(a).y))[0];
+      if (!next) break;
+      taken.add((at = next));
+    }
+    const nav = new TreeCursor(tree, 534, 300);
+    nav.openAt(null, taken);
+    const seen = [...taken].filter((id) => {
+      const [x, y] = toScreen(nav.cam, 534, 300, tree.node(id).x, tree.node(id).y);
+      return x > 0 && x < 534 && y > 12 && y < 290;
+    });
+    expect(seen.length / taken.size, 'most of it in view').toBeGreaterThan(0.6);
+    nav.openAt({ x: 700, y: -300, zoom: 0.5 }, taken);
+    expect(nav.cam).toEqual({ x: 700, y: -300, zoom: 0.5 });
+  });
+});
+
 describe('the pad’s cursor as the tree opens', () => {
   it('starts on the node hovered last, else on the start the allocation grows from: the cross, the focus and Cross on it at once', () => {
     const tree = defaultTree();

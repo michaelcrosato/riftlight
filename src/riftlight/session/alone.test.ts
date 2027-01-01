@@ -46,7 +46,7 @@ describe('one player alone in each online mode that names 1', () => {
           await frame(30);
           const boss = game.level!.monsters().find((m) => m.rank === 'boss');
           expect(boss, 'the boss stands').toBeDefined();
-          (boss!.actor as Actor).takeHit({ source: game.hero.actor, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
+          (boss!.actor as Actor).die(game.hero.actor);
           for (let f = 0; f < 120 && !hub.endReason; f++) await frame();
           expect(hub.endReason, 'finished').toBe('finished');
           expect(hub.standings(), 'the lone player first').toEqual([[0]]);

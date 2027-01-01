@@ -1,5 +1,5 @@
 /**
- * The difficulty sliders (pause → Tuning). Each slider is a multiplier in [0.25, 4] on one
+ * The difficulty sliders (pause → Difficulty). Each slider is a multiplier in [0.25, 4] on one
  * side, applied as the `difficulty` Mod source of every actor on that side, so it goes
  * through the same StatSheet path as every other bonus (docs/game/core.md *Difficulty*).
  *
@@ -17,7 +17,7 @@ export const DIFFICULTY_MAX = 4;
 export const DIFFICULTY_KEYS = ['playerDamage', 'playerLife', 'playerSpeed', 'enemyDamage', 'enemyLife', 'enemySpeed'] as const satisfies readonly (keyof DifficultyTuning)[];
 export type DifficultyKey = (typeof DIFFICULTY_KEYS)[number];
 
-/** A slider's part of a line id (`playerDamage` → `player_damage`: `menu.tuning.player_damage`, `hud.tuned.player_damage`). */
+/** A slider's part of a line id (`playerDamage` → `player_damage`: `menu.tuning.player_damage`). */
 export const difficultyLineId = (k: DifficultyKey): string => k.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase());
 
 /** The sliders' names (the English of their lines, `menu.tuning.<slider>`: lang/shell.ts). */
@@ -28,16 +28,6 @@ export const DIFFICULTY_LABELS: Record<DifficultyKey, string> = {
   enemyDamage: 'Enemy damage',
   enemyLife: 'Enemy life',
   enemySpeed: 'Enemy speed',
-};
-
-/** Short labels for the HUD corner (the English of their lines, `hud.tuned.<slider>`, with the value). */
-export const DIFFICULTY_SHORT: Record<DifficultyKey, string> = {
-  playerDamage: 'H.dmg',
-  playerLife: 'H.life',
-  playerSpeed: 'H.spd',
-  enemyDamage: 'E.dmg',
-  enemyLife: 'E.life',
-  enemySpeed: 'E.spd',
 };
 
 export const NORMAL: Readonly<DifficultyTuning> = { playerDamage: 1, playerLife: 1, playerSpeed: 1, enemyDamage: 1, enemyLife: 1, enemySpeed: 1 };
@@ -71,11 +61,6 @@ export function difficultyMods(t: DifficultyTuning, side: 'hero' | 'enemy'): Mod
   if (life !== 1) out.push(more('life', life - 1), more('es', life - 1));
   if (speed !== 1) out.push(more('move.speed', speed - 1), more('attack.speed', speed - 1), more('cast.speed', speed - 1));
   return out;
-}
-
-/** Sliders that are not 1.0 (shown in the HUD corner). */
-export function changedSliders(t: DifficultyTuning): DifficultyKey[] {
-  return DIFFICULTY_KEYS.filter((k) => Math.abs(t[k] - 1) > 1e-6);
 }
 
 /** The preset this tuning equals, or null (custom). */

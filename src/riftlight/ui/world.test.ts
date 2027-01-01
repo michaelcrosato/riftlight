@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { PaletteColor } from '../../engine';
 import type { UiCanvas } from './kit';
 import { type Box, HudLayout, overlaps } from './layout';
-import { beacon } from './world';
+import { beacon, lootLabel } from './world';
 
 const W = 334;
 const H = 284;
@@ -38,7 +38,7 @@ function draw(spot: Vector3, time: number) {
   layout.clear(W, H);
   for (const z of ZONES) layout.reserve(z);
   beacon(ui as unknown as UiCanvas, camera(), spot, 1.5, 'cyan', time, layout);
-  return { rects, layout, mark: rects.filter((r) => !(r.color === 'cyan' && r.w === 2 && r.h === 1)) }; // the ring's dots lie on the ground, under the HUD
+  return { rects, layout, mark: rects.filter((r) => !(r.w === 2 && r.h === 1)) }; // the ring's dots and their shade lie on the ground, under the HUD
 }
 
 const TIMES = [0, 0.13, 0.26, 0.4, 0.55, 0.7, 0.9];
@@ -100,5 +100,32 @@ describe('beacon: the way to a moment’s spot', () => {
       }
       expect(layout.free({ x: at.x - 2, y: chevron[0]!.y, w: 4, h: 4 }), 'the chevron’s place is taken').toBe(false);
     }
+  });
+});
+
+describe('a loot label', () => {
+  const name = 'Sparking Shiv of Precision'; // 162 art pixels with its frame
+  /** The label of something at the middle of a screen `w` wide, with `taken` on it; its rows, and where it went. */
+  const label = (focus: boolean, taken: readonly Box[] = [], w = W, text = name) => {
+    const rows: string[] = [];
+    const ui = { w, h: H, rect() {}, outline() {}, measure: (s: string) => s.length * 6, text: (_x: number, _y: number, s: string) => void rows.push(s) };
+    const layout = new HudLayout();
+    layout.clear(w, H);
+    for (const b of taken) layout.reserve(b);
+    return { at: lootLabel(ui as unknown as UiCanvas, camera(), new Vector3(), text, 'sand', focus, 'show', layout), rows };
+  };
+
+  it('of what the interact button picks up goes on two rows where there is no room for one, or the screen is narrower', () => {
+    expect(label(true).rows).toEqual([name]);
+    // the HUD either side, 110 pixels free between
+    const sides: Box[] = [{ x: 0, y: 0, w: W / 2 - 55, h: H }, { x: W / 2 + 55, y: 0, w: W / 2 - 55, h: H }];
+    const two = label(true, sides);
+    expect(two.rows).toEqual(['Sparking Shiv', 'of Precision']);
+    for (const side of sides) expect(overlaps(two.at!, side, 0)).toBe(false);
+    expect(label(false, sides), 'another: none').toEqual({ at: null, rows: [] });
+    const upright = label(true, [], 130);
+    expect(upright.rows, 'a phone held upright').toEqual(['Sparking Shiv', 'of Precision']);
+    expect([upright.at!.y + upright.at!.h, label(true).at!.y + label(true).at!.h], 'its foot over the thing, as with one row').toEqual([H / 2 - 4, H / 2 - 4]);
+    expect(label(false, [], 130).rows, 'another: cut').toEqual(['Sparking Shiv of Pr.']);
   });
 });

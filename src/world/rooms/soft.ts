@@ -144,8 +144,9 @@ if (c + 2 < cols) edges.push([id(c, r), id(c + 2, r), bend]);`,
       const x = i === 0 ? -8 : -4;
       const s = clothGrid({ width: 2.8, height: 2.8, cols: 15, rows: 15, origin: [x - 1.4, -20, 5 - 1.4], down: [0, 0, 1], pin: 'none', bend: 0.15 });
       add(s, color, { uv: s.uv });
-      // a little bigger than the props: the sheet rests just above them, not in their faces
-      s.boxes.push({ x: -8, y: 0.55, z: 5, hx: 1.14, hy: 0.6, hz: 0.84 });
+      // bigger than the props by half a thread's length: between two particles the sheet is
+      // straight, and an edge as sharp as the table's would poke through it
+      s.boxes.push({ x: -8, y: 0.55, z: 5, hx: 1.2, hy: 0.65, hz: 0.9 });
       s.spheres.push({ x: -4, y: 0.9, z: 5, r: 0.96 });
       return { s, x };
     });
@@ -226,6 +227,12 @@ if (c + 2 < cols) edges.push([id(c, r), id(c + 2, r), bend]);`,
         flags: () => flags.map((f) => [f.pos[(f.cols - 1) * 3]!, f.pos[(f.cols - 1) * 3 + 1]!, f.pos[(f.cols - 1) * 3 + 2]!] as Vec3),
         /** The centre of each sheet (draped: about the table's and the ball's tops, a little lower). */
         sheets: () => sheets.map(({ s }) => s.center()),
+        /** The middle of every thread of the sheet over the table (x, y, z). */
+        threads: () => {
+          const { pos, cols, rows } = sheets[0]!.s;
+          const mid = (a: number, b: number): Vec3 => [(pos[a * 3]! + pos[b * 3]!) / 2, (pos[a * 3 + 1]! + pos[b * 3 + 1]!) / 2, (pos[a * 3 + 2]! + pos[b * 3 + 2]!) / 2];
+          return Array.from({ length: rows * cols }, (_, i) => [...(i % cols < cols - 1 ? [mid(i, i + 1)] : []), ...(i + cols < rows * cols ? [mid(i, i + cols)] : [])]).flat();
+        },
         curtain: () => curtain.center(),
         blobs: () => blobs.map((b) => ({ volume: b.volume(), rest: b.restVolume })),
       },

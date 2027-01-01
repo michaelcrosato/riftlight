@@ -163,9 +163,7 @@ class BeaconYard {
       hud.rect(b.x, b.y, b.w, b.h, on ? 'sand' : 'navy');
       hud.text(b.x + Math.floor((b.w - size.width) / 2), b.y + Math.floor((b.h - size.height) / 2), text, { color: on ? 'ink' : 'white', scale: k, shadow: false });
     });
-    const legend = [['confirm', 'SELECT'], ['back', 'BACK']];
-    while (hud.legendWidth(legend) > hud.width - 12) legend.pop(); // what fits
-    hud.legend(Math.floor(hud.width / 2), hud.height - 14, legend, { align: 'center' });
+    hud.legend(Math.floor(hud.width / 2), hud.height - 14, [['confirm', 'SELECT'], ['back', 'BACK']], { align: 'center' });
   }
 
   cameraTarget() {
@@ -190,7 +188,7 @@ repeats); `FocusList` keeps a list's focus and takes the pointer (hover, click, 
 `update` (only `ctx.input`: a menu replays); call `input.release()` as a menu opens or closes and
 `input.clearQueued()` as it closes (GUIDE.md, *Input*). The engine's settings panel works the
 same: a pause menu opens it (`ctx.engine.settings.open()`), else Options and Esc do
-(`padButton: 'auto'`, off once you read them or `controls` bind them).
+(`padButton: 'auto'`, off while you read them or `controls` bind them).
 
 ## 4. Touch as an add-on
 

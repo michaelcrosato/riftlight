@@ -27,9 +27,16 @@ export const vertexSnap = {
 /**
  * The toon materials' vertex stage (clip position, snapped to the art grid while the `ps1`
  * filter is on). Exported so procedural toon materials (`colorNode` from attributes) keep
- * the same wobble as every other toon material.
+ * the same wobble as every other toon material. One node for all of them: three builds a shader
+ * from every graph it hasn't met, and tells graphs apart by their nodes, so a node of its own
+ * would cost each colour a shader (milliseconds) that says the same.
  */
 export function snappedClipPosition() {
+  return (snappedClip ??= snapClip());
+}
+let snappedClip: ReturnType<typeof snapClip> | null = null;
+
+function snapClip() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TSL swizzles aren't typed on Node
   const clip = modelViewProjection as any;
   const half = vertexSnap.resolution.mul(0.5) as typeof clip;

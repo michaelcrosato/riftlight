@@ -224,9 +224,12 @@ describe('R2’s latch', () => {
     expect(take.letGo, 'nothing left to take, but held through the pull: let go once R2 is up').toEqual(UP);
     dropHere(game);
     expect(r2()).toEqual(LATCH);
-    // walk away from it, up the screen
-    engine.input.setGamepads([pad([], [0, -1])]);
-    engine.step(45);
+    // walk away from it: up the screen, or where a wall stands there, another way
+    for (const stick of [[0, -1], [0, 1], [1, 0], [-1, 0]] as const) {
+      engine.input.setGamepads([pad([], [...stick])]);
+      engine.step(60);
+      if (!game.interactOffer()) break;
+    }
     engine.input.setGamepads([pad()]);
     engine.step(1);
     expect(game.interactOffer(), 'walked out of reach').toBeNull();
@@ -278,6 +281,7 @@ describe('R2’s latch', () => {
     expect(r2(), 'the first live frame: latched').toEqual(LATCH);
     // dead
     again.dev.god = false;
+    again.hero.shelter?.(0);
     engine.step(10); // god mode's last moment of grace runs out
     const foe = currentRiftlightApi()!.spawn({ seed: 9 })!;
     const actor = again.level!.monsters().find((m) => m.actor.id === foe.id)!.actor;

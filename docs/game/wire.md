@@ -24,16 +24,20 @@ one `Worlds` map (stage → `CombatWorld`).
   (`spawnMonster` for packs, designed and generated bosses; `applyHit` for hazards and props;
   `replaySkill` for echoes; `teleport`; `dropLoot`; `onFall`). It owns the combat world, the
   packs and hazards, the theme's filters and song, telegraph decals, the minimap and health
-  globes (`globes.ts`: 20% life, 15% mana). Loading builds every pack and preloads every clip
-  and material (adds and boss summons too), then renders two warm-up frames: no hitch when a
-  pack wakes up.
+  globes (`globes.ts`: 20% life, 15% mana). Loading makes every body's meshes and clips (adds and
+  boss summons too), a few at a time with the loading screen drawn in between (`breathe`, from
+  `Engine.hold`; the spawn after it finds them made, so the level is the same either way), then
+  draws one of each kind of thing for two frames, wherever it stands, the adds' bodies too
+  (`shaderKind`): no shader is built when a pack wakes up or a boss calls. From then on a monster out of the camera's sight is left out whole
+  (`MonsterUnit.cull`).
 - **Monsters** (`wire/monsters.ts` `MonsterUnit`): the monsters system's genome → `buildMonster` → a combat `Actor`
   (`MonsterBody`) with a grid mover, driven by `MonsterBrain` / `BossBrain` with its pack. Life,
   damage, armour and accuracy follow depth (`progression.ts`, `WIRE_TUNING.monster`); a boss's
   life and damage land on a fixed budget whatever its parts (`bossBudget`). Wind-ups show a
-  telegraph that stays until the attack lands (projectiles and charges too), so every big hit
-  can be dodged; plain swings show a soft one. Boss patterns and level hazards are
-  `wire/hazards.ts`.
+  telegraph that stays until the attack lands (projectiles and charges too), where it was shown, so
+  every big hit can be dodged; plain swings show a soft one. Boss patterns and elites' hazards are
+  `wire/hazards.ts`, staged as the boss's blow lands; the numbers between a sign and its blow are
+  `WIRE_TUNING.warn`.
 - **Kills, XP and loot.** An actor dying emits `kill` `{ target, killer, rank, depth }` on the
   bus. The shell gives XP (× `xp.gain`); the level rolls drops through
   `LootPort.rollDrops(KillInfo)` (`KillInfo` carries the hero's `item.rarity`, `item.quantity`
@@ -50,7 +54,8 @@ one `Worlds` map (stage → `CombatWorld`).
 - **Telegraphs** (`combat/telegraph.ts`, `createTelegraph(shape, colour)`): a 2 px rim and a
   stippled sweep whose front meets the rim on the hit frame, blinking hot in the last 20%;
   coloured by damage type (`DAMAGE_WORLD_COLORS` in `core/types.ts`: rim + sweep per type), pixel-crisp at any
-  size (`fwidth`), transparent and drawn under actors. `{ zone: true }` is the calm look for
+  size (`fwidth`), transparent and drawn under actors. `{ cut: wallCut(wall, middle, size) }` leaves
+  out the floor a wall hides; `createWave` is a band rolling out. `{ zone: true }` is the calm look for
   lasting hazards; `tint(type)` recolours one once its attack is known.
 
 ## Wiring: loot, skills and the passive tree
@@ -82,7 +87,8 @@ canvas (never in a replay: `TreeViewOptions.hidePointer`); the mouse moving on i
 | passive tree / respec | P, pause → Passive tree / Oru | click takes the path; only Oru refunds (`respecCost` gold a point) |
 
 Keys and pads step a cursor between cells, slots and sockets (arrows / d-pad / stick), confirm
-is a click, X a right-click, V / pad Y a Ctrl-click, back puts a held item back then closes.
+is a click, X a right-click, V / pad Y a Ctrl-click, back puts what is in hand back where it was
+(and whatever it changed places with), then closes.
 Touch: a tap shows the tooltip, a second tap acts, a long press is a right-click. A narrow
 screen (a phone in portrait, 124 art pixels) stacks the left window over a compact bag.
 

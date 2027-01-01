@@ -1,6 +1,7 @@
 // Engine World's effects wing headless (moved from the e2e suite `world`): floaters sit in the
 // water and the anchor sinks, wading ripples, lamps at night, settling snow, a storm's lightning, a
 // meadow of blades, footprints and decals. The pictures stay in the e2e suite. One engine for the file.
+import { Box3, Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Engine } from '../../engine';
 import type { worldApi } from '../index';
@@ -53,6 +54,41 @@ it(
     expect(noon.sun).toBeGreaterThan(2.5);
     expect(noon.bolts).toBeGreaterThanOrEqual(1);
     expect(noon.wet).toBeGreaterThan(0.5);
+  },
+  WORLD_T,
+);
+
+it(
+  'weather: the snow and the wet lie on the floor inside the walls, nowhere outside',
+  async () => {
+    await w.goto('weather', { instant: true });
+    engine.step(2);
+    const sheets = ['snow', 'wet'].map((n) => engine.scene.getObjectByName(n)!);
+    for (const sheet of sheets) {
+      const box = new Box3().setFromObject(sheet);
+      for (const x of [box.min.x + 0.01, box.max.x - 0.01])
+        for (const z of [box.min.z + 0.01, box.max.z - 0.01]) expect(engine.physics.raycast(new Vector3(x, 5, z), new Vector3(0, -1, 0), 9), `${sheet.name}: under ${x}, ${z}`).toBeCloseTo(5, 3); // the floor, not a wall's top or nothing
+    }
+  },
+  WORLD_T,
+);
+
+it(
+  'lights: the quality its pads pick is this room\'s; leaving puts the player\'s back',
+  async () => {
+    const was = engine.quality;
+    await w.goto('lights', { instant: true });
+    expect(w.pad(was === 'low' ? 'high quality' : 'low quality')).toBe(true);
+    engine.step(5);
+    expect(engine.quality).not.toBe(was);
+    await w.goto('atrium', { instant: true });
+    expect(engine.quality).toBe(was);
+    // a level the player picked (Tweak) while there is theirs, and stays
+    await w.goto('lights', { instant: true });
+    engine.settings.set({ quality: 'high' });
+    await w.goto('atrium', { instant: true });
+    expect(engine.quality).toBe('high');
+    engine.settings.set({ quality: undefined });
   },
   WORLD_T,
 );

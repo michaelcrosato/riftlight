@@ -1,8 +1,8 @@
-import { BoxGeometry, type BufferGeometry, Group, type Material, Mesh, type Object3D, Quaternion, Vector3 } from 'three/webgpu';
+import { BoxGeometry, type BufferGeometry, Group, type Material, Mesh, type Object3D, OctahedronGeometry, Quaternion, Vector3 } from 'three/webgpu';
 import { buildModel, type ModelBuild } from '../../engine/model';
 import { BOW_SHAPE } from '../../engine/model/library/weapons';
 import { PALETTE } from '../../engine/palette';
-import { toonMaterial } from '../../engine/render/toon';
+import { glowMaterial, toonMaterial } from '../../engine/render/toon';
 
 /**
  * The hero's weapons: the engine library's weapon models (src/engine/model/library/weapons.ts,
@@ -17,6 +17,9 @@ import { toonMaterial } from '../../engine/render/toon';
  * −60) it extends the arm and with a straight wrist it stands up off the fist; edges and axe
  * heads face the hand's ±X (the way a flat swing travels). The bow stands along the left
  * hand's Z (upright when the arm points ahead), bulging away from the archer (the hand's −Y).
+ *
+ * The off hand (`offhand.<look>` flags) carries a second weapon in the left fist, a shield on the
+ * forearm side of it, a quiver on the back or a floating focus; made the first time it is held.
  *
  * `HeroWeapons` holds one of each under the hands and shows the equipped one; the anim CLI
  * attaches the same meshes for contact sheets (`npm run anim -- sheet BowDraw --weapon bow`).
@@ -158,10 +161,61 @@ function span(m: Mesh, a: Vector3, b: Vector3): void {
   m.scale.set(1, 1, len);
 }
 
-/** Which weapon class the equipped item gives (`weapon.<class>` flags); no flag = the starter sword. */
+const CLASS_ORDER = ['bow', 'staff', 'wand', 'dagger', 'axe', 'mace', 'sceptre', 'sword'] as const;
+
+/** Which weapon class the main hand holds (`weapon.<class>` flags, less what only the off hand gives); no flag = the starter sword. */
 export function weaponClassOf(has: (flag: string) => boolean): WeaponClass {
-  for (const k of ['bow', 'staff', 'wand', 'dagger', 'axe', 'mace', 'sceptre', 'sword'] as const) if (has(`weapon.${k}`)) return k;
-  return 'sword';
+  const held = CLASS_ORDER.filter((k) => has(`weapon.${k}`));
+  return held.find((k) => !has(`offhand.${k}`)) ?? held[0] ?? 'sword';
+}
+
+/** What the off hand can show: a second weapon, a shield, the archer's quiver, a caster's focus. */
+export type OffhandLook = 'sword' | 'axe' | 'mace' | 'sceptre' | 'dagger' | 'shield' | 'kite-shield' | 'quiver' | 'focus';
+export const OFFHAND_LOOKS: readonly OffhandLook[] = ['sword', 'axe', 'mace', 'sceptre', 'dagger', 'shield', 'kite-shield', 'quiver', 'focus'];
+
+/** What the off hand holds (`offhand.<look>` flags), or null: nothing (a weapon worn there alone is the one the right hand strikes with). */
+export function offhandOf(has: (flag: string) => boolean): OffhandLook | null {
+  const look = OFFHAND_LOOKS.find((k) => has(`offhand.${k}`)) ?? null;
+  return look && (CLASS_ORDER as readonly string[]).includes(look) && !has('weapon.dual') ? null : look;
+}
+
+/** Where each joint carries it: a shield faces ahead and out from the left fist, a quiver leans over the right shoulder. */
+function offhandModel(look: OffhandLook): { joint: 'HandL' | 'Torso'; object: Object3D } {
+  if (look === 'shield' || look === 'kite-shield') {
+    const b = buildModel(look === 'shield' ? 'round-shield' : look);
+    const grip = b.anchors.grip!;
+    b.object.position.set(-grip.at[0], -grip.at[1], -grip.at[2]);
+    const g = new Group();
+    g.add(b.object);
+    g.position.set(0.05, -0.06, 0.04);
+    g.rotation.y = Math.PI / 3;
+    return { joint: 'HandL', object: g };
+  }
+  if (look === 'quiver') {
+    const b = buildModel('quiver');
+    const mount = b.anchors.mount!;
+    b.object.position.set(-mount.at[0], -mount.at[1], -mount.at[2]);
+    const g = new Group();
+    g.add(b.object);
+    g.position.set(-0.04, 0.3, -0.2);
+    g.rotation.set(0, Math.PI, -0.45);
+    return { joint: 'Torso', object: g };
+  }
+  if (look === 'focus') {
+    let shard = geo.get('focus');
+    if (!shard) {
+      shard = new OctahedronGeometry(0.085).scale(1, 1.5, 1);
+      shard.userData.shared = true;
+      geo.set('focus', shard);
+    }
+    const m = new Mesh(shard, glowMaterial(P.cyan));
+    m.position.set(0, -0.1, 0.17);
+    return { joint: 'HandL', object: m };
+  }
+  const w = weaponModel(look);
+  w.position.set(...GRIP);
+  w.rotation.set(SWORD_TILT, 0, 0);
+  return { joint: 'HandL', object: w };
 }
 
 /**
@@ -176,10 +230,16 @@ export class HeroWeapons {
   readonly bow: Bow;
   kind: WeaponClass = 'sword';
   twoHand = false;
+  /** What the off hand shows now. */
+  offhand: OffhandLook | null = null;
+  private readonly offhands = new Map<OffhandLook, Object3D>();
   private readonly handR: Object3D;
   private readonly hand = new Vector3();
 
-  constructor(model: Object3D, mat: Mat = toonMaterial) {
+  constructor(
+    private readonly model: Object3D,
+    mat: Mat = toonMaterial,
+  ) {
     const handR = model.getObjectByName('HandR');
     const handL = model.getObjectByName('HandL');
     if (!handR || !handL) throw new Error('HeroWeapons: the model has no HandR / HandL joint');
@@ -208,6 +268,22 @@ export class HeroWeapons {
       const s = twoHand && k !== 'bow' && k !== 'staff' ? 1.3 : 1;
       m.scale.setScalar(s);
     }
+  }
+
+  /** Show `look` in (or on) the left hand; a bow there keeps it free but for a quiver. */
+  hold(look: OffhandLook | null): void {
+    const shown = this.kind === 'bow' && look !== 'quiver' ? null : look;
+    this.offhand = shown;
+    if (shown && !this.offhands.has(shown)) {
+      const { joint, object } = offhandModel(shown);
+      const at = this.model.getObjectByName(joint);
+      if (!at) return; // a model without that joint carries nothing there
+      object.name = `offhand:${shown}`;
+      object.traverse((o) => void (o.castShadow = true));
+      at.add(object);
+      this.offhands.set(shown, object);
+    }
+    for (const [k, o] of this.offhands) o.visible = k === shown;
   }
 
   /** The shown weapon. */

@@ -34,6 +34,16 @@ export const SFX = {
     wave: 'triangle', freq: 170, freqEnd: 38, attack: 0.002, sustain: 0.04, decay: 0.32, volume: 0.75, crush: 16,
     layers: [{ wave: 'noise', freq: 900, freqEnd: 180, attack: 0.002, decay: 0.3, volume: 0.32 }],
   },
+  /** Steel on steel: a bright ring that fades. */
+  clang: {
+    wave: 'square', duty: 0.125, freq: 1568, freqEnd: 1480, attack: 0.001, decay: 0.22, volume: 0.16,
+    layers: [{ wave: 'triangle', freq: 2350, freqEnd: 2300, attack: 0.001, decay: 0.3, volume: 0.14 }, { wave: 'noise', freq: 9000, freqEnd: 5000, attack: 0.001, decay: 0.04, volume: 0.16 }],
+  },
+  /** A blast: a crack, then a long low roar. */
+  explosion: {
+    wave: 'noise', freq: 1600, freqEnd: 90, attack: 0.001, sustain: 0.08, decay: 0.6, volume: 0.6, crush: 12,
+    layers: [{ wave: 'triangle', freq: 120, freqEnd: 30, attack: 0.002, sustain: 0.05, decay: 0.45, volume: 0.7 }],
+  },
   /** Spin-up whoosh before the pound falls. */
   whoosh: { wave: 'noise', freq: 500, freqEnd: 4000, attack: 0.06, decay: 0.16, volume: 0.12 },
   /** Descending, wobbly "ouch". */

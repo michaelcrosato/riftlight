@@ -284,7 +284,8 @@ export class TreeView {
     return this.opened;
   }
 
-  open(): void {
+  /** Open it, its camera where it was left (`last`), else on what the hero has taken or the ring of starts (`TreeCursor.openAt`). */
+  open(last: TreeCam | null = null): void {
     if (this.opened) return;
     this.opened = true;
     this.used = null;
@@ -303,6 +304,7 @@ export class TreeView {
     window.addEventListener('resize', () => this.resize(), sig);
     window.addEventListener('blur', () => this.held.clear(), sig);
     this.resize();
+    this.nav.openAt(last, this.stateRef.allocated);
     this.dirty = true;
     this.last = performance.now(); // real time: UI animation
     const loop = (now: number) => {
@@ -339,6 +341,11 @@ export class TreeView {
     this.close();
     this.ac.abort();
     this.root.remove();
+  }
+
+  /** Where the camera is (the host keeps it for the next opening). */
+  get camera(): TreeCam {
+    return { ...this.cam };
   }
 
   /** Centre the camera on a node (and optionally set the zoom). */
@@ -786,11 +793,18 @@ export class TreeView {
     }
     for (const [id, p] of this.pulses) if (this.time - p.t0 > PULSE) this.pulses.delete(id);
     if (this.pulses.size || this.matches.size || document.activeElement === this.search) this.dirty = true;
+    if (this.stateRef.unspent > 0 && this.beat() !== this.beatShown) this.dirty = true; // what can be taken breathes
     if (this.options.device && this.options.device() !== this.deviceShown) this.dirty = true; // the bottom bar names another device's controls
     if (this.pagesPad() !== this.pagesShown) this.dirty = true; // the host's screens' controls changed (52in1's touchpad setting, a DualSense guest)
     if (this.talk.box && this.time >= this.talk.until) this.dirty = true; // the townsperson's line goes
     if (this.dirty) this.render();
   }
+
+  /** The rims of the nodes that can be taken: lit, or not, twice a second (`beatShown`: as last drawn). */
+  private beat(): boolean {
+    return Math.floor(this.time * 2) % 2 === 0;
+  }
+  private beatShown = false;
 
   private owned(): { owned: Set<string>; frontier: Set<string> } {
     const v = this.stateRef.version;
@@ -853,6 +867,7 @@ export class TreeView {
     const [x1, y1] = toTree(this.cam, W, H, W + 12, H + 12);
     const visible = this.nav.index.inRect(x0, y0, x1, y1);
     const blink = Math.floor(this.time * 4) % 2 === 0;
+    const beat = (this.beatShown = this.beat());
     for (const n of visible) {
       const [sx, sy] = S(n.x, n.y);
       const region = REGIONS.has(n.region) ? REGIONS.get(n.region) : null;
@@ -887,12 +902,15 @@ export class TreeView {
           if (r >= 2) b.diamond(sx, sy, r - 2, isOwned ? C.white : C.ink);
           break;
         case 'start':
-          b.disc(sx, sy, r, C.white);
-          b.disc(sx, sy, Math.max(0, r - 2), col);
+          // where a path begins, nothing to take: a hollow ring, dimmer than what can be
+          b.disc(sx, sy, r, C.ink);
+          b.ring(sx, sy, r, dim);
+          b.disc(sx, sy, Math.max(0, r - 3), col);
           break;
         default:
           b.disc(sx, sy, r, C.mist);
       }
+      if (near && this.stateRef.unspent > 0 && beat) b.ring(sx, sy, r + 2, C.lime); // a point can take it now
       if (this.matches.has(n.id) && blink) b.ring(sx, sy, r + 3, C.lime);
       const p = this.pulses.get(n.id);
       if (p && this.time >= p.t0) {
@@ -905,11 +923,12 @@ export class TreeView {
     // Labels: keystones when not fully zoomed out, notables when close.
     if (z >= 0.06) {
       for (const n of visible) {
-        if (n.kind !== 'keystone' && !(tier === 2 && (n.kind === 'notable' || n.kind === 'mastery'))) continue;
+        const start = n.kind === 'start' && tier >= 1; // a start is its region's name
+        if (n.kind !== 'keystone' && !start && !(tier === 2 && (n.kind === 'notable' || n.kind === 'mastery'))) continue;
         const [sx, sy] = S(n.x, n.y);
-        const name = nodeName(n);
+        const name = start ? regionName(n.region) : nodeName(n);
         const tw = textWidth(name);
-        b.text(name, sx - tw / 2, sy + radius(n.kind, tier) + (n.kind === 'keystone' && tier >= 1 ? 5 : 3), n.kind === 'keystone' ? C.sand : C.mist, 1, C.ink);
+        b.text(name, sx - tw / 2, sy + radius(n.kind, tier) + (n.kind === 'keystone' && tier >= 1 ? 5 : 3), start ? pack(REGIONS.get(n.region).color) : n.kind === 'keystone' ? C.sand : C.mist, 1, C.ink);
       }
     }
 

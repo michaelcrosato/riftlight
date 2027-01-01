@@ -1,11 +1,17 @@
 // The Riftlight shell in a level, headless (part 3 of the flow e2e `riftlight` keeps one browser
-// run of; it keeps the pictures and what is stored in the page): pause → Tuning → the enemy life
+// run of; it keeps the pictures and what is stored in the page): pause → Difficulty → the enemy life
 // slider by keys, applied to live monsters → Settings → Engine → the look studio (L) → a monster
 // spawned after the tuning → the boss kills the hero → the recap → town with the penalty → save →
 // a reload (a new engine on the same saves) → Continue. Tests in order; one engine at a time.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { type HeadlessRiftlight, headlessRiftlight } from '../headless';
+import type { Color } from 'three/webgpu';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { settle } from '../../engine/node';
+import { type HeadlessRiftlight, headlessRiftlight, headlessTrial } from '../headless';
+import { DESIGNED_BOSSES } from '../monsters/bosses/designed';
+import { TRIALS } from '../trials/table';
 import type { Menu } from '../ui/menu';
+import type { Worlds } from '../wire/world';
+import type { Recap } from './recap';
 import { SaveStore } from './save';
 import type { LevelStage } from '../wire/levels';
 import type { MonsterUnit } from '../wire/monsters';
@@ -27,7 +33,7 @@ const widgetIds = () => h.rl.ui.widgets().map((w) => w.id);
 
 describe('Riftlight flow: menus in a level, death, reload and Continue', () => {
   it(
-    'Esc pauses; Tuning by keys sets enemy life to 1.5×, live monsters follow as the "difficulty" Mod source and a hurt one keeps its life fraction',
+    'Esc pauses; Difficulty by keys sets enemy life to 1.5×, live monsters follow as the "difficulty" Mod source and a hurt one keeps its life fraction',
     () => {
       const { rl } = h;
       const before = rl.actors().map((a) => ({ id: a.id, life: a.life, max: a.maxLife }));
@@ -37,9 +43,10 @@ describe('Riftlight flow: menus in a level, death, reload and Continue', () => {
       let rs = rl.press('Escape');
       expect(rs.ui, 'Esc opens the pause menu').toContain('pause');
       expect(rs.paused, 'and freezes the world').toBe(true);
-      rl.press('ArrowDown');
+      const focused = () => rl.ui.widgets().find((w) => w.focus)?.id;
+      for (const key of ['ArrowRight', 'ArrowDown']) if (focused() === 'resume') rl.press(key); // beside Resume in two columns, else under it
       rs = rl.press('Enter');
-      expect(rs.ui.at(-1), 'Resume ↓ Tuning ⏎ opens the tuning panel').toBe('tuning');
+      expect(rs.ui.at(-1), 'Resume → Difficulty ⏎ opens the difficulty menu').toBe('tuning');
       expect(widgetIds(), 'tuning has the presets, six sliders and reset').toEqual(
         expect.arrayContaining(['preset', 'playerDamage', 'playerLife', 'playerSpeed', 'enemyDamage', 'enemyLife', 'enemySpeed', 'reset']),
       );
@@ -193,8 +200,10 @@ describe('Riftlight flow: menus in a level, death, reload and Continue', () => {
       let rs = rl.state();
       expect(rs.dead, 'dying').toBe(true);
       expect(rs.ui, 'opens the death recap').toContain('death');
-      const recap = rl.game.layer.find('death') as unknown as { recap: { killer: string | null } } | undefined;
+      const recap = rl.game.layer.find('death') as unknown as { recap: Recap } | undefined;
       expect(recap?.recap.killer, 'the recap names the boss as the killer').toBe(boss!.name);
+      expect(recap?.recap.hint, 'and gives its hint').toEqual({ boss: 'Vorgath', hint: DESIGNED_BOSSES[0]!.flavour });
+      engine.step(60); // (a press of the fight is no answer to it: it takes none at first)
       rs = rl.press('Enter');
       expect(rs.screen, 'Enter on the recap respawns in town').toBe('town');
       expect(rs.dead).toBe(false);
@@ -203,6 +212,91 @@ describe('Riftlight flow: menus in a level, death, reload and Continue', () => {
       expect(rs.hero.gold, `the death penalty took gold (${gold} → ${rs.hero.gold})`).toBeLessThan(gold);
       rl.setDifficulty({ enemyDamage: 1 });
       expect(engine.errors).toEqual([]);
+    },
+    T,
+  );
+
+  it(
+    'a page left in a level waits with the pause menu up (a trial with its own); left in town, over an open menu or in the hub’s round, nothing opens',
+    async () => {
+      const { rl, engine } = h;
+      // what the page's `visibilitychange` sends; no frame runs until it is back
+      const left = (e = engine) => {
+        e.input.send({ rl: 'away' });
+        e.step(1);
+      };
+      expect(rl.state()).toMatchObject({ screen: 'town', ui: [] });
+      left();
+      expect(rl.state().ui, 'in town').toEqual([]);
+      await rl.enterDepth(1);
+      engine.step(5);
+      left();
+      expect(rl.state()).toMatchObject({ ui: ['pause'], paused: true });
+      left();
+      expect(rl.state().ui, 'already paused').toEqual(['pause']);
+      rl.press('Escape');
+      rl.ui.open('inventory');
+      left();
+      expect(rl.state().ui, 'a window open').toEqual(['inventory']);
+      rl.ui.close();
+      const r = await headlessTrial(TRIALS.get('gale-escape'), { seed: 1 });
+      try {
+        r.hub.start();
+        for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
+        left(r.engine);
+        expect(r.game.layer.stack.map((o) => o.panel.id), 'in the hub’s round').toEqual([]);
+      } finally {
+        r.engine.dispose();
+      }
+    },
+    T,
+  );
+
+  it(
+    'left while a level is built, by going home or asking for another: that build stops, and the last one asked for opens in its own light',
+    async () => {
+      const { rl, engine, game } = h;
+      const stages = () => engine.scene.children.filter((c) => c.name.startsWith('level:')).map((c) => c.name);
+      const light = () => [engine.sun.color.getHexString(), engine.sun.intensity, engine.ambient.color.getHexString(), (engine.scene.background as Color).getHexString()];
+      await rl.toTown();
+      engine.step(5);
+      const town = light();
+      // a page draws before a build and between its steps, and so takes orders there
+      const pause = async () => void (await new Promise((done) => setTimeout(done, 0)));
+      const hold = engine.hold.bind(engine);
+      vi.spyOn(engine, 'hold').mockImplementation((work, draw) => hold(async () => (await pause(), work(pause)), draw));
+      const built = vi.spyOn(game.ports.levels, 'build');
+      const builds = () => Promise.allSettled(built.mock.results.map((r) => r.value as Promise<unknown>)).then((all) => all.map((r) => r.status));
+      const kept = (game.ports.levels as unknown as { worlds: Worlds }).worlds;
+      const stagesKept = kept.size; // (the town's among them)
+      try {
+        const leave = async (begun: boolean) => {
+          const entering = game.enterDepth(6);
+          while (begun && !built.mock.calls.length) await pause();
+          expect(game.screen).toBe('loading');
+          rl.toTown();
+          engine.step(2);
+          await entering;
+          await settle();
+          engine.step(2);
+          expect([game.screen, game.level, stages(), kept.size, light()], begun ? 'under way' : 'before it began').toEqual(['town', null, [], stagesKept, town]);
+        };
+        await leave(false);
+        expect(await builds()).toEqual([]);
+        await leave(true);
+        expect(await builds()).toEqual(['rejected']);
+        const again = [game.enterDepth(1)];
+        while (built.mock.calls.length < 2) await pause();
+        rl.toTown();
+        again.push(game.enterDepth(6));
+        await Promise.all(again);
+        engine.step(5);
+        expect([game.screen, game.level!.spec.depth, stages().length, kept.size]).toEqual(['level', 6, 1, stagesKept]);
+        expect(await builds()).toEqual(['rejected', 'rejected', 'fulfilled']);
+        expect(engine.errors).toEqual([]);
+      } finally {
+        vi.restoreAllMocks();
+      }
     },
     T,
   );

@@ -50,6 +50,8 @@ export interface KeystoneDef extends Entry {
   readonly flavour: string;
   /** The region it sits at the edge of. */
   readonly region: string;
+  /** One of the inner ring, a dozen points from the gate instead of at the edge: a smaller trade, for a young hero. */
+  readonly inner?: boolean;
 }
 
 export interface MasteryOption {

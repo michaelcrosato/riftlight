@@ -99,6 +99,19 @@ describe('ScreenFx', () => {
     expect(fx.state()).toMatchObject({ transition: null, progress: 0 });
   });
 
+  it('a flash starts at the strength asked for and fades from there in four steps', () => {
+    for (const strength of [0.05, 0.18, 0.3, 0.6, 0.8, 1]) {
+      const fx = new ScreenFx();
+      fx.flash('white', { duration: 0.4, strength });
+      const seen: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        fx.update(i ? 0.1 : 0.05, null); // the middle of each step
+        seen.push(fx.state().flash);
+      }
+      for (const [i, v] of [1, 0.75, 0.5, 0.25, 0].entries()) expect(seen[i], `${strength}, step ${i}`).toBeCloseTo(strength * v, 2);
+    }
+  });
+
   it('flashes fade in steps and shockwaves expire', () => {
     const fx = new ScreenFx();
     fx.flash('white', { duration: 0.2, strength: 1 });

@@ -25,6 +25,15 @@ beforeAll(async () => {
 }, WORLD_T);
 afterAll(() => engine?.dispose());
 
+/** Phones held upright and sideways: an iPhone 14, a small Android; an iPhone SE (1st) and a Pixel 5 under its browser's bar, the shortest there are. */
+const PHONES = [
+  { width: 390, height: 844, dpr: 2 },
+  { width: 360, height: 740, dpr: 3 },
+  { width: 844, height: 390, dpr: 2 },
+  { width: 568, height: 320, dpr: 2 },
+  { width: 802, height: 294, dpr: 2.75 },
+];
+
 interface Box {
   what: string;
   x: number;
@@ -94,10 +103,7 @@ it(
   async () => {
     const amiss: string[] = [];
     let drawn = 0;
-    for (const viewport of [
-      { width: 390, height: 844, dpr: 2 },
-      { width: 844, height: 390, dpr: 2 },
-    ]) {
+    for (const viewport of PHONES) {
       (engine.renderer as HeadlessView).setViewport(viewport);
       for (const r of w.rooms()) {
         await w.goto(r.id, { instant: true });
@@ -127,6 +133,27 @@ it(
     expect(engine.state().errors).toEqual([]);
   },
   240_000,
+);
+
+it(
+  'a toast is over the joystick and ≡ GO ?, on the screen, on a phone held either way',
+  async () => {
+    await w.goto('atrium', { instant: true });
+    engine.input.noteTouch();
+    for (const viewport of [...PHONES, { width: 412, height: 915, dpr: 2.625 }]) {
+      (engine.renderer as HeadlessView).setViewport(viewport);
+      for (const text of ['Driving', 'The wind blows from the north now: the flags, the curtains and the ropes all turn with it, each by its own weight.']) {
+        shell.toast(text, 5);
+        engine.step(3);
+        const at = (shell as unknown as { toastRect: Omit<Box, 'what'> }).toastRect;
+        const where = `“${text.slice(0, 12)}” at ${viewport.width}x${viewport.height}: ${JSON.stringify(at)}`;
+        expect(at.y, where).toBeGreaterThan(0);
+        for (const c of controls().filter((b) => b.x < engine.hud.width / 2)) expect(overlaps(at, c), `${where} over ${JSON.stringify(c)}`).toBe(false);
+      }
+    }
+    expect(engine.state().errors).toEqual([]);
+  },
+  WORLD_T,
 );
 
 /** A card's text read without the spaces its wrap broke at (MID-SWING, F[-F]F). */
@@ -173,11 +200,7 @@ it(
     const amiss: string[] = [];
     let summaries = 0;
     try {
-      for (const [viewport, phone] of [
-        [{ width: 390, height: 844, dpr: 2 }, true],
-        [{ width: 844, height: 390, dpr: 2 }, true],
-        [{ width: 1280, height: 720, dpr: 1 }, false],
-      ] as const) {
+      for (const [viewport, phone] of [...PHONES.map((p) => [p, true] as const), [{ width: 1280, height: 720, dpr: 1 }, false] as const]) {
         (engine.renderer as HeadlessView).setViewport(viewport);
         engine.controls.touch = phone; // a desktop: a mouse and a keyboard, no touch controls
         for (const r of w.rooms()) {

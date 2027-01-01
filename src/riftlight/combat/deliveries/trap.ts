@@ -195,13 +195,15 @@ interface ZoneState extends EffectState {
   readonly center: Vec;
 }
 
-/** A burning wall (or circle) on the ground that ticks damage on whoever stands in it. */
+/** A burning wall (or a cloud, a circle) on the ground that ticks damage on whoever stands in it. */
 class Zone extends EffectBase {
   readonly kind = 'zone';
   private readonly a: Vector3;
   private readonly b: Vector3;
   private readonly center: Vector3;
-  private readonly width = 0.9;
+  /** A cloud (a circle: its line is a point), not a wall; and how far it burns from its line. */
+  private readonly cloud: boolean;
+  private readonly reach: number;
   private readonly duration: number;
   private readonly period: number;
   private ticks = 0;
@@ -215,7 +217,9 @@ class Zone extends EffectBase {
     if (d.kind !== 'trap') throw new Error('zone delivery on a non-trap skill');
     this.duration = d.duration;
     this.period = Math.max(0.1, c.skill.def.zone!.tick);
-    const wall = c.skill.def.zone!.shape === 'wall';
+    this.cloud = c.skill.def.zone!.shape === 'circle';
+    this.reach = this.cloud ? d.radius : 0.45;
+    const wall = !this.cloud;
     if (from) {
       this.center = new Vector3().fromArray(from.center);
       this.a = new Vector3().fromArray(from.a);
@@ -253,14 +257,18 @@ class Zone extends EffectBase {
     if (this.age >= this.duration) return false;
     if (this.age >= this.ticks * this.period) {
       this.ticks++;
-      const reach = this.a.distanceTo(this.b) / 2 + this.width;
-      for (const t of c.combat.actors.query(this.center, reach, this.near, (x) => x.alive && c.caster.hostileTo(x))) {
-        if (segmentDistance(t.position, this.a, this.b) <= this.width / 2 + t.radius) {
+      for (const t of c.combat.actors.query(this.center, this.a.distanceTo(this.b) / 2 + this.reach, this.near, (x) => x.alive && c.caster.hostileTo(x))) {
+        if (this.holds(t)) {
           c.combat.hit(c.caster, t, c.skill, { scale: c.skill.def.tickDamage ?? 0.25, knockback: 0, quiet: this.ticks % 4 !== 0 });
         }
       }
     }
     return true;
+  }
+
+  /** `t` stands in it; a cloud reaches nobody with a wall between them and its middle. */
+  private holds(t: Actor): boolean {
+    return segmentDistance(t.position, this.a, this.b) <= this.reach + t.radius && (!this.cloud || this.c.combat.wall(this.center, t.position) === null);
   }
 
   render(): void {

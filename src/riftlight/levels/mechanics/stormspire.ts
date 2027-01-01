@@ -1,4 +1,6 @@
 import { Group, type Mesh, OctahedronGeometry, Vector3 } from 'three/webgpu';
+import { covers, FEET, type Footprint } from '../../combat/footprint';
+import { createTelegraph } from '../../combat/telegraph';
 import { inc } from '../../core/mods';
 import type { ActorLike } from '../../core/types';
 import type { LightHandle } from '../../../engine/render/lights';
@@ -9,18 +11,20 @@ import type { LevelMechanicDef } from './types';
 
 /**
  * Level 6 — Stormspire. Lightning pylons stand in linked pairs; every few seconds the pair
- * charges (crackle, brighter tips) and an arc jumps between them, shocking anything on the
- * line. Casuals ignore pylons (arcs never cross the main road). Hitting a pylon overcharges
+ * charges (crackle, brighter tips, the line between them filling on the floor) and an arc jumps
+ * between them, shocking anything on the line. Casuals ignore pylons (arcs never cross the main road). Hitting a pylon overcharges
  * it: for a while its arcs fire fast, hurt only monsters and leap to monsters nearby.
  */
 const PERIOD = 3.5;
 const CHARGE = 0.7;
 const ARC = 0.45;
+/** How wide an arc strikes (m). */
+const WIDTH = 1.4;
 const OVERCHARGE = 8;
 /** `pylon.chain` (Stormspire Conductor, the Conductor suffix): each monster an arc hits jumps it to this many more within reach (m), at this share of the damage. */
 const CHAIN_REACH = 5;
 const CHAIN_SHARE = 0.7;
-/** The hero counts as `nearPylon` (the Pylonbound prefix) within this many metres of a pylon. */
+/** A hero counts as `nearPylon` (the Pylonbound prefix) within this many metres of a pylon. */
 const NEAR_PYLON = 4;
 const tipGeo = new OctahedronGeometry(0.5, 0);
 tipGeo.userData.shared = true;
@@ -30,6 +34,7 @@ export const STORMSPIRE: LevelMechanicDef = {
   name: 'Stormspire',
   tags: ['lightning', 'hazard', 'destructible'],
   color: 0xffe066,
+  element: 'arc',
   description: 'Lightning pylons chain arcs between conductors on a cycle.',
   bypass: 'Ignore the pylons: their arcs never cross the main road.',
   exploit: 'Hit a pylon to overcharge it: fast arcs that only hurt monsters and leap down the corridor.',
@@ -113,11 +118,17 @@ export const STORMSPIRE: LevelMechanicDef = {
     const arcs = els
       .filter((e) => e.kind === 'arc')
       .map((e) => ({ e, a: pylons.get(e.data.a as number)!, b: pylons.get(e.data.b as number)!, phase: e.data.phase as number, bolt: new Group(), firing: false, points: null as number[] | null }))
-      .filter((x) => x.a && x.b);
+      .filter((x) => x.a && x.b)
+      // what shows on the floor while it charges
+      .map((x) => ({ ...x, sign: createTelegraph({ shape: 'line', size: Math.hypot(x.b.at.x - x.a.at.x, x.b.at.z - x.a.at.z), width: WIDTH }, 'lightning') }));
     for (const arc of arcs) {
       arc.bolt.name = 'stormspire:bolt';
       arc.bolt.visible = false;
-      level.root.add(arc.bolt);
+      arc.sign.object.name = 'stormspire:sign';
+      arc.sign.object.position.set(arc.a.at.x, 0.03, arc.a.at.z);
+      arc.sign.object.rotation.y = Math.atan2(arc.b.at.x - arc.a.at.x, arc.b.at.z - arc.a.at.z);
+      arc.sign.object.visible = false;
+      level.root.add(arc.bolt, arc.sign.object);
     }
 
     /** A jagged bolt between two points, as data: its corners (x, y, z each), the inner ones jittered. */
@@ -153,12 +164,6 @@ export const STORMSPIRE: LevelMechanicDef = {
       level.root.add(g);
       leaps.push({ g, name, points, until });
     };
-    const segDist = (p: Vector3, a: Vector3, b: Vector3) => {
-      const abx = b.x - a.x;
-      const abz = b.z - a.z;
-      const t = Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.z - a.z) * abz) / (abx * abx + abz * abz || 1)));
-      return Math.hypot(p.x - (a.x + abx * t), p.z - (a.z + abz * t));
-    };
     /** Short-lived leap bolts (removed by game time, not wall time). */
     const leaps: { g: Group; name: string; points: number[]; until: number }[] = [];
     const st = { conducted: 0 };
@@ -170,7 +175,7 @@ export const STORMSPIRE: LevelMechanicDef = {
         let next: ActorLike | null = null;
         let best = CHAIN_REACH;
         for (const a of level.actors()) {
-          if (!a.alive || a.faction !== 'monster' || struck.has(a)) continue;
+          if (!a.alive || a.faction !== 'monster' || struck.has(a) || (!monstersOnly && !level.awake(a))) continue;
           const d = a.position.distanceTo(at.position);
           if (d < best) {
             best = d;
@@ -188,9 +193,12 @@ export const STORMSPIRE: LevelMechanicDef = {
     };
     const zap = (from: Vector3, to: Vector3, monstersOnly: boolean, mult: number) => {
       const struck = new Set<ActorLike>();
+      const size = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+      const arc: Footprint = { kind: 'line', x: from.x, z: from.z, dx: (to.x - from.x) / size, dz: (to.z - from.z) / size, size, width: WIDTH };
       for (const actor of level.actors()) {
-        if (!actor.alive || (monstersOnly && actor.faction !== 'monster')) continue;
-        if (segDist(actor.position, from, to) > 0.7 + actor.radius) continue;
+        if (!actor.alive || (monstersOnly ? actor.faction !== 'monster' : !level.awake(actor))) continue;
+        // a hero with their feet on the line, a monster with any of its body
+        if (!covers(arc, actor.position, actor.faction === 'hero' ? actor.radius : actor.radius + FEET)) continue;
         const amount = actor.faction === 'hero' ? mechanicDamage(depth, 14) : monsterScaleDamage(depth, 18) * mult;
         struck.add(actor);
         const r = level.damage(actor, { lightning: amount }, 'stormspire', { ailments: { shock: 0.5 } });
@@ -213,6 +221,8 @@ export const STORMSPIRE: LevelMechanicDef = {
       const firing = local < ARC * (over ? 0.6 : 1);
       arc.a.tip.material = charging || firing || over ? tipOn : tipOff;
       arc.b.tip.material = arc.a.tip.material;
+      arc.sign.object.visible = charging;
+      arc.sign.update(charging ? (local - (period - CHARGE)) / CHARGE : 0);
       return { over, charging, firing };
     };
 
@@ -220,11 +230,7 @@ export const STORMSPIRE: LevelMechanicDef = {
       update(dt) {
         const t = level.time();
         const hero = level.hero();
-        if (hero) {
-          let near = false;
-          for (const p of pylons.values()) if (Math.hypot(hero.position.x - p.at.x, hero.position.z - p.at.z) < NEAR_PYLON) near = true;
-          hero.stats.setCondition('nearPylon', near);
-        }
+        for (const h of level.heroes()) level.condition(h, 'nearPylon', [...pylons.values()].some((p) => Math.hypot(h.position.x - p.at.x, h.position.z - p.at.z) < NEAR_PYLON));
         for (let i = leaps.length - 1; i >= 0; i--)
           if (leaps[i]!.until <= t) {
             leaps[i]!.g.removeFromParent();
@@ -292,7 +298,6 @@ export const STORMSPIRE: LevelMechanicDef = {
         for (const l of s.leaps) addLeap(l.name, [...l.points], l.until);
       },
       dispose() {
-        level.hero()?.stats.setCondition('nearPylon', false);
         for (const p of pylons.values()) {
           level.removeTarget(p.target);
           p.light?.release();

@@ -5,8 +5,10 @@ import { describe, expect, it } from 'vitest';
 import { Physics } from '../../engine/physics/Physics';
 import { decodeState, encodeState } from '../../engine/snapshot';
 import { HERO_CLIPS } from '../../game/hero';
-import { inc } from '../core/mods';
+import { flat, inc } from '../core/mods';
 import { Combat } from '../combat/Combat';
+import { TRIGGER } from '../combat/tuning';
+import { KEYSTONES } from '../tree/data/keystones';
 import { Actor, actorIds, setActorIds } from './Actor';
 import { ActorManager } from './ActorManager';
 import { AIM } from './aim';
@@ -73,6 +75,13 @@ async function world(o: { mods?: Parameters<StatsSet>[1] } = {}) {
   return { physics, actors, combat, hero, input, step, dummy };
 }
 type StatsSet = Actor['stats']['set'];
+/** The skills `combat` casts from here on, as they go off. */
+function casts(combat: Combat): string[] {
+  const out: string[] = [];
+  const own = combat.cast.bind(combat);
+  combat.cast = (caster, skill, ...rest) => (out.push(skill.id), own(caster, skill, ...rest));
+  return out;
+}
 
 describe('HeroController', () => {
   it('a press attacks, turns instantly to the aim, and lands on the clip hit frame', async () => {
@@ -92,6 +101,64 @@ describe('HeroController', () => {
     expect(frames).toBeGreaterThanOrEqual(10);
     expect(frames).toBeLessThanOrEqual(13);
   });
+  it('a spell with Cast on Critical casts itself when another skill crits, for free, at most twice a second; its own crits set nothing off', async () => {
+    const w = await world({ mods: [flat('crit.chance', 1), flat('weapon.crit', 1), flat('mana.regen', 0)] });
+    w.hero.setSlot(1, { skill: 'fireball', supports: ['cast-on-critical'] });
+    w.hero.setSlot(2, { skill: 'flame-wall', supports: ['cast-on-critical'] }); // it burns on for seconds, and every tick crits
+    const d = w.dummy(0, 1.6);
+    const cast = casts(w.combat);
+    w.step(1);
+    const mana = w.hero.actor.mana;
+    w.input.held.add('KeyJ');
+    w.step(5 * 60); // the basic attack, every strike a crit
+    w.input.held.clear();
+    const swings = cast.filter((s) => s === 'slash').length;
+    const balls = cast.filter((s) => s === 'fireball').length;
+    expect(swings).toBeGreaterThan(8);
+    expect(balls).toBeGreaterThan(5);
+    expect(balls).toBeLessThanOrEqual(5 / TRIGGER.again + 1);
+    expect(w.hero.actor.mana, 'nothing paid').toBeGreaterThanOrEqual(mana);
+    w.step(60); // the last swing, and what it set off
+    cast.length = 0;
+    w.step(3 * 60); // it burned and crit as it landed, and nothing follows from that
+    expect(cast).toEqual([]);
+    expect(d.counters.hitsTaken).toBeGreaterThan(swings);
+  });
+
+  it('a spell with Cast when Hurt casts itself each time a fifth of life is gone, through armour or shield', async () => {
+    const w = await world();
+    w.hero.setSlot(1, { skill: 'frost-nova', supports: ['cast-when-hurt'] });
+    const cast = casts(w.combat);
+    const hurt = (share: number) => {
+      const a = w.hero.actor;
+      a.life = a.maxLife;
+      a.takeHit({ source: null, tags: ['test'], damage: { chaos: a.maxLife * share }, crit: false });
+      w.step(60);
+    };
+    hurt(0.12);
+    expect(cast).toEqual([]);
+    hurt(0.12); // a little and a little more
+    expect(cast).toEqual(['frost-nova']);
+    hurt(0.5); // a great blow is one answer, not two
+    expect(cast).toEqual(['frost-nova', 'frost-nova']);
+  });
+
+  it('to one who gave up life for a shield, the shield is what hurts: a prick sets nothing off, a fifth of it does', async () => {
+    const w = await world({ mods: [...KEYSTONES.get('chaos-inoculation').mods, flat('es', 400)] });
+    w.hero.setSlot(1, { skill: 'frost-nova', supports: ['cast-when-hurt'] });
+    const cast = casts(w.combat);
+    const a = w.hero.actor;
+    a.es = a.maxEs;
+    const prick = (damage: number) => {
+      a.takeHit({ source: null, tags: ['test'], damage: { fire: damage }, crit: false });
+      w.step(40);
+    };
+    for (let i = 0; i < 10; i++) prick(2);
+    expect(cast).toEqual([]);
+    prick(70);
+    expect(cast).toEqual(['frost-nova']);
+  });
+
   it('the right stick aims along itself, snapped to a monster within the aim assist’s few degrees (the shell’s rule, actors/aim.ts)', async () => {
     const w = await world();
     const d = w.dummy(3, 0.4); // about 8° off the stick held right

@@ -36,6 +36,13 @@ into a wall at full speed **bonks** (stops dead and reels back), walking into on
 (PushIdle; so does pushing a crate that's stuck). Falling while pushing into a wall
 **wall-slides** down it (Space kicks off, letting go of the stick drops away).
 
+**The ground can go away.** Whatever the hero is doing on the ground (sitting, sliding, waving,
+swinging a fist), with nothing under the feet it falls: `checkGround` in `states.ts`, one rule for
+every state that is neither `airborne` nor `attached`, after `TUNING.ground.coyote` s (a jump
+still counts until then). A held or pushed block may be removed at any time (it is let go of), and
+so may the wall the hero hangs from. A climb whose top has no room to stand (a higher wall close
+behind it) holds on there: down, sideways, a jump and letting go still work.
+
 **Weight (Mario 64).** Speed builds over about 0.65 s to the top (fast from a standstill,
 slow for the last metres per second). Turns are tight at walking pace and wide at full speed
 (a ~1.3 m arc). The stick's tilt is squared, so a gentle tilt tiptoes. In the air the hero

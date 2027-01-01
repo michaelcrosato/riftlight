@@ -3,6 +3,8 @@ import { Vector3 } from 'three/webgpu';
 import { CAMERA_PRESETS, FirstPersonRig, FreeRig, OrthoRig, ThirdPersonRig, createCameraRig } from './camera';
 import { RESOLUTIONS } from './framing';
 import { Input } from './input';
+import { Physics } from './physics/Physics';
+import { CameraShake } from './shake';
 import { decodeState, encodeState } from './snapshot';
 
 const fakeInput = (over: Partial<Record<string, unknown>> = {}) =>
@@ -98,6 +100,28 @@ describe('camera presets', () => {
     expect(rig.groundBasis().right.x).toBeCloseTo(1);
   });
 
+  it('an ortho view never cuts the ground it shows, however wide or low', () => {
+    for (const [name, config, w, h] of [
+      ['the default', {}, 480, 270],
+      ['zoomed right out', { zoom: 0.35 }, 480, 270],
+      ['low and far out', { pitch: 20, viewHeight: 18, zoom: 0.5 }, 480, 270],
+      ['24 m across an upright phone', { minWidth: 24 }, 130, 282],
+      ['nearly level', { pitch: 8, viewHeight: 20 }, 480, 270],
+      ['from above', { preset: 'topdown', zoom: 0.35 }, 480, 270],
+    ] as const) {
+      const rig = createCameraRig({ preset: 'iso', ...config });
+      rig.update({ target: new Vector3(3, 0, -2), eye: new Vector3(), dt: 100, resolution: { width: w, height: h }, input: fakeInput(), world: {} });
+      const forward = rig.camera.getWorldDirection(new Vector3());
+      for (const x of [-1, 1]) for (const y of [-1, 1]) {
+        const p = new Vector3(x, y, 0).unproject(rig.camera);
+        p.addScaledVector(forward, -p.y / forward.y); // the ground drawn in this corner
+        expect(Math.abs(p.project(rig.camera).z), `${name}: the ground at ${x}, ${y}`).toBeLessThan(0.95);
+      }
+    }
+    const usual = createCameraRig({ preset: 'iso' }).camera; // outlines are thresholds on this depth range
+    expect([usual.near, usual.far]).toEqual([1, 80]);
+  });
+
   it('third person keeps its distance divided by zoom and faces the target', () => {
     const rig = createCameraRig({ preset: 'third', distance: 8 }) as ThirdPersonRig;
     rig.teleport(new Vector3());
@@ -106,6 +130,54 @@ describe('camera presets', () => {
     rig.setZoom(2);
     for (let i = 0; i < 300; i++) update(rig);
     expect(rig.camera.position.length()).toBeCloseTo(4, 1);
+  });
+
+  it('third person stays in front of the wall behind it, however close, and leaves the hero out from there', () => {
+    const rig = createCameraRig({ preset: 'third', distance: 7, yaw: 30, pitch: 20 }) as ThirdPersonRig;
+    rig.teleport(new Vector3(1, 2, 3));
+    const look = (hit: number | null, frames = 1) => {
+      for (let i = 0; i < frames; i++) rig.update({ target: new Vector3(1, 2, 3), eye: new Vector3(), dt: 1 / 60, resolution: RESOLUTIONS.default, input: fakeInput(), world: { castBall: () => hit } });
+      return { away: rig.camera.position.distanceTo(rig.focus), facing: rig.camera.getWorldDirection(new Vector3()) };
+    };
+    const open = look(null, 300);
+    expect(open.away).toBeCloseTo(7, 1);
+    expect(rig.hidesTarget).toBe(false);
+    for (const wall of [5, 1, 0.7, 0.3, 0]) {
+      const near = look(wall);
+      expect(near.away, `a wall ${wall} m behind`).toBeCloseTo(wall);
+      expect(near.facing.distanceTo(open.facing), `a wall ${wall} m behind: it still faces the hero's way`).toBeLessThan(1e-6);
+      expect(rig.hidesTarget, `a wall ${wall} m behind`).toBe(wall < 1.2);
+    }
+    look(null, 300);
+    expect(rig.hidesTarget, 'in the open again').toBe(false);
+  });
+
+  it('third person cuts no wall open: no corner of its near plane is ever inside one', async () => {
+    const physics = await Physics.create();
+    physics.addStaticBox({ position: [0, 2, -1.5], halfExtents: [20, 2, 0.5] }); // its face at z = -1
+    physics.addStaticBox({ position: [0, 3, 0], halfExtents: [20, 0.5, 20] }); // a low ceiling, at 2.5
+    physics.addStaticBox({ position: [0, -0.5, 0], halfExtents: [20, 0.5, 20] });
+    physics.world.step();
+    const rig = createCameraRig({ preset: 'third' }) as ThirdPersonRig;
+    const world = { castBall: (from: Vector3, dir: Vector3, max: number, radius: number) => physics.castBall(from, dir, max, radius) };
+    let pulledIn = 0;
+    for (const z of [-0.65, -0.3, 0.5]) for (let yaw = 0; yaw < Math.PI * 2; yaw += 0.05) for (const pitch of [-0.3, 0.1, 0.5, 1.2]) {
+      rig.yaw = yaw;
+      rig.pitch = pitch;
+      const target = new Vector3(0, 0.95, z); // a hero's chest, at the closest their capsule stands to the wall
+      rig.teleport(target);
+      rig.update({ target, eye: target, dt: 1 / 60, resolution: RESOLUTIONS.default, input: fakeInput(), world });
+      for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+        const corner = new Vector3(x, y, -1).unproject(rig.camera);
+        const where = `z ${z}, yaw ${yaw.toFixed(2)}, pitch ${pitch}`;
+        expect(corner.z, `${where}: the wall`).toBeGreaterThan(-1);
+        expect(corner.y, `${where}: the ceiling`).toBeLessThan(2.5);
+        expect(corner.y, `${where}: the floor`).toBeGreaterThan(0);
+      }
+      if (rig.camera.position.distanceTo(target) < 6.9) pulledIn++;
+    }
+    expect(pulledIn).toBeGreaterThan(100);
+    physics.dispose();
   });
 
   it('first person strafes relative to its yaw', () => {
@@ -154,6 +226,15 @@ describe('screen shake', () => {
     rig.update({ target: new Vector3(), eye: new Vector3(0, 1.5, 0), dt: 1 / 60, resolution: RESOLUTIONS.default, input: fakeInput(), world: {}, shake });
     return rig.camera.position.clone();
   };
+
+  it('only adds trauma: no NaN (it would switch the shake off for good), nothing below zero', () => {
+    const shake = new CameraShake();
+    shake.add(0.5);
+    for (const bad of [Number.NaN, -1, 0]) shake.add(bad);
+    expect(shake.trauma).toBe(0.5);
+    shake.add(9);
+    expect(shake.trauma).toBe(1);
+  });
 
   it('every preset comes back to its unshaken pose when the shake stops', () => {
     for (const preset of CAMERA_PRESETS) {

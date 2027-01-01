@@ -1,11 +1,12 @@
 import { Vector3 } from 'three/webgpu';
 import { pow } from '../../../engine/math';
 import { type ActorIndex, type ActorRef, refOf, type Vec } from '../../core/saved';
+import { AIM_RANGE } from '../../combat/tuning';
 import type { ActorLike, HitResult } from '../../core/types';
 import type { BrainParams } from '../types';
 import { ARCHETYPES } from './archetypes';
 import { ELITE_MODS, eliteBehaviour, type EliteBehaviour, type EliteContext, type EliteHost } from './elite';
-import { MONSTER_SKILLS, type MonsterSkillDef } from './skills';
+import { MONSTER_SKILLS, type MonsterSkillDef, type TelegraphSpec } from './skills';
 import type { ActionId, BrainLike, BrainWorld, Decision, MonsterBody } from './types';
 import type { Pack } from './pack';
 
@@ -23,10 +24,12 @@ export interface BrainOptions {
   /** Resolved skill ids (BuiltMonster.skills). */
   skills: readonly string[];
   elite?: readonly string[];
-  /** Where it spawned; leashing returns here. */
+  /** Where it spawned (or settled, when a wall held it on its way back); leashing returns here. */
   home?: Vector3;
   /** Monster scale: ranges and telegraphs grow with it. */
   scale?: number;
+  /** How far it notices, against its archetype (1): big eyes and feelers see farther. */
+  sight?: number;
   /** Max life, for life fractions (defaults to the life at creation). */
   maxLife?: number;
   /** Override archetype brain numbers. */
@@ -56,6 +59,7 @@ export interface MonsterBrainState {
   readonly started: boolean;
   readonly time: number;
   readonly home: Vec;
+  readonly homeward: number;
   readonly maxLife: number;
 }
 
@@ -68,10 +72,30 @@ interface EliteSlot {
 
 const _v = new Vector3();
 
+/** Below this share of its life an ally is worth mending. */
+const HURT = 0.75;
+
+/** The ally a mender turns to: the one with the least of its life left, if any is hurt. */
+export function mostHurt<T extends ActorLike>(allies: readonly T[]): T | null {
+  let worst: T | null = null;
+  let least = HURT;
+  for (const a of allies) {
+    const share = a.life / Math.max(1, a.stats.get('life'));
+    if (a.alive && share < least) [least, worst] = [share, a];
+  }
+  return worst;
+}
+
+/** Long shots aimed at once: as many lines as a player can read. */
+const MOST_AIMED = 4;
+/** Metres beyond which nobody notices anyone, however big it is and its eyes: about what a player sees on screen, and less than a level keeps clear round its entrance (`QUIET`, levels/plan.ts). */
+export const NOTICES = 16;
+
 export class MonsterBrain implements BrainLike, EliteHost {
   readonly body: MonsterBody;
   readonly archetype: string;
   readonly params: BrainParams;
+  readonly sight: number;
   readonly skills: readonly MonsterSkillDef[];
   readonly home: Vector3;
   readonly scale: number;
@@ -94,12 +118,15 @@ export class MonsterBrain implements BrainLike, EliteHost {
   private readonly elites: EliteSlot[] = [];
   private started = false;
   private time = 0;
+  /** How far from home it was when it last thought on its way back there (0: not on its way). */
+  private homeward = 0;
 
   constructor(o: BrainOptions) {
     this.body = o.body;
     this.archetype = o.archetype;
     const arch = ARCHETYPES.has(o.archetype) ? ARCHETYPES.get(o.archetype) : ARCHETYPES.get('skirmisher');
     this.params = { ...arch.brain, ...o.params };
+    this.sight = o.sight ?? 1;
     this.skills = o.skills.filter((s) => MONSTER_SKILLS.has(s)).map((s) => MONSTER_SKILLS.get(s));
     this.home = (o.home ?? o.body.actor.position).clone();
     this.scale = o.scale ?? 1;
@@ -128,6 +155,7 @@ export class MonsterBrain implements BrainLike, EliteHost {
       started: this.started,
       time: this.time,
       home: this.home.toArray(),
+      homeward: this.homeward,
       maxLife: this.maxLife,
     };
   }
@@ -159,6 +187,7 @@ export class MonsterBrain implements BrainLike, EliteHost {
     this.started = s.started;
     this.time = s.time;
     this.home.fromArray(s.home);
+    this.homeward = s.homeward;
     this.maxLife = s.maxLife;
   }
 
@@ -172,6 +201,7 @@ export class MonsterBrain implements BrainLike, EliteHost {
     const was = this.state;
     this.target = target;
     this.state = 'combat';
+    this.homeward = 0;
     this.thinkIn = 0;
     if (was !== 'combat') this.pack?.alert(target, this);
   }
@@ -189,7 +219,8 @@ export class MonsterBrain implements BrainLike, EliteHost {
     }
     for (const e of this.elites) e.behaviour.update?.(this.ctx(e, world), dt);
     if (this.state === 'idle') {
-      const seen = world.enemies(actor, this.params.aggro * Math.sqrt(this.scale))[0];
+      // it notices what it can see: a wall hides the hero till they come round it, wake its pack or hit it
+      const seen = world.enemies(actor, Math.min(NOTICES, this.params.aggro * this.sight * Math.sqrt(this.scale))).find((e) => world.sees?.(actor.position, e.position) ?? true);
       if (seen) this.alert(seen);
     }
     if (this.target && !this.target.alive) {
@@ -216,7 +247,11 @@ export class MonsterBrain implements BrainLike, EliteHost {
     const add = (action: ActionId, score: number, skill?: string) => out.push(skill ? { action, score, skill } : { action, score });
     const fromHome = _v.copy(me).sub(this.home).length();
     if (this.state === 'leash' || (!p.rooted && p.leash > 0 && fromHome > p.leash)) {
-      this.state = fromHome < 1 ? 'idle' : 'leash';
+      // no nearer than when it last thought: a wall is in its way, and it settles before it
+      const held = this.homeward > 0 && fromHome > this.homeward - 0.05;
+      if (held) this.home.copy(me);
+      this.homeward = held || fromHome < 1 ? 0 : fromHome;
+      this.state = this.homeward > 0 ? 'leash' : 'idle';
       if (this.state === 'leash') {
         add('leash', 1);
         return this.pick(out);
@@ -229,24 +264,35 @@ export class MonsterBrain implements BrainLike, EliteHost {
       add('idle', 0.25);
       return this.pick(out);
     }
-    const d = me.distanceTo(t.position) - t.radius - this.body.actor.radius;
-    const [near, far] = [p.range[0] * pow(this.scale, 0.5), p.range[1] * pow(this.scale, 0.5)];
+    const apart = me.distanceTo(t.position);
+    const d = apart - t.radius - this.body.actor.radius;
+    const near = p.range[0] * pow(this.scale, 0.5);
+    // no farther off than its skills reach from there (but for one kept for who comes too near)
+    const far = Math.min(p.range[1] * pow(this.scale, 0.5), ...this.skills.map((s) => this.farthest(s) - (apart - d) - 0.5).filter((m) => m > near));
     const life = this.lifeFraction();
+    // behind a wall, nothing it throws or charges with arrives: it comes round instead
+    const sight = world.sees?.(me, t.position) ?? true;
     for (const s of this.skills) {
       if (this.body.cooldown(s.id) > 0) continue;
+      if (!sight && s.role !== 'summon' && s.role !== 'support') continue;
+      if (s.role === 'ranged' && s.telegraph && (world.aimed?.() ?? 0) >= MOST_AIMED) continue;
       const reach = s.range * Math.sqrt(this.scale);
       const min = (s.minRange ?? 0) * Math.sqrt(this.scale);
-      if (d > reach || d < min) continue;
-      let score = { melee: 0.9, ranged: 0.8, area: 0.75, charge: 0.86, leap: 0.85, summon: 0.95, explode: 1.1, support: 0.6 }[s.role];
+      if (d > reach || d < min || apart > this.farthest(s)) continue;
+      let score = { melee: 0.9, ranged: 0.8, area: 0.83, charge: 0.86, leap: 0.85, summon: 0.95, explode: 1.1, support: 0.6 }[s.role];
       if (s.role === 'area') score += 0.08 * Math.min(3, world.enemies(this.body.actor, (s.telegraph?.size ?? 3) * this.scale).length);
-      if (s.role === 'support') score += 0.1 * Math.min(3, world.allies(this.body.actor, 6).length);
+      if (s.mend) {
+        if (!mostHurt(world.allies(this.body.actor, s.delivery.kind === 'aura' ? s.delivery.radius : 8).map((b) => b.body.actor))) continue;
+        score = 0.97;
+      } else if (s.role === 'support') score += 0.1 * Math.min(3, world.allies(this.body.actor, 6).length);
       if (s.role === 'summon') score -= 0.3 * Math.min(2, world.allies(this.body.actor, 8).length / 4);
       add('attack', score, s.id);
     }
     if (!p.rooted) {
       if (p.flee > 0 && life < p.flee) add('flee', 0.95);
       if (this.time < this.retreatUntil) add('retreat', 0.88);
-      if (d > far) add('approach', 0.55 + 0.3 * Math.min(1, (d - far) / 5));
+      if (!sight) add('seek', 0.55 + 0.3 * Math.max(0.5, Math.min(1, (d - far) / 5)));
+      else if (d > far) add('approach', 0.55 + 0.3 * Math.min(1, (d - far) / 5));
       else if (d < near) add('retreat', 0.7);
       else add('strafe', 0.35 + p.strafe * 0.4);
     }
@@ -265,15 +311,27 @@ export class MonsterBrain implements BrainLike, EliteHost {
     if (!t) return;
     const s = MONSTER_SKILLS.get(id);
     this.body.face(t.position);
-    if (s.telegraph && this.body.telegraph) {
-      const from = this.body.actor.position.clone();
-      const to = s.telegraph.at === 'target' ? t.position.clone() : from;
-      this.body.telegraph({ ...s.telegraph, size: s.telegraph.size * Math.sqrt(this.scale) }, from, s.telegraph.shape === 'circle' ? to : t.position.clone(), s.castTime);
-    }
+    if (s.telegraph) this.sign({ ...s.telegraph, size: s.telegraph.size * Math.sqrt(this.scale) }, s, t);
     if (this.body.useSkill(id, t)) {
       this.body.setGlow?.(s.castTime > 0.75 ? 1 : 0.5);
       if (this.params.retreat > 0 && (s.role === 'melee' || s.role === 'leap')) this.retreatUntil = this.time + s.castTime + this.params.retreat;
     }
+  }
+
+  /** Metres from it to the farthest place a skill comes down: what it lobs, where a pounce ends (combat leaps its range and a metre), the edge of the circle round it or the end of the line it shows. */
+  private farthest(s: MonsterSkillDef): number {
+    if (s.target === 'aim') return AIM_RANGE;
+    if (s.role === 'leap') return s.range + 1;
+    return s.telegraph ? s.telegraph.size * Math.sqrt(this.scale) : Infinity;
+  }
+
+  /** Show where `s` will land: round it, along its way to `t`, or on `t` (as near to them as it gets from here). */
+  protected sign(spec: TelegraphSpec, s: MonsterSkillDef, t: ActorLike | null): void {
+    const from = this.body.actor.position.clone();
+    let to = t && (spec.shape !== 'circle' || spec.at === 'target') ? t.position.clone() : from.clone();
+    const apart = to.distanceTo(from);
+    if (spec.shape === 'circle' && apart > this.farthest(s)) to = from.clone().lerp(to, this.farthest(s) / apart);
+    this.body.telegraph?.(spec, from, to, s.castTime);
   }
 
   /**
@@ -311,6 +369,10 @@ export class MonsterBrain implements BrainLike, EliteHost {
         go(this.flankPoint(t, Math.max(0.2, p.range[1] * 0.85)));
         break;
       }
+      case 'seek':
+        // to where its target stands, by whatever way leads there, till it sees them (its place at a distance may be the one behind the wall)
+        if (t) go(t.position);
+        break;
       case 'strafe': {
         if (!t) break;
         if (world.rng.chance(0.02)) this.strafeDir *= -1;

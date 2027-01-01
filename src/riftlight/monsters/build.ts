@@ -1,4 +1,4 @@
-import { type AnimationClip, type BufferGeometry, Euler, Group, Matrix4, Mesh, Object3D, Quaternion, RingGeometry, Vector3 } from 'three/webgpu';
+import { type AnimationClip, Bone, type BufferGeometry, Euler, Group, type Material, Matrix4, Mesh, Object3D, Quaternion, RingGeometry, Skeleton as Bones, SkinnedMesh, Sphere, Vector3 } from 'three/webgpu';
 import { compileClip, sampleClip, type ClipDef, type JointLimit, type LegRig, type RigSpec, type Vec3 } from '../../engine/animation';
 import type { RestPose } from '../../engine/animation';
 import { more, type Mod } from '../core/mods';
@@ -16,7 +16,7 @@ import { limbGeometry, SMALL_SPHERE, taperCyl, unitBlob, unitBox, unitCone, unit
 import { auraMaterial, cachedGeometry } from './geometry';
 import { BOSS_DRESS, lookOf } from './looks';
 import { paletteColour } from './palette';
-import { mergePieces, skinGlowMaterial, skinMaterial, skinOf, type Merged, type Piece } from './skin';
+import { hullsOf, mergeBody, mergePieces, skinGlowMaterial, skinMaterial, skinOf, type Merged, type Piece } from './skin';
 import { PARTS } from './parts';
 import { PLANS } from './plans';
 import type { BuiltMonster, ClipMeta, MeshOpts, MonsterClipDef, MonsterPartContext, MonsterPartDef, PaletteSlot, ShapeDef, Skeleton, Slot, SocketDef } from './types';
@@ -33,6 +33,58 @@ export interface BuildOptions {
   eager?: boolean;
   /** Extra MONSTER_SKILLS ids whose clips it needs (boss scripts). */
   extraSkills?: readonly string[];
+  /**
+   * Draw the body as one mesh and one for what glows, its joints their bones: a draw or two a body
+   * where every joint's own meshes are about twenty. For whatever a game draws; the sheets, the
+   * metrics and the portraits read a body joint by joint.
+   */
+  whole?: boolean;
+  /**
+   * Its merged meshes come from here, shared with every body of its shape and palette built with
+   * the same set, and are freed with the set. Without one they are this body's own, freed with it
+   * (`disposeObject(monster.object)`).
+   */
+  skins?: MonsterSkins;
+}
+
+/** What a joint carries: its hull points (`hullsOf`), and the name of its sole if it is a foot. */
+type JointShape = ReturnType<typeof hullsOf> & { readonly sole: string | null };
+
+interface MergedBody {
+  /** Every joint that carries something: a whole body's bones, in this order. */
+  readonly shapes: ReadonlyMap<string, JointShape>;
+  /** The meshes by the joint they hang on, or one entry for all of a whole body (null). */
+  readonly meshes: readonly (readonly [joint: string | null, Merged])[];
+  /** What culls a whole body (`reachOf`). */
+  readonly reach: Sphere;
+}
+
+/**
+ * The merged meshes of the bodies built together (a level's monsters), one set per body shape and
+ * palette: pack mates share them. Whoever builds the bodies owns it, and frees it once they have
+ * all left the scene.
+ */
+export class MonsterSkins {
+  private readonly bodies = new Map<string, MergedBody>();
+
+  /** The merged meshes for `key`, `made` on first use. */
+  get(key: string, make: () => MergedBody): MergedBody {
+    let body = this.bodies.get(key);
+    if (!body) {
+      this.bodies.set(key, (body = make()));
+      for (const g of geometriesOf(body)) g.userData.shared = true; // freed here, not with one of its bodies
+    }
+    return body;
+  }
+
+  dispose(): void {
+    for (const body of this.bodies.values()) for (const g of geometriesOf(body)) g.dispose();
+    this.bodies.clear();
+  }
+}
+
+function geometriesOf(body: MergedBody): BufferGeometry[] {
+  return body.meshes.flatMap(([, m]) => [m.skin, m.glow]).filter((g) => g !== null);
 }
 
 /**
@@ -111,7 +163,7 @@ export function buildMonster(genome: Genome, options: BuildOptions = {}): BuiltM
   object.name = `Monster:${genome.plan}`;
   const joints = new Map<string, Object3D>();
   for (const j of sk.joints) {
-    const o = new Object3D();
+    const o = options.whole ? new Bone() : new Object3D();
     o.name = j.name;
     o.position.set(...j.pos);
     if (j.yaw) o.quaternion.setFromAxisAngle(Y, j.yaw * RAD);
@@ -119,12 +171,11 @@ export function buildMonster(genome: Genome, options: BuildOptions = {}): BuiltM
     joints.set(j.name, o);
   }
 
-  // ---- body shapes and parts → pieces per joint → one skin mesh (+ one glow mesh) per joint
+  // ---- body shapes and parts → pieces per joint → one skin mesh (+ one glow mesh) for the body, or per joint
   const soleNames = new Set([...sk.legs.map((l) => l.sole), 'SoleBlob']);
-  const meshKey = `${shapeKey(genome, [])}|${JSON.stringify(genome.palette)}|${genome.rank}`;
+  const meshKey = `${options.whole ? 'whole|' : ''}${shapeKey(genome, [])}|${JSON.stringify(genome.palette)}|${genome.rank}`;
   const colour = (slot: PaletteSlot) => paletteColour(genome.palette, slot);
-  let merged = mergedCache.get(meshKey);
-  if (!merged) {
+  const merge = (): MergedBody => {
     const pieces = new Map<string, Piece[]>();
     const soleOf = new Map<string, string>();
     const push = (joint: string, piece: Piece) => {
@@ -156,28 +207,26 @@ export function buildMonster(genome: Genome, options: BuildOptions = {}): BuiltM
       for (const socket of sk.sockets) if (socket.slot === mark.slot) part.build(partContext(socket, part, joints, genome, rng.fork(`mark:${socket.id}`), push));
     }
     const skin = skinOf(genome, genomeTags(genome));
-    merged = new Map();
-    for (const [joint, list] of pieces) merged.set(joint, { ...mergePieces(list, skin), sole: soleOf.get(joint) ?? null });
-    if (mergedCache.size >= MESH_CACHE_MAX) mergedCache.delete(mergedCache.keys().next().value!);
-    mergedCache.set(meshKey, merged);
-    for (const m of merged.values())
-      for (const g of [m.skin, m.glow])
-        g?.addEventListener('dispose', () => {
-          if (mergedCache.get(meshKey) === merged) mergedCache.delete(meshKey);
-        });
-  }
-  for (const [joint, m] of merged) {
-    const o = joints.get(joint)!;
-    if (m.skin) {
-      const mesh = new Mesh(m.skin, skinMaterial());
-      mesh.name = m.sole ?? `${joint}:skin`;
-      o.add(mesh);
+    const shapes = new Map([...pieces].map(([joint, list]) => [joint, { ...hullsOf(list), sole: soleOf.get(joint) ?? null }]));
+    const meshes = options.whole ? [[null, mergeBody([...pieces.values()], skin)] as const] : [...pieces].map(([joint, list]) => [joint, mergePieces(list, skin)] as const);
+    return { shapes, meshes, reach: reachOf(sk, shapes) };
+  };
+  const merged = options.skins ? options.skins.get(meshKey, merge) : merge();
+  const bones = options.whole ? new JointBones([...merged.shapes.keys()].map((j) => joints.get(j) as Bone)) : null;
+  const hang = (geometry: BufferGeometry | null, material: Material, on: Object3D, name: string) => {
+    if (!geometry) return;
+    const mesh = bones ? new SkinnedMesh(geometry, material) : new Mesh(geometry, material);
+    if (mesh instanceof SkinnedMesh) {
+      mesh.bind(bones!, IDENTITY);
+      mesh.boundingSphere = merged.reach;
     }
-    if (m.glow) {
-      const mesh = new Mesh(m.glow, skinGlowMaterial());
-      mesh.name = `${joint}:glow`;
-      o.add(mesh);
-    }
+    mesh.name = name;
+    on.add(mesh);
+  };
+  for (const [joint, m] of merged.meshes) {
+    const on = joint === null ? object : joints.get(joint)!;
+    hang(m.skin, skinMaterial(), on, (joint && merged.shapes.get(joint)!.sole) || `${joint ?? 'Body'}:skin`);
+    hang(m.glow, skinGlowMaterial(), on, `${joint ?? 'Body'}:glow`);
   }
 
   // ---- rig and clips (lazy, shared per shape)
@@ -189,7 +238,7 @@ export function buildMonster(genome: Genome, options: BuildOptions = {}): BuiltM
   const key = shapeKey(genome, anims);
   let set = clipCache.get(key);
   if (!set) {
-    set = new ClipSet(bakeContext(sk, joints), anims, !!weapon && weapon.id !== 'weapon.staff' && weapon.id !== 'weapon.orb', rig, rest);
+    set = new ClipSet(bakeContext(sk, merged.shapes), anims, !!weapon && weapon.id !== 'weapon.staff' && weapon.id !== 'weapon.orb', rig, rest);
     if (clipCache.size >= CACHE_MAX) clipCache.delete(clipCache.keys().next().value!);
     clipCache.set(key, set);
   }
@@ -228,6 +277,7 @@ export function buildMonster(genome: Genome, options: BuildOptions = {}): BuiltM
     skills,
     radius: sk.radius * genome.scale,
     height: sk.height * genome.scale,
+    reach: (merged.reach.center.length() + merged.reach.radius) * genome.scale,
     cost: genomeCost(genome),
     ms,
   };
@@ -242,8 +292,40 @@ export function moveSpeeds(m: BuiltMonster): { walk: number; run: number } {
 
 const Y = new Vector3(0, 1, 0);
 const RAD = Math.PI / 180;
+const IDENTITY = new Matrix4();
 const _e = new Euler();
 const _q = new Quaternion();
+
+/** How many bones a whole body's shader reads: three builds one per number, so these few serve every body. */
+const BONES = [32, 72];
+
+/** A whole body's joints as its bones. Its vertices are in their joints' own spaces: a bone's matrix is its joint's, with no bind pose to undo. */
+class JointBones extends Bones {
+  constructor(private readonly joints: readonly Bone[]) {
+    const size = BONES.find((n) => n >= joints.length) ?? joints.length;
+    super(Array.from({ length: size }, (_, i) => joints[i] ?? joints[0]!), Array<Matrix4>(size).fill(IDENTITY));
+  }
+
+  override update(): void {
+    this.joints.forEach((joint, i) => joint.matrixWorld.toArray(this.boneMatrices!, i * 16));
+  }
+}
+
+/**
+ * A ball a whole body stays inside whatever it plays (what culls it), round where its root rests:
+ * every limb stretched straight out, with room for a blob that bursts and a floater that drops.
+ */
+function reachOf(sk: Skeleton, shapes: ReadonlyMap<string, JointShape>): Sphere {
+  const root = sk.joints[0]!;
+  const out = new Map<string, number>([[root.name, 0]]);
+  let r = 0;
+  for (const j of sk.joints) {
+    if (j !== root) out.set(j.name, (out.get(j.parent ?? root.name) ?? 0) + Math.hypot(...j.pos));
+    const shape = shapes.get(j.name);
+    for (const hull of shape ? [shape.lit, shape.glow] : []) for (let i = 0; i < hull.length; i += 3) r = Math.max(r, out.get(j.name)! + Math.hypot(hull[i]!, hull[i + 1]!, hull[i + 2]!));
+  }
+  return new Sphere(new Vector3(...root.pos), Math.max(r * 1.8, r + root.pos[1]));
+}
 
 const SHAPE_GEOMETRY: Record<ShapeDef['kind'], [string, () => BufferGeometry]> = {
   box: ['u:box', unitBox],
@@ -255,11 +337,6 @@ const SHAPE_GEOMETRY: Record<ShapeDef['kind'], [string, () => BufferGeometry]> =
   taper: ['u:taper', unitCyl],
   limb: ['u:limb', unitCyl],
 };
-
-/** Merged meshes per body shape and palette: pack mates share them (disposed with their level). */
-type MergedJoint = Merged & { sole: string | null };
-const mergedCache = new Map<string, Map<string, MergedJoint>>();
-const MESH_CACHE_MAX = 64;
 
 /** Themes that say what a body is rather than its element (bosses dress by element first). */
 const GENERIC_THEMES: ReadonlySet<string> = new Set(['beast', 'insect', 'construct', 'undead']);
@@ -382,32 +459,19 @@ function rigOf(sk: Skeleton): RigSpec {
   return rig;
 }
 
-/** Floor-clamp shapes: a hull of every joint's meshes (joint space), soles apart. */
-function bakeContext(sk: Skeleton, joints: Map<string, Object3D>): BakeContext {
+/** Floor-clamp shapes: a hull of what every joint carries (joint space), soles apart. */
+function bakeContext(sk: Skeleton, shapes: ReadonlyMap<string, JointShape>): BakeContext {
   const bounds = new Map<string, Float32Array>();
   const soles = new Map<string, Float32Array>();
-  const soleNames = new Set([...sk.legs.map((l) => l.sole), 'SoleBlob']);
-  const v = new Vector3();
-  for (const [name, joint] of joints) {
-    const body: number[] = [];
-    const sole: number[] = [];
-    for (const child of joint.children) {
-      const mesh = child as Mesh;
-      if (!mesh.isMesh) continue;
-      mesh.updateMatrix();
-      const hull = mesh.geometry.userData.hull as Float32Array | undefined;
-      const pos = hull ? null : mesh.geometry.getAttribute('position');
-      const out = soleNames.has(mesh.name) ? sole : body;
-      const n = hull ? hull.length / 3 : pos!.count;
-      for (let i = 0; i < n; i++) {
-        if (hull) v.set(hull[i * 3]!, hull[i * 3 + 1]!, hull[i * 3 + 2]!);
-        else v.fromBufferAttribute(pos!, i);
-        v.applyMatrix4(mesh.matrix);
-        out.push(v.x, v.y, v.z);
-      }
-    }
-    if (body.length) bounds.set(name, body.length > 600 ? hullPoints(body) : new Float32Array(body));
-    if (sole.length) soles.set(name, sole.length > 600 ? hullPoints(sole) : new Float32Array(sole));
+  const add = (to: Map<string, Float32Array>, joint: string, ...hulls: Float32Array[]) => {
+    const points = hulls.flatMap((h) => [...h]);
+    if (points.length) to.set(joint, points.length > 600 ? hullPoints(points) : new Float32Array(points));
+  };
+  for (const [joint, { lit, glow, sole }] of shapes) {
+    if (sole) {
+      add(soles, joint, lit);
+      add(bounds, joint, glow);
+    } else add(bounds, joint, lit, glow);
   }
   return { skeleton: sk, kin: new Kinematics(sk), bounds, soles };
 }

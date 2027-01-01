@@ -2,7 +2,7 @@
 // through the pause menu's Couch co-op (all of it pad input, recorded); the guest's hero stands
 // beside player 1 at player 1's level, reads its own pad by player 1's rules and never drives
 // player 1; the two clear depth 1 together (player 1 the playtest bot, the guest a pad script), and
-// the recording replays to the same fingerprint. A save-state is refused while a guest plays. Then
+// the recording replays to the same fingerprint. A save-state keeps the guest. Then
 // the town join, the leash, rising after a fall, leaving, and the camera's zoom. One engine, tests in
 // order.
 import { type Mesh, type MeshBasicNodeMaterial, Vector3 } from 'three/webgpu';
@@ -15,6 +15,8 @@ import { currentRiftlightApi, type HeadlessRiftlight, headlessRiftlight, hudText
 import { t } from '../lang';
 import { overlaps } from '../ui/layout';
 import { project, worldBox } from '../ui/world';
+import { justArrived } from '../wire/hero';
+import type { LevelStage } from '../wire/levels';
 import { COOP } from './coop';
 import { cameraBasis } from './controls';
 
@@ -92,7 +94,7 @@ describe('couch co-op', () => {
       await engine.restore(await engine.snapshot()); // the recording starts here: player 1 alone
       tap(0, 9); // Options: the pause menu
       expect(rl.ui.stack()).toEqual(['pause']);
-      for (let n = 0; n < 12 && focused() !== 'coop'; n++) tap(0, 13); // the d-pad down to Couch co-op
+      for (let n = 0; n < 18 && focused() !== 'coop'; n++) tap(0, n % 9 === 8 ? 15 : 13); // the d-pad down to Couch co-op (or in the other column)
       tap(0, 0); // Cross
       expect(rl.ui.stack()).toEqual(['pause', 'coop']);
       expect(rl.ui.widgets().map((w) => w.id)).toEqual(['seat1', 'seat2', 'seat3', 'seat4', 'g', 'join']);
@@ -178,20 +180,27 @@ describe('couch co-op', () => {
     const right = new Vector3();
     const forward = new Vector3();
     cameraBasis(engine, right, forward);
-    // its stick away from player 1 (as the screen shows it)
-    const away = from.clone().sub(p1).setY(0).normalize();
+    for (const m of game.level!.monsters()) m.actor.life = 0; // whatever the fight left: out of the way
+    engine.step(2);
+    const { nav } = (game.level as LevelStage).level;
+    // its stick away from player 1, or as near that as the floor is open (as the screen shows it)
+    const out = from.clone().sub(p1).setY(0).normalize();
+    const away = Array.from({ length: 24 }, (_, k) => new Vector3(Math.cos((k * Math.PI) / 12), 0, Math.sin((k * Math.PI) / 12)))
+      .filter((d) => nav.walkableLine(from, from.clone().addScaledVector(d, 3)))
+      .sort((a, b) => b.dot(out) - a.dot(out))[0]!;
     setPads([{}, { l: [away.dot(right), away.dot(forward)] }]);
     engine.step(20);
     expect(game.hero.actor.position.distanceTo(p1), 'player 1 stands').toBeLessThan(0.02);
     expect(g.actor.position.clone().sub(from).dot(away), 'the guest walked along its stick').toBeGreaterThan(1.5);
     // its right stick aims with player 1's aim assist: a monster 10° off it is aimed at (on, away
     // from player 1, whose own skills might take it first)
-    for (const m of game.level!.monsters()) m.actor.life = 0; // whatever the fight left: out of the way
-    engine.step(2);
     const gp = g.actor.position;
-    const ang = Math.atan2(away.dot(forward), away.dot(right));
-    const r = ang + (10 * Math.PI) / 180;
-    const at = gp.clone().addScaledVector(right, Math.cos(r) * 4).addScaledVector(forward, Math.sin(r) * 4);
+    const beside = (a: number) => gp.clone().addScaledVector(right, Math.cos(a) * 4).addScaledVector(forward, Math.sin(a) * 4);
+    const off10 = (10 * Math.PI) / 180;
+    const ang = Array.from({ length: 24 }, (_, k) => (k * Math.PI) / 12)
+      .filter((a) => nav.walkableLine(gp, beside(a + off10))) // floor under it all the way
+      .sort((a, b) => beside(b).sub(gp).dot(away) - beside(a).sub(gp).dot(away))[0]!;
+    const at = beside(ang + off10);
     const foe = rl.spawn({ seed: 5, x: at.x, z: at.z })!;
     const it = (game.level!.actors() as readonly ActorLike[]).find((a) => a.id === foe.id)!;
     setPads([{}, { r: [Math.cos(ang), Math.sin(ang)] }]);
@@ -199,9 +208,12 @@ describe('couch co-op', () => {
     expect(it.alive).toBe(true);
     expect(guest()!.intent.aim.distanceTo(it.position), 'aim assist on the guest’s stick').toBeLessThan(1e-6);
     expect(AIM.assist).toBeGreaterThan(10);
-    // player 1's pad: player 1 moves, the guest doesn't
+    // player 1's pad: player 1 moves (over open floor, away from the open portal, which would bring up its screen), the guest doesn't
     const g0 = g.actor.position.clone();
-    setPads([{ l: [0, 1] }, {}]);
+    const ways = Array.from({ length: 16 }, (_, k) => new Vector3(Math.sin((k * Math.PI) / 8), 0, Math.cos((k * Math.PI) / 8))).filter((d) => nav.walkableLine(p1, p1.clone().addScaledVector(d, 2)));
+    const fromExit = p1.clone().sub(game.level!.exit);
+    const off = ways.sort((a, b) => b.dot(fromExit) - a.dot(fromExit))[0]!;
+    setPads([{ l: [off.dot(right), off.dot(forward)] }, {}]);
     engine.step(10);
     expect(game.hero.actor.position.distanceTo(p1)).toBeGreaterThan(0.5);
     expect(g.actor.position.distanceTo(g0), 'the guest stands').toBeLessThan(0.05);
@@ -212,10 +224,35 @@ describe('couch co-op', () => {
     expect(engine.errors).toEqual([]);
   });
 
-  it('a save-state is refused while a guest plays (a couch session replays from its recording)', async () => {
+  it('a guest arrives sheltered as player 1 does, and for itself: until it acts', async () => {
+    const { game, engine, rl } = h;
+    setPads([{}, {}]);
+    await rl.enterDepth(2);
+    engine.step(3);
+    const hurt = (a: Actor) => {
+      a.life = a.maxLife;
+      a.takeHit({ source: null, tags: ['test'], damage: { chaos: 5 }, crit: false });
+      return a.life < a.maxLife;
+    };
+    const [one, two] = [game.hero.actor as Actor, guest()!.hero!.actor as Actor];
+    engine.step(60);
+    expect([hurt(one), hurt(two)]).toEqual([false, false]);
+    setPads([{}, { l: [0, 1] }]); // the guest walks; player 1 reads on
+    engine.step(8);
+    expect([hurt(one), hurt(two)]).toEqual([false, true]);
+    setPads([{}, {}]);
+    await rl.enterDepth(1);
+    engine.step(2);
+  });
+
+  it('a save-state keeps the guest (snapshot.couch.test.ts); one whose hero is being made is waited for', async () => {
     const { engine, game } = h;
-    expect(game.coop.guests.length).toBe(1);
-    await expect(engine.snapshot()).rejects.toThrow(/couch co-op/);
+    expect(((await engine.snapshot()).state as { coop: unknown[] }).coop).toHaveLength(1);
+    game.coop.join(2);
+    expect(() => game.snapshot()).toThrow(/is being made/);
+    await settle();
+    expect((game.snapshot() as unknown as { coop: unknown[] }).coop).toHaveLength(2);
+    game.coop.leave(3);
   });
 
   it('the town: another pad joins with Cross while player 1 is on a pad (never on the keyboard), and the town says how', async () => {
@@ -228,6 +265,7 @@ describe('couch co-op', () => {
     engine.step(1);
     tap(2, 0); // player 1 on the keyboard: pad 2's Cross is not a join here (the menu is the way)
     expect(game.coop.seats).toEqual([2]);
+    engine.input.noteDevice('keyboard'); // (that press was player 1's: they have the keys in hand again)
     tap(0, 3); // player 1 on pad 0
     const said = h.game.ctx.hud;
     let lines: string[] = [];
@@ -301,13 +339,33 @@ describe('couch co-op', () => {
     const p1 = game.hero.actor.position.clone();
     second.snap!(p1.clone().addScaledVector(right, 9), 0);
     expect(game.coop.zoom(), 'across: in view as it is').toBe(1);
-    second.snap!(p1.clone().addScaledVector(forward, 12), 0);
+    second.snap!(p1.clone().addScaledVector(forward, 10), 0);
     expect(game.coop.zoom()).toBeLessThan(1);
     expect(game.coop.zoom()).toBeGreaterThan(COOP.zoomOut);
     second.snap!(p1.clone().addScaledVector(forward, 40), 0);
     expect(game.coop.zoom(), 'no farther than its cap').toBe(COOP.zoomOut);
     engine.step(1);
     expect(second.actor.position.distanceTo(game.hero.actor.position), 'and the leash brings it back').toBeLessThan(COOP.beside + 0.2);
+    expect(engine.errors).toEqual([]);
+  });
+
+  it('into a level together: who comes in beside player 1 is as unnoticed and as safe, till they do something', async () => {
+    const { rl, game, engine } = h;
+    await rl.enterDepth(1);
+    engine.step(5);
+    expect(game.coop.guests.length).toBe(2);
+    for (const hero of [game.hero, ...game.coop.guests.map((g) => g.hero!)]) expect(hero.sheltered).toBeGreaterThan(3);
+    // nobody has touched a pad for longer than they can't be hurt, and a third guest comes in
+    engine.step(300);
+    game.coop.join(3);
+    await settle();
+    const all = [game.hero, ...game.coop.guests.map((g) => g.hero!)];
+    expect(all.map((hero) => justArrived(hero.actor))).toEqual([true, true, true, true]);
+    all[1]!.fixedUpdate(1 / 60, { move: { x: 1, z: 0 }, aim: new Vector3(), attack: false, skill: -1, dodge: false });
+    expect(all.map((hero) => justArrived(hero.actor)), 'the one who stepped out').toEqual([true, false, true, true]);
+    game.coop.leave(4);
+    rl.toTown();
+    engine.step(5);
     expect(engine.errors).toEqual([]);
   });
 

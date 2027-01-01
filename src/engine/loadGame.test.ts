@@ -1,4 +1,4 @@
-// engine.loadGame headless (docs/engine/game-api.md): levels swap back to the same world, a level
+// engine.loadGame headless (docs/engine/levels.md): levels swap back to the same world, a level
 // door works from update() and from a trigger's onEnter, the latest of two loads wins, input made
 // while loading never fires, and dispose() during a load lets it settle. Moved from e2e `systems`;
 // the page keeps what needs one: GPU memory back to baseline, the first frame after a slow load

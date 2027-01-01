@@ -26,6 +26,7 @@ export const RIFTGATES: LevelMechanicDef = {
   tags: ['arcane', 'teleport'],
   excludes: ['collapse'],
   color: 0xff4fc8,
+  element: 'gate',
   description: 'Paired portals between rooms far apart on the main road.',
   bypass: 'Walk the long way.',
   exploit: 'Take the shortcuts (rift-haste on every jump) and knock monsters through gates.',
@@ -106,19 +107,13 @@ export const RIFTGATES: LevelMechanicDef = {
     }
     /** Per actor (by id): when it may go through a gate again. */
     const cooldown = new Map<number, number>();
-    const st = { gatedUntil: -1 };
     const to = new Vector3();
     const shimmer = (t: number) => {
       for (const g of gates.values()) g.core.scale.x = 1.35 * (0.9 + 0.1 * Math.sin(t * 5 + g.id));
     };
     return {
       update() {
-        const t = level.time();
-        shimmer(t);
-        if (st.gatedUntil >= 0 && t >= st.gatedUntil) {
-          st.gatedUntil = -1;
-          level.hero()?.stats.setCondition('recentlyGated', false);
-        }
+        shimmer(level.time());
       },
       affect(actor) {
         const t = level.time();
@@ -135,12 +130,11 @@ export const RIFTGATES: LevelMechanicDef = {
           level.burst('rift', [to.x, 1, to.z]);
           level.sound('warp');
           level.emit('riftgates', 'teleport', to.clone());
-          const bonus = heroScale(level.hero(), 'gate.damage') - 1;
+          const bonus = heroScale(actor.faction === 'hero' ? actor : level.hero(), 'gate.damage') - 1;
           if (actor.faction === 'hero') {
             level.buff(actor, 'mechanic:riftgates:haste', [inc('move.speed', 0.3)], 3);
             if (bonus > 0) level.buff(actor, 'mechanic:riftgates:empower', [inc('damage', bonus)], GATED);
-            actor.stats.setCondition('recentlyGated', true);
-            st.gatedUntil = t + GATED;
+            level.condition(actor, 'recentlyGated', true, GATED);
           } else if (actor.faction === 'monster' && bonus > 0) {
             level.damage(actor, { chaos: monsterScaleDamage(level.depth, TEAR) * bonus }, 'riftgates', { from: to });
             level.emit('riftgates', 'tear', to.clone());
@@ -149,16 +143,14 @@ export const RIFTGATES: LevelMechanicDef = {
         }
       },
       save() {
-        return { gatedUntil: st.gatedUntil, cooldown: [...cooldown] };
+        return { cooldown: [...cooldown] };
       },
       load(raw) {
-        const s = raw as { gatedUntil: number; cooldown: [number, number][] };
-        st.gatedUntil = s.gatedUntil;
+        const s = raw as { cooldown: [number, number][] };
         refillMap(cooldown, s.cooldown);
         shimmer(level.time());
       },
       dispose() {
-        level.hero()?.stats.setCondition('recentlyGated', false);
         for (const g of gates.values()) g.light?.release();
       },
     };

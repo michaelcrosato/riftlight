@@ -168,7 +168,7 @@ describe('the rolled hit', () => {
     const a = rollHit(s, attack(), new Fixed(0.5));
     expect(a.accuracy).toBe(300);
     expect(a.knockback).toBe(3);
-    expect(a.ailmentEffect).toBeCloseTo(1.5);
+    expect(a.ailmentEffects!.bleed).toBeCloseTo(1.5);
     expect(a.cull).toBe(0.1);
     const b = rollHit(s, spell({ fire: [1, 1] }), new Fixed(0.5));
     expect(b.accuracy).toBeUndefined();
@@ -196,9 +196,9 @@ describe('mitigation', () => {
     const m = mitigate(hit({ tags: ['attack'], damage: { physical: 200 } }), target({ armour: 1000 }, { life: 1000, maxLife: 1000 }), new Fixed(0.5));
     expect(m.result.total).toBeCloseTo(100);
   });
-  it('resistances are capped at res.max (75%), raised by res.max.<type>', () => {
+  it('resistances are capped at 75%, more with res.max.<type>', () => {
     expect(resistance(new StatSheet({ 'res.fire': 0.9 }), 'fire')).toBeCloseTo(0.75);
-    expect(resistance(new StatSheet({ 'res.fire': 0.9, 'res.max.fire': 0.8 }), 'fire')).toBeCloseTo(0.8);
+    expect(resistance(new StatSheet({ 'res.fire': 0.9, 'res.max.fire': 0.05 }), 'fire')).toBeCloseTo(0.8);
     expect(resistance(new StatSheet({ 'res.cold': -0.5 }), 'cold')).toBeCloseTo(-0.5);
     expect(resistance(new StatSheet({ 'res.chaos': 0.3 }), 'chaos', 0.4)).toBeCloseTo(-0.1);
     const m = mitigate(hit({ damage: { fire: 100, chaos: 100 } }), target({ 'res.fire': 0.9, 'res.chaos': 0.2 }, { life: 1000, maxLife: 1000 }), new Fixed(0.5));
@@ -227,6 +227,28 @@ describe('mitigation', () => {
   it('shock and damage.taken increase damage taken', () => {
     const m = mitigate(hit({ damage: { fire: 100 } }), target({ 'damage.taken': 1.2 }, { shock: 0.25, life: 1000, maxLife: 1000 }), new Fixed(0.5));
     expect(m.result.total).toBeCloseTo(150);
+    // a curse on one type is no help to another, though the same blow deals both
+    const cursed = target({ 'damage.taken': 1 }, { life: 1e6, maxLife: 1e6 });
+    cursed.stats.set('curse', [inc('damage.taken', 0.5, ['physical'])]);
+    const both = mitigate(hit({ tags: ['attack', 'physical', 'fire'], damage: { physical: 100, fire: 100 } }), cursed, new Fixed(0.5)).result;
+    expect(both.byType).toMatchObject({ physical: expect.closeTo(150, 5), fire: expect.closeTo(100, 5) });
+  });
+  it('two blades parry: what is scoped to the defender’s weapons counts, whatever it is struck with', () => {
+    const d = target();
+    d.stats.set('passive', [flat('block.chance', 0.3, ['dualwield'])]);
+    const blocked = (tags: string[]) => mitigate(hit({ tags, damage: { physical: 10 } }), d, new Fixed(0.2)).result.blocked ?? false;
+    expect(blocked(['attack', 'melee'])).toBe(false);
+    expect(blocked(['attack', 'melee', 'dualwield']), 'the attacker’s two blades are not the defender’s').toBe(false);
+    d.stats.set('gear', [flag('weapon.dual')]);
+    expect(blocked(['attack', 'melee'])).toBe(true);
+  });
+  it('what raises a resistance’s cap adds to the 75%, to 90% at most', () => {
+    const cap = (more: number) => {
+      const s = new StatSheet();
+      s.set('gear', [flat('res.fire', 2), ...(more ? [flat('res.max.fire', more)] : [])]);
+      return resistance(s, 'fire');
+    };
+    expect([cap(0), cap(0.03), cap(0.5)]).toEqual([0.75, expect.closeTo(0.78, 10), 0.9]);
   });
   it('energy shield absorbs damage before life', () => {
     const m = mitigate(hit({ damage: { fire: 50 } }), target({}, { es: 30 }), new Fixed(0.5));
@@ -262,7 +284,7 @@ describe('ailments', () => {
     expect(m.apply.find((a) => a.id === 'ignite')!.duration).toBe(4);
   });
   it('ailment effect and duration multipliers from the hit', () => {
-    const m = mitigate(hit({ damage: { fire: 100 }, ailments: { ignite: 1 }, ailmentEffect: 2, ailmentDuration: 1.5 }), target({}, big), new Fixed(0.5));
+    const m = mitigate(hit({ damage: { fire: 100 }, ailments: { ignite: 1 }, ailmentEffect: 2, ailmentDurations: { ignite: 1.5 } }), target({}, big), new Fixed(0.5));
     expect(m.apply[0]).toEqual({ id: 'ignite', magnitude: 100, duration: 6 });
   });
   it('stun comes from big physical hits only (threshold 12% of max life)', () => {
@@ -272,6 +294,59 @@ describe('ailments', () => {
     const stun = large.apply.find((a) => a.id === 'stun')!;
     expect(stun.duration).toBeGreaterThan(0.35);
   });
+  it('a chance is not enough: a hit too small for its target freezes and stuns nothing, and what it does last grows with the hit', () => {
+    const land = (d: Hit['damage'], life = 1000, base: Record<string, number> = {}) => mitigate(hit({ tags: ['attack'], damage: d, ailments: { freeze: 1, stun: 1 } }), target(base, { life, maxLife: life }), new Fixed(0.5)).apply;
+    expect(land({ cold: 60 }).map((a) => a.id)).toEqual(['chill']);
+    expect(land({ cold: 65 }).find((a) => a.id === 'freeze')!.duration).toBeCloseTo(0.6 * 0.065 * 8);
+    expect(land({ cold: 900 }).find((a) => a.id === 'freeze')!.duration).toBeCloseTo(1.8);
+    expect(land({ physical: 60 })).toEqual([]);
+    expect(land({ physical: 80 })[0]!.duration).toBeCloseTo((0.35 * 0.08) / 0.12);
+    // a threshold of 1.5 is half as much life again: Tanks and Ram Horns are harder to stun, not easier
+    expect(land({ physical: 80 }, 1000, { 'stun.threshold': 1.5 })).toEqual([]);
+    expect(land({ physical: 160 }, 1000, { 'stun.threshold': 1.5 })[0]!.duration).toBeCloseTo((0.35 * 0.16) / 0.18);
+  });
+  it('what burns, bleeds and poisons is sized from the hit before the target’s defences, which it then meets as it ticks', () => {
+    const on = (base: Record<string, number>, over: Partial<Defender> = {}) => {
+      const d = target(base, { life: 1e4, maxLife: 1e4, ...over });
+      const a = mitigate(hit({ damage: { fire: 1000 }, ailments: { ignite: 1 } }), d, new Fixed(0.5)).apply[0]!;
+      return mitigateDot(d, 'fire', a.magnitude * a.duration);
+    };
+    expect(on({})).toBeCloseTo(2000);
+    expect(on({ 'res.fire': 0.5 })).toBeCloseTo(1000);
+    expect(on({ 'res.fire': 0.75 })).toBeCloseTo(500);
+    expect(on({}, { shock: 0.5 })).toBeCloseTo(3000);
+    // nothing landed, nothing burns
+    expect(mitigate(hit({ damage: { chaos: 100 }, ailments: { poison: 1 } }), target({ 'immune.chaos': 1 }), new Fixed(0.5)).apply).toEqual([]);
+  });
+  it('a crit’s multiplier is in the hit alone, unless a keystone puts it in the damage over time too; what only hits lose stays out of it', () => {
+    const lingers = (mods: Parameters<typeof q>[0], crit = true) => {
+      const h = rollHit(q([flat('ignite.chance', 1), ...mods!]), spell({ fire: [100, 100] }), new Fixed(0.5), { crit });
+      return [h.damage.fire, h.lingering!.fire];
+    };
+    expect(lingers([])).toEqual([150, 100]);
+    expect(lingers([], false)).toEqual([100, 100]);
+    expect(lingers([flag('crit.affectsAilments'), more('damage', -0.3, ['hit'])]).map((x) => Math.round(x!))).toEqual([105, 150]);
+    expect(lingers([more('damage', 0.5, ['dot'])], false)).toEqual([100, 150]);
+    expect(expectedHit(q([flat('ignite.chance', 1), more('damage', -0.3, ['hit'])]), spell({ fire: [100, 100] }, { crit: 0 }))).toMatchObject({ damage: { fire: 70 }, lingering: { fire: 100 } });
+  });
+  it('an ailment’s own duration, effect and damage are asked for by its name', () => {
+    const h = rollHit(q([flat('bleed.chance', 1), inc('ailment.duration', 0.2, ['bleed']), inc('ailment.duration', 0.1), inc('bleed.duration', 0.2), inc('ailment.effect', 0.3, ['bleed'])]), attack(), new Fixed(0.5));
+    expect(h.ailmentDurations).toMatchObject({ bleed: 1.5, poison: 1.1 });
+    expect(h.ailmentEffects).toEqual({ bleed: 1.3 });
+  });
+  it('evasion counts what is scoped to the hit’s tags', () => {
+    const land = (tags: string[]) => {
+      const s = new StatSheet({ evasion: 1000 });
+      s.set('keystone', [more('evasion', 1, ['projectile']), more('evasion', -0.5, ['melee'])]);
+      let n = 0;
+      const rng = new Rng(4);
+      for (let i = 0; i < 4000; i++) if (!mitigate(hit({ tags: ['attack', ...tags], accuracy: 300, damage: { fire: 1 } }), target({}, { stats: s }), rng).result.evaded) n++;
+      return n / 4000;
+    };
+    expect(land(['projectile'])).toBeCloseTo(hitChance(300, 2000), 1);
+    expect(land(['melee'])).toBeCloseTo(hitChance(300, 500), 1);
+    expect(land(['projectile'])).toBeLessThan(land(['melee']) - 0.1);
+  });
   it('avoid.<ailment> 100% makes a target immune', () => {
     const m = mitigate(hit({ damage: { cold: 400 } }), target({ 'avoid.chill': 1 }, big), new Fixed(0.5));
     expect(m.apply).toEqual([]);
@@ -280,6 +355,7 @@ describe('ailments', () => {
     const d = target({ armour: 1e6, 'res.fire': 0.5 });
     expect(mitigateDot(d, 'physical', 10)).toBeCloseTo(10);
     expect(mitigateDot(d, 'fire', 10)).toBeCloseTo(5);
+    expect(mitigateDot(target({ 'immune.chaos': 1 }), 'chaos', 10)).toBe(0);
   });
 });
 

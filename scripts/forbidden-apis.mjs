@@ -16,6 +16,7 @@ const RULES = [
   { re: /\b(Raw)?ShaderMaterial\b/, why: 'use node materials + TSL' },
   { re: /\bonBeforeCompile\b/, why: 'use node materials + TSL' },
   { re: /\bWebGLRenderer\b/, why: 'WebGPURenderer only (the engine renders with WebGPU only)' },
+  { re: /\btextureLoad\s*\(\s*\w*depth/i, why: 'read a depth texture through its sampler (`texture(t, uv)`, `.compare(z)`): loaded, a shadow map draws nothing on the WebGL half 52in1 gives three where there is no WebGPU' },
   { re: /\bgl_(FragColor|Position|FragCoord)\b|#version\s+\d+|precision\s+(high|medium|low)p/, why: 'no raw GLSL; write TSL' },
   { re: /from\s+['"]three['"]/, why: "import from 'three/webgpu' (and TSL from 'three/tsl')" },
   { re: /from\s+['"]three\/(examples\/jsm|addons)\/postprocessing\//, why: 'WebGL-only postprocessing; use three/addons/tsl/display/*' },
@@ -43,6 +44,12 @@ const RULES = [
   {
     re: /\bnavigator\s*\.\s*hid\b|\bgetUserMedia\b/,
     why: '52in1 holds the DualSense and the microphone: use ctx.dualsense and engine.hubSettings.openMicrophone()',
+  },
+  // A Riftlight level's rules last as long as the level (docs/game/mechanics.md *Mechanics*).
+  {
+    re: /\bstats\s*\.\s*(set|remove|setBase|setCondition)\s*\(/,
+    why: 'what a level puts on an actor goes through the level (`mark`, `condition`, `buff`), which takes it all off again (levels/marks.ts)',
+    where: /^src\/riftlight\/(levels\/(Level|mechanics\/\w+)|wire\/hazards)\.ts$/,
   },
 ];
 
@@ -83,7 +90,8 @@ for await (const file of walk(join(ROOT, 'src'))) {
   const rel = file.slice(ROOT.length);
   lines.forEach((line, i) => {
     const { code, comment } = split(line);
-    for (const { re, why, allow, tools, only } of RULES) {
+    for (const { re, why, allow, tools, only, where } of RULES) {
+      if (where && !where.test(rel)) continue;
       if (tools && TOOLS.test(rel)) continue;
       if (only?.test(rel)) continue; // the one file that may
       if (allow?.test(comment)) continue;

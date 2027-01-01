@@ -1,5 +1,6 @@
 import { Group, Vector3 } from 'three/webgpu';
 import { inc } from '../../core/mods';
+import type { ActorLike } from '../../core/types';
 import { toonMaterial } from '../../../engine/render/toon';
 import type { LightHandle } from '../../../engine/render/lights';
 import { glowMaterial, tint } from '../themes/props';
@@ -29,6 +30,7 @@ export const ECHOES: LevelMechanicDef = {
   name: 'Echoes',
   tags: ['arcane', 'replay'],
   color: 0xc890ff,
+  element: 'resonator',
   description: 'An echo replays your attacks 2 s later from where you cast them.',
   bypass: 'Ignore it: echoes only add damage.',
   exploit: 'Fight next to resonance crystals: echoes hit at full damage and you deal more, double-dipping burst windows.',
@@ -70,6 +72,8 @@ export const ECHOES: LevelMechanicDef = {
       return g;
     };
     interface Pending {
+      /** The hero who cast it. */
+      by: ActorLike;
       skill: string;
       at: Vector3;
       due: number;
@@ -83,13 +87,13 @@ export const ECHOES: LevelMechanicDef = {
     };
     const resonantAt = (p: Vector3) => resonators.some((r) => Math.hypot(r.at.x - p.x, r.at.z - p.z) < RESONANCE_RADIUS);
     const off = level.events.on('skill', ({ actor, skill }) => {
-      // the hero's own casts (its totems and traps cast too, but they don't echo)
-      if (actor !== level.hero() || skill.startsWith('echo:')) return;
+      // a hero's own casts (its totems and traps cast too, but they don't echo)
+      if (!level.heroes().includes(actor) || skill.startsWith('echo:')) return;
       const at = actor.position.clone();
       const resonant = resonantAt(at);
       const delay = Math.max(MIN_DELAY, DELAY * heroScale(actor, 'echo.delay'));
-      pending.push({ skill, at, due: level.time() + delay, ghost: makeGhost(at), resonant });
-      if (heroHas(actor, 'echo.repeatsSkills')) pending.push({ skill, at, due: level.time() + delay * 2, ghost: makeGhost(at), resonant });
+      pending.push({ by: actor, skill, at, due: level.time() + delay, ghost: makeGhost(at), resonant });
+      if (heroHas(actor, 'echo.repeatsSkills')) pending.push({ by: actor, skill, at, due: level.time() + delay * 2, ghost: makeGhost(at), resonant });
       level.emit('echoes', 'record', at);
       if (resonant) level.buff(actor, 'mechanic:echoes:resonance', [inc('damage', 0.15)], 4);
     });
@@ -97,7 +101,6 @@ export const ECHOES: LevelMechanicDef = {
     return {
       update() {
         const t = level.time();
-        const hero = level.hero();
         for (let i = pending.length - 1; i >= 0; i--) {
           const p = pending[i]!;
           flicker(p, t);
@@ -107,21 +110,24 @@ export const ECHOES: LevelMechanicDef = {
           level.burst('echo', [p.at.x, 1, p.at.z]);
           level.sound('echo');
           level.emit('echoes', 'replay', p.at);
-          if (hero) level.hooks.replaySkill?.(hero, p.skill, { at: p.at, facing: null, damageScale: (p.resonant ? 1 : 0.5) * heroScale(hero, 'echo.damage'), tags: ['echo'] });
+          if (level.heroes().includes(p.by)) level.hooks.replaySkill?.(p.by, p.skill, { at: p.at, facing: null, damageScale: (p.resonant ? 1 : 0.5) * heroScale(p.by, 'echo.damage'), tags: ['echo'] });
         }
       },
       save() {
-        return { pending: pending.map((p) => ({ skill: p.skill, at: p.at.toArray(), due: p.due, resonant: p.resonant, shown: p.ghost.visible })) };
+        return { pending: pending.map((p) => ({ by: p.by.id, skill: p.skill, at: p.at.toArray(), due: p.due, resonant: p.resonant, shown: p.ghost.visible })) };
       },
-      load(raw) {
-        const s = raw as { pending: { skill: string; at: [number, number, number]; due: number; resonant: boolean; shown: boolean }[] };
+      load(raw, actors) {
+        // (`by` is left out by older save-states: player 1's)
+        const s = raw as { pending: { by?: number; skill: string; at: [number, number, number]; due: number; resonant: boolean; shown: boolean }[] };
         for (const p of pending) p.ghost.removeFromParent();
         pending.length = 0;
         for (const x of s.pending) {
+          const by = x.by === undefined ? level.hero() : actors(x.by);
+          if (!by) continue; // whoever cast it has left: nobody's echo
           const at = new Vector3().fromArray(x.at);
           const ghost = makeGhost(at);
           ghost.visible = x.shown;
-          pending.push({ skill: x.skill, at, due: x.due, ghost, resonant: x.resonant });
+          pending.push({ by, skill: x.skill, at, due: x.due, ghost, resonant: x.resonant });
         }
       },
       dispose() {
