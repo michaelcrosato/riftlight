@@ -323,6 +323,7 @@ export class HeroController {
     this.animator = new HeroAnimator(o.model, compileHeroClips(o.model, o.clips), { rig: HERO_RIG, probe, feet: HERO_TUNING.feet });
     this.outfit = new Outfit(o.model, { change: (f) => this.actor.fx.renew(f) }); // (of the body alone)
     this.weapons = new HeroWeapons(o.model);
+    this.weapons.change = (f) => this.actor.fx.renew(f);
     this.mouse = new MouseAim(null);
     this.specs = { basic: o.basic ?? { skill: 'slash' }, slots: [...(o.slots ?? [])] };
     this.rebuild();
@@ -370,8 +371,8 @@ export class HeroController {
     this.statsVersion = s.version;
     // what the hands hold shows
     const has = (flag: string) => s.has(flag);
-    this.weapons.equip(weaponClassOf(has), s.has('weapon.twohand'));
-    this.weapons.hold(offhandOf(has));
+    this.weapons.equip(weaponClassOf(has), s.has('weapon.twohand'), s.get('look.weapon') || (offhandOf(has) ? 0 : s.get('look.offhand')));
+    this.weapons.hold(offhandOf(has), s.get('look.offhand'));
     this.outfit.wear((slot) => s.get(`look.${slot}`));
   }
 

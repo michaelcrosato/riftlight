@@ -283,18 +283,29 @@ export async function runRiftlight(h) {
     need(rs.ui.length === 0, `Esc closes the studio (ui ${rs.ui.join(',')})`);
 
     // ---------------------------------------------------------------- death → recap → town
-    rs = await R(() => {
-      const rl = window.__RIFTLIGHT__;
-      rl.game.hero.actor.die(null);
-      for (let i = 0; i < 300 && !rl.state().ui.includes('death'); i++) window.__PIXEL_ENGINE__.step(1);
-      return rl.state();
-    });
+    const fall = () =>
+      R(() => {
+        const rl = window.__RIFTLIGHT__;
+        rl.game.hero.actor.die(null);
+        for (let i = 0; i < 300 && !rl.state().ui.includes('death'); i++) window.__PIXEL_ENGINE__.step(1);
+        return rl.state();
+      });
+    const rise = () =>
+      R(() => {
+        window.__PIXEL_ENGINE__.step(60); // (it takes no press in its first moment)
+        return window.__RIFTLIGHT__.press('Enter');
+      });
+    // the boss is dead and the portal open: a fall now costs nothing
+    rs = await fall();
     need(rs.ui.includes('death'), `dying opens the death recap (ui ${rs.ui.join(',')})`);
+    rs = await rise();
+    need(rs.screen === 'level' && !rs.ui.includes('death'), `fallen after the win, Enter puts the hero back by the portal, what lies there in the loot window (${rs.screen}, ui ${rs.ui.join(',')})`);
+    if (rs.ui.length) await R(() => window.__RIFTLIGHT__.press('Escape'));
+    await R(() => window.__RIFTLIGHT__.enterDepth(1).then(() => {}));
+    rs = await fall();
+    need(rs.ui.includes('death'), `dying before it opens the recap too (ui ${rs.ui.join(',')})`);
     await capture(page, `riftlight-${tag}-death.png`);
-    rs = await R(() => {
-      window.__PIXEL_ENGINE__.step(60); // (it takes no press in its first moment)
-      return window.__RIFTLIGHT__.press('Enter');
-    });
+    rs = await rise();
     need(rs.screen === 'town', `Enter on the recap respawns in town (${rs.screen})`);
 
     // ---------------------------------------------------------------- save → reload → continue

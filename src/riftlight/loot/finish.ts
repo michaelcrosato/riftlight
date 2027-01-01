@@ -62,10 +62,20 @@ const LINES: readonly ArmourLine[] = ['ar', 'ev', 'es'];
 /** The finishes of each, a tier each. */
 export const FINISHES: Readonly<Record<ArmourLine, readonly Finish[]>> = { ar: METAL, ev: LEATHER, es: CLOTH };
 
-/** How a piece of armour looks on the hero, as one number (the stat `look.<slot>`: `readLook` takes it apart), or 0. */
+/** Arms and quivers, which protect by nothing: what those of a class are made of. */
+const armsOf = (kind: string): readonly Finish[] => (kind === 'bow' || kind === 'staff' || kind === 'wand' ? WOOD : kind === 'quiver' ? LEATHER : METAL);
+
+/** How what is worn or held looks on the hero, as one number: the stat `look.<slot>` (`readLook`, `handFinish` take it apart). */
 export function lookOf(base: ItemBase): number {
   const line = LINES.findIndex((l) => base.tags?.includes(l));
-  return line < 0 ? 0 : 1 + line * 10 + finishOf(base, FINISHES[LINES[line]!].length);
+  const of = line < 0 ? armsOf(base.look ?? base.slot) : FINISHES[LINES[line]!];
+  return 1 + (line < 0 ? LINES.length : line) * 10 + finishOf(base, of.length);
+}
+
+/** What the look of something held says it is made of, for a model of class `kind` ('sword', 'kite-shield'); null for 0: as the model comes. */
+export function handFinish(kind: string, code: number): Finish | null {
+  const line = Math.floor((code - 1) / 10);
+  return (line === LINES.length ? armsOf(kind) : FINISHES[LINES[line]!])?.[(code - 1) % 10] ?? null;
 }
 
 /** A `lookOf` taken apart; null for 0, and for what is none (a save-state's number is not trusted). */

@@ -10,10 +10,10 @@ import { HERO_RIG } from '../../game/hero';
 import { type HeadlessRiftlight, headlessRiftlight } from '../headless';
 import type { Item } from '../core/types';
 import { equipmentBases } from '../loot/content';
-import { FINISHES, lookOf, readLook } from '../loot/finish';
+import { FINISHES, handFinish, lookOf, readLook } from '../loot/finish';
 import { ghostly } from '../session/remote';
 import { Outfit, WORN_SLOTS, type WornSlot } from './outfit';
-import type { HeroWeapons } from './weapons';
+import { HeroWeapons, type OffhandLook, WEAPON_KINDS, type WeaponClass } from './weapons';
 
 const ARMOUR = equipmentBases().filter((b) => (WORN_SLOTS as readonly string[]).includes(b.slot));
 let glb: ArrayBuffer;
@@ -102,6 +102,46 @@ describe('the armour on the hero', () => {
   });
 });
 
+describe('the arms in the hands', () => {
+  it('are made of what their icon is, a tier each, a second one and a shield too; with none of a tier, as the models come', async () => {
+    const model = await body();
+    const hands = new HeroWeapons(model);
+    const held = (o: Object3D | undefined) => [...hexes(meshes(o!).filter((m) => m.visible))].sort();
+    const bare = new Map(WEAPON_KINDS.map((k) => [k, held(hands.meshes.get(k))]));
+    const ownColours = ['plum', 'cyan', 'white', 'teal', 'red', 'sand', 'mist'].map((c) => PALETTE[c as 'plum']); // (handles, crystals, a shield's emblem, a quiver's arrows)
+    const arms = equipmentBases().filter((b) => b.slot === 'weapon' || (b.slot === 'offhand' && b.look !== 'focus'));
+    const seen = new Map<string, Set<string>>();
+    for (const b of arms) {
+      const finish = handFinish(b.look!, lookOf(b))!;
+      const of = [...finish.m, ...finish.t].map((c) => PALETTE[c]);
+      const look = (b.slot === 'weapon' ? b.look : b.id === 'kite-shield' ? 'kite-shield' : b.look) as WeaponClass & OffhandLook;
+      const shown: Object3D[] = [];
+      if (b.slot === 'weapon') {
+        hands.equip(look, false, lookOf(b));
+        shown.push(hands.current);
+      }
+      if (!['bow', 'staff', 'wand'].includes(look)) {
+        if (b.slot === 'offhand') hands.equip('sword', false);
+        hands.hold(look, lookOf(b));
+        shown.push(model.getObjectByName(`offhand:${look}`)!);
+      }
+      for (const o of shown) {
+        for (const hex of held(o)) expect([...of, ...ownColours], `${b.id} #${hex.toString(16)}`).toContain(hex);
+        expect(held(o).some((hex) => hex === PALETTE[finish.m[0]] || hex === PALETTE[finish.m[1]]), `${b.id}: its own material`).toBe(true);
+      }
+      const line = `${look}:${b.tags?.filter((x) => ['twohand', 'ar', 'ev', 'es'].includes(x)).join()}`;
+      const tiers = seen.get(line) ?? seen.set(line, new Set()).get(line)!;
+      const parts = meshes(shown[0]!).map((m) => `${m.name} ${[...hexes([m])]}`).join();
+      expect(tiers.has(parts), `${b.id} looks like another of its line`).toBe(false);
+      tiers.add(parts);
+    }
+    for (const k of WEAPON_KINDS) {
+      hands.equip(k, false);
+      expect(held(hands.meshes.get(k)), k).toEqual(bare.get(k));
+    }
+  });
+});
+
 describe('in the game', () => {
   let h: HeadlessRiftlight | null = null;
   afterEach(() => {
@@ -133,10 +173,10 @@ describe('in the game', () => {
     expect(looks(game.hero)).toEqual(want);
     const { model, weapons } = outfitOf(game.hero);
     // all of it in one place in the drawing order, after the silhouette: none of the body shows through what it wears or holds
-    weapons.hold('shield');
+    weapons.hold('shield', 3);
+    weapons.equip('axe', false, 33);
     const orders = new Map(meshes(model).map((m) => [m.name, m.renderOrder]));
     expect([...new Set(orders.values())], JSON.stringify([...orders])).toEqual([2]);
-    weapons.hold(null);
     // a flash: every mesh of it, the body under it and the armour
     const fx = (game.hero.actor as unknown as { fx: { flash(s: number): void; update(dt: number): void } }).fx;
     const lit = () => meshes(model).filter((m) => ((m.material as MeshToonNodeMaterial).emissive?.r ?? 0) > 0.5).length;
@@ -146,6 +186,7 @@ describe('in the game', () => {
     // and one that changes in the middle of it
     game.hero.setMods('item:body', []);
     engine.step(1);
+    weapons.equip('mace', false, 36);
     fx.update(0.001);
     expect(looks(game.hero)[1]).toBe(0);
     expect(lit()).toBe(meshes(model).length);

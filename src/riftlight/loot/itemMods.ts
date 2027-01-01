@@ -194,7 +194,7 @@ export function equipmentMods(equipment: Equipment): Record<string, Mod[]> {
     const item = equipment[slot];
     if (item) out[sourceKey(slot)] = itemMods(item, dual && (slot === 'weapon' || slot === 'offhand') ? 0.5 : 1);
   }
-  for (const slot of ['helm', 'body', 'gloves', 'boots'] as const) {
+  for (const slot of ['helm', 'body', 'gloves', 'boots', 'weapon', 'offhand'] as const) {
     const item = equipment[slot];
     if (item) out[sourceKey(slot)]!.push(flat(`look.${slot}`, lookOf(baseOf(item))));
   }
