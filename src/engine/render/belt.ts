@@ -19,7 +19,6 @@ export type BeltMaterial = MeshToonNodeMaterial & {
 
 export function beltMaterial(base: number, stripe: number, o: { length: number; speed: number; pitch?: number; along?: 'u' | 'v' }): BeltMaterial {
   const m = toonMaterial(base).clone() as BeltMaterial;
-  m.userData.shared = false; // freed with the level
   const pitch = o.pitch ?? 0.5;
   const offset = uniform(0);
   const along = o.along === 'v' ? uv().y : uv().x;

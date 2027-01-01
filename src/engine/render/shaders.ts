@@ -103,7 +103,6 @@ export function lavaMaterial(o: ShaderOptions = {}): MeshBasicNodeMaterial {
 /** A toon-lit material whose colour is a node (a clone of the cached toon material, so it is its own). */
 function toonWith(colorNode: any): MeshToonNodeMaterial {
   const m = toonMaterial(0xffffff).clone();
-  m.userData.shared = false; // a clone, not the cached material: freed with the level
   m.colorNode = colorNode;
   return m;
 }
