@@ -82,6 +82,8 @@ export const WIRE_TUNING = {
     patch: 1.1,
     /** Beams: drawn, standing still, before they turn. */
     beams: 0.9,
+    /** A spiral: the ways its first bolts will fly, before they do. */
+    spiral: 0.5,
     /** A gravity well's last pull, before what it gathered blows. */
     collapse: 1.2,
   },

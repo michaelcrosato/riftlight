@@ -958,8 +958,8 @@ export class MonsterUnit implements MonsterHandle {
     let skill = onTarget(buildSkill(act.gem, [], a.stats), within ?? null, a.radius + a.stats.get('melee.range'), Math.sqrt(this.brain.scale), left);
     const role = M.roleDamage[def.role] ?? 1;
     if (role !== 1) skill = { ...skill, mods: [...skill.mods, more('damage', role - 1)] };
-    // it keeps warning until it has landed
-    if (this.tele) this.tele.total = Math.max(this.tele.total, this.tele.t + landsAfter(skill));
+    // it keeps warning until it has landed; one that shows no more than where the blow falls goes with the blow
+    if (this.tele && within) this.tele.total = Math.max(this.tele.total, this.tele.t + landsAfter(skill));
     this.host.world.combat.cast(a, skill, act.aim.clone().setY(a.position.y), { within, ...(def.role === 'leap' ? { airTime: act.windup * IN_THE_AIR } : {}) });
     if (def.loopAnim && a.motion) this.runtime.play(def.loopAnim, { fade: 0.06 });
   }
