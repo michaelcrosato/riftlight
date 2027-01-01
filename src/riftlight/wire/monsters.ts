@@ -433,11 +433,22 @@ export function makeTelegraph(root: Object3D, spec: TelegraphSpec, from: Vector3
 /** What a dash's hits add to half its `hitWidth` (combat/deliveries/dash.ts). */
 const DASH_EDGE = 0.3;
 
-/** Whether an attack is the one a telegraph of this shape shows: an area its circle, a charge, a shot or a row of spikes its line, a shot its cone. */
-function shows(shape: TelegraphSpec['shape'], d: Delivery): boolean {
-  if (shape === 'circle') return d.kind === 'slam' || d.kind === 'nova' || d.kind === 'curse';
-  return d.kind === 'projectile' || (shape === 'line' && (d.kind === 'dash' || d.kind === 'spikes'));
-}
+/** The signs each kind of attack lands on: an area its circle; a charge, a shot or a row of spikes its line; a shot its cone. What has none lands where it will, whatever was shown. */
+const SIGNS: Readonly<Record<Delivery['kind'], readonly TelegraphSpec['shape'][]>> = {
+  slam: ['circle'],
+  nova: ['circle'],
+  curse: ['circle'],
+  projectile: ['line', 'cone'],
+  dash: ['line'],
+  spikes: ['line'],
+  strike: [],
+  beam: [],
+  summon: [],
+  aura: [],
+  trap: [],
+};
+/** Whether an attack lands on what a sign of this shape covers. */
+export const landsOn = (shape: TelegraphSpec['shape'], d: Delivery): boolean => SIGNS[d.kind].includes(shape);
 
 /**
  * A monster's skill as its body delivers it. A telegraphed attack covers what its telegraph showed: an
@@ -447,16 +458,29 @@ function shows(shape: TelegraphSpec['shape'], d: Delivery): boolean {
  */
 export function onTarget(skill: ResolvedSkill, shown: Footprint | null, body: number, scale: number, left = shown?.size ?? 0): ResolvedSkill {
   const d = skill.delivery;
-  if (d.kind === 'strike') return { ...skill, delivery: { ...d, range: d.range * scale + body } };
-  if (!shown) return skill;
-  if (d.kind === 'slam' || d.kind === 'nova' || d.kind === 'curse') return { ...skill, delivery: { ...d, radius: Math.max(0.2, shown.size - FEET) } };
-  if (d.kind === 'projectile') return { ...skill, delivery: { ...d, range: Math.max(0.5, left - MUZZLE) } };
-  if (d.kind === 'spikes') return { ...skill, delivery: { ...d, length: shown.size, width: shown.width, count: spikesIn(d, shown.size) } };
-  if (d.kind === 'dash') {
-    const distance = Math.max(0.5, left - shown.width / 2);
-    return { ...skill, castTime: (skill.castTime * distance) / d.distance, delivery: { ...d, distance, hitWidth: Math.max(0.1, shown.width - 2 * (FEET + DASH_EDGE)) } };
+  const as = (delivery: Delivery): ResolvedSkill => ({ ...skill, delivery });
+  switch (d.kind) {
+    case 'strike':
+      return as({ ...d, range: d.range * scale + body });
+    case 'slam':
+    case 'nova':
+    case 'curse':
+      return shown ? as({ ...d, radius: Math.max(0.2, shown.size - FEET) }) : skill;
+    case 'projectile':
+      return shown ? as({ ...d, range: Math.max(0.5, left - MUZZLE) }) : skill;
+    case 'spikes':
+      return shown ? as({ ...d, length: shown.size, width: shown.width, count: spikesIn(d, shown.size) }) : skill;
+    case 'dash': {
+      if (!shown) return skill;
+      const distance = Math.max(0.5, left - shown.width / 2);
+      return { ...as({ ...d, distance, hitWidth: Math.max(0.1, shown.width - 2 * (FEET + DASH_EDGE)) }), castTime: (skill.castTime * distance) / d.distance };
+    }
+    case 'beam':
+    case 'summon':
+    case 'aura':
+    case 'trap':
+      return skill;
   }
-  return skill;
 }
 
 /**
@@ -777,7 +801,7 @@ export class MonsterUnit implements MonsterHandle {
       this.tele.tint(this.teleType);
       this.tele.total = this.tele.lands = windup + (def.role === 'leap' ? windup * IN_THE_AIR : def.delivery.kind === 'slam' ? def.delivery.delay : 0);
       const f = this.tele.footprint();
-      if (shows(f.kind, def.delivery)) {
+      if (landsOn(f.kind, def.delivery)) {
         act.lockAim = true;
         act.aim.set(f.x, 0, f.z);
         if (f.kind !== 'circle') act.aim.add(new Vector3(f.dx * f.size, 0, f.dz * f.size));

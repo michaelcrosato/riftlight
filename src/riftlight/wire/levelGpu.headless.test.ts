@@ -6,8 +6,12 @@ import type { BufferGeometry, Material, Mesh, Object3D, SkinnedMesh } from 'thre
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Actor } from '../actors/Actor';
 import { type HeadlessRiftlight, headlessRiftlight } from '../headless';
-import { LevelStage } from './levels';
-import type { MonsterUnit } from './monsters';
+import { BOSS_ATTACKS, MONSTER_SKILLS } from '../monsters';
+import { ACTIVE_SKILLS } from '../skills/actives';
+import { buildSkill } from '../skills/build';
+import { LevelStage, shaderKind } from './levels';
+import { type MonsterUnit, monsterGem } from './monsters';
+import { enterLevel, openFloor, put, sturdy } from './testLevel';
 
 const T = 60_000;
 let h: HeadlessRiftlight;
@@ -24,6 +28,53 @@ function skinsUnder(root: Object3D): BufferGeometry[] {
 }
 
 describe('what a level asks of the GPU', () => {
+  it(
+    'no attack waits for a shader: what any skill of a monster’s, a boss’s or the hero’s draws was drawn behind the loading screen',
+    async () => {
+      const l = await enterLevel(4); // (no frame has run since it was built)
+      ({ h } = l);
+      const { stage, actor } = l;
+      const meshes = () => {
+        const all: Mesh[] = [];
+        stage.root.traverseVisible((o) => void ((o as Mesh).isMesh && all.push(o as Mesh)));
+        return all;
+      };
+      const warmed = new Set(meshes().filter((m) => !m.frustumCulled).map(shaderKind));
+      h.rl.dev.ai = false;
+      sturdy(l);
+      const at = openFloor(stage, 5);
+      put(actor, at);
+      h.engine.step(5);
+      const rest = new Set(meshes());
+      for (const m of rest) warmed.add(shaderKind(m)); // (the hero’s own are drawn in town)
+      const late = new Set<string>();
+      const drew = new Set<Mesh>();
+      const play = (frames: number) => {
+        for (let i = 0; i < frames; i++) {
+          h.engine.step(1);
+          for (const m of meshes()) {
+            if (rest.has(m) || drew.has(m)) continue;
+            drew.add(m);
+            if (!warmed.has(shaderKind(m))) late.add(`${m.name || m.parent?.name || m.geometry.type} (${(m.material as Material).name})`);
+          }
+        }
+      };
+      const { combat } = stage.world;
+      const boss = stage.units().find((u) => u.rank === 'boss')!;
+      put(boss.actor, at.clone().setX(at.x + 3));
+      const opts = { held: () => true, hold: 'k', aimNow: () => boss.actor.position };
+      for (const s of MONSTER_SKILLS.all()) combat.cast(boss.actor, buildSkill(monsterGem(s), [], boss.actor.stats), at.clone());
+      play(40);
+      for (const s of ACTIVE_SKILLS) combat.cast(actor, buildSkill(s.id, [], actor.stats), boss.actor.position.clone(), opts);
+      play(60);
+      for (const { pattern, params } of BOSS_ATTACKS.all()) boss.emit({ type: 'hazard', id: pattern, at: at.clone(), data: { ...params, wait: 0 } });
+      play(120);
+      expect(drew.size).toBeGreaterThan(200);
+      expect([...late]).toEqual([]);
+    },
+    T,
+  );
+
   it(
     'its monsters’ meshes are freed as it is left, the corpses’ too, and never while a mate wears them; the next one’s fog is the same node',
     async () => {

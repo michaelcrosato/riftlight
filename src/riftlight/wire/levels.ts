@@ -3,7 +3,7 @@ import { sq } from '../../engine/math';
 import { type GameContext, PALETTE, type Song } from '../../engine';
 import { Actor, type ActorState, setActorIds } from '../actors/Actor';
 import { createTelegraph, createWave } from '../combat/telegraph';
-import { projectileMesh, spikeMesh } from '../combat/visuals';
+import { projectileMesh } from '../combat/visuals';
 import { more, StatSheet } from '../core/mods';
 import { Rng } from '../core/rng';
 import { type ActorIndex, type ActorRef, refOf, type Vec } from '../core/saved';
@@ -130,11 +130,11 @@ export function shaderKind(m: Mesh): string {
   return [m.type, m.receiveShadow, skeleton?.bones.length ?? 0, !!m.geometry.index, Object.keys(m.geometry.attributes).join(), ...materials.flatMap((x) => [x.customProgramCacheKey(), x.transparent, x.side, x.blending, x.depthWrite, x.vertexColors, !!(x as { map?: unknown }).map])].join('|');
 }
 
-/** One of each kind of thing a fight draws and a level at rest does not: what attacks show on the floor, what shines in a wind-up, flies or falls. */
+/** One of each kind of thing a fight draws and a level at rest does not: what attacks show on the floor, what shines in a wind-up, flies or falls (`levelGpu.headless.test.ts` has every attack there is drawn, and names what is missing here). */
 function fightKinds(): Object3D[] {
   const signs = (['circle', 'cone', 'line'] as const).map((shape) => createTelegraph({ shape, size: 1 }).object);
   const flying = (['arrow', 'rock'] as const).map((shape) => projectileMesh({ color: 'white', shape }));
-  return [...signs, ...flying, spikeMesh({ color: 'mist' }), createWave('physical', 1, () => 1).mesh, new Mesh(new BoxGeometry(), windupMaterial(PALETTE.white))];
+  return [...signs, ...flying, createWave('physical', 1, () => 1).mesh, new Mesh(new BoxGeometry(), windupMaterial(PALETTE.white))];
 }
 
 /** Whether `test` holds for anything under `root`. */

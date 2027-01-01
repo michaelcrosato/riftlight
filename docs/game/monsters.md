@@ -183,10 +183,7 @@ the modules tagged with those mechanics plus generic ones, and the phases of one
 `MONSTER_SKILLS` holds what monsters do, `BOSS_ATTACKS` a boss's own attacks. To check one:
 
 1. `npm run typecheck`: a new delivery, monster event or boss pattern is named wherever it must be
-   known. Four places the compiler doesn't name, for a new delivery: `shows` and `onTarget`
-   (`wire/monsters.ts`: without them it does not land on the sign it showed), `fightKinds`
-   (`wire/levels.ts`: a mesh of its own, so its shader is built while the level loads) and `howOf`
-   (`game/recap.ts`: how the death screen names it).
+   known.
 2. **Test it.** Copy `monsters/attack.headless.test.ts`: `rl.spawn({ archetype, plan, elite, rank, x, z })`
    puts the monster you mean 3 m from the hero (or at x, z), `rl.attack(id, 'slam')` has it attack
    now, `rl.dev.ai = false` keeps everything else still. Step past the arrival first (its card is on
