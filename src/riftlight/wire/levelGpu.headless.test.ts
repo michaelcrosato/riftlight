@@ -52,6 +52,36 @@ describe('what a level asks of the GPU', () => {
   );
 
   it(
+    'five levels leave behind what three did: each mesh a level drew is freed with it, or is the page’s own and met again',
+    async () => {
+      h = await headlessRiftlight({ seed: 5 });
+      const { rl, game, engine } = h;
+      rl.newRun({ slot: 0, seed: 5 });
+      const kept = new Set<BufferGeometry>();
+      const drawn: number[] = [];
+      const left: number[] = [];
+      for (const depth of [1, 2, 3, 1, 2]) {
+        await rl.enterDepth(depth);
+        engine.step(30);
+        const now = new Set<BufferGeometry>();
+        game.level!.root.traverse((o) => (o as Mesh).isMesh && now.add((o as Mesh).geometry));
+        for (const g of now) {
+          if (kept.has(g)) continue;
+          kept.add(g);
+          g.addEventListener('dispose', () => kept.delete(g));
+        }
+        drawn.push(now.size);
+        rl.toTown();
+        engine.step(5);
+        left.push(kept.size);
+      }
+      expect(Math.min(...drawn), `meshes drawn in each: ${drawn}`).toBeGreaterThan(left[2]! + 30);
+      expect(left.slice(3), 'kept after depths 1 and 2 again, against after all three').toEqual([left[2], left[2]]);
+    },
+    T,
+  );
+
+  it(
     'what can’t be seen costs a frame nothing: the renderer culls each monster as one body until its corpse goes, and nobody walks the town behind a level',
     async () => {
       h = await headlessRiftlight({ seed: 5 });
@@ -88,6 +118,29 @@ describe('what a level asks of the GPU', () => {
       expect(culled.size, 'back in town').toBe(0);
       engine.scene.updateMatrixWorld();
       expect(walked, 'the town with the hero in it').toHaveBeenCalled();
+    },
+    T,
+  );
+
+  it(
+    'bodies that only come later, summoned, have their shaders built with the level’s own (theirs is another size here), and are gone by the time it plays',
+    async () => {
+      h = await headlessRiftlight({ seed: 7 });
+      const { rl, game, engine } = h;
+      rl.newRun({ slot: 0, seed: 7 });
+      await rl.enterDepth(1);
+      // (the hero's silhouette behind walls is skinned too, and always drawn)
+      const sizes = (of: Object3D, test: (m: Mesh) => boolean = () => true) => {
+        const seen = new Set<number>();
+        of.traverse((o) => (o as SkinnedMesh).isSkinnedMesh && !o.name.startsWith('Silhouette') && test(o as Mesh) && seen.add((o as SkinnedMesh).skeleton.bones.length));
+        return [...seen].sort((a, b) => a - b);
+      };
+      const standing = () => [...new Set(game.level!.monsters().flatMap((u) => sizes((u as MonsterUnit).object)))];
+      const { root } = game.level!;
+      expect(standing(), 'the level’s own').toEqual([32]);
+      expect(sizes(root, (m) => !m.frustumCulled), 'drawn in the first frames').toEqual([32, 72]);
+      engine.step(5);
+      expect(sizes(root), 'under the level once they are over').toEqual([32]);
     },
     T,
   );

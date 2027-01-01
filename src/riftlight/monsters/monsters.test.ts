@@ -1,7 +1,10 @@
+// @ts-expect-error -- three's own record of a drawn mesh: private, no types
+import RenderObject from 'three/src/renderers/common/RenderObject.js';
 import { AnimationMixer, type Mesh, type SkinnedMesh, Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { disposeObject } from '../../engine';
 import { analyzeClip, validateClip } from '../../engine/animation';
+import { BodyFx } from '../actors/bodyFx';
 import { StatSheet } from '../core/mods';
 import { Rng } from '../core/rng';
 import { type ActorLike, asDamageType, type Hit, type HitResult } from '../core/types';
@@ -232,6 +235,24 @@ describe('skin and merged meshes', () => {
           }
         }
       }
+    });
+
+    it('is the same shader to three whether first drawn whole, flashing or already dissolving', () => {
+      /** three's own key for the shader `mesh` is drawn with. */
+      const key = (mesh: SkinnedMesh) => {
+        const { geometry, material } = mesh;
+        const record = { object: mesh, geometry, material, clippingContext: null, context: { id: 1 }, renderer: { backend: { isWebGPUBackend: true } } };
+        return (Object.assign(Object.create(RenderObject.prototype) as object, record) as unknown as { getMaterialCacheKey(): number }).getMaterialCacheKey();
+      };
+      const drawn = (act: (fx: BodyFx) => void) => {
+        const whole = buildMonster(genomes[0]!, { whole: true });
+        act(new BodyFx(whole.object));
+        return (meshes(whole) as SkinnedMesh[]).filter((m) => m.skeleton).map(key);
+      };
+      const first = drawn(() => {});
+      expect(new Set(first).size, 'skin and glow').toBe(2);
+      expect(drawn((fx) => fx.flash())).toEqual(first);
+      expect(drawn((fx) => fx.dissolve(0.4))).toEqual(first);
     });
 
     it('is a draw or two whatever its joints, in one of two shader sizes and no more vertex buffers than WebGPU reads', () => {

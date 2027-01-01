@@ -3,7 +3,7 @@
 // engine must not need them (a grep in this file's last test keeps it so).
 import { readFileSync } from 'node:fs';
 import { Mesh, Vector3 } from 'three/webgpu';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Playground } from '../game/playground';
 import { setAssetReader } from './assets';
 import { Engine, type Game, type GameContext } from './Engine';
@@ -50,6 +50,36 @@ class Dice implements Game {
 }
 
 describe('Engine.headless', () => {
+  it('auto quality is judged by the play after a long work (`hold`), not by its few frames', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    /** The level a page's loop comes to: half a second of play, `ms` of work drawn 7 times a second, then play at `fps`. */
+    const after = async (ms: number, fps: number) => {
+      const engine = await Engine.headless(new Dice(), { quality: 'auto' });
+      const loop = engine as unknown as { tick(ms: number): void; autoMeasured: boolean };
+      engine.manual = false;
+      let now = 0;
+      const frames = (n: number, each: number) => {
+        for (let i = 0; i < n; i++) loop.tick((now += each));
+      };
+      frames(30, 1000 / 60);
+      let done = () => {};
+      const level = new Promise<void>((resolve) => (done = resolve));
+      const work = engine.hold(() => level);
+      frames(Math.round(ms / 140), 140);
+      const early = loop.autoMeasured;
+      done();
+      await work;
+      frames(5 * fps, 1000 / fps);
+      const seen = [engine.quality, early, loop.autoMeasured];
+      engine.dispose();
+      return seen;
+    };
+    expect(await after(2000, 60), 'a level opened at start-up, on a fast device').toEqual(['medium', false, true]);
+    expect(await after(8000, 60), 'one that takes longer than the judging').toEqual(['medium', false, true]);
+    expect(await after(2000, 20), 'a slow device is still found out').toEqual(['low', false, true]);
+    info.mockRestore();
+  }, T);
+
   it('waits for no page to draw during a long work (`hold`), and runs on after it', async () => {
     const engine = await Engine.headless(new Dice());
     try {
