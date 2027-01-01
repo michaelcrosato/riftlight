@@ -117,6 +117,41 @@ describe('charges', () => {
     // 1 + 0.6 × 6 = 4.6× (rolls vary a little): well over twice
     expect(six.dealt).toBeGreaterThan(none.dealt * 2.5);
   });
+
+  it('an echo of Discharge strikes with the charges its cast spent, and leaves the ones gained since', () => {
+    const w = world({ crit: [override('crit.chance', 0)] });
+    const spent: (number | undefined)[] = [];
+    w.actors.events.on('skill', (e) => spent.push(e.spent));
+    const s = w.skill('discharge');
+    const cast = (o?: { spent: number }) => {
+      const d = w.dummy(0, 1.5, 1e7, [override('res.lightning', 0), override('res.fire', 0)]);
+      w.actors.rebuild();
+      w.combat.cast(w.hero, s, ahead, o);
+      const dealt = hurt(d);
+      d.die(null);
+      return dealt;
+    };
+    w.hero.charges.gain('power', 3);
+    const first = cast();
+    w.hero.charges.gain('power', 2);
+    const echo = cast({ spent: 3 });
+    const plain = cast({ spent: 0 });
+    expect(spent).toEqual([3, 3, undefined]);
+    expect(w.hero.charges.count.power).toBe(2);
+    expect(echo, 'as the first (rolls vary a little)').toBeGreaterThan(first * 0.6);
+    expect(plain).toBeLessThan(first * 0.6);
+  });
+
+  it('a repeat tells of the charges its first cast spent, as it strikes with them: so its echo does', () => {
+    const w = world();
+    const spent: (number | undefined)[] = [];
+    w.actors.events.on('skill', (e) => spent.push(e.spent));
+    w.hero.charges.gain('power', 3);
+    w.combat.cast(w.hero, w.skill('discharge', ['spell-echo']), ahead);
+    w.hero.charges.gain('power', 1);
+    w.run(60);
+    expect([spent, w.hero.charges.count.power]).toEqual([[3, 3], 1]);
+  });
 });
 
 describe('curses', () => {
@@ -229,6 +264,29 @@ describe('totems', () => {
     w.run(120);
     expect(weak.alive).toBe(false);
     expect(w.hero.charges.count.power).toBeGreaterThan(0);
+  });
+});
+
+describe('what fights in the hero’s name', () => {
+  it('kills for them too: a minion’s, a totem’s and a trap’s kill give what the hero gains on kill, once; up the whole chain', () => {
+    const gains = [flat('life.onKill', 7), flat('mana.onKill', 3), flat('charge.onKill', 1, ['frenzy']), flag('rampage')];
+    for (const [id, supports] of [['summon-skeletons', []], ['arc', ['spell-totem']], ['fireball', ['trap-support']]] as const) {
+      const w = world({ tree: gains });
+      w.hero.life = w.hero.mana = 100;
+      const d = w.dummy(0, 4, 1);
+      w.actors.rebuild();
+      w.combat.cast(w.hero, w.skill(id, [...supports]), new Vector3(0, 0, 4));
+      for (let i = 0; i < 600 && d.alive; i++) w.run(1);
+      const { life, mana, counters, charges, rampage } = w.hero;
+      expect({ alive: d.alive, life, mana, kills: counters.kills, frenzy: charges.count.frenzy, rampage }, id).toEqual({ alive: false, life: 107, mana: 103, kills: 1, frenzy: 1, rampage: 1 });
+    }
+    // (a minion that a totem of the hero's raised)
+    const w = world();
+    const [totem, minion] = ['totem', 'minion'].map((tag) => w.actors.add(new Actor({ faction: 'hero', tags: [tag] })));
+    totem!.owner = w.hero;
+    minion!.owner = totem!;
+    w.dummy(3, 9, 1).die(minion!);
+    expect([w.hero, totem, minion].map((a) => a!.counters.kills)).toEqual([1, 1, 1]);
   });
 });
 

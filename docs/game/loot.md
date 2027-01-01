@@ -38,6 +38,7 @@ T stash, U vendor, Alt filter).
   Cinder (magic → rare), Rift Ember (reroll rare), Starfall Orb (add an affix), Hollow Orb
   (remove one), Cleansing Salt (back to normal), Sunsoul Orb (reroll values), Abyssal Eye
   (corrupt: nothing / an implicit / an affix up a tier / remade as a rare; no more crafting).
+  On what the hero wears an orb works unless what it rolls may ask for a higher level than theirs (`levelAfter`).
 - New stats only need a name in `STAT_NAMES` (lang/modLines.ts, the game's one table: items,
   the tree and the character sheet read mods through `modText`) and, when a flat value is a
   fraction, `PERCENT_STATS` (core/stats.ts).
@@ -62,6 +63,8 @@ T stash, U vendor, Alt filter).
   RANK.gold × 0.6–1.4 × (1 + gold.find)`: a town visit's gold pays for a respec of ~5–10
   points (`respecCost`: eight kills' gold a point) or a handful of gems (priced by the depth
   they are sold at). Find stats are hero multipliers (base 1): drops use the part above 1.
+- A chest, a Collapse cache and the reward for a clear under par hold one thing to wear of their own
+  rarity at least (`DropOptions.least`), and the rest by chance.
 - Everything is a pure function of an `Rng`: `rollItem(rng, { itemLevel, base?, rarity?,
   rarityBoost })`, `rollDrops(rng, { depth, rank, itemRarity, itemQuantity })`.
 
@@ -74,10 +77,12 @@ as the average of both (each gives half its own numbers) and `DUAL_WIELD.attackS
 everything else on both; `weapon.dual` tags the attacks `dualwield`, which the Twin Blades passives scale.
 
 **Inventory, stash, vendors** (`inventory.ts`, `vendor.ts`) are immutable and pure:
-`pickUp` (a bag with no spot an item's size is packed again first), `tidy` (the bag in order: gear,
-the biggest and rarest first, then gems, then orbs; the shell does it as the hero comes home, never
-while a window is open), `equip` (level check; a two-hander and an offhand push each other out,
-except bow + quiver; a one-handed melee weapon fits either hand, a right-click takes the main one), `unequip`, `transfer` (stash tabs), `sell`/`buy` (sell price by rarity and level,
+`pickUp`, `tidy` (the bag in order: gear, the biggest and rarest first, then gems, then orbs; the
+shell does it as the hero comes home, never while a window is open; and a bag with no spot an item's
+size is packed again first however the item comes: `bagItem`. The stash keeps the player's own
+order), `equip` (level check; a two-hander and an offhand push each other out; a quiver goes with a
+bow and nothing else, and comes off with it: `compatibleHands`, `settleHands`; a one-handed melee
+weapon fits either hand, a right-click takes the main one), `unequip`, `transfer` (stash tabs), `sell`/`buy` (sell price by rarity and level,
 ×4 to buy), `vendorStock(seed, depth, visit, 'smith' | 'gems' | 'gamble')`, and
 `lootToSave`/`lootFromSave`/`writeSave` (grid positions in `SaveData.positions`). The vendor's
 **Sold** tab has the `BUY_BACK` things sold last, for what they brought (`askingPrice`), while
@@ -149,8 +154,9 @@ is the piece's shape, dark, and says its name; the weapon's shows the starter sw
 
 **Is it better?** A tooltip answers right under the item's name: what wearing it does to the hero's
 damage and toughness, in percent (`loot/worth.ts` `verdict`: the bar's damage a second, the first skill
-counting most, for as long as its mana lasts, and life with armour, evasion, block and resistances against the hits of the next depth: the playtest bot shops by
-the same figures), then its price. Below, each stat against what is worn, on a clone of the hero's
+counting most, for as long as its mana lasts, and life with armour, evasion, block and resistances against the hits of the next depth, the keystones that change what protects or pays with them: the playtest bot shops by
+the same figures), then its price. A weapon the first skill can't be used with has no such damage: in red
+it says which skills it stops (`Verdict.stops`: "Needs a bow: Split Arrow"). Below, each stat against what is worn, on a clone of the hero's
 StatSheet (`compareEquip`), the most telling first (`mostTelling`) and `COMPARED` lines at most (Alt
 shows all). A tooltip taller than the screen scrolls (the right
 stick, the wheel, a finger's drag: docs/game/ui.md). In the game shell the windows are hosted

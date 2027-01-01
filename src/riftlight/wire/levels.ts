@@ -37,6 +37,8 @@ const FALL_CREDIT = 4;
 /** What a `LevelStage` keeps besides its monsters (`saveRuntime`, save-states). */
 export interface RuntimeState {
   readonly killed: number;
+  /** Left out by save-states from before it was counted. */
+  readonly addsFelled?: number;
   readonly total: number;
   readonly lastSafe: Vec;
   /** The same of the party's others, by actor (`LevelStage.safe`); none in an older save-state. */
@@ -162,6 +164,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   private readonly props = new Map<ActorLike, PropActor>();
   private bossUnit: MonsterUnit | null = null;
   private killed = 0;
+  private addsFelled = 0;
   private total = 0;
   private preHero: ActorLike | null = null;
   /** Where each hero last stood on floor that stays: a fall puts it back there. */
@@ -678,6 +681,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     if (this.loading || this.preHero) throw new Error('LevelStage.saveRuntime: the level is still loading');
     return {
       killed: this.killed,
+      addsFelled: this.addsFelled,
       total: this.total,
       lastSafe: this.safeFor(this.heroActor()).toArray(),
       safe: this.world.heroActors.flatMap((h) => (h !== this.heroActor() && this.safe.has(h) ? [[h.id, this.safe.get(h)!.toArray()] as const] : [])).sort((a, b) => a[0] - b[0]),
@@ -721,6 +725,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     for (const [id, state] of s.props) props.get(id)!.load(state, actors);
     this.globes.load(s.globes);
     this.killed = s.killed;
+    this.addsFelled = s.addsFelled ?? 0;
     this.total = s.total;
     this.safe.clear();
     for (const [h, at] of [[this.heroActor(), s.lastSafe], ...(s.safe ?? []).map(([id, at]) => [actors(id), at])] as const) if (h) this.safe.set(h as ActorLike, new Vector3().fromArray(at as Vec));
@@ -863,14 +868,18 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
       ev.on('kill', ({ target, rank }) => {
         const u = this.byActor.get(target);
         if (!u) return;
-        for (const h of this.world.heroActors) h.flask?.fill(rank); // everyone's, whoever struck the blow
-        if (u.add) return; // what a boss calls in is not counted
+        if (this.pays(target)) for (const h of this.world.heroActors) h.flask?.fill(rank); // everyone's, whoever struck the blow
+        if (u.add) return void this.addsFelled++; // what a boss calls in is not counted
         this.killed++;
         if (this.noDrops) return;
         this.globes.drop(rank, target.position);
         this.drop({ depth: this.depth, rank, level: target.level, at: target.position.clone(), ...(u.boss ? { boss: u.boss.id } : {}) }, `kill:${target.id}`);
       }),
     );
+  }
+
+  pays(target: ActorLike): boolean {
+    return !this.byActor.get(target)?.add || this.addsFelled < WIRE_TUNING.monster.addsPaid;
   }
 
   /** Roll and spawn drops for a kill (or a chest) through the LootPort. */
@@ -885,11 +894,12 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
 
   private dropLoot(at: Vector3, o: { rarity: Rarity; quantity: number; itemLevel: number; source: string }): void {
     const rank: Rank = o.rarity === 'rare' || o.rarity === 'unique' ? 'rare' : o.rarity === 'magic' ? 'magic' : 'normal';
-    for (let i = 0; i < Math.max(1, o.quantity); i++) this.drop({ depth: this.depth, rank, level: o.itemLevel, at: at.clone(), source: o.source }, `${o.source}:${at.x.toFixed(1)}:${at.z.toFixed(1)}:${i}`);
+    // one thing of its own rarity for sure, the rest by chance
+    for (let i = 0; i < Math.max(1, o.quantity); i++) this.drop({ depth: this.depth, rank, level: o.itemLevel, at: at.clone(), source: o.source, ...(i ? {} : { least: o.rarity }) }, `${o.source}:${at.x.toFixed(1)}:${at.z.toFixed(1)}:${i}`);
   }
 
   /** Echoes: a hero's skill again, from where it was cast, at a share of its damage. */
-  private replay(a: ActorLike, skillId: string, o: { at: Vector3; facing: Vector3 | null; damageScale: number }): void {
+  private replay(a: ActorLike, skillId: string, o: { at: Vector3; facing: Vector3 | null; damageScale: number; spent: number }): void {
     if (!(a instanceof Actor) || !a.alive) return;
     const s = this.world.bar(a).find((x) => x?.id === skillId);
     if (!s || s.placement || s.tags.includes('movement') || s.def.leap || s.def.teleport || s.channel || s.delivery.kind === 'summon' || s.delivery.kind === 'aura') return;
@@ -898,7 +908,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     const aim = foe ? foe.position.clone() : o.facing ? o.at.clone().add(o.facing) : o.at.clone().add(new Vector3(Math.sin(a.facing), 0, Math.cos(a.facing)));
     const saved = a.position.clone();
     a.position.set(o.at.x, a.position.y, o.at.z);
-    this.world.combat.cast(a, echo, aim);
+    this.world.combat.cast(a, echo, aim, { spent: o.spent });
     a.position.copy(saved);
   }
 

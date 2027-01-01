@@ -95,7 +95,7 @@ export interface LevelHooks {
   /** Spawn one monster; return its actor (the level tracks it: packs, boss, kills). */
   spawnMonster(spec: MonsterSpawn): ActorLike | null;
   /** Echoes: replay `skill` as a ghost cast from `at` (combat owns skills). */
-  replaySkill?(actor: ActorLike, skill: string, opts: { at: Vector3; facing: Vector3 | null; damageScale: number; tags: readonly string[] }): void;
+  replaySkill?(actor: ActorLike, skill: string, opts: { at: Vector3; facing: Vector3 | null; damageScale: number; spent: number; tags: readonly string[] }): void;
   /**
    * Apply a mechanic's hit through the combat pipeline (mitigation, damage numbers, `hit` and
    * `kill` events). Default: `target.takeHit(hit)`, then the level emits `kill` itself.

@@ -10,8 +10,9 @@ import { canonicalStat } from '../core/stats';
 import type { Item } from '../core/types';
 import { t } from '../lang';
 import { defaultSlot, equipItem } from './inventory';
-import { applyEquipment, type EquipSlot, type Equipment, EQUIP_SLOTS, itemMods } from './itemMods';
+import { type EquipSlot, type Equipment, EQUIP_SLOTS, itemMods } from './itemMods';
 import { describeItemMod } from './stats';
+import { rig } from './worth';
 
 export interface StatDelta {
   readonly stat: string;
@@ -26,9 +27,6 @@ export interface StatDelta {
   /** Tooltip text in the player's language, e.g. "+12 maximum life". */
   readonly text: string;
 }
-
-/** The stat source of the sword a hero carries until gear brings a weapon (wire/hero.ts). */
-export const STARTER_SOURCE = 'starter';
 
 /** Stats where less is better. */
 export const LOWER_IS_BETTER: ReadonlySet<string> = new Set(['mana.cost', 'echo.delay']);
@@ -61,15 +59,13 @@ export function diffEquipment(sheet: StatSheet, before: Equipment, after: Equipm
   const changed = EQUIP_SLOTS.filter((s) => before[s] !== after[s]);
   const keys = new Map<string, Mod>();
   for (const s of changed) for (const it of [before[s], after[s]]) if (it) for (const m of itemMods(it)) if (!keys.has(keyOf(m))) keys.set(keyOf(m), m);
-  const a = cloneSheet(sheet);
-  const b = cloneSheet(sheet);
-  applyEquipment(a, before);
-  applyEquipment(b, after);
-  if (after.weapon) b.remove(STARTER_SOURCE); // the sword a hero starts with goes as the first weapon is worn
+  const a = rig(sheet, before);
+  const b = rig(sheet, after);
   const out: StatDelta[] = [];
   const multStats = new Set<string>();
   for (const m of [...keys.values()].sort((x, y) => keyOf(x).localeCompare(keyOf(y)))) {
     const tags = m.tags ?? [];
+    const now = !!m.when && a.hasCondition(m.when);
     if (m.when) {
       a.setCondition(m.when, true);
       b.setCondition(m.when, true);
@@ -87,8 +83,8 @@ export function diffEquipment(sheet: StatSheet, before: Equipment, after: Equipm
       after0 = b.get(m.stat, tags);
     }
     if (m.when) {
-      a.setCondition(m.when, false);
-      b.setCondition(m.when, false);
+      a.setCondition(m.when, now);
+      b.setCondition(m.when, now);
     }
     const delta = Math.round((after0 - before0) * 10000) / 10000;
     if (Math.abs(delta) < 1e-6) continue;

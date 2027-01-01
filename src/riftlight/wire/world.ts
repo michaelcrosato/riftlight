@@ -121,6 +121,7 @@ export class CombatWorld {
       rng: o.services.rng.fork(`combat:${o.depth}`),
       hero: () => this.heroes[0] ?? null,
       minionBody: raisedBody,
+      peace: o.stage?.kind === 'town',
     });
     // Combat's trauma becomes the shell's shake (which honours the screen-shake setting).
     this.combat.shake.add = (amount: number) => {

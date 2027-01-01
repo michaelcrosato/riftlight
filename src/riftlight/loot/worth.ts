@@ -10,10 +10,13 @@
  * the share of a monster's hit at that depth that gets through armour, evasion, block and
  * resistances.
  */
-import { armourReduction, hitChance, resistance } from '../combat/damage';
+import { armourOf, armourReduction, evasionOf, hitChance, resistance } from '../combat/damage';
+import { StatQuery } from '../combat/stats';
+import { missingWeapon, type NeededWeapon } from '../combat/tuning';
 import type { Mod, StatSheet } from '../core/mods';
 import { SCALING } from '../core/scaling';
 import type { Item } from '../core/types';
+import { SKILLS } from '../skills/actives';
 import { starterWeapon } from '../wire/progression';
 import type { StatDelta } from './compare';
 import { defaultSlot, equipItem } from './inventory';
@@ -51,7 +54,13 @@ export function rig(base: StatSheet, equipment: Equipment, tree?: readonly Mod[]
 /** What a hero with these skills on its bar is worth at `depth`. */
 export function evaluate(sheet: StatSheet, sockets: readonly SkillSocket[], depth: number): Worth {
   const slash = skillNumbers(SLASH, sheet)?.dps ?? 0;
-  const sustain = Math.max(0, sheet.get('mana.regen')) + sheet.get('mana') / MANA_WINDOW;
+  const life = Math.max(1, sheet.get('life'));
+  const shield = Math.max(0, sheet.get('es'));
+  const mending = Math.max(0, new StatQuery(sheet).scale('life.recovery'));
+  const regen = Math.max(0, sheet.get('life.regen') + sheet.get('life.regen.pct') * life) * mending;
+  // keystones: the shield pays for skills and stops no blow, or life pays for them
+  const pays = sheet.has('es.protectsMana');
+  const sustain = sheet.has('skills.costLife') ? regen + life / MANA_WINDOW : Math.max(0, sheet.get('mana.regen')) + (sheet.get('mana') + (pays ? shield : 0)) / MANA_WINDOW;
   let dps = 0;
   sockets.forEach((sock, i) => {
     const n = skillNumbers(sock, sheet);
@@ -65,24 +74,26 @@ export function evaluate(sheet: StatSheet, sockets: readonly SkillSocket[], dept
     dps += (SLOT_WEIGHT[i] ?? 0.1) * own;
   });
   dps = Math.max(dps, slash);
-  const life = Math.max(1, sheet.get('life') + sheet.get('es'));
   const hit = 14 * SCALING.monsterDamage(depth);
   const accuracy = 320 + 22 * SCALING.monsterLevel(depth);
-  const phys = 1 - armourReduction(sheet.get('armour'), hit);
+  const phys = 1 - armourReduction(armourOf(sheet), hit);
   const elem = (['fire', 'cold', 'lightning'] as const).reduce((a, t) => a + (1 - resistance(sheet, t)), 0) / 3;
-  const chaos = 1 - resistance(sheet, 'chaos');
+  const chaos = sheet.has('immune.chaos') ? 0 : 1 - resistance(sheet, 'chaos');
   const block = Math.min(0.75, Math.max(0, sheet.get('block.chance')));
-  const evade = 1 - hitChance(accuracy, sheet.get('evasion'));
+  const evade = 1 - hitChance(accuracy, evasionOf(sheet, []));
   const taken = Math.max(0.02, (0.55 * phys * (1 - evade) + 0.38 * elem + 0.07 * chaos) * (1 - 0.6 * block));
-  const recovery = Math.max(0, sheet.get('life.regen')) * 4 + Math.max(0, sheet.get('leech.life')) * dps * 2;
-  const ehp = (life + Math.min(life, recovery)) / taken;
+  const recovery = regen * 4 + Math.max(0, sheet.get('leech.life')) * mending * dps * 2;
+  const ehp = (life + (pays ? 0 : shield) + Math.min(life, recovery)) / taken;
   return { dps, ehp, score: DPS_WEIGHT * Math.log(Math.max(1e-3, dps)) + Math.log(ehp) };
 }
 
 /** What an item would do to the hero wearing it, as shares of what the hero has now (0.18: 18% more). */
 export interface Verdict {
-  readonly damage: number;
+  /** Null when it stops the first skill of the bar: what the basic attack would hit for instead is no measure of a build. */
+  readonly damage: number | null;
   readonly toughness: number;
+  /** The skills on the bar that can be used now and not with it, and the weapon they need. */
+  readonly stops: readonly { readonly id: string; readonly needs: NeededWeapon }[];
 }
 
 /**
@@ -93,9 +104,17 @@ export function verdict(sheet: StatSheet, equipment: Equipment, sockets: readonl
   const slot = defaultSlot(item, equipment);
   const worn = slot ? equipItem(equipment, item, slot, Number.POSITIVE_INFINITY) : null;
   if (!worn?.ok) return null;
-  const now = evaluate(rig(sheet, equipment), sockets, depth);
-  const then = evaluate(rig(sheet, worn.value.equipment), sockets, depth);
-  return { damage: now.dps > 0 ? then.dps / now.dps - 1 : 0, toughness: then.ehp / now.ehp - 1 };
+  const before = rig(sheet, equipment);
+  const after = rig(sheet, worn.value.equipment);
+  const stopped = sockets.map(({ gem }) => {
+    const id = gem?.gem?.id;
+    const tags = (id && SKILLS.has(id) && SKILLS.get(id).tags) || [];
+    const needs = missingWeapon(tags, after);
+    return id && needs && !missingWeapon(tags, before) ? { id, needs } : null;
+  });
+  const now = evaluate(before, sockets, depth);
+  const then = evaluate(after, sockets, depth);
+  return { damage: stopped[0] ? null : now.dps > 0 ? then.dps / now.dps - 1 : 0, toughness: then.ehp / now.ehp - 1, stops: stopped.filter((s) => s !== null) };
 }
 
 /** What a player looks for in a comparison, first to last: what they hit with, what keeps them alive, what they spend, then the rest. */

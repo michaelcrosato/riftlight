@@ -24,7 +24,8 @@ one `Worlds` map (stage → `CombatWorld`).
   (`spawnMonster` for packs, designed and generated bosses; `applyHit` for hazards and props;
   `replaySkill` for echoes; `teleport`; `dropLoot`; `onFall`). It owns the combat world, the
   packs and hazards, the theme's filters and song, telegraph decals, the minimap and health
-  globes (`globes.ts`: 20% life, 15% mana). Loading makes every body's meshes and clips (adds and
+  globes (`globes.ts`: 20% life, 15% mana). What a monster calls up drops nothing, and past the first
+  `addsPaid` of a level it is worth no XP and fills no flask (`pays`): a caller left standing calls without end. Loading makes every body's meshes and clips (adds and
   boss summons too), a few at a time with the loading screen drawn in between (`breathe`, from
   `Engine.hold`; the spawn after it finds them made, so the level is the same either way), then
   draws one of each kind of thing for two frames, wherever it stands, the adds' bodies too

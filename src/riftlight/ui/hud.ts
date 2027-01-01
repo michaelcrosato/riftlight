@@ -1129,7 +1129,7 @@ function skillSlot(ui: UiCanvas, x: number, y: number, s: SkillSlotView, action:
   } else if (!s.usable) {
     for (let row = 0; row < SLOT - 2; row += 2) ui.rect(x + 1, y + 1 + row, SLOT - 2, 1, 'navy');
   } else if (s.remaining <= 0 && s.cooldown > 0 && t % 1 < 0.04) ui.outline(x, y, SLOT, SLOT, 'white');
-  if (s.cost > 0) ui.mini(x + SLOT - 1, y + 1, num(s.cost), s.usable ? 'sky' : 'red', 'right', 'ink');
+  if (s.cost > 0) ui.mini(x + SLOT - 1, y + 1, num(s.cost), s.usable || s.needs ? 'sky' : 'red', 'right', 'ink');
   // over its lower-left corner (a phone's tight bar: lower, under a cooldown's seconds)
   if (action) ui.glyph(x + 1, y + SLOT - (SLOT < 20 ? 2 : 4), action);
 }

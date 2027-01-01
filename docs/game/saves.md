@@ -20,7 +20,8 @@ page's `hub:saves`: https://52in1.com/lib/hub/saves.md); everything else is the 
   trial earned is stored as it is decided (`trialDone`), not once its banner is read. `saveNow` works on a copy and changes nothing of the game: an item in hand is saved where
   it was picked up and stays in hand (docs/game/loot.md *Moving things by hand*). Nothing is written before the player goes on or starts anew.
 - **What it costs.** What a death costs is taken as the hero falls, and saved: closing the page before the
-  recap keeps nothing back.
+  recap keeps nothing back. In a level already won it costs nothing (`applyDeath`'s `won`).
+- **Auras.** `hero.auras` are the bar's slots whose aura is on: a run goes on with them on.
 - **Other tabs** write to the same slots, so nothing is written on the strength of what was read before.
   A slot changes only while it holds this page's own run, as it was loaded to be played or stored last, or the
   very save the player was asked about (`SlotSummary.rev`, a hash of the run in it). Saving, trying again, deleting, importing and

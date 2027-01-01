@@ -24,6 +24,7 @@ import { DESIGNED_LEVELS, emptyStats } from './progress';
 import { betterTrial, sanitizeTrials, type TrialRecord } from '../trials/record';
 import { mergeShowcase, packShowcase, sanitizeShowcase } from '../showcase/save';
 import { emptyLoot, stow } from '../loot/inventory';
+import { SKILL_SLOTS } from '../loot/sockets';
 import { ItemPacker, itemReader, known, ownedFromSave, readPlace, type StoredPlace } from '../loot/stored';
 
 export const SAVE_VERSION = 3;
@@ -268,6 +269,8 @@ export function migrate(raw: unknown): SaveData {
   }
   if (heroIn.second === true) hero.second = true;
   const stash = things(r.stash, 'stash');
+  const auras = arr(heroIn.auras).filter((i): i is number => Number.isInteger(i) && (i as number) >= 0 && (i as number) < SKILL_SLOTS);
+  if (auras.length) hero.auras = auras;
   // what waits aside and is known now: into the stash, while it has room
   const waiting = things(r.aside, 'aside');
   let { state } = waiting.length ? ownedFromSave({ ...base, hero, stash, positions }) : { state: emptyLoot() };

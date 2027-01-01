@@ -92,7 +92,9 @@ describe('moving things by hand', () => {
             const l = lay(was, at, LEVEL);
             did = !l.ok ? 'refused' : l.value.hand ? 'swap' : 'lay down';
             if (l.ok) {
-              expect(misplaced(l.value.owned, LEVEL), `seed ${seed}, step ${step}: what a ${did} would leave`).toEqual([]);
+              // (a quiver waits for its bow as long as something is in hand)
+              const { weapon } = l.value.owned.state.equipment;
+              expect(misplaced(l.value.owned, LEVEL).filter((x) => x !== 'both hands' || weapon || !l.value.hand), `seed ${seed}, step ${step}: what a ${did} would leave`).toEqual([]);
               hand = l.value.hand;
               if (!hand) owned = l.value.owned;
             }
@@ -133,6 +135,44 @@ describe('moving things by hand', () => {
     const armed = holding({ equipment: { weapon: gear('sword', 'rusted-blade'), offhand: gear('shield', 'buckler') }, inventory: { ...grid, items: [{ item: gear('maul', 'maul'), x: 0, y: 0 }] } });
     const r = lay(lift(armed, at({ x: 0, y: 0 }))!, { kind: 'slot', slot: 'weapon' }, 20);
     expect(r.ok && [r.value.hand?.item.uid, r.value.owned.state.equipment.offhand, r.value.owned.state.inventory.items.map((p) => p.item.uid)]).toEqual(['sword', undefined, ['shield']]);
+  });
+
+  it('a quiver keeps to its bow: it waits while that is in hand, stays on for another bow, and goes into the bag after one laid elsewhere', () => {
+    const grid = emptyLoot().inventory;
+    const [bow, quiver, other, blade] = [gear('bow', 'short-bow'), gear('quiver', 'hide-quiver'), gear('other', 'short-bow'), gear('blade', 'rusted-blade')];
+    const archer = holding({ equipment: { weapon: bow, offhand: quiver }, inventory: { ...grid, items: [{ item: other, x: 10, y: 0 }] } });
+    const weapon: Place = { kind: 'slot', slot: 'weapon' };
+    const bag = (o: Owned) => o.state.inventory.items.map((p) => p.item.uid).sort();
+    const hand = lift(archer, weapon)!;
+    const away = lay(hand, at({ x: 0, y: 0 }), 9);
+    expect(away.ok && [away.value.hand, away.value.owned.state.equipment, bag(away.value.owned)]).toEqual([null, {}, ['bow', 'other', 'quiver']]);
+    // the other bow for it, in one move
+    const swap = lay(hand, at({ x: 10, y: 0 }), 9);
+    const on = swap.ok && lay(swap.value.hand!, weapon, 9);
+    expect(on && on.ok && [on.value.owned.state.equipment, bag(on.value.owned)]).toEqual([{ weapon: other, offhand: quiver }, ['bow']]);
+    // the windows close on the swap: the other bow goes on
+    expect(swap.ok && finish(swap.value.hand!, 9)?.state.equipment).toEqual({ weapon: other, offhand: quiver });
+    // … and so does a sword, its quiver in the bag with the bow; or a maul, the shield beside it put away
+    const closed = (worn: Record<string, Item>, other: Item) => {
+      const o = holding({ equipment: worn, inventory: { ...grid, items: [{ item: other, x: 0, y: 0 }] } });
+      const r = lay(lift(o, weapon)!, at({ x: 0, y: 0 }), 20);
+      const end = r.ok && finish(r.value.hand!, 20);
+      return end && [end.state.equipment, bag(end)];
+    };
+    expect(closed({ weapon: bow, offhand: quiver }, blade)).toEqual([{ weapon: blade }, ['bow', 'quiver']]);
+    expect(closed({ weapon: blade, offhand: gear('shield', 'buckler') }, gear('maul', 'maul'))).toEqual([{ weapon: gear('maul', 'maul') }, ['blade', 'shield']]);
+    // … and where what is in hand may not be worn there, both are off
+    const ring = holding({ equipment: archer.state.equipment, inventory: { ...grid, items: [{ item: gear('ring', 'iron-ring'), x: 0, y: 0 }] } });
+    const rung = lay(lift(ring, weapon)!, at({ x: 0, y: 0 }), 9);
+    const shut = rung.ok && finish(rung.value.hand!, 9);
+    expect(shut && [shut.state.equipment, bag(shut)]).toEqual([{}, ['bow', 'quiver', 'ring']]);
+    // full: the bow can't be laid where there is no room for what comes after it
+    const rings = Array.from({ length: grid.w * grid.h }, (_, i) => ({ item: gear(`r${i}`, 'iron-ring'), x: i % grid.w, y: Math.floor(i / grid.w) }));
+    const tight = holding({ equipment: archer.state.equipment, inventory: { ...grid, items: rings.filter((p) => p.x > 1 || p.y > 3) } });
+    expect(lay(lift(tight, weapon)!, at({ x: 0, y: 0 }), 9)).toEqual({ ok: false, reason: { id: 'inventory_full' } });
+    // and on a sword's other side it does not go
+    const swordsman = holding({ equipment: { weapon: blade }, inventory: { ...grid, items: [{ item: quiver, x: 0, y: 0 }] } });
+    expect(lay(lift(swordsman, at({ x: 0, y: 0 }))!, { kind: 'slot', slot: 'offhand' }, 9)).toEqual({ ok: false, reason: { id: 'needs_bow' } });
   });
 
   it('a move goes on over what changes meanwhile: gold, a find that packs the bag again, a gem’s experience; where it can’t any more, nothing has moved', () => {

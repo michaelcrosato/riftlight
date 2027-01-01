@@ -487,8 +487,8 @@ export class Actor implements ActorLike {
 
   /** The killer side: called by the hit pipeline when this actor kills something. */
   onKill(): void {
-    // a trap's stand-in caster kills for its owner; a totem's kills count for both
-    if (this.owner && (this.tags.includes('proxy') || this.tags.includes('totem'))) {
+    // a minion's or a totem's kills count for whom it fights for as well; a trap's stand-in caster's for them alone
+    if (this.owner) {
       this.owner.onKill();
       if (this.tags.includes('proxy')) return;
     }

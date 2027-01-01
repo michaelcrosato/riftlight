@@ -613,7 +613,8 @@ describe('the skill bar names its buttons', () => {
   /** Attack, dodge and the four skills, a skill cooling down (its seconds over the slot's middle). */
   const SKILLS: SkillSlotView[] = (['attack', 'dodge', 0, 1, 2, 3] as const).map((slot, i) => ({ slot, id: `s${i}`, name: `Skill ${i}`, icon: ['xxxxxxx', 'x.....x', 'x.....x', 'x.....x', 'x.....x', 'x.....x', 'xxxxxxx'], colors: { x: 'white' }, cost: i, cooldown: 4, remaining: i === 3 ? 2.5 : 0, usable: true }));
   /** The glyphs `drawHud` draws (their art pixels: a sprite or cap from a row above its `y`, 8 tall) and the mini font's digits. */
-  function drawn(W: number, H: number, m: HudModel): { glyphs: (Box & { action: string })[]; digits: Box[] } {
+  function drawn(W: number, H: number, m: HudModel): { glyphs: (Box & { action: string })[]; digits: Box[]; minis: [string, HudColor | undefined][] } {
+    const minis: [string, HudColor | undefined][] = [];
     const glyphs: (Box & { action: string })[] = [];
     const digits: Box[] = [];
     const hud = { width: W, height: H, rect() {}, sprite() {}, text() {}, measure: (s: string, scale = 1) => ({ width: textWidthPx(s, scale), height: 7 * scale }) };
@@ -630,12 +631,19 @@ describe('the skill bar names its buttons', () => {
       }
       override mini(x: number, y: number, s: string, color?: HudColor, align: Align = 'left', shadow?: HudColor | false): number {
         if (!inGlyph && /^[\d.]+$/.test(s)) digits.push({ x: Math.round(align === 'center' ? x - Math.floor(miniWidth(s) / 2) : align === 'right' ? x - miniWidth(s) : x), y, w: miniWidth(s), h: 5 });
+        minis.push([s, color]);
         return super.mini(x, y, s, color, align, shadow);
       }
     }
     drawHud(new Recording(hud as never), m);
-    return { glyphs, digits };
+    return { glyphs, digits, minis };
   }
+
+  it('a skill that can’t be used for want of mana has its cost in red; for want of its weapon, the cost is no matter', () => {
+    const skills = SKILLS.map((s): SkillSlotView => (s.slot === 0 ? { ...s, cost: 41, usable: false } : s.slot === 1 ? { ...s, cost: 42, remaining: 0, usable: false, needs: 'bow' } : s));
+    const { minis } = drawn(480, 270, { ...hudModel([]), skills });
+    expect([minis.find(([s]) => s === '41'), minis.find(([s]) => s === '42')]).toEqual([['41', 'red'], ['42', 'sky']]);
+  });
 
   afterAll(() => void installLanguage(new Lang(riftlightLines())));
 

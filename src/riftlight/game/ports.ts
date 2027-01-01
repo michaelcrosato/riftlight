@@ -169,8 +169,10 @@ export interface SkillSlotView {
   readonly cooldown: number;
   /** Seconds of cooldown left. */
   readonly remaining: number;
-  /** False when there is not enough mana (drawn dimmed). */
+  /** False when there is not enough mana, or `needs` something (drawn dimmed). */
   readonly usable: boolean;
+  /** The weapon it can't be used without and the hero doesn't hold ('bow'). */
+  readonly needs?: string;
   /** The gem's effective tags ('melee', 'area', 'projectile', 'movement'...): bots pick skills by them. Optional. */
   readonly tags?: readonly string[];
 }
@@ -227,6 +229,8 @@ export interface HeroPort {
   shed?(): void;
   /** What the best on its bar deals one foe a second, on paper: with what it is and wears, not what the moment has put on it. */
   power?(): number;
+  /** The bar's slots whose aura is on: they are on again once it is restored, in another stage, risen or loaded (`SaveData.hero.auras`). Optional. */
+  auras?: readonly number[];
   /** Full life, mana and shield; clear ailments (town entry, respawn). */
   restore(): void;
   /** Full life, mana and shield, all else going on as it is; nothing for one who is down (a level-up). */
@@ -322,6 +326,8 @@ export interface LevelHandle extends StageWorld {
   readonly exitOpen: boolean;
   /** Monsters killed / total (level progress and the clear check). */
   progress(): { killed: number; total: number };
+  /** Is the fall of `target` worth XP? Not once a caller's own have fallen by the dozen. Optional: always. */
+  pays?(target: ActorLike): boolean;
   /** The level's boss, met or not, by its id and English name (`bossNameShown` says it in the player's language); null: it has none. The goal. */
   bossDef?(): { readonly id: string; readonly name: string } | null;
   /** The boss once the hero is in its arena (its bar shows), else null. */
@@ -420,6 +426,8 @@ export interface KillInfo {
   readonly boss?: string;
   /** What dropped it: 'monster' (default) or 'chest' (level chests, Collapse caches). */
   readonly source?: string;
+  /** The first thing it drops is for sure, to wear, and of this rarity at least (a chest's own). Optional. */
+  readonly least?: Item['rarity'];
 }
 
 /** A drop lying in the world. */

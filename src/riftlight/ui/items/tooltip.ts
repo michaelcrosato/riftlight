@@ -10,12 +10,13 @@
  */
 import type { Item } from '../../core/types';
 import { lang, t } from '../../lang';
+import { WEAPON_CLASSES } from '../../combat/tuning';
 import { type StatDelta } from '../../loot/compare';
 import { CURRENCY, GEMS, UNIQUES } from '../../loot/content';
 import { itemClass, itemColour } from '../../loot/filter';
-import { baseOf, defenceStats, isEitherHanded, requiredLevel, weaponStats } from '../../loot/itemMods';
+import { baseOf, defenceStats, isEitherHanded, isQuiver, requiredLevel, weaponStats } from '../../loot/itemMods';
 import { tagWord } from '../../lang/mods';
-import { affixDef, affixName, baseName, className, currencyDescription, damageName, gemDescription, itemName, listText, uniqueFlavour } from '../../loot/names';
+import { affixDef, affixName, baseName, className, currencyDescription, damageName, gemDescription, gemName, itemName, listText, uniqueFlavour } from '../../loot/names';
 import { gemProgress } from '../../loot/sockets';
 import { describeItemMods } from '../../loot/stats';
 import { mostTelling, type Verdict } from '../../loot/worth';
@@ -83,10 +84,14 @@ export function tooltipLines(item: Item, opts: TooltipOptions = {}): TipLine[] {
   }
   // is it better? (what rounds to no change is left out)
   if (opts.verdict) {
-    const { damage, toughness } = opts.verdict;
-    const told = ([['item.tip.damage_change', damage], ['item.tip.toughness_change', toughness]] as const).filter(([, v]) => Math.abs(v) >= 0.005);
+    const { damage, toughness, stops } = opts.verdict;
+    for (const weapon of WEAPON_CLASSES) {
+      const skills = [...new Set(stops.filter((s) => s.needs === weapon).map((s) => gemName(s.id, false)))];
+      if (skills.length) add(t(`item.tip.stops.${weapon}`, { skills: listText(skills) }), UI.bad, true);
+    }
+    const told = ([['item.tip.damage_change', damage ?? 0], ['item.tip.toughness_change', toughness]] as const).filter(([, v]) => Math.abs(v) >= 0.005);
     for (const [id, v] of told) add(t(id, { change: change(v) }), v > 0 ? UI.better : UI.worse, true);
-    if (!told.length) add(t('item.tip.no_change'), UI.dim, true);
+    if (!told.length && !stops.length) add(t('item.tip.no_change'), UI.dim, true);
   }
   if (opts.price?.kind === 'sell' && item.gift) add(t('item.tip.gift'), UI.dim, true);
   else if (opts.price) add(t(opts.price.kind === 'buy' ? 'item.tip.buy' : 'item.tip.sell', { count: opts.price.gold }), opts.price.affordable === false ? UI.bad : UI.gold, true);
@@ -123,7 +128,8 @@ export function tooltipLines(item: Item, opts: TooltipOptions = {}): TipLine[] {
   const w = weaponStats(item);
   const tag = (base.tags ?? []).find((x) => ['onehand', 'twohand'].includes(x));
   const kind = className(base.look ?? base.slot);
-  add(tag ? t(tag === 'twohand' ? 'item.tip.two_handed' : isEitherHanded(item) ? 'item.tip.either_hand' : 'item.tip.one_handed', { class: kind }) : kind, UI.dim);
+  const held = tag === 'twohand' ? 'item.tip.two_handed' : tag ? (isEitherHanded(item) ? 'item.tip.either_hand' : 'item.tip.one_handed') : isQuiver(item) ? 'item.tip.with_bow' : null;
+  add(held ? t(held, { class: kind }) : kind, UI.dim);
   if (w) {
     for (const [type, r] of Object.entries(w.damage)) {
       const modded = type === 'physical' ? w.modified.physical : w.modified.elemental;

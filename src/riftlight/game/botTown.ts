@@ -21,7 +21,7 @@
  */
 import type { Mod, StatSheet } from '../core/mods';
 import type { Item, Rarity, SaveData } from '../core/types';
-import { addItem, compatibleHands, equip, type LootState, lootFromSave, lootToSave, slotsFor } from '../loot/inventory';
+import { bagItem, equip, equipItem, type LootState, lootFromSave, lootToSave, slotsFor } from '../loot/inventory';
 import { baseOf, EQUIP_SLOTS, type EquipSlot, type Equipment, requiredLevel } from '../loot/itemMods';
 import { normalizeSockets, type SkillSocket } from '../loot/sockets';
 import { buy, buyPrice, sell, vendorStock } from '../loot/vendor';
@@ -37,11 +37,12 @@ export type SkillRole = 'area' | 'nova' | 'ranged' | 'gap' | 'buff' | 'minion' |
 
 export function roleOfTags(t: readonly string[]): SkillRole {
   if (t.includes('minion')) return 'minion';
+  if (t.includes('aura')) return 'buff'; // (it reaches an area and strikes nobody)
   if (t.includes('movement')) return 'gap';
   if (t.includes('nova')) return 'nova';
   if (t.includes('projectile') || t.includes('chain')) return 'ranged';
   if (t.includes('area') || t.includes('strike')) return 'area';
-  if (t.includes('buff') || t.includes('warcry') || t.includes('aura')) return 'buff';
+  if (t.includes('buff') || t.includes('warcry')) return 'buff';
   return 'none';
 }
 
@@ -101,10 +102,9 @@ export function gearScore(equipment: Equipment): number {
 const cloneSockets = (s: readonly SkillSocket[]): SkillSocket[] => s.map((x) => ({ ...x, supports: [...x.supports] }));
 const isActiveGem = (it: Item) => !!it.gem && !it.gem.support && SKILLS.has(it.gem.id);
 const isSupportGem = (it: Item) => !!it.gem && it.gem.support && SUPPORTS.has(it.gem.id);
-const weaponClass = (eq: Equipment) => ['bow', 'wand'].filter((c) => !!eq.weapon && baseOf(eq.weapon).look === c);
 
-/** Can the bar's slot `i` hold active gem `it` (same role, the weapon it needs, the hero's level)? */
-function activeFits(it: Item, current: Item, eq: Equipment, level: number): boolean {
+/** Can the bar's slot `i` hold active gem `it` (same role, the hero's level)? */
+function activeFits(it: Item, current: Item, level: number): boolean {
   if (!isActiveGem(it) || requiredLevel(it) > level) return false;
   // the same skill only as a higher level (a cheaper low-level copy is a mana trick, not a plan)
   if (it.gem!.id === current.gem!.id && it.gem!.level <= current.gem!.level) return false;
@@ -112,9 +112,7 @@ function activeFits(it: Item, current: Item, eq: Equipment, level: number): bool
   const cur = SKILLS.get(current.gem!.id).tags ?? [];
   if (roleOfTags(tags) !== roleOfTags(cur)) return false;
   // the bot fights in melee reach: its main attack stays a melee one
-  if (cur.includes('melee') !== tags.includes('melee')) return false;
-  const need = ['bow', 'wand'].filter((c) => tags.includes(c));
-  return need.every((c) => weaponClass(eq).includes(c));
+  return cur.includes('melee') === tags.includes('melee');
 }
 
 /**
@@ -122,7 +120,7 @@ function activeFits(it: Item, current: Item, eq: Equipment, level: number): bool
  * and 1, then the best fitting support in every link of the damage slots. Returns the new
  * sockets and the gems it used (taken out of the pool) and freed (back into the bag).
  */
-export function planGems(sockets: readonly SkillSocket[], pool: readonly Item[], sheet: StatSheet, eq: Equipment, level: number, depth: number): { sockets: SkillSocket[]; used: Item[]; freed: Item[]; socketed: string[] } {
+export function planGems(sockets: readonly SkillSocket[], pool: readonly Item[], sheet: StatSheet, level: number, depth: number): { sockets: SkillSocket[]; used: Item[]; freed: Item[]; socketed: string[] } {
   let s = cloneSockets(sockets);
   const left = [...pool];
   const used: Item[] = [];
@@ -140,7 +138,7 @@ export function planGems(sockets: readonly SkillSocket[], pool: readonly Item[],
     let best: { it: Item; v: number } | null = null;
     const base = score(s);
     for (const it of left) {
-      if (!activeFits(it, cur, eq, level)) continue;
+      if (!activeFits(it, cur, level)) continue;
       const trial = cloneSockets(s);
       trial[i]!.gem = it;
       const v = score(trial);
@@ -203,11 +201,11 @@ export function planGear(eq: Equipment, pool: readonly Item[], base: StatSheet, 
     let best: { item: Item; slot: EquipSlot; eq: Equipment; v: number } | null = null;
     for (const it of left) {
       for (const slot of slotsFor(it)) {
-        const next: Equipment = { ...cur, [slot]: it };
-        // two hands: the other hand comes off (a bow keeps its quiver)
-        if ((slot === 'weapon' || slot === 'offhand') && !compatibleHands(next.weapon, next.offhand)) delete next[slot === 'weapon' ? 'offhand' : 'weapon'];
-        const v = score(next);
-        if (v > now + MARGIN && (!best || v > best.v)) best = { item: it, slot, eq: next, v };
+        const worn = equipItem(cur, it, slot, level); // (the other hand may come off for it)
+        if (!worn.ok) continue;
+        const { equipment } = worn.value;
+        const v = score(equipment);
+        if (v > now + MARGIN && (!best || v > best.v)) best = { item: it, slot, eq: equipment, v };
       }
     }
     if (!best) break;
@@ -242,12 +240,12 @@ export function townVisit(save: SaveData, o: TownVisitOptions): TownReport {
 
   // 1. gems from the bag
   if (o.gems !== false) {
-    const g = planGems(sockets, bag().filter((it) => !!it.gem), rig(o.sheet, state.equipment, treeNow), state.equipment, level, depth);
+    const g = planGems(sockets, bag().filter((it) => !!it.gem), rig(o.sheet, state.equipment, treeNow), level, depth);
     sockets = g.sockets;
     socketed.push(...g.socketed);
     let inv = state.inventory;
     for (const it of g.used) inv = { ...inv, items: inv.items.filter((p) => p.item.uid !== it.uid) };
-    for (const it of g.freed) inv = addItem(inv, it).grid;
+    for (const it of g.freed) inv = bagItem(inv, it).grid;
     state = { ...state, inventory: inv };
   }
 
@@ -282,7 +280,7 @@ export function townVisit(save: SaveData, o: TownVisitOptions): TownReport {
     const stockDepth = Math.max(1, save.deepest);
     if (o.gems !== false) {
       const wares = vendorStock(save.seed, stockDepth, o.visit, 'gems').filter((it) => (isSupportGem(it) || isActiveGem(it)) && buyPrice(it) <= state.gold);
-      const g = planGems(sockets, wares, rig(o.sheet, state.equipment, treeNow), state.equipment, level, depth);
+      const g = planGems(sockets, wares, rig(o.sheet, state.equipment, treeNow), level, depth);
       const price = g.used.reduce((n, it) => n + buyPrice(it), 0);
       if (g.used.length && price <= state.gold) {
         state = { ...state, gold: state.gold - price };
@@ -291,7 +289,7 @@ export function townVisit(save: SaveData, o: TownVisitOptions): TownReport {
         socketed.push(...g.socketed);
         sockets = g.sockets;
         let inv = state.inventory;
-        for (const it of g.freed) inv = addItem(inv, it).grid;
+        for (const it of g.freed) inv = bagItem(inv, it).grid;
         state = { ...state, inventory: inv };
       }
     }
@@ -301,7 +299,7 @@ export function townVisit(save: SaveData, o: TownVisitOptions): TownReport {
       for (const p of r.picks) {
         const price = buyPrice(p.item);
         if (price > state.gold) continue;
-        const a = addItem(state.inventory, p.item);
+        const a = bagItem(state.inventory, p.item);
         if (a.rest) continue;
         state = { ...state, inventory: a.grid, gold: state.gold - price };
         spent += price;

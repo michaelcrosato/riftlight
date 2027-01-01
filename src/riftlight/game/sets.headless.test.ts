@@ -296,6 +296,42 @@ describe('what the set put away leaves behind', () => {
     expect(engine.errors).toEqual([]);
   });
 
+  it('an aura that was on is on again when its set is, without a cast; one turned off, or whose gem was taken out, is not', { timeout: T }, async () => {
+    const { rl, engine, game } = await run();
+    await level();
+    const on = () => [hero().actor.hasBuff('aura:haste-aura'), hero().actor.reservedFraction];
+    hero().setMods('test', [flat('mana', 500), flat('mana.regen', 500)]);
+    const swap = () => (rl.press('KeyB'), engine.step(60));
+    swap();
+    use('Digit3', 70);
+    expect(on()).toEqual([true, 0.25]);
+    swap();
+    expect(on()).toEqual([false, 0]);
+    // (a save-state taken meanwhile has it too)
+    await engine.restore(structuredClone(await engine.snapshot()));
+    swap();
+    expect(on(), 'back with its set').toEqual([true, 0.25]);
+    use('Digit3', 70);
+    expect(on()).toEqual([false, 0]);
+    swap();
+    swap();
+    expect(on(), 'turned off, it stays off').toEqual([false, 0]);
+    use('Digit3', 70);
+    const bar = game.save.hero.skills;
+    swap();
+    loot().fillSecond({ skills: emptySockets() });
+    game.swapSets(true);
+    engine.step(60);
+    expect(on()).toEqual([false, 0]);
+    loot().fillSecond({ skills: bar });
+    game.swapSets();
+    swap();
+    engine.step(60);
+    expect(game.save.hero.skills.map((s) => s.gem?.gem?.id)).toContain('haste-aura');
+    expect(on(), 'put back later, it waits to be cast').toEqual([false, 0]);
+    expect(engine.errors).toEqual([]);
+  });
+
   it('the charges its skills earned go with it, and what they gave', { timeout: T }, async () => {
     const { rl, engine } = await run();
     loot().fillSecond(wayGift('warden', 8, 50));

@@ -22,7 +22,7 @@ class Aura extends EffectBase {
   private next = 0;
   private readonly near: Actor[] = [];
 
-  constructor(c: CastContext, from?: AuraState) {
+  constructor(c: CastContext, from?: Pick<AuraState, 'age' | 'next'>) {
     super(c);
     if (c.skill.delivery.kind !== 'aura') throw new Error('aura delivery on a non-aura skill');
     this.ring = this.show(ringDecal(c.skill.def.look.color, 0.95, 40));
@@ -84,6 +84,8 @@ class Aura extends EffectBase {
   }
 
   render(): void {
+    this.ring.visible = !this.c.combat.peace; // (no ring across the town)
+    if (!this.ring.visible) return;
     const p = this.c.caster.body.position;
     this.ring.position.set(p.x, p.y + 0.035, p.z);
     this.ring.scale.setScalar(this.radius * (0.97 + 0.03 * Math.sin(this.age * 4)));
@@ -98,6 +100,9 @@ class Aura extends EffectBase {
  * it won't turn on when that doesn't fit.
  */
 export const restoreAura = (c: CastContext, s: EffectState): CombatEffect => new Aura(c, s as AuraState);
+
+/** One that was on goes on where its caster has come to (another stage, back on their feet, a save): nobody casts it. Null: the pool has no room for it. */
+export const resumeAura = (c: CastContext): CombatEffect | null => (c.caster.reserve(c.skill.id, c.skill.reservation) ? new Aura(c, { age: 0, next: 0 }) : null);
 
 export const aura = (c: CastContext): CombatEffect | null => {
   if (c.combat.stop(c.caster, c.skill.id) > 0) return null;

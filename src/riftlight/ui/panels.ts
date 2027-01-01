@@ -587,7 +587,8 @@ export class DeathRecap implements Panel {
 
   constructor(
     private readonly recap: Recap,
-    readonly penalty: Penalty,
+    /** What the fall cost; null: nothing, the level was won. */
+    readonly penalty: Penalty | null,
     private readonly where: string,
     private readonly onContinue: () => void,
   ) {}
@@ -649,7 +650,7 @@ export class DeathRecap implements Panel {
     const bottom = r.y + r.h - bh - 15; // the penalty line and the buttons
     if (this.details) this.drawTables(ui, r, y, bottom);
     else this.drawSummary(ui, r.x + 6, y, r.w - 12, bottom, NORMAL, [NORMAL]);
-    ui.text(r.x + r.w / 2, r.y + r.h - bh - 13, clip(this.lost(), r.w - 8, measure), { align: 'center', color: 'orange' });
+    ui.text(r.x + r.w / 2, r.y + r.h - bh - 13, clip(this.lost(), r.w - 8, measure), { align: 'center', color: this.penalty ? 'orange' : 'lime' });
     // Details (or Summary) and Return to town: a pad's Cross presses the focused one, △ toggles the tables
     const bw = Math.floor((r.w - 18) / 2);
     this.buttons = [
@@ -657,7 +658,7 @@ export class DeathRecap implements Panel {
       { id: 'continue', rect: { x: r.x + r.w - 6 - bw, y: r.y + r.h - bh - 2, w: bw, h: bh } },
     ];
     ui.button(this.buttons[0]!.rect, t(this.details ? 'legend.summary' : 'legend.details'), { focus: this.focus === 'details', glyph: 'confirm' });
-    ui.button(this.buttons[1]!.rect, t('panel.button.return_to_town'), { focus: this.focus === 'continue', glyph: 'confirm' });
+    ui.button(this.buttons[1]!.rect, this.on(), { focus: this.focus === 'continue', glyph: 'confirm' });
   }
 
   /**
@@ -765,7 +766,12 @@ export class DeathRecap implements Panel {
 
   /** What the death cost ("Lost 120 XP and 45 gold"). */
   private lost(): string {
-    return t('panel.death.lost', { xp: this.penalty.xp, gold: this.penalty.gold });
+    return this.penalty ? t('panel.death.lost', { xp: this.penalty.xp, gold: this.penalty.gold }) : t('panel.death.won');
+  }
+
+  /** Where the button leads: home, out of a level they had won by what lies at its portal. */
+  private on(): string {
+    return t(this.penalty ? 'panel.button.return_to_town' : 'panel.button.to_portal');
   }
 
   /** A phone in portrait: one column (who, where, the last seconds, what would have helped), a full-width button. */
@@ -786,10 +792,16 @@ export class DeathRecap implements Panel {
         y += miniStep(l, 7);
       }
     }
-    this.drawSummary(ui, x, y + 3, w, r.y + r.h - 29, MINI, [NORMAL, MINI]); // over the penalty line and the button
-    ui.mini(r.x + r.w / 2, r.y + r.h - 26, clip(this.lost(), w, miniWidth), 'orange', 'center');
+    // over the button what it cost, in full, and over that the last seconds
+    const lost = wrapText(this.lost(), w, miniWidth);
+    let at = r.y + r.h - 19 - lost.reduce((h, l) => h + miniStep(l, 7), 0);
+    this.drawSummary(ui, x, y + 3, w, at - 3, MINI, [NORMAL, MINI]);
+    for (const l of lost) {
+      ui.mini(r.x + r.w / 2, at, l, this.penalty ? 'orange' : 'lime', 'center');
+      at += miniStep(l, 7);
+    }
     this.buttons = [{ id: 'continue', rect: { x: r.x, y: r.y + r.h - 17, w: r.w, h: 16 } }];
-    ui.button(this.buttons[0]!.rect, t('panel.button.return_to_town'), { focus: true, glyph: 'confirm' });
+    ui.button(this.buttons[0]!.rect, this.on(), { focus: true, glyph: 'confirm' });
   }
 
   input(e: UiEvent): boolean {

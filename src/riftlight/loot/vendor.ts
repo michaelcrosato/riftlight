@@ -13,7 +13,7 @@ import { SCALING } from '../core/scaling';
 import type { Item, Rarity } from '../core/types';
 import { CURRENCY, equipmentBases, GEMS } from './content';
 import { currencyItem, rollGem, rollItem, rollUid } from './generate';
-import { addItem, findItem, type LootState, removeItem, type Result } from './inventory';
+import { bagItem, findItem, type LootState, removeItem, type Result } from './inventory';
 
 /** What a vendor's tab sells: its own goods, or `sold`: what the hero sold last, at what was paid for it. */
 export type VendorKind = 'smith' | 'gems' | 'gamble' | 'sold';
@@ -134,7 +134,7 @@ export function buy(state: LootState, stock: readonly Item[], uid: string, kind:
   const price = askingPrice(kind, item);
   if (price > state.gold) return { ok: false, reason: { id: 'not_enough_gold' } };
   // a gamble is revealed as it is bought
-  const a = addItem(state.inventory, item.gamble ? revealGamble(item) : item);
+  const a = bagItem(state.inventory, item.gamble ? revealGamble(item) : item);
   if (a.rest) return { ok: false, reason: { id: 'inventory_full' } };
   return { ok: true, value: { state: { ...state, inventory: a.grid, gold: state.gold - price }, stock: stock.filter((i) => i.uid !== uid), price } };
 }

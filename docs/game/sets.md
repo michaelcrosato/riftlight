@@ -40,7 +40,8 @@ the bags and the flask are both sets'.
 - **From play it changes to a set that holds something.** An empty one is there to be filled, so the windows
   change to it; the skills window then says where the player's skills are.
 - **What the set put away did ends** (`HeroPort.shed`): a swing or a cast in the middle of it, its aura and what
-  that reserved, its totems and minions, its war cry, the charges it earned. Its **cooldowns run on** (they belong to the skill, whichever set it is in), and life
+  that reserved, its totems and minions, its war cry, the charges it earned. The **aura is on again when its set is**, without a
+  cast (until the run is left). Its **cooldowns run on** (they belong to the skill, whichever set it is in), and life
   and mana are the same share of the new whole, so nothing is gained by going there and back.
 - **Its gems learn on** (`LootPort.learn`): both sets' earn the same, so the one not played never falls behind.
 - **Guests** who play like player 1 have the set that is on, at once; a role stays what it is and is matched

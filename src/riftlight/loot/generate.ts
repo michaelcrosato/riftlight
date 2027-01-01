@@ -58,9 +58,11 @@ export function rarityWeights(boost: number): Record<Rarity, number> {
   return { normal: RARITY_WEIGHTS.normal, magic: RARITY_WEIGHTS.magic * b, rare: RARITY_WEIGHTS.rare * pow(b, 1.5), unique: RARITY_WEIGHTS.unique * b * b };
 }
 
-export function rollRarity(rng: Rng, boost = 1): Rarity {
+/** A rarity by chance, `least` at the worst. */
+export function rollRarity(rng: Rng, boost = 1, least: Rarity = 'normal'): Rarity {
   const w = rarityWeights(boost);
-  return rng.weighted(RARITIES, (r) => w[r]);
+  const r = rng.weighted(RARITIES, (x) => w[x]);
+  return RARITIES.indexOf(r) < RARITIES.indexOf(least) ? least : r;
 }
 
 /** A short deterministic id. */
@@ -288,6 +290,8 @@ export interface DropOptions {
   boss?: string;
   /** The first time this player beats it: its trophy for sure. */
   first?: boolean;
+  /** The first thing among them is for sure, to wear, and of this rarity at least (a chest's own). */
+  least?: Rarity;
 }
 
 export interface Drops {
@@ -298,7 +302,8 @@ export interface Drops {
 /**
  * What a kill drops. Expected items = `DROPS.itemsPerKill × RANK[rank].drops × (1 +
  * itemQuantity)`; item level = `SCALING.monsterLevel(depth)`; rarity boost = depth ×
- * item rarity × rank. Bosses always drop at least one rare or better.
+ * item rarity × rank. Bosses always drop at least one rare or better, a chest one thing of
+ * its own rarity (`least`).
  */
 export function rollDrops(rng: Rng, opts: DropOptions): Drops {
   const rank = RANK[opts.rank];
@@ -307,7 +312,8 @@ export function rollDrops(rng: Rng, opts: DropOptions): Drops {
   const expected = DROPS.itemsPerKill * rank.drops * (1 + Math.max(0, opts.itemQuantity ?? 0));
   const count = Math.floor(expected) + (rng.chance(expected - Math.floor(expected)) ? 1 : 0);
   const items: Item[] = [];
-  for (let i = 0; i < count; i++) {
+  if (opts.least) items.push(rollItem(rng, { itemLevel, rarity: rollRarity(rng, boost, opts.least) }));
+  while (items.length < count) {
     const r = rng.next();
     if (r < DROPS.currencyShare) items.push(rollCurrency(rng, itemLevel));
     else if (r < DROPS.currencyShare + DROPS.gemShare) items.push(rollGem(rng, itemLevel));

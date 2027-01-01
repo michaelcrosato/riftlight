@@ -452,11 +452,10 @@ export function ailmentFrom(def: AilmentDef, damage: number, maxLife: number, ef
   return { id: def.id, magnitude: def.kind === 'slow' ? Math.min(0.5, mag) : def.kind === 'amp' ? Math.min(0.5, mag) : mag, duration: dur };
 }
 
-/** Damage-over-time tick against the target's defences: resistances apply, armour does not. */
+/** Damage-over-time tick against the target's defences: resistances apply, armour does not (it stops blows: none of any size lands here). */
 export function mitigateDot(d: Defender, type: DamageType, amount: number): number {
   if (amount <= 0 || (type === 'chaos' && d.stats.has('immune.chaos'))) return 0;
-  const a = type === 'physical' ? amount * (1 - Math.max(0, d.stats.get('res.physical'))) : amount * (1 - resistance(d.stats, type));
-  return a * takenMultiplier(d, type, ['dot']);
+  return amount * (1 - (type === 'physical' ? physicalReduction(d.stats, 0) : resistance(d.stats, type))) * takenMultiplier(d, type, ['dot']);
 }
 
 // ------------------------------------------------------------------------- expected values

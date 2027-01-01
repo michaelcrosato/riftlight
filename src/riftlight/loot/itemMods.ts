@@ -52,6 +52,8 @@ export const DUAL_WIELD = { attackSpeed: 0.1 } as const;
 
 /** A weapon either hand can hold: one-handed and made to strike with (no wand). */
 export const isEitherHanded = (item: Item): boolean => ['onehand', 'melee'].every((t) => (baseOf(item).tags ?? []).includes(t));
+/** An offhand that goes with a bow and nothing else (`compatibleHands`). */
+export const isQuiver = (item: Item): boolean => baseOf(item).look === 'quiver';
 
 /** Every mod on the item as written, locals included (tooltips, inspectors). */
 export function rawMods(item: Item): { implicit: Mod[]; explicit: Mod[] } {
@@ -207,9 +209,12 @@ export function applyEquipment(sheet: StatSheet, equipment: Equipment): void {
   }
 }
 
+/** The level an affix tier asks of whoever wears it. */
+export const tierRequires = (level: number): number => Math.floor(level * 0.8);
+
 /**
- * Level needed to equip: uniques use their level; other items their base level or 80% of
- * their highest affix tier's level, whichever is higher. Gems: `SCALING.gemLevelReq`.
+ * Level needed to equip: uniques use their level; other items their base level or what their
+ * highest affix tier asks (`tierRequires`), whichever is higher. Gems: `SCALING.gemLevelReq`.
  */
 export function requiredLevel(item: Item): number {
   if (item.gem) return SCALING.gemLevelReq(item.gem.level);
@@ -218,5 +223,5 @@ export function requiredLevel(item: Item): number {
   if (item.unique) return UNIQUES.get(item.unique).level;
   let top = 0;
   for (const a of item.affixes) top = Math.max(top, AFFIXES.get(a.id).tiers[a.tier]?.level ?? 0);
-  return Math.max(base.level, Math.floor(top * 0.8));
+  return Math.max(base.level, tierRequires(top));
 }

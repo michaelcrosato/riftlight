@@ -173,7 +173,8 @@ export class PlaytestBot {
     this.watchProgress(target, td);
     const ready = (s: SkillSlotView | undefined) => this.o.skills !== false && !!s && s.id !== null && s.remaining <= 0 && s.usable;
     const bar = [0, 1, 2, 3].map((n) => slot(skills, n)).filter((s): s is SkillSlotView => !!s && !!s.id);
-    const pick = (role: Role) => bar.find((s) => roleOf(s) === role && ready(s));
+    // (an aura that is on is left on: pressed again it would go off)
+    const pick = (role: Role) => bar.find((s) => roleOf(s) === role && ready(s) && !hero.auras?.includes(s.slot as number));
 
     // 2. low on life: back off, keep shooting; grab a health globe when one is close
     this.recovering = this.recovering ? life < 0.7 : life < 0.32;

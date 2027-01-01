@@ -10,6 +10,7 @@ import { Silhouette } from '../actors/silhouette';
 import { HeroController, type HeroControllerState, type InputLike, type SlotSpec } from '../actors/HeroController';
 import { AILMENTS } from '../combat/ailments';
 import { CHARGE_TYPES, CHARGES } from '../combat/charges';
+import { missingWeapon } from '../combat/tuning';
 import { type Mod, StatSheet } from '../core/mods';
 import type { ActorLike, GameEvents, SaveData } from '../core/types';
 import { EventBus } from '../core/events';
@@ -130,6 +131,10 @@ export interface RealHeroState {
   readonly mover: ReturnType<StageMover['save']>;
   readonly level: number;
   readonly sockets: SaveData['hero']['skills'];
+  /** Left out by save-states from before auras stayed on. */
+  readonly auras?: readonly number[];
+  /** The gems whose aura was on in the set put away. Left out: none. */
+  readonly laid?: readonly string[];
   readonly grace: number;
   readonly arrived: boolean;
   readonly sources: readonly (readonly [string, readonly Mod[]])[];
@@ -170,6 +175,10 @@ export class RealHero implements HeroPort {
   private level = 1;
   /** The save's sockets the bar was built from. */
   private sockets: SaveData['hero']['skills'] = [];
+  /** The slots whose aura is on, as of its last step on its feet: what it enters, rises or is loaded with has them on (`restore`). */
+  private on: readonly number[] = [];
+  /** The gems whose aura was on in the set put away (`shed`), and, until that set's bar is in hand (`setSkills`), in the one taken up. */
+  private laid: { away: readonly string[]; due: readonly string[] } = { away: [], due: [] };
   /** Seconds nothing can hurt it yet (`shelter`). */
   private grace = 0;
   private readonly buffSeen = new Map<string, number>();
@@ -246,8 +255,9 @@ export class RealHero implements HeroPort {
       const pool = a.stats.has('skills.costLife') ? a.life - 1 : a.mana + (a.stats.has('es.protectsMana') ? a.es : 0);
       // an aura reserves instead of costing: usable while on (to turn it off) or when its reservation fits
       const aura = s.delivery.kind === 'aura' && s.reservation > 0;
-      const usable = aura ? hc.auraOn(s.id) || a.canReserve(s.id, s.reservation) : pool >= cost;
-      return { slot, id: s.id, name: s.def.name, ...skillIcon(s), cost: Math.round(s.cost), cooldown: s.cooldown, remaining: hc.cooldowns.get(s.id) ?? 0, usable, tags: s.tags };
+      const paid = aura ? hc.auraOn(s.id) || a.canReserve(s.id, s.reservation) : pool >= cost;
+      const needs = missingWeapon(s.def.tags ?? [], a.stats);
+      return { slot, id: s.id, name: s.def.name, ...skillIcon(s), cost: Math.round(s.cost), cooldown: s.cooldown, remaining: hc.cooldowns.get(s.id) ?? 0, usable: paid && !needs, ...(needs ? { needs } : {}), tags: s.tags };
     };
     const out = [0, 1, 2, 3].map((i) => view(i, hc.slots[i] ?? null));
     out.push(view('attack', hc.basic));
@@ -365,6 +375,7 @@ export class RealHero implements HeroPort {
     if (intent.flask && a.alive && a.flask!.drink()) this.drank();
     this.input.set(intent);
     this.hc.fixedUpdate(this.ctrl, dt);
+    if (a.alive) this.on = this.hc.aurasOn();
     // conditions the tree promises (moving, lowLife, recentlyKilled... are the Actor's)
     a.stats.setCondition('inLight', this.stage?.kind === 'level' && !a.stats.hasCondition('inDark'));
     if (this.owned && this.world === this.owned) this.world.fixedUpdate(dt);
@@ -388,8 +399,25 @@ export class RealHero implements HeroPort {
     if (usesDefaultGems(this.sockets)) this.setSkills(this.sockets); // the default gems grow with the hero
   }
 
+  get auras(): readonly number[] {
+    return this.on;
+  }
+
+  /** As a run that begins or is loaded says; what a set put away in the last one had on is over. */
+  set auras(slots: readonly number[]) {
+    this.on = slots;
+    this.laid = { away: [], due: [] };
+  }
+
   /** The skill bar from the save's sockets (the shell calls it after a load, a new run and `changed('skills')`). */
   setSkills(skills: SaveData['hero']['skills']): void {
+    // the auras to go on with are their gems', wherever those are now (one who is down may have them moved)
+    this.on = this.on.flatMap((i) => {
+      const was = this.sockets.find((s) => s.slot === i)?.gem;
+      const now = was && (skills.find((s) => s.gem?.uid === was.uid) ?? skills.find((s) => s.gem?.gem?.id === was.gem?.id));
+      return now ? now.slot : [];
+    });
+    const other = skills !== this.sockets;
     this.sockets = skills;
     const specs = slotsFromSave({ skills } as SaveData['hero'], this.level, this.actor.stats);
     const same = (spec: SlotSpec | null, i: number) => {
@@ -397,6 +425,12 @@ export class RealHero implements HeroPort {
       return s && spec ? s.id === spec.skill && s.level === (spec.level ?? 1) && JSON.stringify(s.supports) === JSON.stringify(spec.supports ?? []) : !s && !spec;
     };
     if (!specs.every(same)) this.hc.setSlots(specs);
+    if (!other || !this.laid.due.length) return;
+    // the set taken up goes on with the auras it was put away with
+    const due = skills.filter((s) => s.gem && this.laid.due.includes(s.gem.uid)).map((s) => s.slot);
+    this.laid = { ...this.laid, due: [] };
+    if (this.actor.alive) this.hc.resumeAuras(due);
+    else this.on = due;
   }
 
   setMods(source: string, mods: readonly Mod[]): void {
@@ -416,10 +450,13 @@ export class RealHero implements HeroPort {
   }
 
   shed(): void {
+    const on = this.actor.alive ? this.hc.aurasOn() : this.on;
+    this.laid = { away: this.sockets.flatMap((s) => (s.gem && on.includes(s.slot) ? s.gem.uid : [])), due: this.laid.away };
     this.hc.drop();
     this.actor.endMotion(true);
     this.world?.combat.endAll(this.actor);
     this.actor.charges.clear();
+    this.on = [];
     for (const s of this.hc.slots) for (const key of s ? [s.id, `aura:${s.id}`] : []) this.actor.removeBuff(key);
   }
 
@@ -473,6 +510,8 @@ export class RealHero implements HeroPort {
       mover: this.mover.save(),
       level: this.level,
       sockets: structuredClone(this.sockets),
+      auras: [...this.on],
+      ...(this.laid.away.length ? { laid: [...this.laid.away] } : {}),
       grace: this.grace,
       arrived: ARRIVED.has(this.actor),
       sources: [...this.sources],
@@ -504,6 +543,8 @@ export class RealHero implements HeroPort {
   loadState(s: RealHeroState, actors: ActorIndex, others?: (actors: ActorIndex) => void): void {
     this.level = s.level;
     this.sockets = s.sockets;
+    this.on = s.auras ?? [];
+    this.laid = { away: s.laid ?? [], due: [] };
     this.grace = s.grace;
     if (s.arrived) ARRIVED.add(this.actor);
     else ARRIVED.delete(this.actor);
@@ -571,11 +612,9 @@ export class RealHero implements HeroPort {
     a.hitStop = 0;
     a.iframes = 0;
     a.impulse.set(0, 0, 0);
-    a.life = a.maxLife;
-    a.mana = a.maxMana;
-    a.es = a.maxEs;
-    a.flask!.refill();
     this.hc.cooldowns.clear();
+    this.hc.resumeAuras(this.on);
+    this.refill();
   }
 
   /** Move by (dx, dz) without disturbing what the hero is doing (a phantom following its player). */

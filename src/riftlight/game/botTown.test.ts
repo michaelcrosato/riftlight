@@ -10,7 +10,7 @@ import { defaultTree, pointBudget } from '../tree/tree';
 import { wayGift } from '../trials/ways';
 import { HERO_BASE_STATS, levelMods, starterWeapon } from '../wire/progression';
 import { evaluate, rig } from '../loot/worth';
-import { GAMBLING, gearScore, townVisit } from './botTown';
+import { GAMBLING, gearScore, planGear, planGems, townVisit } from './botTown';
 import { killXp } from './progress';
 import { newSave } from './save';
 
@@ -104,6 +104,18 @@ describe('the bot in town', () => {
     expect(save.hero.gold).toBe(400 - r.spent + r.soldGold);
     expect(save.hero.gold).toBeGreaterThanOrEqual(0);
     if (r.bought.length) expect(r.spent).toBeGreaterThan(0);
+  });
+
+  it('wears a quiver beside a bow only, and sockets no bow’s skill without one', () => {
+    const [sword, bow, quiver] = [['arming-sword', 1], ['short-bow', 2], ['serrated-quiver', 3]].map(([base, seed]) => rollItem(new Rng(seed as number), { itemLevel: 40, base: base as string, rarity: 'rare' }));
+    const sheet = heroSheet(60);
+    const caster = starterSockets(new Rng(1)).map((s, i) => ({ ...s, gem: i ? null : gemItem(new Rng(1), 'fireball', 4) }));
+    const wear = (weapon: typeof sword) => planGear({ weapon: weapon! }, [quiver!], sheet, caster, 60, 8).equipment;
+    expect([wear(sword).weapon, wear(sword).offhand]).toEqual([sword, undefined]);
+    expect(wear(bow)).toEqual({ weapon: bow, offhand: quiver });
+    const arrows = gemItem(new Rng(2), 'lightning-arrow', 12);
+    const socketed = (weapon: typeof sword) => planGems(caster, [arrows], rig(sheet, { weapon: weapon! }), 60, 8).sockets[0]!.gem;
+    expect([socketed(sword)?.gem?.id, socketed(bow)?.gem?.id]).toEqual(['fireball', 'lightning-arrow']);
   });
 
   it('spends surplus gold at the gamble tab, keeping a reserve, and wears what beats its gear', () => {

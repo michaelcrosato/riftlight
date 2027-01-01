@@ -284,6 +284,25 @@ describe('the panels in any language', () => {
     }
   }, 30_000);
 
+  it('the death recap says whole what the fall cost, or that it cost nothing, in every stored language, on a phone too', () => {
+    const recap: Recap = { byType: { physical: 15, fire: 1243, cold: 0, lightning: 0, chaos: 620 }, total: 1900, hits: 7, sources: [], killer: null, killingBlow: null, last: { seconds: 5, total: 0, causes: [] }, tips: [], hint: null };
+    const translations = riftlightTranslations();
+    for (const code of ['en', ...Object.keys(translations)]) {
+      installLanguage(new Lang(riftlightLines(), code === 'en' ? {} : { [code]: translations[code]! }, { code }));
+      for (const penalty of [{ xp: 1234567, gold: 234567 }, null])
+        for (const [w, h] of [[300, 170], [118, 236], [118, 184]] as const) {
+          const death = new DeathRecap(recap, penalty, '', () => {});
+          const { ui, words, rows } = placed(w + 20, h + 20);
+          death.fit(w, h, w < 300 ? 15 : 0);
+          death.draw(ui, RECT(death.size.w, Math.min(h, death.size.h)));
+          const line = penalty ? t('panel.death.lost', penalty) : t('panel.death.won');
+          expect(rows().join(' | '), `${code}: where the button leads`).toContain(t(penalty ? 'panel.button.return_to_town' : 'panel.button.to_portal'));
+          expect(whole(rows(), line), `${code}, ${w}×${h}: ${line} in ${rows().join(' | ')}`).toBe(true);
+          expect(words.flatMap((a, i) => words.slice(i + 1).filter((b) => meets(a, b)).map((b) => `${a.s} / ${b.s}`)), `${code}, ${w}×${h}: words over words`).toEqual([]);
+        }
+    }
+  }, 30_000);
+
   it('the death recap’s tip names the control of the device in use when it is drawn, not when the hero died', () => {
     let device: 'keyboard' | 'pad' = 'pad'; // what the engine's controls follow (input.device)
     lang().controlLabel = (a) => controlLabel(a, device);

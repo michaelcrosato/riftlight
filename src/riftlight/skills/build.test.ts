@@ -177,6 +177,17 @@ describe('buildSkill', () => {
     const ms = buildSkill('cleave', ['multistrike'], hero()); // three strikes in the time of one
     expect([ms.repeats, ms.speed]).toEqual([3, 1]);
   });
+  it('Swift Assembly throws every trap it fits faster, a spell’s and an attack’s alike, and a higher gem more', () => {
+    const none = new StatSheet();
+    for (const s of ACTIVE_SKILLS) {
+      const own = supportFits(SUPPORTS.get('swift-traps'), s) ? [] : ['trap-support'];
+      if (!fittingSupports(s, [...own, 'swift-traps'].map((id) => SUPPORTS.get(id))).some((g) => g.id === 'swift-traps')) continue;
+      const plain = buildSkill(s, own, none).castTime;
+      expect(buildSkill(s, [...own, 'swift-traps'], none).castTime, s.id).toBeCloseTo(plain / 1.25);
+      expect(buildSkill(s, [...own, { gem: 'swift-traps', level: 20 }], none).castTime, s.id).toBeCloseTo(plain / 1.44);
+    }
+    expect(buildSkill('split-arrow', ['trap-support', 'swift-traps'], none).supports, 'an attack among them').toEqual(['trap-support', 'swift-traps']);
+  });
   it('tag-scoped speed only applies to matching skills', () => {
     const sheet = new StatSheet();
     sheet.set('tree', [inc('attack.speed', 1, ['bow'])]);

@@ -57,7 +57,7 @@ it(
     const snap = await d.take();
     const recap = async (): Promise<number> => {
       for (let f = 0; f < 300 && !h.rl.ui.stack().includes('death'); f++) e.step(1);
-      return (h.game.layer.top!.panel as DeathRecap).penalty.gold;
+      return (h.game.layer.top!.panel as DeathRecap).penalty!.gold;
     };
     expect(await recap()).toBe(lost);
     await d.newRun(2, 4242, false); // another run, whose death costs nothing (it has no gold)

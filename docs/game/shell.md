@@ -22,6 +22,7 @@ title (town at dusk behind the logo) ─ Continue / New Run (slot) / Load·Impor
        └▶ level: name card "III · GALE" ─▶ fight ─▶ the boss dead = clear (time, autosave)
             ├▶ portal ─▶ loot window (what's still on the floor, the best first: take, to the stash, take all / leave) ─▶ town
             └▶ death ─▶ recap (killer, the last seconds' causes, what would have helped, penalty) ─▶ town
+               (the boss already dead: no penalty, and by the loot window)
 ```
 
 - **Stages swap inside the game**, not through `engine.loadGame`: the town is built once and

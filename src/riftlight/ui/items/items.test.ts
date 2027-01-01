@@ -43,10 +43,16 @@ describe('tooltips', () => {
       ],
     });
     // under the name whether it is better (what doesn't change left out), and its price: in view however long the rest is
-    const told = texts(it, { verdict: { damage: 0.184, toughness: -0.042 }, price: { kind: 'buy', gold: 412 } });
+    const told = texts(it, { verdict: { damage: 0.184, toughness: -0.042, stops: [] }, price: { kind: 'buy', gold: 412 } });
     expect(told.slice(2, 5)).toEqual(['+18% damage', '-4% toughness', 'Buy: 412 gold']);
-    expect(texts(it, { verdict: { damage: 0, toughness: 0.02 } }).slice(2, 4)).toEqual(['+2% toughness', '']);
-    expect(texts(it, { verdict: { damage: 0.001, toughness: 0 } })[2]).toBe('Damage and toughness as now');
+    expect(texts(it, { verdict: { damage: 0, toughness: 0.02, stops: [] } }).slice(2, 4)).toEqual(['+2% toughness', '']);
+    expect(texts(it, { verdict: { damage: 0.001, toughness: 0, stops: [] } })[2]).toBe('Damage and toughness as now');
+    // what it would stop comes first, and with the first skill of the bar there is no measure of its damage
+    const stops = [{ id: 'split-arrow', needs: 'bow' }, { id: 'rain-of-arrows', needs: 'bow' }] as const;
+    expect(texts(it, { verdict: { damage: null, toughness: 0.02, stops } }).slice(2, 6)).toEqual(['Needs a bow: Split Arrow, Rain of', 'Arrows', '+2% toughness', '']);
+    expect(texts(it, { verdict: { damage: 0, toughness: 0, stops: stops.slice(0, 1) } }).slice(2, 4)).toEqual(['Needs a bow: Split Arrow', '']);
+    expect(texts(it, { verdict: { damage: 0, toughness: 0, stops: [stops[0], stops[0]] } })[2], 'twice on the bar, named once').toBe('Needs a bow: Split Arrow');
+    expect(texts(rollItem(new Rng(4), { base: 'hide-quiver', itemLevel: 1, rarity: 'normal' }))).toContain('Quiver, worn with a bow');
     // a long comparison: the most telling first, and how many more there are; all of them with Alt
     const many = Array.from({ length: 14 }, (_, i) => ({ stat: i === 13 ? 'weapon.physical.max' : `light.${i}`, before: 0, after: 1, delta: 1, better: true, text: `stat ${i}` }));
     const cut = texts(it, { compare: many });

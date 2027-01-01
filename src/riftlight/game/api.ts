@@ -221,11 +221,11 @@ export function createApi(game: Riftlight) {
       ss.time = game.levelTime;
       if (game.layer.has('death')) {
         ss.deaths++;
-        ss.outcome = 'died';
-        ss.done = true;
+        // (a level won before the fall: on to the window at its portal)
+        if (!game.cleared) Object.assign(ss, { done: true, outcome: 'died' });
         act('death');
         engine().step(1); // home, as a player's click on the recap
-        break;
+        continue;
       }
       if (game.layer.has('loot')) {
         ss.outcome = 'cleared';

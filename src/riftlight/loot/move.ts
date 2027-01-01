@@ -12,7 +12,7 @@
  *   // r.value.hand: what lay there is in hand now; null: the move is over, r.value.owned is what the hero owns
  */
 import type { Item } from '../core/types';
-import { addItem, dropAt, equipItem, findItem, gridOf, itemAt, type LootState, removeItem, type Result, setGrid } from './inventory';
+import { bagItem, dropAt, equipItem, findItem, gridOf, itemAt, type LootState, removeItem, type Result, setGrid, settleHands } from './inventory';
 import type { EquipSlot } from './itemMods';
 import { gemAt, setSocket, type SkillSocket, socketItem } from './sockets';
 
@@ -55,11 +55,15 @@ export function lift(owned: Owned, at: Place): Move | null {
  * Lay what is in hand down at `at`, where the bag, the gear and the sockets take it (`dropAt`,
  * `equipItem`, `socketItem`): what it took the place of is in hand then (`hand`), or nothing is and
  * the move is over. Or why it can't lie there. A two-hander that pushes both hands out leaves one in
- * hand, the other goes into the bag.
+ * hand, the other goes into the bag; so does a quiver whose bow went elsewhere, once the move is over.
  */
 export function lay(m: Move, at: Place, heroLevel: number): Result<{ owned: Owned; hand: Move | null }> {
   const { state, skills } = m.rest;
-  const laid = (rest: Owned, item: Item | null | undefined): Result<{ owned: Owned; hand: Move | null }> => ({ ok: true, value: { owned: rest, hand: item ? { item, rest, steps: [...m.steps, { at, uid: item.uid }] } : null } });
+  const laid = (rest: Owned, item: Item | null | undefined): Result<{ owned: Owned; hand: Move | null }> => {
+    if (item) return { ok: true, value: { owned: rest, hand: { item, rest, steps: [...m.steps, { at, uid: item.uid }] } } };
+    const whole = settleHands(rest.state);
+    return whole.ok ? { ok: true, value: { owned: { ...rest, state: whole.value }, hand: null } } : whole;
+  };
   if (at.kind === 'grid') {
     const r = dropAt(gridOf(state, at.where), m.item, at.x, at.y);
     return r.ok ? laid({ state: setGrid(state, at.where, r.value.grid), skills }, r.value.swapped) : r;
@@ -73,7 +77,7 @@ export function lay(m: Move, at: Place, heroLevel: number): Result<{ owned: Owne
   const [hand, ...others] = r.value.displaced;
   let { inventory } = state;
   for (const other of others) {
-    const a = addItem(inventory, other);
+    const a = bagItem(inventory, other);
     if (a.rest) return { ok: false, reason: { id: 'inventory_full' } };
     inventory = a.grid;
   }
@@ -98,14 +102,17 @@ export function again(m: Move, owned: Owned, heroLevel: number): Move | null {
 
 /**
  * The windows close with something in hand that another thing took the place of: it goes where that
- * one came from, if it may be there, else into the bag. Null when it only was picked up, or there is
- * no room for it: then nothing has moved.
+ * one came from, if it may be there, else into the bag; worn, what it pushes out of the other hand goes
+ * there. Null when it only was picked up, or there is no room: then nothing has moved.
  */
 export function finish(m: Move, heroLevel: number): Owned | null {
   if (m.steps.length < 2) return null;
-  const back = lay(m, m.steps[0]!.at, heroLevel);
+  const { at } = m.steps[0]!;
+  const back = lay(m, at, heroLevel);
   if (back.ok && !back.value.hand) return back.value.owned;
-  const { state, skills } = m.rest;
-  const a = addItem(state.inventory, m.item);
-  return a.rest ? null : { state: { ...state, inventory: a.grid }, skills };
+  const left = back.ok && at.kind === 'slot' ? back.value.hand! : m;
+  const { state, skills } = left.rest;
+  const a = bagItem(state.inventory, left.item);
+  const whole = a.rest ? null : settleHands({ ...state, inventory: a.grid });
+  return whole?.ok ? { state: whole.value, skills } : null;
 }

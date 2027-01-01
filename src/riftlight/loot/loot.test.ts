@@ -8,9 +8,10 @@ import { SCALING } from '../core/scaling';
 import type { Item, ItemBase, Rarity, SaveData } from '../core/types';
 import { buildSkill } from '../skills/build';
 import { CLUSTERS } from '../tree/data/clusters';
+import { starterWeapon } from '../wire/progression';
 import { compareEquip, cloneSheet } from './compare';
 import { AFFIXES, affixFits, BASES, CORRUPTIONS, CURRENCY, equipmentBases, GEMS, UNIQUES } from './content';
-import { annul, applyCurrency, augment, chaos, corrupt, craftBlocker, divine, exalt, regal, scour, transmute } from './craft';
+import { annul, applyCurrency, augment, chaos, corrupt, craft, craftBlocker, divine, exalt, levelAfter, regal, scour, transmute } from './craft';
 import { bestFirst, filterTier } from './filter';
 import { rollBase } from './generate';
 import { reasonText } from './names';
@@ -19,6 +20,7 @@ import {
   currencyItem,
   makeUnique,
   rarityBoost,
+  RARITIES,
   rarityWeights,
   rollDrops,
   rollItem,
@@ -47,11 +49,13 @@ import {
   tidy,
   transfer,
   unequip,
+  unpackSave,
   writeSave,
 } from './inventory';
-import { applyEquipment, defenceStats, DUAL_WIELD, type Equipment, equipmentMods, itemMods, requiredLevel, weaponStats } from './itemMods';
+import { applyEquipment, defenceStats, DUAL_WIELD, type Equipment, equipmentMods, isEquipment, itemMods, requiredLevel, weaponStats } from './itemMods';
 import { describeItemMods } from './stats';
-import { gemItem } from './sockets';
+import { finish, lay, lift } from './move';
+import { emptySockets, gemItem } from './sockets';
 import { buy, BUY_MARKUP, buyPrice, gamblePrice, gemLevelCap, HONED_GEMS, revealGamble, sell, sellPrice, vendorStock } from './vendor';
 
 const rare = (seed: number, base?: string, itemLevel = 40): Item => rollItem(new Rng(seed), { itemLevel, rarity: 'rare', ...(base ? { base } : {}) });
@@ -204,6 +208,17 @@ describe('generation', () => {
     expect(deep.rares).toBeGreaterThan(shallow.rares);
     for (let s = 0; s < 50; s++) expect(rollDrops(new Rng(s), { depth: 3, rank: 'boss' }).items.some((i) => i.rarity === 'rare' || i.rarity === 'unique')).toBe(true);
   });
+
+  it('what holds something for sure holds one thing to wear of its rarity at least, sometimes better, and by chance no more than before', () => {
+    for (const [rank, least] of [['magic', 'magic'], ['rare', 'rare']] as const) {
+      const rolls = Array.from({ length: 2000 }, (_, s) => [rollDrops(new Rng(s), { depth: 8, rank }), rollDrops(new Rng(s), { depth: 8, rank, least })] as const);
+      const firsts = rolls.map(([, sure]) => sure.items[0]!);
+      expect(firsts.every((it) => isEquipment(it) && RARITIES.indexOf(it.rarity) >= RARITIES.indexOf(least))).toBe(true);
+      expect(firsts.some((it) => it.rarity === 'unique'), 'a unique still comes of one').toBe(true);
+      // (neither rank rolls more than one thing a time: it stands in for that, or for nothing)
+      expect(rolls.every(([plain, sure]) => sure.items.length === Math.max(1, plain.items.length))).toBe(true);
+    }
+  });
 });
 
 describe('crafting', () => {
@@ -262,6 +277,27 @@ describe('crafting', () => {
       if (c.item.implicits?.length) corrupted++;
     }
     expect(corrupted).toBeGreaterThan(5);
+  });
+
+  it('knows the highest level an orb can leave an item asking for: never past it, and never past the best tier there is', () => {
+    const actions = CURRENCY.all().map((c) => c.action);
+    for (let seed = 0; seed < 60; seed++) {
+      const rng = new Rng(seed).fork('asks');
+      const it = rollItem(rng, { itemLevel: rng.pick([3, 20, 50, 127, 300]), rarity: rng.pick(['normal', 'magic', 'rare', 'unique']) });
+      for (const action of actions) {
+        const most = levelAfter(action, it);
+        const r = craft(rng, action, it);
+        if (r.ok) expect(requiredLevel(r.item), `${action} on ${it.base}, item level ${it.level}`).toBeLessThanOrEqual(most);
+        expect(most, `${action}: a hero of the highest level can wear what comes of it`).toBeLessThanOrEqual(100);
+      }
+    }
+    // a corruption may lift an affix past what the item's level allows
+    const life = AFFIXES.get('life');
+    const young = { ...rollItem(new Rng(1), { itemLevel: life.tiers[3]!.level, rarity: 'normal', base: 'iron-ring' }), rarity: 'magic' as const, affixes: [{ id: 'life', tier: life.tiers.length - 2, mods: [] }] };
+    expect(levelAfter('corrupt', young)).toBe(Math.floor(life.tiers.at(-1)!.level * 0.8));
+    // what takes an affix away or rolls its numbers again asks for no more than before; a new one may, by the item's level
+    const ring = { ...rollItem(new Rng(1), { itemLevel: 60, rarity: 'normal', base: 'iron-ring' }), rarity: 'magic' as const, affixes: [{ id: 'life', tier: 0, mods: [] }] };
+    expect([levelAfter('annul', ring), levelAfter('divine', ring), levelAfter('alteration', ring) > 30]).toEqual([requiredLevel(ring), requiredLevel(ring), true]);
   });
 });
 
@@ -359,6 +395,45 @@ describe('dual wielding', () => {
   });
 });
 
+describe('a quiver', () => {
+  const plain = (base: string, uid = base): Item => ({ uid, base, rarity: 'normal', level: 1, name: base, affixes: [] });
+  const quiver = plain('hide-quiver');
+  const bow = plain('short-bow');
+  const holding = (equipment: Equipment, ...bag: Item[]) => bag.reduce((s, it) => ({ ...s, inventory: addItem(s.inventory, it).grid }), { ...emptyLoot(), equipment });
+  const bagged = (r: ReturnType<typeof equip>) => r.ok && [Object.values(r.value.equipment).map((it) => it.uid), r.value.inventory.items.map((p) => p.item.uid).sort()];
+
+  it('goes on beside a bow, and beside nothing else: a sword, a wand, an empty hand refuse it, and nothing is taken off for it', () => {
+    expect(equipItem({ weapon: bow }, quiver, 'offhand', 99)).toEqual({ ok: true, value: { equipment: { weapon: bow, offhand: quiver }, displaced: [] } });
+    for (const eq of [{ weapon: plain('rusted-blade') }, { weapon: plain('driftwood-wand') }, { weapon: plain('greatsword') }, { weapon: plain('rusted-blade'), offhand: plain('buckler') }, {}] as Equipment[])
+      for (const q of [quiver, makeUnique(new Rng(1), 'quickfletch')]) expect(equipItem(eq, q, 'offhand', 99), `${eq.weapon?.base}`).toEqual({ ok: false, reason: { id: 'needs_bow' } });
+    expect(reasonText({ id: 'needs_bow' })).toMatch(/bow/);
+  });
+
+  it('comes off with its bow, into the bag: another weapon taken up, or the bow put away; with no room for both nothing changes', () => {
+    const archer = (...bag: Item[]) => holding({ weapon: bow, offhand: quiver }, ...bag);
+    expect(bagged(equip(archer(plain('rusted-blade')), 'rusted-blade', 99))).toEqual([['rusted-blade'], ['hide-quiver', 'short-bow']]);
+    expect(bagged(equip(archer(plain('recurve-bow', 'better')), 'better', 99)), 'another bow: it stays').toEqual([['better', 'hide-quiver'], ['short-bow']]);
+    expect(bagged(unequip(archer(), 'weapon'))).toEqual([[], ['hide-quiver', 'short-bow']]);
+    expect(bagged(unequip(archer(), 'offhand'))).toEqual([['short-bow'], ['hide-quiver']]);
+    const tight = archer(...Array.from({ length: 52 }, (_, i) => plain('iron-ring', `r${i}`))); // 8 cells left, the bow's
+    expect(unequip(tight, 'weapon')).toEqual({ ok: false, reason: { id: 'inventory_full' } });
+  });
+
+  it('a run saved with one beside a sword, or beside nothing, opens with it in the bag, else in the stash; where neither has room it waits', () => {
+    const save = (weapon: Item | undefined, bag: Item[] = [], stash: Item[] = []) => unpackSave({ hero: { gold: 0, equipment: { ...(weapon ? { weapon } : {}), offhand: quiver }, inventory: bag }, stash, positions: {} });
+    for (const weapon of [plain('rusted-blade'), undefined]) {
+      const { state, rest } = save(weapon);
+      expect([state.equipment, state.inventory.items.map((p) => p.item), rest]).toEqual([weapon ? { weapon } : {}, [quiver], []]);
+    }
+    expect(save(bow).state.equipment).toEqual({ weapon: bow, offhand: quiver });
+    const rings = (n: number, name: string) => Array.from({ length: n }, (_, i) => plain('iron-ring', `${name}${i}`));
+    const full = save(plain('rusted-blade'), rings(60, 'b'));
+    expect([full.state.stash[0]!.items.map((p) => p.item), full.rest]).toEqual([[quiver], []]);
+    const nowhere = save(plain('rusted-blade'), rings(60, 'b'), rings(144 * emptyLoot().stash.length, 's'));
+    expect(nowhere.rest).toEqual([quiver]);
+  });
+});
+
 describe('comparison', () => {
   it('reads deltas from a cloned sheet and leaves the hero untouched', () => {
     const sheet = new StatSheet({ life: 50 });
@@ -391,6 +466,33 @@ describe('comparison', () => {
     expect(text('move.speed')).toBe('15% increased movement speed');
     expect(text('item.rarity')).toBe('7% increased rarity of items found');
     expect(text('life')).toBe('+20 maximum life');
+  });
+});
+
+describe('a comparison says what changes, and only that', () => {
+  const plain = (base: string, mods: Mod[] = []): Item => ({ uid: base, base, rarity: 'magic', level: 1, name: base, affixes: [{ id: 'life', tier: 0, mods }] });
+  const hero = () => {
+    const s = new StatSheet();
+    s.set('starter', starterWeapon());
+    return s;
+  };
+  const delta = (d: ReturnType<typeof compareEquip>, stat: string) => d.find((x) => x.stat === stat)?.delta;
+
+  it('a shield that takes the two-hander off leaves the sword the hero set out with in hand', () => {
+    const great = plain('greatsword');
+    const sheet = hero();
+    sheet.remove('starter');
+    applyEquipment(sheet, { weapon: great });
+    const own = hero().get('weapon.physical.max');
+    expect(delta(compareEquip(sheet, { weapon: great }, plain('buckler')), 'weapon.physical.max')).toBe(own - weaponStats(great)!.damage.physical![1]);
+  });
+
+  it('what holds in the light is read there, and the rest as the hero stands now: in the light too', () => {
+    const sheet = hero();
+    sheet.set('tree', [inc('damage', 0.5, undefined, 'inLight'), flat('life', 100), inc('life', 1, undefined, 'inLight')]);
+    sheet.setCondition('inLight', true);
+    const d = compareEquip(sheet, {}, plain('iron-ring', [inc('damage', 0.1, undefined, 'inLight'), flat('life', 10)]));
+    expect(delta(d, 'life'), 'ten life, twice').toBe(20);
   });
 });
 
@@ -495,6 +597,29 @@ describe('a bag that packs itself', () => {
     // full is full: the bag is left as it is
     const full = { ...emptyLoot(), inventory: { ...emptyGrid(12, 5), items: Array.from({ length: 60 }, (_, i) => at(`f${i}`, 'ruby-ring', i % 12, Math.floor(i / 12))) } };
     expect(pickUp(full, sword)).toEqual({ ok: false, reason: { id: 'inventory_full' } });
+  });
+
+  it('however a thing comes into it: taken off, pushed out by another, from the stash, bought, out of the hand', () => {
+    // 51 of 60 cells free, and no two columns of them side by side
+    const rings = Array.from({ length: 6 }, (_, i) => at(`r${i}`, 'ruby-ring', i * 2 + 1, 2));
+    const great = at('great', 'greatsword', 0, 0).item;
+    const bag = { ...emptyGrid(12, 5), items: [...rings, at('blade', 'rusted-blade', 0, 0)] };
+    const armed = { ...emptyLoot(), inventory: bag, equipment: { weapon: great }, gold: 1e6 };
+    expect(addItem(bag, great).rest, 'no spot its size as it is').toBe(great);
+    const has = (r: { ok: boolean; value?: { inventory: { items: readonly { item: Item }[] } } }, uid = 'great') => r.ok && r.value!.inventory.items.some((p) => p.item.uid === uid);
+    expect(has(unequip(armed, 'weapon')), 'taken off').toBe(true);
+    expect(has(equip(armed, 'blade', 99)), 'pushed out').toBe(true);
+    const stored = { ...armed, equipment: {}, stash: armed.stash.map((g, i) => (i ? g : addItem(g, great).grid)) };
+    expect(has(transfer(stored, 'great', 0, 'inventory')), 'from the stash').toBe(true);
+    const bought = buy({ ...armed, equipment: {} }, [great], 'great', 'sold');
+    expect(has(bought.ok ? { ok: true, value: bought.value.state } : bought), 'bought').toBe(true);
+    // a maul from the stash into the hand that holds one, and the windows close: what it took the place of goes into the bag
+    const maul = at('maul', 'maul', 0, 0).item;
+    const hand = lift({ state: { ...stored, equipment: { weapon: maul } }, skills: emptySockets() }, { kind: 'grid', where: 0, x: 0, y: 0 })!;
+    const swap = lay(hand, { kind: 'slot', slot: 'weapon' }, 99);
+    expect(swap.ok && swap.value.hand?.item.uid).toBe('maul');
+    const closed = swap.ok && finish({ ...swap.value.hand!, steps: [{ at: { kind: 'slot', slot: 'helm' }, uid: 'maul' }, ...swap.value.hand!.steps] }, 99);
+    expect(has({ ok: !!closed, ...(closed ? { value: closed.state } : {}) }, 'maul'), 'out of the hand').toBe(true);
   });
 
   it('is full with no room for a piece of armour once it is tidied', () => {

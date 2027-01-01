@@ -48,10 +48,10 @@ import { compareEquip, type StatDelta } from '../../loot/compare';
 import { KEYS } from '../../game/controls';
 import { lang, t } from '../../lang';
 import { CURRENCY } from '../../loot/content';
-import { applyCurrency, craftBlocker } from '../../loot/craft';
+import { applyCurrency, craftBlocker, levelAfter } from '../../loot/craft';
 import { LOOT_SOUNDS } from '../../loot/data/sounds';
 import { itemClass, itemColour } from '../../loot/filter';
-import { addItem, emptyGrid, equip, findItem, findSpace, type Grid, gridOf, itemAt, itemSize, type LootState, removeItem, replaceItem, setGrid, setThings, STASH_TABS, transfer, unequip } from '../../loot/inventory';
+import { bagItem, emptyGrid, equip, findItem, findSpace, type Grid, gridOf, itemAt, itemSize, type LootState, removeItem, replaceItem, setGrid, setThings, settleHands, STASH_TABS, transfer, unequip } from '../../loot/inventory';
 import { baseOf, EQUIP_SLOTS, type EquipSlot, isEquipment, requiredLevel } from '../../loot/itemMods';
 import { again, finish, lay, lift, type Move, type Owned, type Place } from '../../loot/move';
 import { currencyDescription, currencyName, currencyShort, damageName, goldLabel, itemName, rarityName, type Reason, reasonText } from '../../loot/names';
@@ -1593,7 +1593,7 @@ export class ItemsUi {
     const { sockets, displaced } = r.value;
     let inv = removeItem(s.inventory, item.uid);
     if (displaced) {
-      const a = addItem(inv, displaced);
+      const a = bagItem(inv, displaced);
       if (a.rest) return this.say(why({ id: 'inventory_full' }));
       inv = a.grid;
     }
@@ -1605,7 +1605,7 @@ export class ItemsUi {
   private unsocket(t: { slot: number; link: number }): void {
     const gem = gemAt(this.store.skills, t);
     if (!gem) return;
-    const a = addItem(this.store.state.inventory, gem);
+    const a = bagItem(this.store.state.inventory, gem);
     if (a.rest) return this.say(why({ id: 'inventory_full' }));
     this.commit({ state: { ...this.store.state, inventory: a.grid }, skills: setSocket(this.store.skills, t, null).sockets });
   }
@@ -1635,8 +1635,10 @@ export class ItemsUi {
     const held = this.held!;
     if (t.kind === 'vendor') {
       const { state, skills } = held.rest;
+      const whole = settleHands(state);
+      if (!whole.ok) return this.say(why(whole.reason));
       this.held = null;
-      this.sold(held.item, { state: { ...state, gold: state.gold + sellPrice(held.item) }, skills });
+      this.sold(held.item, { state: { ...whole.value, gold: state.gold + sellPrice(held.item) }, skills });
       return;
     }
     const at = this.placeAt(t, held.item);
@@ -1686,7 +1688,7 @@ export class ItemsUi {
   /** Apply one `orb` (an inventory stack) to `target` (in the bag or equipped). True when it worked. */
   private useOrb(orb: Item, target: Item): boolean {
     // what an orb rolls may ask for a higher level than the hero's: not on something they are wearing
-    if (Object.values(this.store.state.equipment).includes(target) && Math.floor(target.level * 0.8) > this.store.heroLevel) {
+    if (Object.values(this.store.state.equipment).includes(target) && levelAfter(CURRENCY.get(orb.base).action, target) > this.store.heroLevel) {
       this.say({ id: 'item.say.take_off_first' });
       return false;
     }
@@ -2023,7 +2025,7 @@ export class ItemsUi {
       const mini = !this.tenFoot();
       if (n) {
         const cost = n.channel ? t('item.skill.row_channel', { cost: num(n.cost) }) : t(n.cooldown > 0 ? 'item.skill.row_cost_cooldown' : 'item.skill.row_cost', { cost: num(n.cost), cooldown: num(n.cooldown) });
-        rowText(p, tx, row.y, tw, mini, n.name, on ? PALETTE.white : PALETTE.mist, cost, PALETTE.sky);
+        rowText(p, tx, row.y, tw, mini, n.name, on ? PALETTE.white : PALETTE.mist, n.needs ? t(`item.skill.needs.${n.needs}`) : cost, n.needs ? PALETTE.red : PALETTE.sky);
         if (n.unsupported.length) p.rect(r.x + r.w - 5, row.y + 11, 2, 5, PALETTE.red);
       } else rowText(p, tx, row.y, tw, mini, t('item.skill.empty'), UI.dim);
     }
@@ -2059,7 +2061,7 @@ export class ItemsUi {
     const out: { text: string; color: number }[] = [{ text: textWidth(withXp) <= width ? withXp : title, color: UI.title }];
     if (n.hit > 0) {
       out.push({ text: t('item.skill.hit', { hit: num(n.hit), type: n.types[0] ? damageName(n.types[0]) : '' }).trim(), color: PALETTE.white });
-      out.push({ text: t('item.skill.dps', { dps: num(n.dps), rate: num(n.hitsPerSecond) }), color: PALETTE.lime });
+      out.push(n.needs ? { text: t(`item.skill.needs.${n.needs}`), color: PALETTE.red } : { text: t('item.skill.dps', { dps: num(n.dps), rate: num(n.hitsPerSecond) }), color: PALETTE.lime });
     } else out.push({ text: t('item.skill.no_damage'), color: UI.dim });
     out.push({ text: n.channel ? t('item.skill.cost_channel', { cost: num(n.cost) }) : t(n.cooldown > 0 ? 'item.skill.cost_cooldown' : 'item.skill.cost', { cost: num(n.cost), cooldown: num(n.cooldown) }), color: PALETTE.sky });
     const time = num(n.castTime);

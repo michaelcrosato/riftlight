@@ -9,7 +9,7 @@
 import type { Item, SaveData } from '../core/types';
 import type { ReasonId } from '../lang/items';
 import { CURRENCY } from './content';
-import { baseOf, EQUIP_SLOTS, type EquipSlot, type Equipment, isEquipment, isEitherHanded, isTwoHanded, requiredLevel } from './itemMods';
+import { baseOf, EQUIP_SLOTS, type EquipSlot, type Equipment, isEquipment, isEitherHanded, isQuiver, isTwoHanded, requiredLevel } from './itemMods';
 import type { Reason } from './names';
 import { type SkillSocket, socketedGems, unpackSockets } from './sockets';
 
@@ -219,6 +219,12 @@ export function tidy(grid: Grid): Grid {
   return out;
 }
 
+/** `addItem` into the bag, however a thing comes there: a bag with no spot its size left is packed again first (`tidy`). */
+export function bagItem(bag: Grid, item: Item): { grid: Grid; rest: Item | null } {
+  const a = addItem(bag, item);
+  return a.rest ? addItem(tidy(bag), item) : a;
+}
+
 /** `grid`, tidied, has no room left for a piece of armour (2 × 2 cells). */
 export function isFull(grid: Grid): boolean {
   const packed = tidy(grid);
@@ -274,11 +280,12 @@ export function equipBlocker(item: Item, slot: EquipSlot, heroLevel: number): Re
   return null;
 }
 
-/** True when a weapon and an offhand can be held together. */
+/** True when a weapon and an offhand can be held together: a quiver goes with a bow, and with nothing else. */
 export function compatibleHands(weapon: Item | undefined, offhand: Item | undefined): boolean {
-  if (!weapon || !offhand) return true;
-  if (baseOf(offhand).slot === 'weapon') return isEitherHanded(weapon);
-  return !isTwoHanded(weapon) || (baseOf(weapon).look === 'bow' && baseOf(offhand).look === 'quiver');
+  if (!offhand) return true;
+  if (isQuiver(offhand)) return !!weapon && baseOf(weapon).look === 'bow';
+  if (!weapon) return true;
+  return baseOf(offhand).slot === 'weapon' ? isEitherHanded(weapon) : !isTwoHanded(weapon);
 }
 
 /**
@@ -294,6 +301,7 @@ export function equipItem(equipment: Equipment, item: Item, slot: EquipSlot, her
   const old = equipment[slot];
   if (old) displaced.push(old);
   if (!compatibleHands(next.weapon, next.offhand)) {
+    if (isQuiver(item)) return no('needs_bow'); // (what it would push out is no bow)
     const out = slot === 'weapon' ? 'offhand' : 'weapon';
     displaced.push(next[out]!);
     delete next[out];
@@ -316,22 +324,30 @@ export function equip(state: LootState, uid: string, heroLevel: number, slot?: E
       inv = { ...inv, items: [...inv.items, { item: d, x: placed.x, y: placed.y }] };
       continue;
     }
-    const a = addItem(inv, d);
+    const a = bagItem(inv, d);
     if (a.rest) return no('inventory_full');
     inv = a.grid;
   }
   return okr({ ...state, inventory: inv, equipment: r.value.equipment });
 }
 
-/** Unequip into the inventory. */
+/** Unequip into the inventory, a bow with its quiver. */
 export function unequip(state: LootState, slot: EquipSlot): Result<LootState> {
   const item = state.equipment[slot];
   if (!item) return no('nothing_equipped');
-  const a = addItem(state.inventory, item);
+  const a = bagItem(state.inventory, item);
   if (a.rest) return no('inventory_full');
   const equipment = { ...state.equipment };
   delete equipment[slot];
-  return okr({ ...state, inventory: a.grid, equipment });
+  return settleHands({ ...state, inventory: a.grid, equipment });
+}
+
+/** What was just taken out of the main hand may leave something behind that is held with nothing else: a quiver goes after its bow, into the bag. */
+export function settleHands(state: LootState): Result<LootState> {
+  const { offhand, ...equipment } = state.equipment;
+  if (!offhand || compatibleHands(equipment.weapon, offhand)) return okr(state);
+  const a = bagItem(state.inventory, offhand);
+  return a.rest ? no('inventory_full') : okr({ ...state, inventory: a.grid, equipment });
 }
 
 // ---------------------------------------------------------------- stash & wallet
@@ -343,7 +359,7 @@ export function transfer(state: LootState, uid: string, from: 'inventory' | numb
   if (!src || !dst) return no('no_tab');
   const placed = findItem(src, uid);
   if (!placed) return no('not_found');
-  const a = addItem(dst, placed.item);
+  const a = to === 'inventory' ? bagItem(dst, placed.item) : addItem(dst, placed.item);
   if (a.rest) return no(to === 'inventory' ? 'inventory_full' : 'stash_full');
   const srcAfter = removeItem(src, uid);
   return okr(setGrid(setGrid(state, from, srcAfter), to, a.grid));
@@ -358,10 +374,9 @@ export function setGrid(state: LootState, where: 'inventory' | number, grid: Gri
   return { ...state, stash: state.stash.map((g, i) => (i === where ? grid : g)) };
 }
 
-/** Pick up an item from the ground into the inventory: a bag with no spot its size left is packed again first (`tidy`). */
+/** Pick up an item from the ground into the inventory. */
 export function pickUp(state: LootState, item: Item): Result<LootState> {
-  let a = addItem(state.inventory, item);
-  if (a.rest) a = addItem(tidy(state.inventory), item);
+  const a = bagItem(state.inventory, item);
   if (a.rest) return no('inventory_full');
   return okr({ ...state, inventory: a.grid });
 }

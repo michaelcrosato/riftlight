@@ -116,15 +116,16 @@ export class Showcase {
     this.arcade = new ArcadeMode(this);
     this.bestiary = new BestiaryMode(this);
     this.photo = new PhotoMode(this);
-    // the bestiary: every kill the hero makes is counted by species, with the genome to rebuild it
+    // the bestiary: every monster that falls is counted by species, with the genome to rebuild it, whoever
+    // felled it (the hero, what fights for them, a guest, a pit): as the shell counts kills
     const counted = new WeakSet<object>(); // one count per death, however many events announce it
     this.unsubs.push(
-      game.events.on('kill', ({ target, killer, rank, depth }) => {
-        if (target === game.hero?.actor || (killer && killer !== game.hero?.actor) || counted.has(target)) return;
+      game.events.on('kill', ({ target, rank, depth }) => {
+        if (counted.has(target)) return;
         counted.add(target);
         const body = (target as { body?: { userData?: { genome?: Genome } } }).body;
         const genome = body?.userData?.genome;
-        if (!genome) return;
+        if (!genome) return; // (no monster: the heroes', what fights for them)
         // English, whatever the player's language (a save keeps no finished words, and a replay in
         // another language must end the same): a boss by its name (`bossNameShown` shows it), any
         // other by its words (`monsterName` shows them)

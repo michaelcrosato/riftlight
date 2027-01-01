@@ -59,8 +59,10 @@ export const WIRE_TUNING = {
     dissolve: 0.65,
     /** Animate monsters only this close to the camera focus (others hold their pose). */
     animateRange: 26,
-    /** Adds called mid-fight (summons, splits): drop nothing, count toward the level total. */
+    /** Adds called mid-fight (summons, splits): drop nothing and are not counted. */
     addScale: 0.8,
+    /** The first so many of a level's adds to fall are worth XP and fill the flask as any monster: a caller left standing calls without end. */
+    addsPaid: 60,
   },
   /** Health globes from kills (wire/globes.ts): the hero's healing between fights. */
   globes: {

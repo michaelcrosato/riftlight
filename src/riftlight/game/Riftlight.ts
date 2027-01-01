@@ -543,9 +543,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       if (!this.hero || target === this.hero.actor || target.faction !== 'monster') return;
       // `xp.gain` is a multiplier stat (base 1): shrines, mechanic rewards, gear
       const gain = this.hero.actor.stats.get('xp.gain');
-      const xp = Math.max(1, Math.round(killXp(target.level, RANK[rank].xp, this.save.hero.level) * (gain > 0 ? gain : 1)));
+      const xp = this.level?.pays?.(target) === false ? 0 : Math.max(1, Math.round(killXp(target.level, RANK[rank].xp, this.save.hero.level) * (gain > 0 ? gain : 1)));
       // a shared world's heroes stay as the round made them (the host's would outgrow the others')
-      if (this.round?.mode !== 'shared-world') this.gainXp(xp);
+      if (xp && this.round?.mode !== 'shared-world') this.gainXp(xp);
       this.session.kills++;
       const stats = (this.save.stats ??= emptyStats());
       stats.kills++;
@@ -814,9 +814,18 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.hero.setLevel(this.save.hero.level);
     this.hero.setSkills?.(this.save.hero.skills);
     this.applyMods();
+    this.hero.auras = this.save.hero.auras ?? [];
     this.hero.restore();
     this.goldShown = this.save.hero.gold;
     this.playtime = this.save.stats.playtime;
+  }
+
+  /** What the systems keep of the run, into `save`: the bags, the gear, the sockets, the auras that are on. */
+  private gather(save: SaveData): void {
+    this.ports.loot.write(save);
+    const { auras } = this.hero;
+    if (auras?.length) save.hero.auras = [...auras];
+    else delete save.hero.auras;
   }
 
   /** Tree, gear and difficulty sources on the hero, and so on the couch guests'; difficulty on live monsters. */
@@ -1021,8 +1030,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.recap.fell(this.playtime, this.hero, this.level?.spec.depth ?? 0, (boss && boss.life > 0 && boss.life < boss.maxLife && this.level?.bossDef?.()) || null);
     this.session.deaths++;
     if (!this.round) {
-      // what a death costs is taken at once and saved: closing the page before the recap keeps nothing back
-      this.penalty = applyDeath(this.save);
+      // what a death costs is taken at once and saved: closing the page before the recap keeps nothing back;
+      // nothing once the boss is dead, whatever it left behind in the air
+      this.penalty = applyDeath(this.save, this.cleared || !!this.level?.exitOpen);
       this.autosave('death');
     }
     this.hero.emote('death');
@@ -1034,8 +1044,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.round?.heroDied();
   }
 
-  /** What the last death cost (the recap says it). */
-  private penalty: Penalty = { xp: 0, gold: 0 };
+  /** What the last death cost (the recap says it); null: nothing, the level was won. */
+  private penalty: Penalty | null = null;
 
   private showRecap(): void {
     const recap = this.recap.recap();
@@ -1043,7 +1053,14 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.goldShown = this.save.hero.gold;
     const where = this.level ? levelTitle(this.level.spec) : t('place.emberfall');
     this.menuInput.mute(); // it opens by itself, a direction maybe still held
-    this.layer.open(new DeathRecap(recap, penalty, where, () => this.goTown('death')), { modal: true, sticky: true, deaf: 0.8 });
+    this.layer.open(new DeathRecap(recap, penalty, where, () => this.carriedHome()), { modal: true, sticky: true, deaf: 0.8 });
+  }
+
+  /** Home from the recap: out of a level they had won by the window at its portal, as on their feet (closed, it is the recap again). */
+  private carriedHome(): void {
+    if (!this.cleared) return this.goTown('death');
+    this.layer.close('death');
+    this.atPortal();
   }
 
   private onClear(): void {
@@ -1672,7 +1689,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (!this.stepped || !this.storing || (this.screen !== 'town' && this.screen !== 'level')) return this.storeWaiting();
     const stats = this.save.stats ?? emptyStats();
     const copy: SaveData = { ...this.save, hero: { ...this.save.hero }, stats: { ...stats, playtime: Math.round(this.playtime) } };
-    this.ports.loot.write(copy);
+    this.gather(copy);
     const kept = structuredClone(this.saves.profile);
     keepForGood(kept, copy);
     this.saved(this.write(this.slot, copy, kept), false);
@@ -1728,7 +1745,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   autosave(why: string, over?: string): boolean {
     if (this.screen === 'title' && why !== 'quit') return false;
     if (this.round) return true; // a round's run is the hub's, a trial's is the trial's: nothing of either is the player's to keep but what the trial pays (`trialDone`)
-    this.ports.loot.write(this.save);
+    this.gather(this.save);
     const stats = (this.save.stats ??= emptyStats());
     stats.playtime = Math.round(this.playtime);
     const ok = this.keep(this.slot, this.save, over);
@@ -2085,7 +2102,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   private botAct(act: BotAct | undefined): void {
     if (act === 'close') this.layer.close();
-    else if (act === 'death' && this.layer.has('death')) this.goTown('death');
+    else if (act === 'death' && this.layer.has('death')) this.carriedHome();
     else if (act === 'portal' && this.layer.has('loot')) {
       for (const l of leftBehind(this.ports.loot)) this.pickup(l);
       this.returnToTown();
@@ -3412,7 +3429,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     // a character screen on top: the ring's strip across the top (the tree's view covers the screen: its own bar says it)
     const top = pageOf(this.layer.top?.panel);
     this.pageStrip = top && top !== 'tree' ? drawPageStrip(ui, top).rects : [];
-    if (this.dead && !this.layer.has('death')) {
+    if (this.dead && !this.layer.top) {
       const k = Math.min(1, this.deathTimer / 1.2);
       for (let y = 0; y < ui.h; y += 2) if ((y / 2) % 3 < k * 3) ui.rect(0, y, ui.w, 1, 'plum');
       const died = t('death.title');
@@ -3953,7 +3970,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.cleared = t.cleared;
     this.dead = t.dead;
     this.deathTimer = t.deathTimer;
-    this.penalty = t.penalty ?? { xp: 0, gold: 0 };
+    this.penalty = t.penalty === undefined ? { xp: 0, gold: 0 } : t.penalty;
     this.dialogueLine = t.dialogueLine;
     this.gifts = t.gifts;
     this.clearEmitted = t.clearEmitted;

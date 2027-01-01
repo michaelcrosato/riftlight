@@ -76,7 +76,7 @@ screen's edge where they end above the map. A sideways banner keeps off the gold
 place off the heroes is over it.
 
 `TouchPad` drives the buttons each frame from `hero.skills()`: the gem's icon (`skills/icons.ts`), the cooldown shutter and seconds, the
-mana cost, dimmed when it can't be paid. The HUD then draws no bar of its own and lays the
+mana cost, dimmed when it can't be paid (or needs a bow the hero doesn't hold). The HUD then draws no bar of its own and lays the
 rest out around the controls' rects (`TouchPad.zones` → `hudGeometry(W, H, controls)`): each
 orb takes the lowest free spot in its corner third, past half the width on a landscape phone, never
 under the minimap and the gold (beside the joystick and the cluster on the bottom row in landscape,

@@ -130,6 +130,8 @@ export interface ActorLike {
   mana: number;
   readonly alive: boolean;
   level: number;
+  /** What ails it now; still on it as its last `hit` is told. Optional. */
+  readonly ailments?: readonly { readonly id: AilmentType }[];
   /** Apply a hit; returns what happened. */
   takeHit(hit: Hit): HitResult;
   /** Movement impulse (knockback, wind, gravity wells). */
@@ -446,7 +448,8 @@ export interface GameEvents extends Record<string, unknown> {
   gold: { amount: number; at: Vector3 };
   xp: { amount: number; level: number };
   levelUp: { level: number };
-  skill: { actor: ActorLike; skill: string };
+  /** `spent`: how many charges it consumed (none: left out). */
+  skill: { actor: ActorLike; skill: string; spent?: number };
   mechanic: { id: string; event: string; at?: Vector3 };
   levelClear: { depth: number; time: number };
   death: { actor: ActorLike };
@@ -487,6 +490,8 @@ export interface SaveData {
     xp: number;
     gold: number;
     allocated: string[];
+    /** The bar's slots whose aura is on. Left out: none. */
+    auras?: number[];
     equipment: Partial<Record<string, Item>>;
     inventory: Item[];
     skills: { slot: number; gem: Item | null; supports: (Item | null)[] }[];
