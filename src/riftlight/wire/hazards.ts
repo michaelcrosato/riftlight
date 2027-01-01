@@ -4,7 +4,7 @@ import type { Actor } from '../actors/Actor';
 import { StatQuery } from '../combat/stats';
 import type { WallQuery } from '../combat/Combat';
 import { covers, FEET, type Footprint } from '../combat/footprint';
-import { createTelegraph, createWave, type Telegraph as Decal, wallCut, type WaveDecal } from '../combat/telegraph';
+import { createTelegraph, createWave, type Telegraph as Decal, telegraphType, wallCut, type WaveDecal } from '../combat/telegraph';
 import { ringDecal } from '../combat/visuals';
 import { inc, more } from '../core/mods';
 import type { Rng } from '../core/rng';
@@ -158,7 +158,7 @@ export type HazardState =
   | { readonly kind: 'spiral'; readonly src: ActorRef; readonly arms: number; readonly per: number; readonly turn: number; readonly base: number; readonly skill: SavedSkill; readonly fired: number; readonly t: number }
   | { readonly kind: 'pull'; readonly src: ActorRef; readonly center: Vec; readonly radius: number; readonly force: number; readonly duration: number; readonly collapse: boolean; readonly t: number }
   | { readonly kind: 'darkness'; readonly duration: number; readonly t: number }
-  | { readonly kind: 'beams'; readonly src: ActorRef; readonly count: number; readonly length: number; readonly speed: number; readonly duration: number; readonly key: string; readonly t: number; readonly angle: number; readonly spared: readonly (readonly [number, number])[] }
+  | { readonly kind: 'beams'; readonly src: ActorRef; readonly count: number; readonly length: number; readonly speed: number; readonly duration: number; readonly key: string; readonly t: number; readonly still: number; readonly angle: number; readonly spared: readonly (readonly [number, number])[] }
   | { readonly kind: 'aura'; readonly src: ActorRef; readonly radius: number; readonly effect: string; readonly tick: number };
 
 /** Every hazard staged in a level, in order (`Hazards.save`). */
@@ -451,10 +451,63 @@ class Zone implements Effect {
   }
 }
 
+/** Lines on the floor from a monster outward, one for each of its arms, each as far as the wall it meets: where its beams burn, where a spiral's first bolts fly. */
+class Rays {
+  private readonly decals: readonly Decal[];
+
+  constructor(
+    private readonly hz: Hazards,
+    private readonly src: Actor,
+    readonly count: number,
+    readonly length: number,
+    readonly width: number,
+    type: DamageType,
+  ) {
+    this.decals = Array.from({ length: count }, () => createTelegraph({ shape: 'line', size: length, width }, type));
+    for (const d of this.decals) hz.host.root.add(d.object);
+  }
+
+  /** The ground ray `i` covers from `from` with the first one pointing toward `angle`. */
+  covers(i: number, angle: number, from: Vector3 = this.src.position): Footprint {
+    const a = angle + (i / this.count) * Math.PI * 2;
+    const [dx, dz] = [Math.sin(a), Math.cos(a)];
+    return { kind: 'line', x: from.x, z: from.z, dx, dz, size: this.length * wallCut(this.hz.wall, from, this.length)(dx, dz), width: this.width };
+  }
+
+  /** As what a monster shows, `remaining` seconds before it hurts. */
+  signs(angle: number, remaining: number): Telegraph[] {
+    return this.decals.map((_, i) => {
+      const { x, z, dx, dz, size } = this.covers(i, angle);
+      return { kind: 'line', at: new Vector3(x + (dx * size) / 2, 0, z + (dz * size) / 2), dir: { x: dx, z: dz }, length: size, width: this.width, radius: size / 2, remaining, source: this.src };
+    });
+  }
+
+  /** Where its source is drawn now, filled as far as `progress`. */
+  draw(angle: number, progress: number): void {
+    const from = this.src.body.position;
+    this.decals.forEach((decal, i) => {
+      const { dx, dz, size } = this.covers(i, angle, from);
+      decal.update(Math.min(1, progress));
+      decal.object.position.set(from.x, 0.05, from.z);
+      decal.object.rotation.y = Math.atan2(dx, dz);
+      decal.object.scale.z = size / this.length;
+    });
+  }
+
+  dispose(): void {
+    for (const d of this.decals) d.dispose();
+  }
+}
+
+/** How far a spiral's first bolts are shown, and how wide (m); seconds between two volleys. */
+const SPIRAL = { shown: 6, width: 0.9, gap: 0.16 } as const;
+
 /** Projectiles fired in rotating arms from the source. */
 class Spiral implements Effect {
   fired = 0;
   t = 0;
+  /** The ways its first bolts will fly, until they do. */
+  private rays: Rays | null;
 
   constructor(
     private readonly hz: Hazards,
@@ -465,12 +518,19 @@ class Spiral implements Effect {
     readonly base: number,
     /** The bolt as resolved when the spiral started (its numbers stay those). */
     readonly skill: ResolvedSkill,
-  ) {}
+  ) {
+    this.rays = new Rays(hz, src, arms, SPIRAL.shown, SPIRAL.width, telegraphType(skill.tags));
+  }
+
+  get signs(): readonly Telegraph[] {
+    return this.rays?.signs(this.base, WARN.spiral - this.t) ?? [];
+  }
 
   step(dt: number): boolean {
     this.t += dt;
     const src = this.src;
-    while (this.fired < this.per && this.t >= this.fired * 0.16) {
+    while (this.fired < this.per && this.t >= WARN.spiral + this.fired * SPIRAL.gap) {
+      this.dispose(); // (they fly)
       if (!src.alive) return false;
       for (let a = 0; a < this.arms; a++) {
         const ang = this.base + (a / this.arms) * Math.PI * 2 + this.fired * this.turn;
@@ -482,8 +542,18 @@ class Spiral implements Effect {
     return this.fired < this.per;
   }
 
-  dispose(): void {}
-  drop(): void {}
+  render(): void {
+    this.rays?.draw(this.base, this.t / WARN.spiral);
+  }
+
+  dispose(): void {
+    this.rays?.dispose();
+    this.rays = null;
+  }
+
+  drop(): void {
+    this.dispose();
+  }
 
   save(): HazardState {
     return { kind: 'spiral', src: refOf(this.src), arms: this.arms, per: this.per, turn: this.turn, base: this.base, skill: saveSkill(this.skill), fired: this.fired, t: this.t };
@@ -497,6 +567,8 @@ class Spiral implements Effect {
     const e = new Spiral(hz, find.actor(d.src), d.arms, d.per, d.turn, d.base, loadSkill(d.skill, monsterGems));
     e.fired = d.fired;
     e.t = d.t;
+    if (e.fired) e.dispose();
+    e.render();
     return e;
   }
 }
@@ -615,15 +687,23 @@ class Darkness implements Effect {
   }
 }
 
-/** How wide a beam is (m), and seconds before one burns the same target again. */
-const BEAM = { width: 0.9, again: 0.2 } as const;
+/** How wide a beam is (m), seconds before one burns the same target again, and how far in a step is a leap and no walk (m). */
+const BEAM = { width: 0.9, again: 0.2, leap: 1 } as const;
 
-/** Rotating beams around a monster (elite Arcane Beams, boss Mirror Beams): drawn standing still for `WARN.beams`, then they turn and burn. Each ends at the wall it meets. */
+/**
+ * Rotating beams around a monster (elite Arcane Beams, boss Mirror Beams): drawn standing still for
+ * `WARN.beams`, then they turn and burn. Each ends at the wall it meets. One who is elsewhere all at once
+ * (a teleporter) brings them standing still again.
+ */
 class Beams implements Effect {
   readonly key: string | undefined;
-  private readonly decals: readonly Decal[];
+  private readonly rays: Rays;
   /** When, on its clock, each target it burned can be burned again, by id. */
   private readonly spared = new Map<number, number>();
+  /** Where its source was at the last step. */
+  private readonly last: Vector3;
+  /** Seconds they still stand. */
+  still: number = WARN.beams;
   t = 0;
   angle: number;
 
@@ -639,44 +719,27 @@ class Beams implements Effect {
   ) {
     this.key = key || undefined;
     this.angle = angle;
-    this.decals = Array.from({ length: count }, () => createTelegraph({ shape: 'line', size: length, width: BEAM.width }, 'lightning'));
-    for (const d of this.decals) hz.host.root.add(d.object);
+    this.last = src.position.clone();
+    this.rays = new Rays(hz, src, count, length, BEAM.width, 'lightning');
   }
 
   /** The beams while they stand still, from where its source is now. */
   get signs(): readonly Telegraph[] {
-    if (this.t >= WARN.beams) return [];
-    const { src } = this;
-    return this.decals.map((_, b) => {
-      const [x, z] = this.way(b);
-      const length = this.reach(src.position, x, z);
-      const at = new Vector3(src.position.x + (x * length) / 2, 0, src.position.z + (z * length) / 2);
-      return { kind: 'line', at, dir: { x, z }, length, width: BEAM.width, radius: length / 2, remaining: WARN.beams - this.t, source: src };
-    });
-  }
-
-  /** Which way beam `b` points now (a unit vector). */
-  private way(b: number): [dx: number, dz: number] {
-    const a = this.angle + (b / this.count) * Math.PI * 2;
-    return [Math.sin(a), Math.cos(a)];
-  }
-
-  /** How far a beam from `from` toward (dx, dz) gets before a wall. */
-  private reach(from: Vector3, dx: number, dz: number): number {
-    return this.length * wallCut(this.hz.wall, from, this.length)(dx, dz);
+    return this.still > 0 ? this.rays.signs(this.angle, this.still) : [];
   }
 
   step(dt: number): boolean {
     const src = this.src;
     this.t += dt;
     if (!src.alive || this.t >= WARN.beams + this.duration) return false;
-    if (this.t < WARN.beams) return true;
+    if (src.position.distanceTo(this.last) > BEAM.leap) this.still = WARN.beams;
+    this.last.copy(src.position);
+    this.still = Math.max(0, this.still - dt);
+    if (this.still > 0) return true;
     this.angle += this.speed * dt;
-    const { x, z } = src.position;
     const near = this.hz.victims(src, src.position, this.length + 0.5);
     for (let b = 0; b < this.count && near.length; b++) {
-      const [dx, dz] = this.way(b);
-      const shown: Footprint = { kind: 'line', x, z, dx, dz, size: this.reach(src.position, dx, dz), width: BEAM.width };
+      const shown = this.rays.covers(b, this.angle);
       for (const v of near) {
         if ((this.spared.get(v.id) ?? 0) > this.t || !covers(shown, v.position, v.radius)) continue;
         this.spared.set(v.id, this.t + BEAM.again);
@@ -687,18 +750,11 @@ class Beams implements Effect {
   }
 
   render(): void {
-    const from = this.src.body.position;
-    this.decals.forEach((decal, b) => {
-      const [dx, dz] = this.way(b);
-      decal.update(Math.min(1, this.t / WARN.beams));
-      decal.object.position.set(from.x, 0.05, from.z);
-      decal.object.rotation.y = Math.atan2(dx, dz);
-      decal.object.scale.z = this.reach(from, dx, dz) / this.length;
-    });
+    this.rays.draw(this.angle, 1 - this.still / WARN.beams);
   }
 
   dispose(): void {
-    for (const d of this.decals) d.dispose();
+    this.rays.dispose();
   }
 
   drop(): void {
@@ -706,7 +762,7 @@ class Beams implements Effect {
   }
 
   save(): HazardState {
-    return { kind: 'beams', src: refOf(this.src), count: this.count, length: this.length, speed: this.speed, duration: this.duration, key: this.key ?? '', t: this.t, angle: this.angle, spared: [...this.spared] };
+    return { kind: 'beams', src: refOf(this.src), count: this.count, length: this.length, speed: this.speed, duration: this.duration, key: this.key ?? '', t: this.t, still: this.still, angle: this.angle, spared: [...this.spared] };
   }
 
   held(): readonly ActorLike[] {
@@ -716,6 +772,7 @@ class Beams implements Effect {
   static load(hz: Hazards, d: Extract<HazardState, { kind: 'beams' }>, find: Finder): Beams {
     const e = new Beams(hz, find.actor(d.src), d.count, d.length, d.speed, d.duration, d.key, d.angle);
     e.t = d.t;
+    e.still = d.still;
     for (const [id, until] of d.spared) e.spared.set(id, until);
     e.render();
     return e;
