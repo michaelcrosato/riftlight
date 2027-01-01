@@ -78,6 +78,19 @@ for (const e of hubEvents(ctx.input.commands)) {
 `session.playing` are real time: report with them (`result({ time })`), never gate gameplay on
 them, or a replay plays differently. Count the countdown in game time from `start`'s `in`.
 
+### The round's clock
+
+Everyone plays a round by one clock, so a slow device must neither gain nor lose by it. In a session a
+frame stands for up to 0.25 s (`engine.longestFrame`, 0.1 elsewhere; `attach` sets it): down to four
+frames a second the game plays as many fixed steps as everyone's, in longer frames. What is past that,
+a stall or a tab in the background, the game does not catch up on: it stands still, and its own clock
+(`ctx.time`, the fixed steps) is behind the hub's from then on. So date with the hub's what was *done*
+(`result({ time: session.time() })`: a stall makes it later), and count in the game's own time what has
+to *last* (so many seconds survived), or a page that sleeps through the danger wins. `time-up` is the
+hub's: its `at` is `session.time()` as it was called, in the recording too, so a game can tell the whole
+time from a round cut short, and it may play on into `graceMs` for what a hitch took from it
+(docs/game/trials.md *Whose clock*).
+
 `card` (only with `card: true`, a game that shows its own card) carries the countdown, who is
 ready and how many ask for more time; answer with `session.answer('ready' | 'more')` (the hub takes
 answers from the first `card` until `start`).
@@ -120,15 +133,20 @@ progress shown (`send` and `progress` refuse in moments).
 - Shared world: the host only, once, `session.finish({ standings, scores?, won? })`: standings are
   arrays of player ids, best first, ids in one array tied; `won` makes it a team result (co-op);
   without it (versus) the standings say who won.
-- On `time-up` report within `graceMs`. A shared world with no `finish()` by then is void.
+- On `time-up` report within `graceMs`. A shared world with no `finish()` by then is void. A page that
+  draws no frame then (a hidden tab) can't: `session.lastWord = (at) => ...` is asked for the report half
+  way through the grace, from how things stand.
 - `session.fail(message)`: the game cannot run in this browser.
 
-Calls the protocol doesn't allow are ignored and return false (`progress` returns nothing): a second
-report, `finish` outside a shared world or from a copy that isn't the host, `result` in a shared
-world, `progress` in a shared world or moments, and an outcome the hub couldn't take
-(`validResult(outcome, mode)`: a result without a finite `time` or `score`; a challenge's without a
-finite `time`, or with neither `won` nor a `score`; `validFinish`: a finish without `standings`):
-that one does not count as reported, so the game can send a good one.
+The hub takes one report from a copy and ignores what comes at the wrong moment or doesn't read, which
+would use that one up. So the session refuses it first: calls the protocol doesn't allow return false
+(`progress` returns nothing) and don't count as reported, and the game can send a good one. That is a
+second report; a `result` before the start, in a shared world, or the hub couldn't take
+(`validResult(outcome, mode)`: no `time` over 0 nor finite `score`; a challenge's without a finite
+`time`, or with neither `won` nor a `score`); a `finish` outside a shared world, from a copy that isn't
+the host, before play has begun, or whose `standings` don't place every player still in the round once
+(`standingsProblem(standings, present, all)` says why, in the hub's words; who left may be left out);
+and `progress` in a shared world or moments.
 
 ## Sending
 
@@ -150,13 +168,16 @@ session.send({ spawn: genome });              // what must arrive, once and rare
 - **`step(item)`** rides in four packets, so one lost in twenty loses a step in 160,000 and holds
   nothing up. A few tens of bytes: a pose with the inputs that made it.
 - **`send(data, to?)`** is reliable: a loss holds up what follows it by some hundred milliseconds.
-  Items of one moment travel as one message; `to` sends to one player.
+  Items of one moment travel as one message; `to` sends to one player. What it takes arrives: more than
+  the hub lets through at once (a level at the start: 590 KB at once, 295 a second after) waits its
+  turn, in order, the packets going on beside it, and past 4 MB waiting it says no.
 
 Each item arrives as its own `message` event, whichever way it came. The session keeps to the hub's
-limits (`session.limits`, `HUB_PACKETS`; `session.sent` counts) and sends from a timer and from every
-display frame (`Engine.everyFrame`), so a page busy drawing still sends 30 a second. Data that isn't
-JSON is refused (`false`); parallel and moments copies send nothing; nothing leaves after `end`. Send
-ids and numbers, not sentences: each player sees their own language.
+limits, messages and bytes (`session.limits`, `HUB_PACKETS`; `session.sent` counts), and sends from a
+timer and from every display frame (`Engine.everyFrame`), so a page busy drawing still sends 30 a
+second. Data that isn't JSON or is for nobody is refused (`false`); parallel and moments copies send
+nothing; nothing leaves after `end`. Send ids and numbers, not sentences: each player sees their own
+language.
 
 **Who decides what.** A player must feel their own hero at once, so each copy owns its player's: it
 moves it, takes its hits and its death, and tells the others. The host owns everyone's world (monsters,
@@ -169,10 +190,11 @@ players stand still, jump, or lag more than 250 ms behind the network.
 ## The end
 
 `end` is the last message of a round: the session delivers it, sets the engine's game speed to 0
-(frames still run, so the game reads the `end` command; nothing moves and presses are dropped),
-mutes it (without saving the mute: `audio.persist` off), closes the DualSense
-(`engine.dualsense.close()`: the light bar given back to the hub, the triggers let go, the game's
-later `ctx.dualsense` calls ignored) and stops sending; `onEnd(fn)` runs after.
+(frames still run, so the game reads the `end` command; nothing moves), closes its input
+(`input.close()`: no key, button, stick, pointer or shout is heard any more, and the touch controls
+go; data sent with `input.send` still comes), mutes it (without saving the mute: `audio.persist` off),
+closes the DualSense (`engine.dualsense.close()`: the light bar given back to the hub, the triggers
+let go, the game's later `ctx.dualsense` calls ignored) and stops sending; `onEnd(fn)` runs after.
 A game must not set its speed again after the end. A shared world whose host leaves ends
 `host-left`, void.
 
@@ -201,26 +223,33 @@ A track without a clock keeps one of its own (`delay` 0.12 s by default, or `'au
 A recording of a round holds the hub's events (they are input), so it replays without the hub:
 `HubSession.offline(info)` is a session over the round's recorded `info` (its mode, play and moment
 too) that sends and reports nothing and whose clock never starts. A game makes one when it replays a
-round's start (Riftlight: its `{ rl: 'round' }` command).
+round's start (Riftlight: its `{ rl: 'round' }` command). The recorded `end` stops the engine's clock
+at the frame it stopped at live, so the replay stays the same past it.
 
 ## Testing without a hub: `LocalHub`
 
 `LocalHub` is the hub and its network in memory, on a manual clock: each copy gets a client with the
-shape of `window.AIHub`, held to the real client's and hub's rules (16 KB; 60 messages a second with
-bursts of 120, in a ghost race 30 and 60; a result needs a finite time or score, after the start, and
-in moments what *Challenges* says (`hub.problems` has what doesn't add up); a finish its standings and a shared world's host; a hello must offer the round's
-mode, read as the hub reads it: the older names too, empty entries dropped; no traffic in parallel or moments, no progress in a shared world or moments; what it refuses
-is in `stats.refused` and `hub.problems`). It runs the round as the hub's coordinator does
-(`round.js`): time is called at `limitMs` after play begins (`timeUp()` calls it now, once the
-round has started), the round ends `finished` once every
-player still in has reported (a shared world: at the host's finish), and after time-up's grace (5 s,
-a moment's 2 s) it ends either way (a shared world with no finish: `void`); a round no player is
-left in is `void` in any mode. `advance(ms)` does what falls due in time order, each at its own time,
-so one long step can deliver messages, call time and end the round (a reply sent with no delay as
-a message lands waits for the next step, so a step always ends). `standings()` ranks as the hub
-does: in moments the cleared quickest first, then the others by their score; otherwise by
-time, then score (a player's last progress when they gave no result); then those still in with
-nothing, tied; then those who left with nothing, tied last. Equal values share a place.
+shape of `window.AIHub`. It takes, drops and refuses what the hub does, by the limits and rules the
+session goes by (`HUB_LIMITS`, `standingsProblem`), so a test that passes on it means something:
+`src/engine/hub/rules.test.ts` plays the same scripts on it and on the hub's own code (the vendored
+client, bridge and round in Node, `realHub.ts`) and compares; a new rule of the hub's goes there first.
+`hub.problems` has all the harness would fail a game for: a message dropped (16 KB; 60 messages a
+second with bursts of 120, in a ghost race 30 and 60; 320 KB a second with bursts of 640), a report at
+the wrong moment or that doesn't add up (a copy has one, used up whatever the hub makes of it), a hello
+that doesn't offer the round's mode, traffic in parallel or moments.
+
+It runs the round as the hub's coordinator does (`round.js`): time is called at `limitMs` after play
+begins (`timeUp()` ends the play now, as a player who presses End round: a challenge still held out for
+is then no clear but level with the others; in the countdown the round is void), the round ends
+`finished` once every player still in has reported (a shared world: at the host's finish), and after
+time-up's grace (5 s, a moment's 2 s) it ends either way: `void` when nobody gave a result nor, in
+parallel and ghost, any progress, or a shared world no finish. A round no player is left in is `void`
+in any mode. `advance(ms)` does what falls due in time order, each at its own time, so one long step
+can deliver messages, call time and end the round (a reply sent with no delay as a message lands waits
+for the next step, so a step always ends). `standings()` ranks as the hub does: in moments the cleared
+quickest first, then the others by their score; otherwise by time, then score (a player's last progress
+when they gave no result); then those still in with nothing, tied; then those who left with nothing,
+tied last. Equal values share a place.
 
 ```ts
 // a poor line, as the harness plays on, the same losses every run; `host` picks whose copy hosts, server: true adds one with no player
@@ -229,7 +258,8 @@ const a = await HubSession.join({ mode: ['shared-world', 'ghost'], seats: [1, 4]
 hub.card(10_000); hub.answers;          // a game's own card (card: true), and the answers it took
 hub.start(); hub.advance(3000);         // the countdown; advance(ms) delivers what is due
 hub.leave(1); hub.timeUp(); hub.end();  // the hub's cases
-hub.results; hub.finished; hub.standings();
+hub.results; hub.said;                  // each result as the hub keeps it, and as the game said it
+hub.finished; hub.standings(); hub.problems;
 hub.client(0).stats;                    // sent, received, refused, loose (packets), big (over one packet), bytes
 hub.client(1).drawnAt;                  // what that copy said it drew, for the harness's own measure (scripts/hub/harness/smooth.js)
 new LocalHub({ mode: 'moments', moment: { id: 'forge-brute', seconds: 12 }, players: 2 }); // one challenge, one load

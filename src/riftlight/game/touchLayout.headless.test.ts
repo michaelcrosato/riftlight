@@ -19,7 +19,7 @@
 //   recorded one.
 import { Vector3 } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Lang } from '../../engine';
+import { HUB_WAKE, Lang } from '../../engine';
 import { type HeadlessTrial, type HeadlessRiftlight, headlessTrial, headlessRiftlight, hudOverlap, hudTexts, makeRiftlight } from '../headless';
 import { Riftlight } from '../index';
 import { TRIALS } from '../trials/table';
@@ -30,7 +30,7 @@ import { mapView } from '../ui/hud';
 import type { RealLoot } from '../wire/loot';
 import { CONTROLS, KEYS } from './controls';
 import { ARENA_TOUCH_BUTTONS } from '../combat/arena';
-import { HUB_WAKE, RIFTLIGHT_TOUCH_BUTTONS, TOUCH_CODES, touchLayout } from './touch';
+import { RIFTLIGHT_TOUCH_BUTTONS, TOUCH_CODES, touchLayout } from './touch';
 import type { HeroIntent } from './ports';
 import { SaveStore } from './save';
 
@@ -593,12 +593,12 @@ describe('a phone in 52in1 held sideways too short for a corner map below the hu
 
 describe('a 52in1 round on a phone held sideways with no room for a corner map below the hub’s wake band', () => {
   // a round has no pause menu (no ≡, no Map entry) and its corner map takes no tap: the Map button.
-  // 500×400 has room for a map there, but not for the mana orb beside one: at the top too, the orb
+  // 500×390 has room for a map there, but not for the mana orb beside one: at the top too, the orb
   // climbed beside the controls (where it is on the game's own page)
   for (const viewport of [
     { width: 734, height: 343, dpr: 3 },
     { width: 882, height: 344, dpr: 2.625 },
-    { width: 500, height: 400, dpr: 3 },
+    { width: 500, height: 390, dpr: 3 },
   ] as const) {
     it(
       `${viewport.width}×${viewport.height}: the Map button in ≡'s place, below the band and a thumb across, opens the level's map by touch during the round and closes it; recorded, a replay with no hub behind it opens it too`,
@@ -648,7 +648,7 @@ describe('a 52in1 round on a phone held sideways with no room for a corner map b
           };
           await press();
           expect(g.mapOpen, 'the Map button opens the level’s map in the round').toBe(true);
-          // a room of its own: not a sliver above an orb that climbed beside the controls (500×400)
+          // a room of its own: not a sliver above an orb that climbed beside the controls (500×390)
           const room = (g as unknown as { mapRoom(): Box }).mapRoom();
           expect(room.h, `the map's room ${JSON.stringify(room)}`).toBeGreaterThanOrEqual(engine.renderer.resolution.height * 0.4);
           for (const orb of g.hudRects().zones.filter((z) => z.id === 'life' || z.id === 'mana')) expect(overlaps(room, orb), `the map's room ${JSON.stringify(room)} over the ${orb.id} orb ${JSON.stringify(orb)}`).toBe(false);

@@ -195,8 +195,9 @@ as in any field; hand the game its value with `input.send`.
 **The wheel** is `input.wheel`, in ticks (+1 down, zoom out): a mouse's notch is one at any zoom of the
 page, and so are 100 px of a touchpad's scroll or a pinch that spreads the fingers a tenth.
 
-`consumePress` keeps a press for at most `input.pressWindow` = **150 ms of game time**, so a
-jump pressed during a hitch still lands, but presses never pile up. While `engine.paused` is
+`consumePress` keeps a press for at most `input.pressWindow` = **150 ms of game time** (or the frame
+after it, when that one is longer), so a jump pressed during a hitch still lands, but presses never
+pile up. While `engine.paused` is
 true (or a level is loading, including the start-up loading screen) the render loop's game time
 (`ctx.time`) stops and queued presses are dropped, so nothing fires on resume. `paused` is the
 render loop's: `step()` and `replay()` are manual time, the tool's own clock, and advance a paused
@@ -301,3 +302,8 @@ At speed 0 key presses are dropped, like a pause (a menu's Space must not jump t
 it closes); presses made during a hitstop still count afterwards (a buffered jump). Values that
 aren't numbers are ignored (`GameClock`, `src/engine/clock.ts`, unit-tested).
 `loadGame` resets the speed to 1 and ends a pause. `state()` reports `timeScale` and `hitstop`.
+
+**Slow frames.** A frame of the render loop stands for the real time since the one before, 0.1 s at
+most (`engine.longestFrame`), and runs as many fixed steps as that holds. So a game keeps its speed down
+to ten frames a second, and a hitch or a tab come back to doesn't jump it on. In a 52in1 round the
+players share one clock: there a frame stands for up to 0.25 s (docs/engine/hub.md *The round's clock*).

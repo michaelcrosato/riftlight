@@ -1066,7 +1066,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   /**
    * A session round's run: a fresh hero on the hub's seed, levelled for the depth, straight into
-   * the level, standing at its seat's place by the start (every copy puts each seat in the same spot).
+   * the level, standing at its seat's place by the start (every copy puts each seat in the same
+   * spot; seat 0 the start itself, where every copy that races alone begins).
    */
   async startRound(seed: number, depth: number, level: number, seat: number): Promise<void> {
     this.newRun(0, seed);
@@ -1203,12 +1204,6 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       if (!stage || stage.walkable(at.x, at.z, false)) return at;
     }
     return null;
-  }
-
-  /** The level's boss life as a fraction (1 untouched, 0 dead); null without a boss. */
-  bossLife(): number | null {
-    const boss = this.level?.boss();
-    return boss ? Math.max(0, boss.life) / Math.max(1, boss.maxLife) : null;
   }
 
   /** A fallen hero rises at the level's start (session rounds: a death never ends the round). */
@@ -2352,7 +2347,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.frameInput(ctx);
     this.watchMotion(ctx);
     for (const c of ctx.input.commands) this.command(c);
-    this.round?.update(ctx.input.commands, this.round.local && this.layer.modal ? 0 : dt); // a trial's clock waits while its pause menu is open
+    this.round?.update(ctx.input.commands, this.round.local && this.layer.modal ? 0 : dt); // a trial waits while its pause menu is open, the word on how it went too
     this.time += dt;
     const ui = this.ui;
     ui.time = this.time;
@@ -2605,7 +2600,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   /**
    * What the touch buttons show this frame (`TouchPad.sync`; headless, where there are none, what
-   * they would): shown while you play, no ≡ in a 52in1 round and the Map button in its place where
+   * they would): shown while you play (not once a round is over), no ≡ in a 52in1 round and the Map button in its place where
    * the corner map takes no tap (`mapUntapped`), the bar's icons and cooldowns, what F does here,
    * and where the floating stick's zone gives way: the loot labels the last frame drew
    * (`touchable.loot`), which a finger's tap picks up (`touchTarget`), and the points badge
@@ -2614,7 +2609,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
    * zone keeps those.
    */
   touchFrame(): TouchFrame {
-    const playing = (this.screen === 'town' || this.screen === 'level') && !this.dead && !this.layer.top;
+    const playing = (this.screen === 'town' || this.screen === 'level') && !this.dead && !this.layer.top && this.round?.phase !== 'ended';
     const round = !!this.round && !this.round.local; // a trial from the board has its ≡ (`pauseTrial`)
     const points = this.pointsTarget();
     const giveWay = playing && !this.showcase.active ? [...this.touchable.loot.map((l) => l.rect), ...(points ? [points] : [])] : [];
@@ -3083,7 +3078,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       }
       if (!this.layer.top && !this.dead) drawElites(ui, cam, this.elitesNear(), layout, heroes);
       this.floaters.draw(ui, cam, layout);
-      this.round?.draw(ui, cam);
+      this.round?.draw(ui, cam, layout);
     }
     // the level's map over the play, under the HUD (which drops its corner map meanwhile)
     if (this.mapOpen && model.minimap && !this.layer.top) {

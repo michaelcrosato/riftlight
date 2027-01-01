@@ -91,24 +91,30 @@ export const SHELL_PAD = ['PadBack', 'PadR3', 'PadTouchpad'] as const;
 export const TOUCH_SLOTS = ['TouchSlot1', 'TouchSlot2', 'TouchSlot3'] as const;
 export type TouchSlot = (typeof TOUCH_SLOTS)[number];
 
+/** ≡ GO ?, left to right: a row over the joystick, or beside it along the bottom held sideways. */
+const leftRow = (i: number): TouchButton['at'] => ({ x: 26 + i * 50, y: 170, size: 44, corner: 'bottom-left', sideways: { x: 170 + i * 50, y: 26 } });
+/** The room's slots: up the right edge, or left of the hero's moves held sideways (no room over them there). */
+const SLOTS_SIDEWAYS = [{ x: 180, y: 106 }, { x: 180, y: 156 }, { x: 230, y: 156 }] as const;
+
 /**
  * The phone's buttons (`EngineOptions.touchButtons`): the hero's moves in a cluster at the
  * bottom right (JUMP the big one; PRONE above DUCK only where a room asks for it, `ON_ASK`), the
- * menu, the room list and the guide along the top left, and three slots up the right edge that a
- * room fills with its own actions (`RoomLogic.touch`: the Time Lab's REWIND, the Gallery's < >,
- * the car's EXIT), hidden in every other room. Positions are CSS pixels from a corner, so a tap
- * target keeps its size at any art scale.
+ * menu, the room list and the guide by the joystick, and three slots that a room fills with its own
+ * actions (`RoomLogic.touch`: the Time Lab's REWIND, the Gallery's < >, the car's EXIT), hidden in
+ * every other room. Positions are CSS pixels from a corner, so a tap target keeps its size at any art
+ * scale. Every one is on screen and under 52in1's wake band (`HUB_WAKE`) on a phone held either way,
+ * 294 CSS px tall or more (src/games.test.ts).
  */
 export const WORLD_TOUCH_BUTTONS: readonly TouchButton[] = [
   { label: 'JUMP', code: 'Space', at: { x: 60, y: 64, size: 76 } },
   { label: 'HIT', code: 'KeyJ', at: { x: 150, y: 52, size: 54 } },
   { label: 'GRAB', code: 'KeyF', at: { x: 52, y: 152, size: 54 } },
   { label: 'DUCK', code: 'KeyC', at: { x: 128, y: 126, size: 48 } },
-  { label: 'PRONE', code: 'KeyZ', at: { x: 128, y: 184, size: 46 } },
-  { label: '≡', code: 'Escape', at: { x: 26, y: 26, size: 44, corner: 'top-left' } },
-  { label: 'GO', code: 'KeyG', hint: 'rooms', at: { x: 76, y: 26, size: 44, corner: 'top-left' } },
-  { label: '?', code: 'KeyH', hint: 'how', at: { x: 126, y: 26, size: 44, corner: 'top-left' } },
-  ...TOUCH_SLOTS.map((code, i) => ({ label: '', code, at: { x: 40, y: 214 + i * 52, size: 46 } })),
+  { label: 'PRONE', code: 'KeyZ', at: { x: 128, y: 184, size: 46, sideways: { x: 128, y: 173 } } },
+  { label: '≡', code: 'Escape', at: leftRow(0) },
+  { label: 'GO', code: 'KeyG', hint: 'rooms', at: leftRow(1) },
+  { label: '?', code: 'KeyH', hint: 'how', at: leftRow(2) },
+  ...TOUCH_SLOTS.map((code, i) => ({ label: '', code, at: { x: 40, y: 214 + i * 52, size: 46, sideways: SLOTS_SIDEWAYS[i]! } })),
 ];
 
 /**

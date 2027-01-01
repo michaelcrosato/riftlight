@@ -3,6 +3,7 @@
 import { type Color, Fog, Material, type OrthographicCamera, Texture, Vector3 } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Engine, type Game, type GameContext, type HeadlessOptions } from './Engine';
+import { HubSession, LocalHub } from './index';
 import { liveLoop, settle } from './node';
 import type { HeadlessView } from './render/headlessView';
 import type { Recording } from './replay';
@@ -94,6 +95,56 @@ describe('a long work (`hold`)', () => {
     await work;
     frames(2, 400);
     expect(seen.map((dt) => +dt.toFixed(3))).toEqual([0.017, 0.017, 0.017, 0.017, 0.1]);
+  });
+});
+
+describe('slow frames', () => {
+  /** Three seconds of a game at `fps`, in a 52in1 round or not, a key pressed between every two frames: its clock, its fixed steps in seconds, the presses they used, and the same from its recording. */
+  async function slow(fps: number, round = false) {
+    const g = () => {
+      const seen = { used: 0, steps: 0, clock: 0 };
+      const play = game({
+        fixedUpdate(ctx, dt) {
+          seen.steps += dt;
+          if (ctx.input.consumePress('Space')) seen.used++;
+        },
+        update: (_, dt) => void (seen.clock += dt),
+      });
+      return { seen, play };
+    };
+    const first = g();
+    const { engine, frames } = await live(first.play);
+    frames(1);
+    if (round) {
+      const hub = new LocalHub({ mode: 'ghost', players: 1 });
+      (await HubSession.join({ mode: 'ghost', seats: [1, 4], client: hub.client(0), autoFlush: false }))!.attach(engine);
+    }
+    const from = { ...first.seen };
+    for (let f = 0; f < 3 * fps; f++) {
+      engine.input.setKey('Space', true);
+      engine.input.setKey('Space', false);
+      frames(1, 1000 / fps);
+    }
+    const again = g();
+    const { seen } = first;
+    await engine.replay(engine.recording()!, () => engine.loadGame(again.play));
+    expect(again.seen, 'replayed').toEqual(seen);
+    engine.dispose();
+    return { clock: +(seen.clock - from.clock).toFixed(2), steps: +(seen.steps - from.steps).toFixed(1), used: seen.used - from.used };
+  }
+
+  it('the steps keep up with the game’s clock, which runs as the real one down to ten frames a second; no press is lost in a long frame', async () => {
+    expect(await slow(60)).toMatchObject({ clock: 3, steps: 3 });
+    expect(await slow(12)).toEqual({ clock: 3, steps: 3, used: 36 });
+    expect(await slow(10)).toEqual({ clock: 3, steps: 3, used: 30 });
+    expect(await slow(5), 'half the time').toEqual({ clock: 1.5, steps: 1.5, used: 15 });
+  });
+
+  it('a 52in1 round, one clock for all its players, runs as the real one down to four frames a second', async () => {
+    expect(await slow(10, true)).toEqual({ clock: 3, steps: 3, used: 30 });
+    expect(await slow(5, true)).toEqual({ clock: 3, steps: 3, used: 15 });
+    expect(await slow(4, true)).toEqual({ clock: 3, steps: 3, used: 12 });
+    expect(await slow(2, true), 'half the time').toEqual({ clock: 1.5, steps: 1.5, used: 6 });
   });
 });
 

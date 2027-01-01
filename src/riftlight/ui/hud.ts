@@ -5,11 +5,10 @@
  * the boss bar with phase ticks, the minimap, gold, the loot feed, the level card, the kill
  * streak counter and the difficulty corner.
  */
-import { clusters, type HudColor, type InputDevice, type PadGlyphs, type PaletteColor, textWidthPx, wrapText } from '../../engine';
+import { clusters, HUB_WAKE, type HudColor, type InputDevice, type PadGlyphs, type PaletteColor, textWidthPx, wrapText } from '../../engine';
 import { drawFlask } from './flask';
 import type { ControlAction } from '../game/controls';
 import type { BossView, BuffView, FlaskView, SkillSlotView, Vitals } from '../game/ports';
-import { HUB_WAKE } from '../game/touch';
 import { formatTime } from '../game/progress';
 import { lang, t } from '../lang';
 import { bossShortName } from '../lang/monsters';
@@ -202,17 +201,15 @@ export function hudGeometry(W: number, H: number, controls: readonly Box[] = [],
   // the band is the hub's: the hub's companion script wakes its bar on a press less than `HUB_WAKE`
   // CSS px from the frame's top). A phone upright has room there for it and the gold under it; on
   // its side the skills' arc is under the corner, so the map shrinks to the biggest that fits between
-  // the band and the controls (no smaller than `MAP_LEAST`), the gold beside it: right beside it
-  // where the arc leaves room, else left of the arc's buttons in its row (a phone shorter still: the
-  // interact button). Only where the orbs still have a spot around it (`orbsFit`: else they would
-  // fall back over the buttons). Where none a thumb across fits there with the gold beside it
-  // (shorter still), or none leaves the orbs a spot, it stays at the top, drawn in the band with the
-  // gold under it as on the game's own page, shrunk to clear the controls, and takes no tap (`tap`: a
-  // tap there wakes the hub; the pause menu opens the level's map, in a round the Map button in ≡'s
-  // place). It never goes: drawing in the band is fine, only its taps are the hub's. On the game's own
-  // page (no band) it is at the top, a tap target, shrunk the same way where its rows and the gold
-  // under it would reach the controls (a phone held sideways under a browser's bars: the skills' arc
-  // climbs to the corner)
+  // the band and the controls (no smaller than `MAP_LEAST`), the gold beside it. Only where the orbs
+  // still have a spot around it (`orbsFit`: else they would fall back over the buttons). Where none a
+  // thumb across fits there with the gold beside it (shorter still), or none leaves the orbs a spot,
+  // it stays at the top, drawn in the band with the gold under it as on the game's own page, shrunk to
+  // clear the controls, and takes no tap (`tap`: a tap there wakes the hub; the pause menu opens the
+  // level's map, in a round the Map button in ≡'s place). It never goes: drawing in the band is fine,
+  // only its taps are the hub's. On the game's own page (no band) it is at the top, a tap target,
+  // shrunk the same way where its rows and the gold under it would reach the controls (a phone held
+  // sideways under a browser's bars: the skills' arc climbs to the corner)
   // (the same screen, controls and band as the last call: its map, without the search again)
   const key = touch ? `${W}x${H}:${wake}:${controls.map((c) => `${c.x},${c.y},${c.w},${c.h}`).join(';')}` : '';
   const clear = (b: Box) => !controls.some((c) => overlaps(b, c, 0));
@@ -235,34 +232,23 @@ export function hudGeometry(W: number, H: number, controls: readonly Box[] = [],
   if (key && mapLast?.key === key) Object.assign(map, mapLast.map, { gold: mapLast.map.gold && { ...mapLast.map.gold } });
   else if (key && wake > 0) {
     const y = Math.max(2, Math.ceil(wake));
-    /** The gold's right edge in the row under the band, from `right` leftwards past the controls in its way, in the screen's right half; null where it has none. */
-    const goldBeside = (right: number): number | null => {
-      for (let guard = 0; guard < 8; guard++) {
-        const box = { x: right - GOLD_BESIDE.w, y, w: GOLD_BESIDE.w, h: GOLD_BESIDE.h };
-        if (box.x < W / 2) return null;
-        const hit = controls.find((c) => overlaps(box, c, 0));
-        if (!hit) return right;
-        right = hit.x - 3;
-      }
-      return null;
-    };
     if (clear({ x: W - map.w - 10, y, w: map.w + 10, h: map.h + 18 }) && orbsFit({ ...map, y })) map.y = y;
     else {
       // a thumb across, its frame and all: `MAP_LEAST.h` rows, more where the CSS scale is smaller
       // (the band's `wake` rows are `HUB_WAKE` CSS px)
       const least = Math.max(MAP_LEAST.h, Math.ceil((THUMB * y) / HUB_WAKE) - 4);
-      const fits: { w: number; h: number; right: number; beside: boolean }[] = [];
+      const fits: (typeof map)[] = [];
       for (let w = map.w; w >= MAP_LEAST.w; w -= 2) {
+        const right = W - w - 10;
+        if (right - GOLD_BESIDE.w < W / 2 || !clear({ x: right - GOLD_BESIDE.w, y, ...GOLD_BESIDE })) continue;
         let h = map.h;
-        while (h >= least && !clear({ x: W - w - 10, y, w: w + 10, h: h + 6 })) h -= 2;
-        const right = h >= least ? goldBeside(W - w - 10) : null;
-        if (right !== null) fits.push({ w, h, right, beside: right === W - w - 10 });
+        while (h >= least && !clear({ x: right, y, w: w + 10, h: h + 6 })) h -= 2;
+        if (h >= least) fits.push({ ...map, w, h, y, gold: { right, y: y + 2 } });
       }
-      // right beside it first, then the biggest, that leaves the orbs a spot (where none does, the
-      // orbs would fall back over the controls: at the top, as on a shorter phone)
-      fits.sort((a, b) => Number(b.beside) - Number(a.beside) || b.w * b.h - a.w * a.h);
-      const best = fits.find((f) => orbsFit({ ...map, w: f.w, h: f.h, y, gold: { right: f.right, y: y + 2 } }));
-      if (best) Object.assign(map, { w: best.w, h: best.h, y, gold: { right: best.right, y: y + 2 } });
+      // the biggest that leaves the orbs a spot (where none does, the orbs would fall back over the
+      // controls: at the top, as on a shorter phone)
+      const best = fits.sort((a, b) => b.w * b.h - a.w * a.h).find(orbsFit);
+      if (best) Object.assign(map, best);
       else {
         // at the top, in the band, taking no tap
         map.tap = false;

@@ -7,7 +7,7 @@ import type { Actor } from '../actors/Actor';
 import { flat } from '../core/mods';
 import type { BrainWorld } from '../monsters';
 import type { MonsterUnit } from '../wire/monsters';
-import { ClientWorld, HostWorld, killStandings, versusScores } from './shared';
+import { ClientWorld, HostWorld, killStandings, versusPoints } from './shared';
 import { botPlays, pictureOf, SMOOTH, type TestCopy, type TestRound, testRound } from './testCopies';
 
 const T = 120_000;
@@ -41,10 +41,10 @@ describe('standings', () => {
     expect(killStandings([0, 1, 2, 3], new Map([[0, 5], [1, 9], [3, 5]]))).toEqual([[1], [0, 3], [2]]);
   });
 
-  it('versus scores a parallel round’s way: kills, a share of the boss’s life up to 50, 100 for felling it', () => {
-    const scores = versusScores([0, 1, 2], new Map([[0, 3], [1, 7]]), new Map([[0, 600], [1, 400]]), 1000, 0);
-    expect(Object.fromEntries(scores)).toEqual({ 0: 3 + 30 + 100, 1: 7 + 20, 2: 0 });
-    expect(killStandings([0, 1, 2], scores)).toEqual([[0], [1], [2]]);
+  it('versus: a point a kill, and 50 shared out for the boss’s life', () => {
+    const points = versusPoints([0, 1, 2], new Map([[0, 3], [1, 7]]), new Map([[0, 600], [1, 400]]), 1000);
+    expect(Object.fromEntries(points)).toEqual({ 0: 3 + 30, 1: 7 + 20, 2: 0 });
+    expect(killStandings([0, 1, 2], points)).toEqual([[0], [1], [2]]);
   });
 });
 
@@ -296,7 +296,7 @@ describe('a shared world', () => {
   );
 
   it(
-    'versus: every player for themselves: standings by score and no team result',
+    'versus: every player for themselves: standings by points and no team result',
     async () => {
       const r = await play({ mode: 'shared-world', play: 'versus', players: 2 });
       const h = r.copies[0]!;
@@ -306,14 +306,15 @@ describe('a shared world', () => {
       r.as(h, () => {
         for (const u of prey) u.actor.takeHit({ source: mate, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
         boss.takeHit({ source: mate, tags: ['test'], damage: { chaos: boss.maxLife * 0.2 }, crit: false });
-        strike(h, boss, 1e4); // all its life and more, but a blow stops at its next phase
-        boss.die(h.game.hero.actor);
+        boss.floor = boss.maxLife * 0.5;
+        strike(h, boss, 1e4); // more than all its life, but it stops at the next phase
+        boss.floor = 0;
+        strike(h, boss, 1e4);
       });
       await r.frame(30, safe);
-      expect(host(h).bossKiller).toBe(0);
-      expect(host(h).bossDamage.get(1)).toBeCloseTo(boss.maxLife * 0.2, 6);
-      // ours: a kill (the boss), its life's share (all of it: 50), felling it (100); theirs: two kills, a fifth of 50
-      expect(r.hub.finished).toMatchObject({ scores: { 0: 1 + 50 + 100, 1: 2 + 10 }, standings: [[0], [1]] });
+      expect([0, 1].map((id) => host(h).bossDamage.get(id)! / boss.maxLife), 'a blow is worth what it took: to the next phase, to what was left').toEqual([expect.closeTo(0.8, 6), expect.closeTo(0.2, 6)]);
+      // ours: a kill (the boss) and four fifths of its 50; theirs: two kills and a fifth of it
+      expect(r.hub.finished).toMatchObject({ scores: { 0: 1 + 40, 1: 2 + 10 }, standings: [[0], [1]] });
       expect(r.hub.finished!.won, 'the standings say who won').toBeUndefined();
       sound(r);
     },

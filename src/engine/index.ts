@@ -212,7 +212,7 @@ export {
   HubSession,
   onlineModes,
   parseMultiplayer,
-  validFinish,
+  standingsProblem,
   validResult,
   type HeadSession,
   type HubCard,
@@ -248,7 +248,7 @@ export { DualSense, type DualSenseSent } from './hub/dualsense';
 export { Microphone } from './hub/microphone';
 export { PLAY_EVENT, playBegan, playHasBegun } from './hub/play';
 export { lerpAngle, RemoteClock, type RemoteClockOptions, RemoteTrack, type RemoteTrackOptions } from './hub/track';
-export { DEFAULT_TOUCH_BUTTONS, touchButtonAt, TouchControls, TouchFollow, type TouchButton, type TouchButtonState, type TouchControlsOptions, type TouchCorner, type TouchStick } from './TouchControls';
+export { DEFAULT_TOUCH_BUTTONS, HUB_WAKE, hubTouchButtons, touchButtonAt, TouchControls, TouchFollow, type TouchButton, type TouchButtonState, type TouchControlsOptions, type TouchCorner, type TouchStick } from './TouchControls';
 export { PALETTE, type PaletteColor } from './palette';
 export { ADAPTIVE_ASPECT, PHONE_SHORT_SIDE, RESOLUTIONS, TOUCH_ROWS_SIDE, computeFraming, frameView, touchRows, touchScale, type AspectMode, type Framing, type Resolution, type Viewport } from './framing';
 export { QUALITY, QUALITY_LEVELS, FrameLimiter, type QualityLevel, type QualityOption, type QualitySettings } from './quality';

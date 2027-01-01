@@ -19,7 +19,7 @@
  * pixels from the screen corner (`TouchButton.at`), so tap targets keep their size whatever
  * the art scale is.
  */
-import { clusters, type Engine, type TouchButton, touchButtonAt, type TouchButtonState } from '../../engine';
+import { clusters, type Engine, HUB_WAKE, hubTouchButtons, type TouchButton, touchButtonAt, type TouchButtonState } from '../../engine';
 import { PALETTE, type PaletteColor } from '../../engine/palette';
 import { t } from '../lang';
 import type { Box } from '../ui/layout';
@@ -36,34 +36,32 @@ export const TOUCH_LAYOUT = {
   angles: [0, 30, 60, 90],
   /**
    * Outer ring: the dodge and the contextual interact button, both left of the column above
-   * the skills (that column is where the mana orb goes on a phone in portrait).
+   * the skills (that column is where the mana orb goes on a phone in portrait). Held sideways the
+   * interact button is inside the ring, in the gap between the first two skills, the dodge and the
+   * flask.
    */
   dodge: { angle: 38, r: 172, size: 52 },
-  interact: { angle: 56, r: 182, size: 50 },
+  interact: { angle: 56, r: 182, size: 50, sideways: { x: 212, y: 114 } },
+  /**
+   * How much lower the attack, the skills and the dodge sit held sideways: with the interact button
+   * inside the ring, nothing of the cluster then reaches 52in1's wake band (`HUB_WAKE`) on a phone
+   * of 294 CSS px or more (a Pixel 5 under its browser's bar), and the corner above it is the map's.
+   */
+  lower: 5,
   /**
    * The flask: on a phone held upright over the joystick at rest (the cluster leaves no room beside
    * it), on one held sideways left of the cluster's foot, where the genre has it.
    */
   flask: { x: 258, y: 172, size: 48, sideways: { x: 236, y: 62 } },
   menu: { x: 26, y: 26, size: 44 },
-  /**
-   * ≡ in 52in1 (`RIFTLIGHT_HUB_TOUCH_BUTTONS`): its top edge on the hub's wake band (`HUB_WAKE`), its
-   * centre 112 CSS px down. The Map button takes this place in a round (`TouchFrame.map`), where ≡ is hidden.
-   */
-  menuHub: { x: 26, y: 104, size: 44 },
 } as const;
 
-/**
- * 52in1's wake band: a touch (or the mouse) less than this many CSS px from the top of the game's
- * frame brings the hub's bar back over the game (its companion script posts 'wake'), so no touch
- * control of the game sits in it there.
- */
-export const HUB_WAKE = 90;
-
 const L = TOUCH_LAYOUT;
+/** A button of the cluster, `L.lower` held sideways. */
+const placed = (x: number, y: number, size: number) => ({ x, y, size, sideways: { x, y: y - L.lower } });
 const polar = (angle: number, r: number, size: number) => {
   const a = (angle * Math.PI) / 180;
-  return { x: Math.round(L.attack.x + Math.cos(a) * r), y: Math.round(L.attack.y + Math.sin(a) * r), size };
+  return placed(Math.round(L.attack.x + Math.cos(a) * r), Math.round(L.attack.y + Math.sin(a) * r), size);
 };
 
 /** Key codes the buttons press (the shell's `KEYS`: J attack, Space dodge, 1-4 skills, 5 the flask, F interact, Esc pause, M the level's map). */
@@ -77,22 +75,24 @@ export const MAP_ICON = {
 
 /**
  * Riftlight's on-screen buttons for phones (`EngineOptions.touchButtons`), with ≡ in the top-left
- * corner, or (`hub`: in 52in1) below the hub's wake band, the Map button in the same place (shown
- * only in a round, where ≡ is hidden, on a screen whose corner map takes no tap: `TouchFrame.map`;
- * it presses M, recorded as every button's key). ≡ comes last. The attack comes first (the engine
- * colours the first button). The page is made before the game's language is chosen: `TouchPad.sync`
- * puts the hints in it (lines `touch.hint.*`) once the game runs.
+ * corner, or (`hub`: in 52in1) below the hub's wake band (`hubTouchButtons`), the Map button in the
+ * same place (shown only in a round, where ≡ is hidden, on a screen whose corner map takes no tap:
+ * `TouchFrame.map`; it presses M, recorded as every button's key). ≡ comes last. The attack comes
+ * first (the engine colours the first button). The page is made before the game's language is chosen:
+ * `TouchPad.sync` puts the hints in it (lines `touch.hint.*`) once the game runs.
  */
 export function riftlightTouchButtons(hub: boolean): readonly TouchButton[] {
-  return [
-    { label: 'A', code: TOUCH_CODES.attack, hint: 'attack', at: { ...L.attack } },
+  const corner = { ...L.menu, corner: 'top-left' } as const;
+  const buttons: TouchButton[] = [
+    { label: 'A', code: TOUCH_CODES.attack, hint: 'attack', at: placed(L.attack.x, L.attack.y, L.attack.size) },
     ...TOUCH_CODES.skills.map((code, i) => ({ label: String(i + 1), code, hint: 'skill', at: polar(L.angles[i]!, L.ring, L.skill) })),
     { label: 'B', code: TOUCH_CODES.dodge, hint: 'dodge', at: polar(L.dodge.angle, L.dodge.r, L.dodge.size) },
-    { label: 'F', code: TOUCH_CODES.interact, hint: 'talk', at: polar(L.interact.angle, L.interact.r, L.interact.size) },
+    { label: 'F', code: TOUCH_CODES.interact, hint: 'talk', at: { ...polar(L.interact.angle, L.interact.r, L.interact.size), sideways: L.interact.sideways } },
     { label: '5', code: TOUCH_CODES.flask, hint: 'flask', at: { ...L.flask } },
-    ...(hub ? [{ label: 'M', code: TOUCH_CODES.map, at: { ...L.menuHub, corner: 'top-left' as const } }] : []),
-    { label: '≡', code: TOUCH_CODES.menu, at: { ...(hub ? L.menuHub : L.menu), corner: 'top-left' } },
+    ...(hub ? [{ label: 'M', code: TOUCH_CODES.map, at: corner }] : []),
+    { label: '≡', code: TOUCH_CODES.menu, at: corner },
   ];
+  return hub ? hubTouchButtons(buttons) : buttons;
 }
 
 /** Riftlight's on-screen buttons on its own page (`riftlightTouchButtons`): ≡ in the top-left corner. */
@@ -129,9 +129,9 @@ export function touchLayout(width: number, height: number, buttons: readonly Tou
   return out;
 }
 
-/** The floating joystick's zone on a `width` × `height` CSS px screen (`STICK_ZONE`): a touch there moves the stick, never the game's HUD. */
-export function stickZone(width: number, height: number): Box {
-  const h = height * (height >= width ? STICK_ZONE.portrait : STICK_ZONE.landscape);
+/** The floating joystick's zone on a `width` × `height` CSS px screen (`STICK_ZONE`; `hub`: in 52in1, below the hub's wake band): a touch there moves the stick, never the game's HUD. */
+export function stickZone(width: number, height: number, hub = false): Box {
+  const h = Math.min(height * (height >= width ? STICK_ZONE.portrait : STICK_ZONE.landscape), height - (hub ? HUB_WAKE : 0));
   return { x: 0, y: height - h, w: width * STICK_ZONE.width, h };
 }
 
@@ -306,7 +306,7 @@ export class TouchPad {
     const e = this.engine;
     if (!(e.renderer.touchDensity > 0) || e.input.device !== 'touch') return null;
     const { width, height } = e.renderer.viewport;
-    return this.toArt(stickZone(width, height));
+    return this.toArt(stickZone(width, height, this.hub));
   }
 
   sync(f: TouchFrame): void {

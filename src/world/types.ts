@@ -128,18 +128,14 @@ export interface RoomRuntime {
   lineTop(width: number, rows?: number): number;
   /** The lowest art row a HUD block across columns `x0`..`x1` reaches clear of a phone's controls along the bottom (the screen's height without them). */
   hudFloor(x0: number, x1: number): number;
-  /**
-   * The first art row a HUD panel along the top left, `width` art pixels wide, may use: under a
-   * phone's ≡ GO ?, and under the room's title where it came down into the panel's columns (a
-   * phone held upright); 1 without them.
-   */
+  /** The first art row a HUD panel along the top left, `width` art pixels wide, may use: under the room's title where that reaches into the panel's columns (a phone held upright), else 1. */
   hudTop(width: number): number;
   /**
-   * The phone's controls on screen in art pixels, `high` along the top (≡ GO ?): the page's, or
-   * where a page puts them without one (headless, a replay of a phone's recording); none without
-   * touch controls on screen. For a room that lays a whole panel out around them (the Workshop).
+   * The phone's controls on screen in art pixels: the page's, or where a page puts them without one
+   * (headless, a replay of a phone's recording); none without touch controls on screen. For a room
+   * that lays a whole panel out around them (the Workshop).
    */
-  touchBoxes(): readonly { readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly high: boolean }[];
+  touchBoxes(): readonly { readonly x: number; readonly y: number; readonly w: number; readonly h: number }[];
   /** Go to another room (a door): a transition, then that room. */
   goto(id: string): void;
   /** Where the hero starts (call from `build`; arrivals at the Atrium use it). */

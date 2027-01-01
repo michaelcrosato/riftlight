@@ -520,7 +520,7 @@ export class PadPlayer implements KeyReader {
   constructor(
     /** Its `navigator.getGamepads()` slot. */
     readonly slot: number,
-    private readonly input: Pick<Input, 'now' | 'pressWindow' | 'askedFor'>,
+    private readonly input: Pick<Input, 'now' | 'waits' | 'askedFor'>,
   ) {}
 
   isDown(...codes: string[]): boolean {
@@ -549,7 +549,7 @@ export class PadPlayer implements KeyReader {
       const t = this.queued.get(c);
       if (t === undefined) continue;
       this.queued.delete(c);
-      if (this.input.now - t <= this.input.pressWindow) hit = true;
+      if (this.input.waits(t)) hit = true;
     }
     return hit;
   }
@@ -632,7 +632,8 @@ export interface ButtonEvent {
 /**
  * Keyboard + pointer + gamepad input.
  * - Keys: held state, per-frame presses (`wasPressed`) and queued presses for fixed-step
- *   code (`consumePress`). Queued presses expire after `pressWindow` s of game time.
+ *   code (`consumePress`). Queued presses expire after `pressWindow` s of game time, or after one
+ *   frame when that is longer.
  * - Gamepads (standard mapping): the left stick feeds `moveAxis()` (radial deadzone), the
  *   right stick feeds the pointer delta (camera look) and `lookAxis` (aim), buttons press
  *   `Pad*` codes (`gamepadButtons`; Create and Options as they are let go, `HOST_CHORD`), the
@@ -850,6 +851,7 @@ export class Input {
   }
   set playing(on: boolean) {
     this._playing = on;
+    if (on) this.closed = false; // a run of its own, whatever became of the live one
     this.dropped = false;
     this.played = NOTHING_KEPT;
     // the level's setup runs before the first played frame: it reads the recording's device, never
@@ -865,6 +867,12 @@ export class Input {
     if (on) this.outbox = []; // what was sent before a replay is not part of it
   }
   private _playing = false;
+  /** Nobody is heard any more (`close`). */
+  private closed = false;
+  /** What a player does is heard: neither while a replay drives input nor once it is closed. */
+  private get live(): boolean {
+    return !this._playing && !this.closed;
+  }
   /** Presses were dropped since the last recorded frame (`dropQueued`). */
   private dropped = false;
   /** What the recording last said of all it says only when it changes. */
@@ -884,8 +892,14 @@ export class Input {
   /** Mouse travel since another device was used, and where it last was (CSS pixels). */
   private mouseTravel = 0;
   private readonly mouseAt = { x: 0, y: 0, known: false };
-  /** Queued presses older than this many seconds of game time are dropped. */
+  /** Queued presses older than this many seconds of game time are dropped (the frame after a press always sees it, however long it is). */
   pressWindow = PRESS_WINDOW;
+  /** Seconds of game time in the frame on now (`beginFrame`). */
+  private frameTime = 0;
+  /** @internal A press queued at game time `t` still waits to be used. */
+  waits(t: number): boolean {
+    return this.now - t <= Math.max(this.pressWindow, this.frameTime) + 1e-6;
+  }
 
   /** `target`: where keys are heard (the page's window); null listens to nothing (`Engine.headless`: input comes from `setKey`, `send`, a replay). */
   constructor(private readonly target: Window | null = window) {
@@ -897,7 +911,7 @@ export class Input {
       (e) => {
         if (typing(e)) return; // the text field's own: it plays nothing, and Space and the arrows do what they do there
         if (isGameKey(e.code) || this.preventKeys.has(e.code)) e.preventDefault();
-        if (this._playing) return;
+        if (!this.live) return;
         this.use('keyboard');
         if (e.repeat && this.keyLatched.has(e.code)) return; // held through release(): up until let go
         this.keyLatched.delete(e.code);
@@ -910,7 +924,7 @@ export class Input {
       'keyup',
       (e) => {
         this.keyLatched.delete(e.code);
-        if (this._playing) return;
+        if (!this.live) return;
         this.held.delete(e.code);
         // a Mac sends no keyup for a key let go while Cmd is down: it holds nothing after it (one still held repeats)
         if (e.code === 'MetaLeft' || e.code === 'MetaRight') for (const code of this.held) if (!POINTER_KEYS.has(code)) this.held.delete(code);
@@ -920,7 +934,7 @@ export class Input {
     target.addEventListener(
       'blur',
       () => {
-        if (this._playing) return;
+        if (!this.live) return;
         // pointer buttons let go as events too: a UI mid-drag hears the release it would have
         for (const code of POINTER_KEYS) this.button(code, false);
         this.held.clear();
@@ -955,7 +969,7 @@ export class Input {
     el.style.touchAction = 'none';
     el.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
     const place = (e: PointerEvent) => {
-      if (this._playing) return;
+      if (!this.live) return;
       const r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) return;
       // under pointer lock (first person) the cursor is hidden and frozen: point at the crosshair
@@ -975,17 +989,17 @@ export class Input {
     document.addEventListener(
       'pointerlockchange',
       () => {
-        if (document.pointerLockElement !== el || this._playing) return;
+        if (document.pointerLockElement !== el || !this.live) return;
         this.pointer.x = this.pointer.y = 0;
         this.pointer.over = true;
       },
       { signal },
     );
-    el.addEventListener('pointerleave', () => !this._playing && (this.pointer.over = false), { signal });
+    el.addEventListener('pointerleave', () => this.live && (this.pointer.over = false), { signal });
     el.addEventListener(
       'pointerdown',
       (e) => {
-        if (this._playing) return;
+        if (!this.live) return;
         this.use(e.pointerType === 'mouse' ? 'keyboard' : 'touch');
         if (e.pointerType === 'touch') flick = active.size === 0 ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
         active.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1011,11 +1025,11 @@ export class Input {
       if (f && f.id === e.pointerId) {
         flick = null;
         const r = el.getBoundingClientRect();
-        const dir = e.type === 'pointerup' && !this._playing ? swipeDirection(e.clientX - f.x, e.clientY - f.y, e.timeStamp - f.t, Math.min(r.width, r.height)) : null;
+        const dir = e.type === 'pointerup' && this.live ? swipeDirection(e.clientX - f.x, e.clientY - f.y, e.timeStamp - f.t, Math.min(r.width, r.height)) : null;
         if (dir) this.press(SWIPE_KEYS[dir]);
       }
       if (!active.size) pinching = false;
-      if (this._playing) return;
+      if (!this.live) return;
       if (e.pointerType === 'touch') {
         if (![...active.keys()].length) this.button(TOUCH_KEY, false);
       } else if (e.type === 'pointercancel' || active.size === 0) for (const [code] of MOUSE_BUTTONS) this.button(code, false);
@@ -1030,7 +1044,7 @@ export class Input {
         const p = active.get(e.pointerId);
         if (!p && !locked) return;
         // during a replay a drag still tracks where its pointer is (no jump after), but moves nothing
-        const live = !this._playing;
+        const { live } = this;
         if (p && active.size >= 2) {
           p.x = e.clientX;
           p.y = e.clientY;
@@ -1061,7 +1075,7 @@ export class Input {
       'wheel',
       (e) => {
         e.preventDefault();
-        if (this._playing) return;
+        if (!this.live) return;
         this.use('keyboard');
         // by the pixel, the line (a notch is 3) or the page
         const px = e.deltaY * (e.deltaMode === 1 ? WHEEL.tick / 3 : e.deltaMode === 2 ? WHEEL.tick : 1);
@@ -1106,7 +1120,7 @@ export class Input {
 
   /** The player used `device` (a page's own controls; tests): `device` becomes it. Ignored during a replay. */
   noteDevice(device: InputDevice): void {
-    if (!this._playing && INPUT_DEVICES.includes(device)) this.use(device);
+    if (this.live && INPUT_DEVICES.includes(device)) this.use(device);
   }
 
   /** A touch control was used (the engine's `TouchControls` call it on every press and stick touch). */
@@ -1123,7 +1137,7 @@ export class Input {
    * recorded.
    */
   rumble(r: Rumble): void {
-    if (this._playing || !this.target) return;
+    if (!this.live || !this.target) return;
     this.rumbleWant = strongerRumble(this.rumbleWant, r);
   }
 
@@ -1134,7 +1148,7 @@ export class Input {
   private playRumble(): void {
     const r = this.rumbleWant;
     this.rumbleWant = null;
-    const live = !this._playing && !!this.target;
+    const live = this.live && !!this.target;
     if (r && live && this._device === 'pad') this.shake(this.rumblePad, r);
     for (const p of this.pads) {
       const w = p.rumbleWant;
@@ -1158,7 +1172,7 @@ export class Input {
 
   /** A live use of `device`: it becomes the input used last (the mouse's travel counts afresh after any other). */
   private use(device: InputDevice): void {
-    if (this._playing) return;
+    if (!this.live) return;
     this._device = device;
     if (device !== 'keyboard') this.mouseTravel = 0;
   }
@@ -1173,7 +1187,7 @@ export class Input {
   }
 
   private mouseTravelled(d: number): void {
-    if (this._playing || this._device === 'keyboard' || !(d > 0)) return;
+    if (!this.live || this._device === 'keyboard' || !(d > 0)) return;
     this.mouseTravel += d;
     if (this.mouseTravel >= MOUSE_USE) this.use('keyboard');
   }
@@ -1237,6 +1251,15 @@ export class Input {
     this.endFrame();
   }
 
+  /**
+   * A 52in1 round is over (`HubSession`): from here on nothing a player does, on any device, reaches
+   * the game, and what was held is let go. Data still comes (`send`). A replay opens it again.
+   */
+  close(): void {
+    this.reset();
+    this.closed = true;
+  }
+
   /** Create and Options held alone now press nothing as they are let go (`release`, `reset`). */
   private dropTaps(): void {
     for (const seen of this.padSeen.values()) seen.tap = [false, false];
@@ -1251,9 +1274,11 @@ export class Input {
   beginFrame(now: number, dt: number, pads?: readonly (GamepadLike | null)[], runs = true): void {
     // gamepad presses queue at the frame before's time, like keys pressed since then (so a
     // recording, which replays every press that way, gives them the same expiry)
-    this.pollGamepads(dt, pads, runs);
+    if (this.closed) this.analog.x = this.analog.y = 0; // a thumb still on the touch controls' stick writes it
+    else this.pollGamepads(dt, pads, runs);
     this.pollVoice(dt, runs);
     this.now = now;
+    this.frameTime = dt;
     // no negative zeros (a stick at rest reads -0): JSON writes them as 0, so a recording would
     // replay a different number, and atan2(-0, x) is not atan2(0, x)
     this.analog.x += 0;
@@ -1266,13 +1291,13 @@ export class Input {
     this.motionTurn.y += 0;
     this.mouseDelta.x += 0;
     this.mouseDelta.y += 0;
-    for (const [code, t] of this.queued) if (now - t > this.pressWindow) this.queued.delete(code);
+    for (const [code, t] of this.queued) if (!this.waits(t)) this.queued.delete(code);
     for (const p of this.pads) {
       for (const a of [p.padAxis, p.lookAxis]) {
         a.x += 0;
         a.y += 0;
       }
-      for (const [code, t] of p.queued) if (now - t > this.pressWindow) p.queued.delete(code);
+      for (const [code, t] of p.queued) if (!this.waits(t)) p.queued.delete(code);
     }
   }
 
@@ -1363,7 +1388,7 @@ export class Input {
       const t = this.queued.get(c);
       if (t === undefined) continue;
       this.queued.delete(c);
-      if (this.now - t <= this.pressWindow) hit = true;
+      if (this.waits(t)) hit = true;
     }
     return hit;
   }
@@ -1490,7 +1515,7 @@ export class Input {
 
   /** Engine: a level begins to run at game time `now`: nothing pressed while it loaded is left. */
   start(now: number): void {
-    if (!this._playing) this.pollGamepads(0, undefined, false); // no frame polled them while its pipelines compiled: what a pad holds by now is held, not pressed
+    if (this.live) this.pollGamepads(0, undefined, false); // no frame polled them while its pipelines compiled: what a pad holds by now is held, not pressed
     this.clearQueued();
     this.dropped = false;
     this.endFrame();
@@ -1539,7 +1564,7 @@ export class Input {
 
   /** Test hook: simulate a key being held (true) or released (false). */
   setKey(code: string, down: boolean): void {
-    if (this._playing) return; // a replay sets every key (touch buttons call this too)
+    if (!this.live) return; // a replay sets every key (touch buttons call this too)
     if (!KNOWN_CODES.has(code) && !this.ownCodes.has(code)) {
       if (meantCode(code, KNOWN_CODES)) this.askedFor([code]); // `setKey('W', true)`: no game reads that
       else this.know(code); // a code of the game's own
@@ -1554,7 +1579,7 @@ export class Input {
 
   /** Test hook: put the pointer at (x, y) in normalised device coordinates, pressed or not. */
   setPointer(x: number, y: number, down?: boolean): void {
-    if (this._playing) return;
+    if (!this.live) return;
     this.pointer.x = x;
     this.pointer.y = y;
     this.pointer.over = true;
@@ -1576,7 +1601,7 @@ export class Input {
 
   /** A pointer button (a key code) goes down (pressed, unless held already) or up, where the pointer is. */
   private button(code: string | undefined, down: boolean): void {
-    if (!code || this._playing || down === this.held.has(code)) return;
+    if (!code || !this.live || down === this.held.has(code)) return;
     this._buttonEvents.push({ code, down, x: this.pointer.x, y: this.pointer.y });
     if (!down) this.held.delete(code);
     else {
@@ -1591,7 +1616,7 @@ export class Input {
    * `wasPressed` and queued press are gone, and the frame records no press).
    */
   private unpress(code: string): void {
-    if (this._playing || !this.held.has(code)) return;
+    if (!this.live || !this.held.has(code)) return;
     // held, so its last event this frame, if any, is its going down
     let i = this._buttonEvents.length - 1;
     while (i >= 0 && this._buttonEvents[i]!.code !== code) i--;
@@ -1645,7 +1670,7 @@ export class Input {
 
   /** Test hook: inject pointer movement / wheel for the next frame. */
   addPointer(dx: number, dy: number, wheel = 0): void {
-    if (this._playing) return;
+    if (!this.live) return;
     this.mouseDelta.x += dx;
     this.mouseDelta.y += dy;
     this.wheel += wheel;
@@ -2131,7 +2156,7 @@ export class Input {
    */
   private pollVoice(dt: number, runs: boolean): void {
     const mic = this.microphone;
-    const listening = this.voice && !this._playing;
+    const listening = this.voice && this.live;
     mic?.listen?.(listening);
     const level = listening && mic?.on ? mic.level() : null;
     if (level === null || !Number.isFinite(level)) {

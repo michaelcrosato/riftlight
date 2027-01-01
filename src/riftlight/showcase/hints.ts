@@ -185,7 +185,7 @@ export function touchFloor(engine: Engine, x0: number, x1: number): number {
   const c = touch.rects();
   let floor = h;
   for (const b of [c.stick, ...c.buttons.filter((x) => !x.hidden).map((x) => x.rect)]) {
-    // the controls along the bottom (the top-left ≡ GO ? are over the HUD's top, not its floor)
+    // the controls along the bottom (≡ is by the top left of the HUD, not its floor)
     if (!b || b.top < r.top + r.height / 3) continue;
     const left = ((b.left - r.left) / r.width) * w;
     const right = ((b.right - r.left) / r.width) * w;

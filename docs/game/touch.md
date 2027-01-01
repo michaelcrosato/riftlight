@@ -34,13 +34,15 @@ an action cluster: a floating joystick (`touchStick: 'floating'`: its base comes
 anywhere in the lower left; the HUD lays out around where it rests, keeps the corner map out of its
 zone, which gives way to loot labels: `TouchFrame.giveWay`); a big attack button in the bottom-right corner,
 skills 1-4 on an arc around it, the dodge outside the arc and a contextual interact button
-next to it (TALK, OPEN, TAKE, GO: only when F would do something); the flask left of the first skill, or
+(TALK, OPEN, TAKE, GO: only when F would do something) next to it, or held sideways inside the arc, in the
+gap between the first two skills, the dodge and the flask, so that the cluster stays low and the corner
+over it is the map's (`TOUCH_LAYOUT.interact`, `lower`); the flask left of the first skill, or
 over the joystick on a phone held upright (`TOUCH_LAYOUT.flask`, its `sideways`), as full as it is, its
 draughts in the corner; ≡ (the pause menu, where the
 inventory, skills, tree and settings are) top-left. In 52in1 (the page's `window.AIHubSettings`,
 which the hub's companion script sets before the game's first script: `RIFTLIGHT_OPTIONS` reads it,
 and `TouchPad.buttons` by `TouchPad.hub`, from `engine.hubSettings.present`, recorded) ≡ sits lower, its top on the hub's wake band
-(`HUB_WAKE`, 90 CSS px), its centre 112 CSS px
+(`HUB_WAKE`, 90 CSS px; the engine's rule, `hubTouchButtons`: docs/engine/touch.md), its centre 112 CSS px
 down (`RIFTLIGHT_HUB_TOUCH_BUTTONS`); in a 52in1 round it is hidden (`TouchFrame.round`: a round has
 no pause menu, the hub's bar is the menu there). Where the corner map takes no tap there (case 2),
 the Map button (`TouchFrame.map`, `MAP_ICON`) takes ≡'s place: it presses M, recorded.
@@ -55,12 +57,11 @@ in the band may take a tap, while drawing there is fine. Two cases:
    (`TouchPad.wakeArt`, `HudModel.wake`), clear of the controls, leaving the orbs a spot. Upright, the gold
    is under the map and the banner under the gold. On its side the skills' arc is under the corner,
    so the map shrinks to the biggest that fits between the band and the controls (a thumb across,
-   frame and all: `MAP_LEAST`, `THUMB` at the screen's CSS scale). The gold goes on its left
-   (`map.gold`), or left of the interact button where that is in the way.
-2. **No map fits below the band.** A phone held sideways under about 350 CSS px tall:
+   frame and all: `MAP_LEAST`, `THUMB` at the screen's CSS scale), the gold on its left (`map.gold`).
+2. **No map fits below the band.** A phone held sideways under about 345 CSS px tall:
    an iPhone in Safari (734×343, 750×340, 712×325, 724×325), a Pixel 5 (802×294), a Galaxy Z Fold's
-   cover (882×344), 568×320; also a window under 510 wide, where the skills' arc would leave the
-   mana orb no spot. The corner map stays at the top (y 2), drawn in the band with the gold
+   cover (882×344 at its DPR 2.625), 568×320; also a window up to 500 wide and under 400 tall, where
+   the skills' arc would leave the mana orb no spot. The corner map stays at the top (y 2), drawn in the band with the gold
    under it, as on the game's own page. It shrinks to clear the controls (no smaller than
    `MAP_LEAST`) and takes no tap (`map.tap` false): a tap on it is the hub's. The full map opens from ≡'s pause menu, which gets Map (`MenuHost.levelMap`), or from
    R3, the touchpad, Tab or M; in a round, from the Map button. The map never goes.

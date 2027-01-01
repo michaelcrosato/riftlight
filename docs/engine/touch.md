@@ -15,6 +15,13 @@ A game lays out and drives its own buttons (Riftlight's action cluster, `src/rif
   pixels from a screen corner (default bottom-right, inside the safe area), instead of in the
   grid (`sideways: { x, y }`: its centre on a phone held sideways; `touchButtonAt` says which holds);
   tap targets keep their size whatever the art scale is. The first button is the accent one.
+- **In 52in1** a touch, or the mouse, in the top 90 CSS px (`HUB_WAKE`) brings the hub's bar over the
+  game. So there the engine puts nothing to press in that band: the buttons of the top corners go down
+  together until the highest is under it (`hubTouchButtons`), and so do the ⚙ and the hotkeys' bar, and
+  a floating stick's zone ends at it (style.css, `--hub-wake`). A game's part: a cluster low enough on
+  a short phone (the shortest checked is 294 CSS px held sideways; `sideways` places), and no tap of its
+  own HUD's in the band. `src/games.test.ts` holds every game of this repository to it on every phone,
+  the `hub` e2e suite in the browser.
 - **State** each frame: `engine.touch?.set(code, { icon, label, hint, cooldown, timer, badge,
   disabled, hidden })` (`touch` is null headless and on a page without touch controls): an icon
   canvas (drawn pixelated) instead of the label, a cooldown shutter (0..1) with its seconds, a
