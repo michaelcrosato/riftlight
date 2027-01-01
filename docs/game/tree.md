@@ -22,13 +22,15 @@ const view = new TreeView({
   onChange: (_change, s) => { save.hero.allocated = s.serialize(); hero.stats.set('tree', s.mods()); },
   onClose: () => (engine.paused = false),
 });
-view.open();                                   // pause the game while open; view.isOpen(), view.close()
+view.open(lastCamera);                         // pause the game while open; view.isOpen(), view.close(), view.camera
 view.pad(ctx.input, dt);                       // each game frame: the pad, from the engine's input (no search box on it)
 // in the game: pages: { keys: ['KeyQ', 'KeyE'], pad: ['PadLB', 'PadRB'] } leaves Q / E to the game
 // (the shell's ring of character screens) instead of zooming, and the bottom bar names them (redrawn
 // when `pad`, which may be a getter, changes: a DualSense's swipes come and go)
 // the bar and a node's tooltip name the device in use: "Square: refund", "Hold: refund", "R-click: refund" (`tipControl`)
 state.points = pointBudget(newLevel, deepest).total; view.refresh();   // on level-up
+// it opens where it was left, else on what the hero has taken or the ring of starts, near enough to
+// read the names (TreeCursor.openAt); with points to spend, what they can take has a breathing rim
 ```
 
 - **Points:** `pointBudget(level, deepest)`: one per level after the first, plus one per

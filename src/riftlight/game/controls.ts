@@ -225,6 +225,8 @@ export const CONTROLS = {
   hide: { key: 'KeyH', pad: 'PadY', touch: '≡' },
   zoom: { key: 'Wheel', pad: 'PadStart', touch: '≡' },
   map: { key: 'Tab', pad: 'PadR3', touch: 'TouchTap' },
+  /** Every item's name on the ground (the loot filter off and on). */
+  labels: { key: 'AltLeft' },
   // the showcase (showcase/: ArcadeStage, BestiaryMode, PhotoMode)
   move: { key: 'WASD', pad: 'PadLStick', touch: 'TouchStick' },
   jump: { key: 'Space', pad: 'PadA', touch: 'B' },

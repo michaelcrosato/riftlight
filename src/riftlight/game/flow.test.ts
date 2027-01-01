@@ -7,7 +7,6 @@ import type { HeadlessView } from '../../engine';
 import { RIFTLIGHT_OPTIONS } from '../index';
 import { type HeadlessRiftlight, headlessRiftlight, hudTexts, stepUntil } from '../headless';
 import { t } from '../lang';
-import { miniWidth } from '../ui/kit';
 import { overlaps } from '../ui/layout';
 import type { Menu } from '../ui/menu';
 import type { RealHero } from '../wire/hero';
@@ -36,11 +35,11 @@ describe('Riftlight flow: title to depth 1', () => {
           // a phone's page shows touch controls (headless has none), at the game's art density there
           renderer.setTouchDensity(touch ? (RIFTLIGHT_OPTIONS.touchDensity ?? 0) : 0);
           engine.controls.touch = touch;
-          // the first tile focused, and one with a hint (Engine World's) on the row under the tiles
-          for (const [device, focus] of [['pad', 'new'], ['pad', 'world'], ['keyboard', 'world'], ['touch', 'world']] as const) {
+          // the first tile focused, and one with a hint (the Extras') on the row under the tiles
+          for (const [device, focus] of [['pad', 'new'], ['pad', 'extras'], ['keyboard', 'extras'], ['touch', 'extras']] as const) {
             engine.input.noteDevice(device);
             const menu = game.layer.find('title') as Menu;
-            menu.focusId(focus);
+            expect(menu.focusId(focus)).toBe(true);
             engine.step(2);
             const at = `${width}×${height} ${device}, ${focus} focused`;
             const boxes = hudTexts(engine, 1);
@@ -52,9 +51,8 @@ describe('Riftlight flow: title to depth 1', () => {
             expect(words, `${at}: ✕ Select`).toBeDefined();
             const { w: W, h: H } = game.ui;
             const row = { x: words!.x - 12, y: words!.y - 3, w: words!.w + 15, h: 11 }; // its glyph, on its plate
-            const mark = { x: W - 4 - miniWidth('RIFTLIGHT'), y: H - 8, w: miniWidth('RIFTLIGHT'), h: 5 }; // the corner's RIFTLIGHT
             const shown = game.layer.stack.find((o) => o.panel === menu)!.rect; // its tiles and the hint row under them
-            const others = [...boxes.filter((b) => b !== words), shown, ...menu.rects.values(), mark];
+            const others = [...boxes.filter((b) => b !== words), shown, ...menu.rects.values()];
             expect(others.filter((o) => overlaps(row, o, 0)), `${at}: clear of the tiles, their hint and the rest`).toEqual([]);
             expect(row.x >= 0 && row.x + row.w <= W && row.y + row.h <= H, `${at}: on screen`).toBe(true);
           }

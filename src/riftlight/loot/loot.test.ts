@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { skillDps } from '../balance/dps';
 import type { Defender } from '../combat/damage';
 import { StatQuery } from '../combat/stats';
-import { flat, type Mod, StatSheet } from '../core/mods';
+import { flat, inc, type Mod, StatSheet } from '../core/mods';
 import { Rng } from '../core/rng';
 import { SCALING } from '../core/scaling';
 import type { Item, Rarity, SaveData } from '../core/types';
@@ -30,16 +30,19 @@ import {
   canPlace,
   defaultSlot,
   dropAt,
+  emptyGrid,
   emptyLoot,
   equip,
   equipItem,
   findSpace,
   INVENTORY_SIZE,
+  isFull,
   itemSize,
   lootFromSave,
   lootToSave,
   pickUp,
   slotsFor,
+  tidy,
   transfer,
   unequip,
   writeSave,
@@ -376,6 +379,16 @@ describe('comparison', () => {
     expect(d2.find((x) => x.stat === 'armour')?.delta).toBe(-40);
     expect(d2.find((x) => x.stat === 'weapon.physical.min')?.better).toBe(true);
   });
+
+  it('an increase reads as the item says it, in percent, whatever the stat counts from; life in points', () => {
+    const sheet = new StatSheet({ life: 200, 'move.speed': 5.6, 'item.rarity': 1 });
+    sheet.set('tree', [inc('move.speed', 0.5)]); // what is there already changes nothing of what the item says
+    const boots: Item = { uid: 'b', base: 'rawhide-boots', rarity: 'magic', level: 5, name: 'Boots', affixes: [{ id: 'move-speed', tier: 0, mods: [inc('move.speed', 0.15), inc('item.rarity', 0.07), inc('life', 0.1)] }] };
+    const text = (stat: string) => compareEquip(sheet, {}, boots).find((x) => x.stat === stat)?.text;
+    expect(text('move.speed')).toBe('15% increased movement speed');
+    expect(text('item.rarity')).toBe('7% increased rarity of items found');
+    expect(text('life')).toBe('+20 maximum life');
+  });
 });
 
 describe('inventory', () => {
@@ -450,6 +463,44 @@ describe('inventory', () => {
   });
 });
 
+describe('a bag that packs itself', () => {
+  const at = (id: string, base: string, x: number, y: number, o: Partial<Item> = {}) => ({ item: { uid: id, base, rarity: 'normal', level: 1, name: id, affixes: [], ...o } as Item, x, y });
+
+  it('in order: gear, the tallest and rarest first, then gems, then orbs in one stack; nothing lost', () => {
+    const messy = { ...emptyGrid(12, 5), items: [at('orb1', 'kindling-shard', 11, 4, { quantity: 2 }), at('ring', 'ruby-ring', 5, 2), at('gem', 'skill-gem', 3, 3, { gem: { id: 'cleave', level: 1, support: false } }), at('plain', 'arming-sword', 8, 1), at('rare', 'arming-sword', 7, 1, { rarity: 'rare' }), at('orb2', 'kindling-shard', 0, 0, { quantity: 3 }), at('great', 'greatsword', 1, 0)] };
+    const g = tidy(messy);
+    expect(g.items.map((p) => p.item.uid)).toEqual(['great', 'rare', 'plain', 'ring', 'gem', 'orb1']);
+    expect(g.items.at(-1)!.item.quantity).toBe(5);
+    expect(g.items[0]).toMatchObject({ x: 0, y: 0 });
+    expect(tidy(g).items).toEqual(g.items);
+  });
+
+  it('a bag packed by hand to the last cell, that doesn’t fit in order, stays as it is: nothing is lost', () => {
+    const bag = { ...emptyGrid(3, 4), items: [at('a', 'shiv', 0, 0), at('b', 'leather-belt', 1, 0), at('c', 'twig-focus', 1, 1), at('d', 'shiv', 0, 2), at('e', 'leather-belt', 1, 3)] };
+    expect(bag.items.reduce((n, p) => n + itemSize(p.item).w * itemSize(p.item).h, 0), 'every cell taken').toBe(12);
+    expect(tidy(bag)).toBe(bag);
+  });
+
+  it('makes room for what is picked up: a bag of single cells still takes a two-handed sword', () => {
+    // a ring on every other column: 54 of 60 cells free, no two columns side by side
+    const rings = Array.from({ length: 6 }, (_, i) => at(`r${i}`, 'ruby-ring', i * 2, 2));
+    const state = { ...emptyLoot(), inventory: { ...emptyGrid(12, 5), items: rings } };
+    const sword = rollItem(new Rng(100), { itemLevel: 40, rarity: 'normal', base: 'greatsword' });
+    expect(addItem(state.inventory, sword).rest, 'no spot its size as it is').not.toBeNull();
+    const r = pickUp(state, sword);
+    expect(r.ok && r.value.inventory.items.length).toBe(7);
+    // full is full: the bag is left as it is
+    const full = { ...emptyLoot(), inventory: { ...emptyGrid(12, 5), items: Array.from({ length: 60 }, (_, i) => at(`f${i}`, 'ruby-ring', i % 12, Math.floor(i / 12))) } };
+    expect(pickUp(full, sword)).toEqual({ ok: false, reason: { id: 'inventory_full' } });
+  });
+
+  it('is full with no room for a piece of armour once it is tidied', () => {
+    const rings = (n: number, step = 1) => ({ ...emptyGrid(12, 5), items: Array.from({ length: n }, (_, i) => at(`r${i}`, 'ruby-ring', (i * step) % 12, Math.floor((i * step) / 12))) });
+    expect([rings(0), rings(30, 2), rings(51)].map(isFull)).toEqual([false, false, false]);
+    expect([rings(55), rings(60)].map(isFull)).toEqual([true, true]);
+  });
+});
+
 describe('vendors', () => {
   it('prices by rarity and level; stock is seeded per visit', () => {
     const n = rollItem(new Rng(1), { itemLevel: 30, rarity: 'normal' });
@@ -515,6 +566,9 @@ describe('vendors', () => {
     const rich = { ...s.value.state, gold: 1e6 };
     const b = buy(rich, stock, cheap.uid);
     expect(b.ok && b.value.stock.length).toBe(stock.length - 1);
+    // what was sold comes back for what it brought
+    const back = buy(s.value.state, [s.value.item], n.uid, 'sold');
+    expect(back.ok && [back.value.price, back.value.state.gold, back.value.state.inventory.items.length]).toEqual([sellPrice(n), 0, 1]);
   });
 });
 

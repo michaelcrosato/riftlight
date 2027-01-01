@@ -156,6 +156,8 @@ export interface WorldLootState {
 
 const ARC_TIME = 0.5;
 const ARC_HEIGHT = 1.1;
+/** Gold drawn to the hero (`pull`): metres a second as it lifts off, and how much faster each metre nearer than `far`; how high it flies, and how fast it comes down when let go. */
+const PULL = { slow: 5, gain: 4, far: 4, high: 0.8, there: 0.45, fall: 3 } as const;
 const GOLD_RADIUS = 0.9;
 const INTERACT_RADIUS = 2.2;
 const CLICK_RADIUS = 3;
@@ -309,6 +311,21 @@ export class WorldLoot {
     if (this.pending === drop) this.pending = null;
   }
 
+  /**
+   * A landed drop flies toward `to` for `dt` seconds, low over the ground and faster the nearer it
+   * is. True once it is there (the caller takes it).
+   */
+  pull(d: GroundDrop, to: Vector3, dt: number): boolean {
+    if (d.t < 1) return false;
+    const left = flatDist(to, d.to);
+    if (left <= PULL.there) return true;
+    const step = Math.min(left, (PULL.slow + PULL.gain * Math.max(0, PULL.far - left)) * dt);
+    d.to.x += ((to.x - d.to.x) / left) * step;
+    d.to.z += ((to.z - d.to.z) / left) * step;
+    d.mesh.position.set(d.to.x, d.to.y + PULL.high * Math.max(0, 1 - left / PULL.far), d.to.z);
+    return left - step <= PULL.there;
+  }
+
   /** Try to pick up a drop now (ignores distance). Returns true when it left the ground. */
   pickup(drop: GroundDrop): boolean {
     if (drop.item) {
@@ -383,7 +400,7 @@ export class WorldLoot {
         d.mesh.position.y = d.from.y + (d.to.y - d.from.y) * t + Math.sin(Math.PI * t) * ARC_HEIGHT;
         d.mesh.rotation.x = (1 - t) * 6;
         if (d.t >= 1) this.land(d);
-      }
+      } else if (d.mesh.position.y > d.to.y) d.mesh.position.y = Math.max(d.to.y, d.mesh.position.y - PULL.fall * dt); // gold the hero outran comes down (`pull` lifts what still flies)
       d.mesh.visible = this.isVisible(d);
       if (d.beam) d.beam.visible = d.mesh.visible;
     }

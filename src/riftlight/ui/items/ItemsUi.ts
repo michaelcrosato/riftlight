@@ -39,7 +39,7 @@ import type { PadGlyphs } from '../../../engine/settings';
 import { surfaceScale } from '../../../engine/hud/deviceText';
 import { noteText } from '../../../engine/animation/font';
 import { PALETTE } from '../../../engine/palette';
-import type { StatSheet } from '../../core/mods';
+import type { Mod, StatSheet } from '../../core/mods';
 import type { Item } from '../../core/types';
 import { compareEquip, type StatDelta } from '../../loot/compare';
 import { KEYS } from '../../game/controls';
@@ -52,11 +52,13 @@ import { addItem, dropAt, emptyGrid, equip, equipItem, findItem, type Grid, grid
 import { baseOf, EQUIP_SLOTS, type EquipSlot, isEquipment, requiredLevel } from '../../loot/itemMods';
 import { currencyDescription, currencyName, currencyShort, damageName, goldLabel, itemName, rarityName, type Reason, reasonText } from '../../loot/names';
 import { autoSocket, gemAt, gemProgress, isGem, setSocket, SKILL_SLOTS, skillNumbers, socketBlocker, SUPPORT_LINKS, supportApplies, type SkillNumbers } from '../../loot/sockets';
-import { buy, buyPrice, sell, sellPrice, type VendorKind } from '../../loot/vendor';
+import { askingPrice, buy, BUY_BACK, sell, sellPrice, type VendorKind } from '../../loot/vendor';
+import { type Verdict, verdict } from '../../loot/worth';
 import { SKILLS } from '../../skills/actives';
 import { clip, inside, miniCovers, miniRows, miniWidth, type UiEvent } from '../kit';
 import { overlaps } from '../layout';
 import { tapArt } from '../layer';
+import { sourceLabel } from '../panels';
 import { gemIcon } from '../../skills/icons';
 import { drawGemIcon, drawIcon } from './icons';
 import { canvasPainter, outline, type Painter, panel, shadowText, textWidth, UI, wrap } from './paint';
@@ -87,8 +89,12 @@ const STASH_H = 156;
 const VENDOR_H = 148;
 const BENCH_H = 156;
 const SKILLS_H = 164;
-/** The skill panel at ten feet: wide enough for its rows' names and costs in the normal font. */
-const SKILLS_WIDE_W = 176;
+/**
+ * The skill panel and the vendor's window at ten feet: wide enough for the skills' names and costs
+ * in the normal font, and for the vendor's tabs side by side, what was sold last among them (so the
+ * window never moves as that tab comes).
+ */
+const LEFT_WIDE_W = 176;
 const VENDOR_SIZE = { w: 12, h: 10 };
 /** Screens narrower than this stack the windows (phones in portrait). */
 const WIDE = PANEL_W * 2 + 12;
@@ -123,6 +129,8 @@ export const DOLL: Readonly<Record<EquipSlot, Rect>> = {
   boots: { x: 96, y: 76, w: 20, h: 20 },
 };
 const DOLL_Y = 4;
+/** An empty equipment slot's piece, a shade over its cell. */
+const EMPTY = 0x465273;
 
 const SLOT_LOOK: Readonly<Record<EquipSlot, string>> = { weapon: 'sword', offhand: 'shield', helm: 'helm', amulet: 'amulet', body: 'body', ring1: 'ring', ring2: 'ring', belt: 'belt', gloves: 'gloves', boots: 'boots' };
 
@@ -151,6 +159,8 @@ export interface ItemsUiOptions {
   hosted?: boolean;
   /** The hero's StatSheet for "compared to equipped" and skill numbers (default `store.sheet`). */
   sheet?: () => StatSheet | null;
+  /** The depth the hero gears up for: whose hits an item's toughness is measured against (default 1). */
+  depth?: () => number;
   /** The windows asked to close (their close box): the host closes them. */
   onClose?: () => void;
   /** Titles for the left windows (the shell names its townsfolk). */
@@ -162,6 +172,7 @@ const VENDOR_TABS: readonly { kind: VendorKind; label: string }[] = [
   { kind: 'smith', label: 'item.vendor.tab.smith' },
   { kind: 'gems', label: 'item.vendor.tab.gems' },
   { kind: 'gamble', label: 'item.vendor.tab.gamble' },
+  { kind: 'sold', label: 'item.vendor.tab.sold' },
 ];
 
 /** A message under the windows: a line id and its blanks, shown in the player's language. */
@@ -216,6 +227,14 @@ export function messageText(m: ItemsMessage, style: PadGlyphs): string {
 
 /** A reason a loot action can't be done, as a message. */
 const why = (r: Reason): ItemsMessage => ({ id: `item.reason.${r.id}`, ...(r.values ? { values: r.values } : {}) });
+
+/** A button of a finger's picked item (`touchActions`): `short`, there is not enough gold for it. */
+export interface TouchAction {
+  readonly id: 'use' | 'quick' | 'move';
+  readonly label: string;
+  readonly short?: boolean;
+  readonly rect: Rect;
+}
 
 /** What the item windows keep while closed (`ItemsUi.viewState`): tabs, the cursor, the last message. */
 export interface ItemsViewState {
@@ -274,7 +293,7 @@ export class ItemsUi {
   private downAt: { x: number; y: number; t: number; touch: boolean; moved: boolean; picked: boolean; scroll?: number } | null = null;
   private longPressed = false;
   private time = 0;
-  private compareCache = { key: '', deltas: [] as StatDelta[] };
+  private compareCache = { key: '', deltas: [] as StatDelta[], verdict: null as Verdict | null };
   private skillCache = { key: '', numbers: [] as (SkillNumbers | null)[] };
   /** The vendor's hint laid out, by its words and width. */
   private readonly hintCache = new Map<string, { mini: boolean; rows: string[] }>();
@@ -567,10 +586,11 @@ export class ItemsUi {
     return { x: Math.max(0, Math.min(4, r.x - w - 4)), y: r.y, w, h };
   }
 
-  /** A left window's width on a wide screen: the skill panel's at ten feet as wide as the room beside the bag allows (its rows in the normal font), else the bag's. */
+  /** A left window's width on a wide screen: the skill panel's and the vendor's at ten feet (`LEFT_WIDE_W`) as wide as the room beside the bag allows, else the bag's. */
   private leftW(): number {
     const w = this.panelW();
-    return this.left === 'skills' && this.tenFoot() ? Math.max(w, Math.min(SKILLS_WIDE_W, this.size.w - PANEL_W - 12)) : w;
+    const wide = this.tenFoot() && (this.left === 'skills' || this.left === 'vendor');
+    return wide ? Math.max(w, Math.min(LEFT_WIDE_W, this.size.w - PANEL_W - 12)) : w;
   }
 
   /** Left edge of a 12-cell grid inside a window of width w. */
@@ -957,7 +977,7 @@ export class ItemsUi {
    * elsewhere), each as tall as a thumb's target (`tapArt`), placed with its tooltip (`pickLayout`).
    * Pure layout from the windows' state: a replay hits the same buttons.
    */
-  touchActions(): { id: 'use' | 'quick' | 'move'; label: string; rect: Rect }[] {
+  touchActions(): TouchAction[] {
     return this.pickLayout()?.actions ?? [];
   }
 
@@ -970,7 +990,7 @@ export class ItemsUi {
    * the whole tooltip, `shown` the part on screen: one taller than the screen shows what fits and
    * scrolls by `max` rows at most (a finger's drag on it: `tipScroll`).
    */
-  private pickLayout(): { item: Item; at: Target; lines: TipLine[]; tip: Rect; shown: Rect; max: number; actions: { id: 'use' | 'quick' | 'move'; label: string; rect: Rect }[] } | null {
+  private pickLayout(): { item: Item; at: Target; lines: TipLine[]; tip: Rect; shown: Rect; max: number; actions: TouchAction[] } | null {
     const laid = this.pickPlace();
     if (!laid) return null;
     const { tip } = laid;
@@ -979,13 +999,13 @@ export class ItemsUi {
   }
 
   /** The picked item's tooltip and its buttons placed (`pickLayout` adds how much of the tooltip is on screen). */
-  private pickPlace(): { item: Item; at: Target; lines: TipLine[]; tip: Rect; actions: { id: 'use' | 'quick' | 'move'; label: string; rect: Rect }[] } | null {
+  private pickPlace(): { item: Item; at: Target; lines: TipLine[]; tip: Rect; actions: TouchAction[] } | null {
     const p = this.picked();
     if (!p) return null;
     const { item, at } = p;
     const lines = this.tipLines(item, at);
     const tip = this.tipRect(lines, p.x, p.y);
-    const acts: { id: 'use' | 'quick' | 'move'; label: string }[] = [];
+    const acts: Omit<TouchAction, 'rect'>[] = [];
     const inBag = at.kind === 'grid' && at.where === 'inventory';
     const use =
       at.kind === 'slot'
@@ -1005,9 +1025,12 @@ export class ItemsUi {
                   : inBag && isEquipment(item) && this.left !== 'bench'
                     ? 'item.act.equip'
                     : null;
-    if (use) acts.push({ id: 'use', label: t(use) });
+    // a price is on its button: the tooltip's may be scrolled out of view
+    const price = askingPrice(this.store.vendor.kind, item);
+    if (at.kind === 'vendor') acts.push({ id: 'use', label: t(use!, { gold: price }), ...(price > this.store.state.gold ? { short: true } : {}) });
+    else if (use) acts.push({ id: 'use', label: t(use) });
     if (inBag && this.left === 'stash') acts.push({ id: 'quick', label: t('item.act.to_stash') });
-    if (inBag && this.left === 'vendor') acts.push({ id: 'quick', label: t('item.act.sell') });
+    if (inBag && this.left === 'vendor') acts.push({ id: 'quick', label: t('item.act.sell', { gold: sellPrice(item) }) });
     if (at.kind !== 'vendor' && this.left !== 'bench') acts.push({ id: 'move', label: t('item.act.move') });
     if (!acts.length) return { item, at, lines, tip, actions: [] };
     const h = Math.max(14, tapArt(this.ctx.engine.renderer));
@@ -1063,7 +1086,7 @@ export class ItemsUi {
     }
     const y = line.y;
     tip.y = line.tipY;
-    const actions: { id: 'use' | 'quick' | 'move'; label: string; rect: Rect }[] = [];
+    const actions: TouchAction[] = [];
     rows.forEach((row, r) => {
       const total = totals[r]!;
       let x = xs[r] ?? Math.max(1, Math.min(this.size.w - total - 1, Math.round(tip.x + tip.w / 2 - total / 2)));
@@ -1256,7 +1279,7 @@ export class ItemsUi {
     // its tick then the tooltip's alone (the camera's zoom reads it after); both recorded input
     // (`look`, `wheel`), so a replay scrolls the same
     // (a tooltip shows from its top each time: the focus or the mouse left the item it scrolled)
-    if (this.tipRead.key && this.tipRead.key !== this.cursorTipAt()?.key) this.tipRead = { key: '', scroll: 0 };
+    if (this.tipRead.key && this.tipRead.key !== (this.picked() ? undefined : this.tipHere()?.key)) this.tipRead = { key: '', scroll: 0 };
     if (this.isOpen && input.lookAxis.y) this.scrollTip(-input.lookAxis.y * TIP_STICK * dt);
     if (this.isOpen && !this.opts.hosted && input.wheel && this.scrollTip(input.wheel * TIP_WHEEL)) input.wheel = 0;
     // a finger let go where these windows didn't hear it (another panel over them): no long-press
@@ -1401,7 +1424,7 @@ export class ItemsUi {
         else this.say(why(r.reason));
       } else if (this.left === 'vendor') {
         const r = sell(s, item.uid);
-        if (r.ok) this.commit(r.value.state, 'loot-gold');
+        if (r.ok) this.sold(r.value.item, r.value.state);
         else this.say(why(r.reason));
       } else if (this.left === 'skills' && isGem(item)) {
         const ref = autoSocket(this.store.skills, item, this.skillSlot);
@@ -1419,10 +1442,19 @@ export class ItemsUi {
     } else if (t.kind === 'socket') this.unsocket(t);
   }
 
+  /** `item` was sold: it can be had back for what it brought, from the vendor's last tab (the `BUY_BACK` sold last). */
+  private sold(item: Item, state: LootState): void {
+    const { vendor, stocks } = this.store;
+    const last = [item, ...(vendor.kind === 'sold' ? vendor.stock : (stocks.sold ?? []))].slice(0, BUY_BACK);
+    if (vendor.kind === 'sold') this.store.vendor = { kind: 'sold', stock: last };
+    this.store.stocks = { ...stocks, sold: last };
+    this.commit(state, 'loot-gold');
+  }
+
   private buyAt(t: Target): void {
     const item = this.itemAtTarget(t);
     if (!item) return;
-    const r = buy(this.store.state, this.store.vendor.stock, item.uid);
+    const r = buy(this.store.state, this.store.vendor.stock, item.uid, this.store.vendor.kind);
     if (!r.ok) return this.say(why(r.reason));
     this.store.vendor = { ...this.store.vendor, stock: r.value.stock };
     this.commit(r.value.state, 'loot-gold');
@@ -1523,9 +1555,8 @@ export class ItemsUi {
       this.noteSupport(r.sockets[t.slot]!, held.item);
     } else if (t.kind === 'vendor') {
       // Dropping on the vendor sells it.
-      const price = sellPrice(held.item);
       this.held = null;
-      this.commit({ ...s, gold: s.gold + price }, 'loot-gold');
+      this.sold(held.item, { ...s, gold: s.gold + sellPrice(held.item) });
     }
   }
 
@@ -1627,12 +1658,14 @@ export class ItemsUi {
     return this.opts.sheet?.() ?? this.store.sheet;
   }
 
-  private comparison(item: Item): StatDelta[] {
+  /** What wearing `item` would change: its verdict and each stat. Nothing for what is worn, or can't be. */
+  private comparison(item: Item): { readonly deltas: readonly StatDelta[]; readonly verdict: Verdict | null } {
     const sheet = this.sheet();
-    if (!sheet || !isEquipment(item) || Object.values(this.store.state.equipment).includes(item)) return [];
+    const worn = this.store.state.equipment;
+    if (!sheet || !isEquipment(item) || item.gamble || Object.values(worn).includes(item)) return { deltas: [], verdict: null };
     const key = `${item.uid}|${this.store.version}|${sheet.version}`;
-    if (this.compareCache.key !== key) this.compareCache = { key, deltas: compareEquip(sheet, this.store.state.equipment, item) };
-    return this.compareCache.deltas;
+    if (this.compareCache.key !== key) this.compareCache = { key, deltas: compareEquip(sheet, worn, item), verdict: verdict(sheet, worn, this.store.skills, item, this.opts.depth?.() ?? 1) };
+    return this.compareCache;
   }
 
   /** Each slot's resolved numbers (cached per store and sheet version). */
@@ -1698,7 +1731,9 @@ export class ItemsUi {
       const w = Math.max(...lines.map(textWidth)) + 8;
       const h = lines.length * 9 + 4;
       const x = Math.floor((this.size.w - w) / 2);
-      const y = this.size.h - h - 3;
+      // over the windows, clear of the skill bar under them; with no room there (a phone) at the bottom
+      const over = Math.min(...this.rects().map((r) => r.y)) - h - 3;
+      const y = over >= 1 ? over : this.size.h - h - 3;
       panel(p, x, y, w, h, UI.panelEdge);
       lines.forEach((l, i) => p.text(x + 4, y + 3 + i * 9, l, UI.text));
     }
@@ -1708,6 +1743,23 @@ export class ItemsUi {
       panel(p, x, y, w, h, UI.panelEdge);
       this.said.rows.forEach((l, i) => p.text(x + 5, y + 4 + i * 9, l, UI.text));
     }
+  }
+
+  /** The starter sword's mods, while `slot` is the weapon's and the hero holds it for want of a weapon; else null. */
+  private starter(slot: EquipSlot): readonly Mod[] | null {
+    if (slot !== 'weapon' || this.store.state.equipment.weapon) return null;
+    const mods = this.sheet()?.entries().filter((e) => e.source === 'starter').map((e) => e.mod) ?? [];
+    return mods.length ? mods : null;
+  }
+
+  /** What an empty equipment slot says under the pointer: which it is, and the starter sword's damage. */
+  private emptyTip(slot: EquipSlot): TipLine[] {
+    const line = (text: string, color: number): TipLine => ({ text, color, center: true });
+    const sword = this.starter(slot);
+    const name = line(sourceLabel(`item:${slot}`), UI.text);
+    if (!sword) return [name, line(t('item.tip.empty_slot'), UI.dim)];
+    const of = (stat: string) => sword.find((m) => m.stat === stat)?.value ?? 0;
+    return [line(sourceLabel('starter'), UI.text), line(t('item.tip.damage', { type: damageName('physical'), min: of('weapon.physical.min'), max: of('weapon.physical.max') }), UI.dim), ...wrap(t('item.tip.starter'), TIP_W).map((l) => line(l, UI.dim))];
   }
 
   /** A window in the shell's chrome: bevelled frame, navy title bar, close box. */
@@ -1776,8 +1828,17 @@ export class ItemsUi {
         const sr = this.slotRect(slot);
         p.rect(sr.x, sr.y, sr.w, sr.h, UI.cell);
         const item = eq[slot];
-        if (item) this.drawItem(p, item, sr.x, sr.y, sr.w, sr.h, !this.held && cur?.kind === 'slot' && cur.slot === slot);
-        else drawIcon(p, SLOT_LOOK[slot], sr.x + 2, sr.y + 2, sr.w - 4, sr.h - 4, UI.panelEdge);
+        const hot = !this.held && cur?.kind === 'slot' && cur.slot === slot;
+        if (item) this.drawItem(p, item, sr.x, sr.y, sr.w, sr.h, hot);
+        else if (this.starter(slot)) {
+          // the sword the hero sets out with: in the hand, though no item
+          p.rect(sr.x, sr.y, sr.w, sr.h, hot ? UI.panelEdge : 0x2a2f48);
+          drawIcon(p, SLOT_LOOK[slot], sr.x + 2, sr.y + 2, sr.w - 4, sr.h - 4, UI.panelHi);
+        } else {
+          // nothing worn: the piece's shape alone, dark
+          const shape: Painter = { rect: (x, y, w, h) => p.rect(x, y, w, h, hot ? UI.panelEdge : EMPTY), text: () => 0 };
+          drawIcon(shape, SLOT_LOOK[slot], sr.x + 2, sr.y + 2, sr.w - 4, sr.h - 4, EMPTY);
+        }
         if (this.held && cur?.kind === 'slot' && cur.slot === slot) outline(p, sr.x - 1, sr.y - 1, sr.w + 2, sr.h + 2, equipItem(eq, this.held.item, slot, this.store.heroLevel).ok ? UI.valid : UI.invalid);
       }
     }
@@ -1816,8 +1877,14 @@ export class ItemsUi {
         const tr = this.tabRect(i);
         const on = tab.kind === this.store.vendor.kind;
         const label = t(tab.label);
+        const color = on ? UI.title : UI.dim;
         p.rect(tr.x, tr.y, tr.w, tr.h, on ? UI.panelEdge : UI.cell);
-        p.text(tr.x + Math.floor((tr.w - textWidth(label)) / 2), tr.y + 3, label, on ? UI.title : UI.dim);
+        // a phone held upright has four tabs in the bag's width: the mini font there where a word needs it
+        if (textWidth(label) > tr.w - 2 && miniCovers(label)) miniText(p, tr.x + Math.floor((tr.w - miniWidth(label)) / 2), tr.y + 4, label, color);
+        else {
+          const shown = clip(label, tr.w - 1, textWidth);
+          p.text(tr.x + Math.floor((tr.w - textWidth(shown)) / 2), tr.y + 3, shown, color);
+        }
       });
       const hint = this.vendorHint();
       if (hint.mini) miniText(p, r.x + 5, r.y + r.h - 10, hint.rows[0]!, PALETTE.mist);
@@ -1992,7 +2059,7 @@ export class ItemsUi {
       if (tip) drawTooltip(p, tip.tip.x, tip.tip.y, tip.lines, undefined, tip.max > 0 ? { h: tip.shown.h, scroll: at ? this.cursorTipScroll(at) : Math.min(this.tipScroll, tip.max) } : undefined);
       for (const a of picked?.actions ?? []) {
         panel(p, a.rect.x, a.rect.y, a.rect.w, a.rect.h, UI.title);
-        shadowText(p, a.rect.x + Math.floor((a.rect.w - textWidth(a.label)) / 2), a.rect.y + Math.floor((a.rect.h - 7) / 2), a.label, PALETTE.white);
+        shadowText(p, a.rect.x + Math.floor((a.rect.w - textWidth(a.label)) / 2), a.rect.y + Math.floor((a.rect.h - 7) / 2), a.label, a.short ? UI.bad : PALETTE.white);
       }
     }
     if (this.applying) {
@@ -2056,18 +2123,22 @@ export class ItemsUi {
     }
   }
 
-  /** The item whose tooltip shows at the cursor's target `t` (none while an item is carried; on a touch screen only the one picked). */
-  private tipTarget(t: Target | null): { item: Item; at: Target } | null {
-    if (this.held || !t) return null;
+  /**
+   * The tooltip at the cursor, and its `key` (`tipRead`'s): the item's there (none while one is
+   * carried; on a touch screen only the one picked), or an empty equipment slot's name.
+   */
+  private tipHere(): { key: string; lines: () => TipLine[] } | null {
+    const t = this.held ? null : this.hit(Math.floor(this.cursor.x), Math.floor(this.cursor.y));
+    if (!t) return null;
     const item = this.itemAtTarget(t);
-    const touchOk = !this.lastTouch || this.cursorMode === 'pad' || item?.uid === this.touchPick;
-    return item && touchOk ? { item, at: t } : null;
+    if (!item) return t.kind === 'slot' ? { key: `empty|${t.slot}`, lines: () => this.emptyTip(t.slot) } : null;
+    const touchOk = !this.lastTouch || this.cursorMode === 'pad' || item.uid === this.touchPick;
+    return touchOk ? { key: `${item.uid}|${t.kind}`, lines: () => this.tipLines(item, t) } : null;
   }
 
   /** The tooltip the cursor shows now, line by line (tools and tests: headless nothing is painted), or null. */
   tipText(): string[] | null {
-    const shown = this.tipTarget(this.hit(Math.floor(this.cursor.x), Math.floor(this.cursor.y)));
-    return shown ? this.tipLines(shown.item, shown.at).filter((l) => !l.sep).map((l) => l.text) : null;
+    return this.tipHere()?.lines().filter((l) => !l.sep).map((l) => l.text) ?? null;
   }
 
   /** A finger's picked item's tooltip as it shows (tools and tests): the lines in view, how far it is scrolled and can be (0: it fits), or null. */
@@ -2083,24 +2154,17 @@ export class ItemsUi {
   }
 
   /**
-   * The tooltip of the item at the pad's focus or under the mouse (none while a finger's picked one
-   * shows: `pickLayout`), placed (`tipRect`): `shown` the part on screen, one taller than the screen
+   * The tooltip at the pad's focus or under the mouse (none while a finger's picked item's shows:
+   * `pickLayout`), placed (`tipRect`): `shown` the part on screen, one taller than the screen
    * scrolling by `max` rows at most (the right stick, the wheel: `tipRead`, by `key`, its item's).
    */
   private cursorTipLayout(): { lines: TipLine[]; tip: Rect; shown: Rect; max: number; key: string } | null {
-    const at = this.cursorTipAt();
+    const at = this.picked() ? null : this.tipHere();
     if (!at) return null;
-    const lines = this.tipLines(at.item, at.at);
+    const lines = at.lines();
     const tip = this.tipRect(lines, Math.floor(this.cursor.x), Math.floor(this.cursor.y));
     const shown = { ...tip, h: Math.max(0, Math.min(tip.h, this.size.h - 2 - tip.y)) };
     return { lines, tip, shown, max: tip.h - shown.h, key: at.key };
-  }
-
-  /** The item whose tooltip the pad's focus or the mouse shows, where, and its `key` (`tipRead`'s): none while a finger's picked one shows. */
-  private cursorTipAt(): { item: Item; at: Target; key: string } | null {
-    if (this.picked()) return null;
-    const at = this.tipTarget(this.hit(Math.floor(this.cursor.x), Math.floor(this.cursor.y)));
-    return at ? { ...at, key: `${at.item.uid}|${at.at.kind}` } : null;
   }
 
   /** How far the pad's or the mouse's tooltip is scrolled: where the right stick or the wheel left it, if it is that item's (whole rows). */
@@ -2121,7 +2185,8 @@ export class ItemsUi {
   private tipLines(item: Item, at: Target): TipLine[] {
     const forSale = at.kind === 'vendor';
     const inInventory = at.kind === 'grid' && at.where === 'inventory';
-    const price = forSale ? { kind: 'buy' as const, gold: buyPrice(item), affordable: buyPrice(item) <= this.store.state.gold } : this.left === 'vendor' && inInventory ? { kind: 'sell' as const, gold: sellPrice(item) } : undefined;
+    const asked = askingPrice(this.store.vendor.kind, item);
+    const price = forSale ? { kind: 'buy' as const, gold: asked, affordable: asked <= this.store.state.gold } : this.left === 'vendor' && inInventory ? { kind: 'sell' as const, gold: sellPrice(item) } : undefined;
     // the control that does it: on a touch screen hold, with the focus Square (X) on a pad or X on
     // the keys, else the right mouse button
     const style = this.ctx.engine.controls.style;
@@ -2148,7 +2213,8 @@ export class ItemsUi {
       if (ok === false) extra = [{ text: t('item.tip.not_supported', { skill: itemName(this.store.skills[at.slot]!.gem!) }), color: UI.bad }];
     }
     const orbHint = this.cursorMode === 'pad' ? padOrbHint(style, this.focusMode()) : undefined;
-    return tooltipLines(item, { showTiers: this.altHeld, compare: at.kind === 'slot' ? [] : this.comparison(item), heroLevel: this.store.heroLevel, width, ...(price ? { price } : {}), ...(hint ? { hint } : {}), ...(orbHint ? { orbHint } : {}), ...(extra ? { extra } : {}) });
+    const worth = this.comparison(item);
+    return tooltipLines(item, { showTiers: this.altHeld, compare: worth.deltas, verdict: worth.verdict, heroLevel: this.store.heroLevel, width, ...(price ? { price } : {}), ...(hint ? { hint } : {}), ...(orbHint ? { orbHint } : {}), ...(extra ? { extra } : {}) });
   }
 
   /**

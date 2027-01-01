@@ -7,8 +7,8 @@ docs/game/save-states.md.
 
 `localStorage` `riftlight:slot:<0..2>` holds `{ format: 'riftlight-save', version, slot,
 savedAt, data: SaveData }`; Continue offers the slot saved last. `riftlight:profile` holds what the
-player keeps for good, whichever run it was made in (`Profile`: the codex, trial medals, best times, the
-showcase's records): a new run starts with it. It is read with what every slot's run holds (a run from
+player keeps for good, whichever run it was made in (`Profile`: the codex, the first steps done
+(docs/game/guide.md), trial medals, best times, the showcase's records): a new run starts with it. It is read with what every slot's run holds (a run from
 before there was a profile keeps its records), and written with what is stored already (another tab's).
 Nothing of a 52in1 round or of a trial's own run goes into either. Those are the player's progress (`PROGRESS_KEYS`, the
 page's `hub:saves`: https://52in1.com/lib/hub/saves.md); everything else is the device's.
@@ -22,7 +22,8 @@ page's `hub:saves`: https://52in1.com/lib/hub/saves.md); everything else is the 
 - **What it costs.** What a death costs is taken as the hero falls, and saved: closing the page before the
   recap keeps nothing back.
 - **Asking first.** A new run, an import or a delete over a slot that holds something asks (`askMenu`), with
-  "Keep it" the first answer. Before it goes ahead the slot is read again: one another tab filled since
+  "Keep it" the first answer. The New run list has the slots alone, the first empty one focused; what
+  else can be done to a slot is on the Load page. Before it goes ahead the slot is read again: one another tab filled since
   is listed as it is now (`savesMoved`), and the next click asks. A run that went on in another tab is
 never written over by the one left behind, which says so (`ELSEWHERE`).
 - **What can't be read** (broken, or a newer build's) is never offered, never mangled, and left as it is
@@ -36,7 +37,7 @@ can't be stored is refused. Export / import is the same envelope as a
 JSON file (Load / Import menu with the keyboard and mouse outside 52in1, `slotFiles`; or
 `__RIFTLIGHT__.exportSave()`). `saves.test.ts` closes the page, fills its storage and opens it twice at
 these moments. `SaveData` has the
-codex and `stats` (runs, clears, deaths, kills, playtime, best time per depth) beside the hero; `positions`
+codex, `stats` (runs, clears, deaths, kills, playtime, best time per depth) and `ended` (docs/game/guide.md) beside the hero; `positions`
 (grid cells of the bag and the stash) and the skill sockets survive a load.
 
 ## Settings

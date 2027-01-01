@@ -2,7 +2,7 @@ import { Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { inc } from '../core/mods';
 import { Rng } from '../core/rng';
-import type { Hit } from '../core/types';
+import type { Hit, HitResult } from '../core/types';
 import { Actor } from './Actor';
 import { ActorManager } from './ActorManager';
 import { GridMover, openFloor } from './movers';
@@ -66,6 +66,25 @@ describe('Actor', () => {
     expect(a.alive).toBe(false);
     expect(kills).toEqual([killer]);
     expect(killer.counters.kills).toBe(1);
+  });
+  it('damage over time says its types, down to the tick that kills: the hits add up to what was taken', () => {
+    const m = new ActorManager();
+    const killer = m.add(new Actor({ faction: 'hero' }));
+    const a = m.add(monster([0, 0, 0], { life: 100, 'life.regen': 0 }));
+    const hits: HitResult[] = [];
+    m.events.on('hit', (e) => void hits.push(e.result));
+    a.takeHit(hit({ source: killer, damage: { fire: 40 }, ailments: { ignite: 1 } }));
+    a.applyAilment({ id: 'bleed', magnitude: 30, duration: 5 }, killer);
+    steps(m, 90);
+    const back = JSON.parse(JSON.stringify(a.save())) as ReturnType<Actor['save']>;
+    expect(back.since.dotTypes, 'a save-state keeps what the next number is made of').toBeDefined();
+    steps(m, 120);
+    expect(a.alive).toBe(false);
+    const sum = (type: 'fire' | 'physical') => hits.reduce((n, r) => n + (r.byType[type] ?? 0), 0);
+    expect(sum('fire')).toBeGreaterThan(50);
+    expect(sum('physical')).toBeGreaterThan(20);
+    expect(sum('fire') + sum('physical')).toBeCloseTo(a.counters.damageTaken, 5);
+    expect(hits.at(-1), 'the last one is the killing blow').toMatchObject({ killed: true });
   });
   it('chill slows movement and actions, freeze stops them', () => {
     const a = monster([0, 0, 0], { life: 1000 });

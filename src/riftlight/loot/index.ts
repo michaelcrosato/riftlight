@@ -73,8 +73,9 @@ export {
   type LootState,
   type Placed,
 } from './inventory';
-export { buy, buyPrice, sell, sellPrice, vendorStock, type VendorKind } from './vendor';
+export { askingPrice, buy, buyPrice, sell, sellPrice, vendorStock, type VendorKind } from './vendor';
 export { cloneSheet, compareEquip, diffEquipment, type StatDelta } from './compare';
+export { evaluate, verdict, type Verdict, type Worth } from './worth';
 export { LOOT_FILTER, RARITY_COLOURS, filterTier, itemClass, itemColour, matchRule, type FilterRule, type FilterTier } from './filter';
 export { PERCENT_STATS, STAT_NAMES, describeItemMod, describeItemMods } from './stats';
 export { PointLightPool, WorldLoot, type GroundDrop, type LightHandle, type LightPool, type WorldLootOptions } from './world';

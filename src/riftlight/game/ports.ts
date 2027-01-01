@@ -60,7 +60,7 @@ export interface ShellServices {
 
 export interface ShellSettings {
   damageNumbers: boolean;
-  /** 0 = show all loot, 1 = hide normal items, 2 = only rare and unique (gold always shows). */
+  /** Which loot shows and is labelled, an index into `LOOT_FILTERS` (loot/filter.ts); gold always shows. */
   lootFilter: number;
   /** 0..1 */
   screenShake: number;
@@ -310,6 +310,8 @@ export interface LevelHandle extends StageWorld {
   readonly exitOpen: boolean;
   /** Monsters killed / total (level progress and the clear check). */
   progress(): { killed: number; total: number };
+  /** The level's boss, met or not, by its id and English name (`bossNameShown` says it in the player's language); null: it has none. The goal. */
+  bossDef?(): { readonly id: string; readonly name: string } | null;
   /** The boss once the hero is in its arena (its bar shows), else null. */
   boss(): BossView | null;
   /** Where the boss is, however far: the maps point the way to it (null: dead, or none). */
@@ -414,6 +416,8 @@ export interface WorldLoot {
   readonly color: PaletteColor;
   /** Hidden by the loot filter (still picked up by "take all"). */
   readonly filtered: boolean;
+  /** It lies there without a label: plain gear deep down (the prompt names it once the hero stands by it; Alt labels it). */
+  readonly quiet?: boolean;
   /** Loot filter emphasis: loud (framed), show, or dim (greyed label). */
   readonly tier?: 'loud' | 'show' | 'dim';
 }
@@ -429,6 +433,8 @@ export interface LootPort {
   ground(): readonly WorldLoot[];
   /** Pick up one drop: items go to the inventory, gold is returned. False when full. */
   pickup(loot: WorldLoot): { ok: boolean; gold: number; item?: Item };
+  /** Gold on its way to `to` (the hero): moved for `dt` seconds; true once it is there. Optional. */
+  pull?(loot: WorldLoot, to: Vector3, dt: number): boolean;
   /** Per-frame visuals (bob, beams, labels). */
   update(dt: number): void;
   /** Remove ground loot (stage swap). */
@@ -443,6 +449,12 @@ export interface LootPort {
   peek?(): unknown;
   /** The shell changed the skill sockets (gems earned XP or levelled): take them as they are (optional). */
   setSockets?(skills: SaveData['hero']['skills']): void;
+  /** The hero wears something (`worn`); the bag holds gear they could put on now (`spare`). Optional. */
+  gear?(): { readonly worn: boolean; readonly spare: boolean };
+  /** The bag has no room for a helm any more, however it is packed. Optional. */
+  bagFull?(): boolean;
+  /** The bag packed in order (the hero is home and looks at nothing: never while its window is open). Optional. */
+  tidy?(): void;
   /** Dev / agent API: create an item. */
   give(rng: Rng, level: number, rarity?: Item['rarity']): Item | null;
   /** Counts for the HUD and the bot. */
@@ -469,6 +481,8 @@ export interface TreePort {
   mods(allocated: readonly string[]): readonly Mod[];
   /** Total passive points at a character level (and deepest depth cleared: bonus points). */
   points(level: number, deepest?: number): number;
+  /** Points these allocated nodes took (`SaveData.hero.allocated`); left out: one each. */
+  spent?(allocated: readonly string[]): number;
   /** The TreeView. `respec` lets the view refund nodes (the mystic's respec). */
   view(host: PanelHost, options: { respec: boolean }): Panel;
 }

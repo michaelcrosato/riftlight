@@ -253,7 +253,7 @@ export class HeroController {
   private hitReact = 0;
   private deathT = 0;
   private victoryT = 0;
-  /** Victory poses end by themselves after this long, or as soon as the player moves. */
+  /** Victory poses end by themselves after this long, or as soon as the player moves or does anything. */
   static readonly VICTORY_HOLD = 1.6;
   private statsVersion = -1;
   private camera: Camera | null = null;
@@ -526,7 +526,8 @@ export class HeroController {
     this.input = input;
     if (this.state === 'victory') {
       const axis = input.moveAxis();
-      if (this.victoryT < HeroController.VICTORY_HOLD && Math.hypot(axis.x, axis.y) < 0.2) {
+      const acts = input.anyDown(HERO_KEYS.attack) || input.anyDown(HERO_KEYS.dodge) || HERO_KEYS.slots.some((codes) => input.anyDown(codes));
+      if (this.victoryT < HeroController.VICTORY_HOLD && !acts && Math.hypot(axis.x, axis.y) < 0.2) {
         a.velocity.set(0, 0, 0);
         return;
       }

@@ -6,12 +6,15 @@
  */
 import { type PaletteColor, textWidthPx, wrapText } from '../../engine';
 import { describeMod, type StatSheet } from '../core/mods';
+import { critChance, type DamageSpec } from '../combat/damage';
 import { StatQuery } from '../combat/stats';
 import { DAMAGE_COLORS, DAMAGE_TYPES } from '../core/types';
 import type { MechanicInfo, Panel, WorldLoot } from '../game/ports';
 import type { Penalty } from '../game/progress';
 import { type Recap, recapTip } from '../game/recap';
 import { lang, lineKey, t } from '../lang';
+import { damageName } from '../loot/names';
+import { type SkillNumbers, skillNumbers, type SkillSocket } from '../loot/sockets';
 import { talkText } from '../town/npcs';
 import { clip, inside, miniCovers, miniWidth, type Rect, UI, type UiCanvas, type UiEvent, wrap, wrapParts, wrapTo } from './kit';
 import type { LegendItem } from './legend';
@@ -25,12 +28,29 @@ const percent = (v: number): string => lang().formatNumber(v, { style: 'percent'
 
 // ------------------------------------------------------------------ character sheet
 
+/** One row: its stat, how its value reads, and where the value is not the stat's own, how combat reads it (`read`) and from which stats (`from`). */
+interface SheetRow {
+  readonly stat: string;
+  readonly fmt: (v: number) => string;
+  readonly tags?: string[];
+  readonly scale?: boolean;
+  readonly read?: (sheet: StatSheet, main: SkillNumbers | null) => number;
+  readonly from?: readonly string[];
+}
+
+/** The first row: the main skill's damage a second (a number of the skill's, no stat of the hero's). */
+const DPS = 'dps';
+
+/** The basic attack, as `critChance` asks for it: its base is the weapon's. */
+const SWING = { tags: ['attack', 'melee'], crit: 0 } as unknown as DamageSpec;
+
 /**
  * The rows: `scale` stats are multipliers combat reads as (1 + Σinc) × Πmore (damage and
  * speeds), the rest are values (flat fractions show as percentages). Each row's label is the
  * line `panel.character.stat.<stat>` (`statLabel`).
  */
-const SHEET: { stat: string; fmt: (v: number) => string; tags?: string[]; scale?: boolean }[] = [
+const SHEET: SheetRow[] = [
+  { stat: DPS, fmt: (v) => num(v, v < 100 ? 1 : 0), read: (_, main) => main?.dps ?? 0 },
   { stat: 'life', fmt: (v) => num(v) },
   { stat: 'mana', fmt: (v) => num(v) },
   { stat: 'es', fmt: (v) => num(v) },
@@ -38,11 +58,14 @@ const SHEET: { stat: string; fmt: (v: number) => string; tags?: string[]; scale?
   { stat: 'attack.speed', fmt: (v) => t('panel.character.value.times', { value: num(v, 2) }), scale: true },
   { stat: 'cast.speed', fmt: (v) => t('panel.character.value.times', { value: num(v, 2) }), scale: true },
   { stat: 'move.speed', fmt: (v) => t('panel.character.value.speed', { value: num(v, 1) }) },
-  { stat: 'crit.chance', fmt: (v) => percent(pct(v) / 100) },
+  { stat: 'crit.chance', fmt: (v) => percent(v), read: (sheet) => critChance(new StatQuery(sheet), SWING), from: ['weapon.crit', 'crit.chance'], tags: ['attack', 'melee'] },
   { stat: 'armour', fmt: (v) => num(v) },
+  { stat: 'evasion', fmt: (v) => num(v) },
+  { stat: 'block.chance', fmt: (v) => percent(Math.min(75, pct(v)) / 100) },
   { stat: 'res.fire', fmt: (v) => percent(Math.min(75, pct(v)) / 100) },
   { stat: 'res.cold', fmt: (v) => percent(Math.min(75, pct(v)) / 100) },
   { stat: 'res.lightning', fmt: (v) => percent(Math.min(75, pct(v)) / 100) },
+  { stat: 'res.chaos', fmt: (v) => percent(Math.min(75, pct(v)) / 100) },
   { stat: 'life.regen', fmt: (v) => t('panel.character.value.per_second', { value: num(v, 1) }) },
   { stat: 'mana.regen', fmt: (v) => t('panel.character.value.per_second', { value: num(v, 1) }) },
 ];
@@ -70,13 +93,13 @@ export function sourceLabel(source: string): string {
 
 /** Chances and resistances are flat fractions (0.12 = 12%); an old save may hold whole percents. */
 const pct = (v: number) => (Math.abs(v) <= 1.5 ? v * 100 : v);
-const valueOf = (sheet: StatSheet, row: (typeof SHEET)[number]) => (row.scale ? new StatQuery(sheet).scale(row.stat, row.tags) : sheet.get(row.stat, row.tags));
+const valueOf = (sheet: StatSheet, row: SheetRow, main: SkillNumbers | null) => (row.read ? row.read(sheet, main) : row.scale ? new StatQuery(sheet).scale(row.stat, row.tags) : sheet.get(row.stat, row.tags));
 
 /** The sheet's pages: its rows by what they are for (a short list reads from the couch). */
 export const SHEET_PAGES: readonly { readonly id: 'offence' | 'defence' | 'resistances'; readonly stats: readonly string[] }[] = [
-  { id: 'offence', stats: ['damage', 'attack.speed', 'cast.speed', 'crit.chance', 'move.speed'] },
-  { id: 'defence', stats: ['life', 'mana', 'es', 'armour', 'life.regen', 'mana.regen'] },
-  { id: 'resistances', stats: ['res.fire', 'res.cold', 'res.lightning'] },
+  { id: 'offence', stats: [DPS, 'damage', 'attack.speed', 'cast.speed', 'crit.chance', 'move.speed'] },
+  { id: 'defence', stats: ['life', 'es', 'armour', 'evasion', 'block.chance', 'life.regen', 'mana', 'mana.regen'] },
+  { id: 'resistances', stats: ['res.fire', 'res.cold', 'res.lightning', 'res.chaos'] },
 ];
 
 /** A row of the list: the normal font's height and air between rows. */
@@ -156,7 +179,7 @@ export class CharacterSheet implements Panel {
     const listW = this.narrow ? this.width : this.listWidth;
     return SHEET_PAGES[i]!.stats.map((stat) => {
       const row = SHEET.find((r) => r.stat === stat)!;
-      return this.labelRows(stat, row.fmt(valueOf(sheet, row)), listW).length > 1 ? Math.max(rowH, TWO_ROW) : rowH;
+      return this.labelRows(stat, row.fmt(valueOf(sheet, row, this.main())), listW).length > 1 ? Math.max(rowH, TWO_ROW) : rowH;
     });
   }
 
@@ -167,7 +190,7 @@ export class CharacterSheet implements Panel {
   }
 
   /** The rows of the page shown. */
-  private get list(): (typeof SHEET)[number][] {
+  private get list(): SheetRow[] {
     return SHEET_PAGES[this.page]!.stats.map((s) => SHEET.find((r) => r.stat === s)!);
   }
 
@@ -175,14 +198,28 @@ export class CharacterSheet implements Panel {
   private get listWidth(): number {
     const sheet = this.sheet();
     const labels = Math.max(...SHEET.map((row) => textWidthPx(statLabel(row.stat))));
-    const values = Math.max(...SHEET.map((row) => textWidthPx(row.fmt(valueOf(sheet, row)))));
+    const values = Math.max(...SHEET.map((row) => textWidthPx(row.fmt(valueOf(sheet, row, this.main())))));
     return Math.max(150, Math.min(200, labels + values + 14));
   }
 
+  /** `skill`: the first socket of the bar (`SaveData.hero.skills`), whose damage per second heads the sheet. */
   constructor(
     private readonly sheet: () => StatSheet,
     private readonly header: () => string,
+    private readonly skill: () => SkillSocket | null = () => null,
   ) {}
+
+  private numbers: { sheet: StatSheet; version: number; skill: SkillSocket | null; is: SkillNumbers | null } | null = null;
+  /** The main skill's numbers (worked out again when the hero or the socket changed: the layout asks often). */
+  private main(): SkillNumbers | null {
+    const sheet = this.sheet();
+    const skill = this.skill();
+    const kept = this.numbers;
+    if (kept?.sheet === sheet && kept.version === sheet.version && kept.skill === skill) return kept.is;
+    const is = skill && skillNumbers(skill, sheet);
+    this.numbers = { sheet, version: sheet.version, skill, is };
+    return is;
+  }
 
   /** L2 R2 (← →, Tab) turn the pages, back closes. */
   legend(): LegendItem[] {
@@ -253,7 +290,7 @@ export class CharacterSheet implements Panel {
         ui.rect(rect.x, rect.y, rect.w, rect.h, 'night');
         ui.rect(rect.x, rect.y, 2, rect.h, 'sand');
       }
-      const value = row.fmt(valueOf(sheet, row));
+      const value = row.fmt(valueOf(sheet, row, this.main()));
       // a label too long beside its value: on two rows on a narrow sheet (a phone), else cut (a long language)
       const label = this.labelRows(row.stat, value, listW);
       const y = rect.y + Math.floor((h - 9 * label.length) / 2);
@@ -276,9 +313,22 @@ export class CharacterSheet implements Panel {
       }
       y += 3;
     }
-    const base = valueOf(sheet, row);
-    const parts = sheet.explain(row.stat, row.tags);
-    if (!parts.length) ui.text(x, y, t('panel.character.base_only'), { color: 'slate' });
+    const base = valueOf(sheet, row, this.main());
+    const parts = (row.from ?? [row.stat]).flatMap((stat) => sheet.explain(stat, row.tags));
+    const main = row.stat === DPS ? this.main() : null;
+    if (main) {
+      // the skill whose number it is, and what makes it
+      for (const [text, color] of [
+        [t('item.skill.title', { name: main.name, level: main.level }), 'slate'],
+        [main.hit > 0 ? t('item.skill.hit', { hit: num(main.hit, 1), type: main.types[0] ? damageName(main.types[0]) : '' }).trim() : t('item.skill.no_damage'), 'sky'],
+        ...(main.hit > 0 ? [[t('panel.character.hits', { rate: num(main.hitsPerSecond, 2) }), 'sky'] as const] : []),
+      ] as const)
+        for (const l of wrap(text, colW)) {
+          if (y + 9 > bottom) break;
+          ui.text(x, y, l, { color });
+          y += 9;
+        }
+    } else if (!parts.length) ui.text(x, y, t('panel.character.base_only'), { color: 'slate' });
     // each source in the normal font, its bonus under it: as many as there is room for
     for (const p of parts) {
       const lines = wrap(describeMod(p.mod), colW);
@@ -667,9 +717,9 @@ export class DeathRecap implements Panel {
     sy += 1;
     for (const s of rc.sources) {
       if (sy + 17 > bottom) break;
-      const hits = `${num(Math.round(s.total))} / ${num(s.hits)}`;
+      const dealt = t('panel.death.dealt', { damage: num(Math.round(s.total)), count: s.hits });
       ui.text(sx, sy, clip(s.name, r.x + r.w - 4 - sx, measure), { color: 'mist' });
-      ui.text(r.x + r.w - 4, sy + 9, hits, { align: 'right', color: 'white' });
+      ui.text(r.x + r.w - 4, sy + 9, clip(dealt, r.x + r.w - 4 - sx, measure), { align: 'right', color: 'white' });
       sy += 19;
     }
   }
@@ -712,10 +762,11 @@ export class DeathRecap implements Panel {
     // the labels' column as wide as its widest label, up to half the row (then labels are cut)
     const labelW = Math.min(Math.floor(w / 2), Math.max(...DAMAGE_TYPES.map((d) => miniWidth(damageType(d)))) + 3);
     const rowH = Math.max(...DAMAGE_TYPES.map((d) => miniStep(damageType(d), 7)));
+    const valueW = Math.max(...DAMAGE_TYPES.map((d) => miniWidth(num(Math.round(rc.byType[d]))))) + 3;
     for (const d of DAMAGE_TYPES) {
       const v = rc.byType[d];
       ui.mini(x, y, clip(damageType(d), labelW - 3, miniWidth), v > 0 ? DAMAGE_COLORS[d] : 'slate');
-      ui.bar(x + labelW, y, w - labelW - 18, 4, v / max, DAMAGE_COLORS[d], 'night');
+      ui.bar(x + labelW, y, w - labelW - valueW, 4, v / max, DAMAGE_COLORS[d], 'night');
       ui.mini(x + w, y, num(Math.round(v)), v > 0 ? 'white' : 'slate', 'right');
       y += rowH;
     }
@@ -765,12 +816,18 @@ export class DeathRecap implements Panel {
 
 // ------------------------------------------------------------------ level clear: loot window
 
+/** The loot window's "+3 more" under its rows, art pixels. */
+const MORE_ROW = 9;
+
 export class LootWindow implements Panel {
   readonly id = 'loot';
   get title(): string {
     return t('panel.loot.title');
   }
-  private focus = 0;
+  /** The row focused, the buttons after the items: Take all first, else (nothing left) the way home. */
+  private focus: number;
+  /** The bag had no room for something just taken: the window says why it is still there. */
+  private full = false;
   private rects: Rect[] = [];
   /** Room the shell has (`fit`): a phone wraps the summary, gets tall rows and stacked buttons. */
   private room = { w: 260, h: 150 };
@@ -782,11 +839,47 @@ export class LootWindow implements Panel {
     private readonly summary: () => string[],
     private readonly take: (l: WorldLoot) => boolean,
     private readonly leave: () => void,
-  ) {}
+  ) {
+    this.focus = this.takeAllAt();
+  }
 
+  /** The Take all button's place in the focus order: after the rows shown. */
+  private takeAllAt(): number {
+    return Math.min(this.shown, this.loot().length);
+  }
+
+  /** The window shows another number of rows (a phone's taller ones, longer words over them): the focus stays on its button. */
   fit(w: number, h: number, tap = 0): void {
+    const button = this.focus - this.takeAllAt();
     this.room = { w, h };
     this.tap = tap;
+    const size = this.size;
+    const room = size.h - this.words(size.w).h - (this.narrow ? 2 : 1) * (this.buttonH + 2);
+    const holds = (more: number) => Math.min(this.narrow ? 4 : tap > 10 ? 3 : 6, Math.floor((room - more) / this.rowH));
+    this.shown = Math.max(1, this.loot().length <= holds(0) ? holds(0) : holds(MORE_ROW));
+    if (button >= 0) this.focus = this.takeAllAt() + button;
+  }
+
+  /** The words over the rows in a window `w` wide, broken into lines: the summary, what is said of the floor (`full`: the bag is), and how tall they are. */
+  private words(w: number): { summary: string[]; note: string[]; full: boolean; h: number } {
+    const measure = (s: string) => textWidthPx(s);
+    const summary = this.summary().flatMap((s) => {
+      if (!this.narrow) return wrap(s, w - 6);
+      // a phone breaks the line between its " · " parts rather than inside one (one too long for a row breaks anyway)
+      const lines: string[] = [];
+      for (const p of s.split(' · ')) {
+        const joined = lines.length ? `${lines[lines.length - 1]} · ${p}` : p;
+        if (lines.length && (measure(joined) <= w - 6 || measure(p) > w - 6)) lines[lines.length - 1] = joined;
+        else lines.push(p);
+      }
+      return lines.flatMap((x) => wrap(x, w - 6));
+    });
+    const items = this.loot().length;
+    const full = this.full && items > 0;
+    const said = t(full ? 'panel.loot.bag_full' : items ? 'panel.loot.still_on_floor' : 'panel.loot.nothing_left');
+    // in the normal font (a phone: the mini font, where it can draw it)
+    const note = this.narrow ? wrapText(said, w - 6, miniWidth) : [clip(said, w - 6, measure)];
+    return { summary, note, full, h: 4 + summary.length * (this.narrow ? 9 : 10) + (this.narrow ? note.reduce((n, l) => n + miniStep(l, 8), 0) : 10) };
   }
 
   get narrow(): boolean {
@@ -808,47 +901,47 @@ export class LootWindow implements Panel {
 
   private actions(): { id: string; label: string; run: () => void }[] {
     return [
-      { id: 'takeAll', label: t('panel.loot.take_all'), run: () => [...this.loot()].forEach((l) => this.take(l)) },
+      { id: 'takeAll', label: t('panel.loot.take_all'), run: () => (this.full = [...this.loot()].filter((l) => !this.take(l)).length > 0) },
       { id: 'leave', label: t('panel.button.return_to_town'), run: this.leave },
     ];
   }
 
   /** Agent API: 'takeAll' or 'leave'. */
   activate(id: string): boolean {
-    const a = this.actions().find((x) => x.id === id);
-    a?.run();
-    return !!a;
+    const i = this.actions().findIndex((x) => x.id === id);
+    if (i >= 0) this.press(this.takeAllAt() + i);
+    return i >= 0;
   }
 
-  /** Rows shown: a phone has room for fewer, taller ones. */
-  private get shown(): number {
-    return this.narrow ? 4 : this.tap > 10 ? 3 : 6;
+  /** The row or button at `i` in the focus order. */
+  private press(i: number): void {
+    const items = this.loot().slice(0, this.shown);
+    if (i < items.length) this.full = !this.take(items[i]!);
+    else this.actions()[i - items.length]?.run();
+    // on the way home once nothing is left; while something is, a second press never leaves it behind
+    const buttons = this.takeAllAt();
+    this.focus = !this.loot().length ? buttons + 1 : i < items.length ? Math.min(this.focus, buttons) : buttons;
   }
+
+  /** Rows shown: as many as the window holds between its words and its buttons, at most six (a phone: four taller ones, three held sideways). */
+  private shown = 6;
 
   draw(ui: UiCanvas, r: Rect): void {
     const narrow = this.narrow;
+    const { summary, note, full } = this.words(r.w);
     let y = r.y + 2;
-    for (const s of this.summary()) {
-      // a phone breaks the line between its " · " parts rather than inside one
-      const parts = s.split(' · ');
-      const lines: string[] = [];
-      for (const p of parts) {
-        const joined = lines.length ? `${lines[lines.length - 1]} · ${p}` : p;
-        if (lines.length && ui.measure(joined) <= r.w - 6) lines[lines.length - 1] = joined;
-        else lines.push(p);
-      }
-      for (const l of narrow ? lines.flatMap((x) => wrap(x, r.w - 6)) : wrap(s, r.w - 6)) {
-        ui.text(r.x + 3, y, l, { color: 'sand' });
-        y += narrow ? 9 : 10;
-      }
+    for (const l of summary) {
+      ui.text(r.x + 3, y, l, { color: 'sand' });
+      y += narrow ? 9 : 10;
     }
     y += 2;
+    const color = full ? 'orange' : 'mist';
+    for (const l of note) {
+      if (narrow) ui.mini(r.x + 3, y, l, color);
+      else ui.text(r.x + 3, y, l, { color });
+      y += narrow ? miniStep(l, 8) : 10;
+    }
     const items = this.loot();
-    // counts and hints in the normal font (a phone: the mini font, where it can draw them)
-    const note = t(items.length ? 'panel.loot.still_on_floor' : 'panel.loot.nothing_left');
-    if (narrow) ui.mini(r.x + 3, y, note, 'mist');
-    else ui.text(r.x + 3, y, clip(note, r.w - 6, (s) => ui.measure(s)), { color: 'mist' });
-    y += narrow ? 8 : 10;
     this.rects = [];
     const rowH = this.rowH;
     const rows = items.slice(0, this.shown);
@@ -880,21 +973,15 @@ export class LootWindow implements Panel {
       this.focus = (this.focus + (e.dir === 'up' || e.dir === 'left' ? -1 : 1) + n) % n;
       return true;
     }
-    const activate = (i: number) => {
-      const items = this.loot().slice(0, this.shown);
-      if (i < items.length) this.take(items[i]!);
-      else this.actions()[i - items.length]?.run();
-      this.focus = Math.min(this.focus, Math.min(this.shown, this.loot().length) + 1);
-    };
     if (e.kind === 'confirm') {
-      activate(this.focus);
+      this.press(this.focus);
       return true;
     }
     if (e.kind === 'pointer') {
       const i = this.rects.findIndex((r) => inside(r, e.x, e.y));
       if (i < 0) return false;
       this.focus = i;
-      if (e.type === 'down') activate(i);
+      if (e.type === 'down') this.press(i);
       return true;
     }
     return false;

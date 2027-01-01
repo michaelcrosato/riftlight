@@ -6,6 +6,7 @@
  * data, saved with the run); `levelName(spec)` is the name shown, made from its depth and
  * mechanics in the player's language.
  */
+import { describeMod } from '../core/mods';
 import type { LevelSpec } from '../core/types';
 import { DESIGNED_LEVELS } from '../levels/designed';
 import { MECHANIC_ORDER, MECHANICS } from '../levels/mechanics';
@@ -84,4 +85,9 @@ export function themeName(id: string): string {
 /** A shrine's name (`level.shrine.<id>`). */
 export function shrineName(id: string): string {
   return SHRINES.has(id) ? t(lineKey('level.shrine', id)) : id;
+}
+
+/** What touching a shrine does, in the words an item's mods have ("30% increased movement speed, 20% increased attack speed..."). */
+export function shrineEffect(id: string): string {
+  return SHRINES.has(id) ? SHRINES.get(id).mods.map(describeMod).join(', ') : '';
 }

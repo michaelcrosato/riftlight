@@ -234,10 +234,15 @@ describe('the player’s progress', () => {
       r.rl.ui.click('no');
       await step(r, 2);
       expect(storage.items.get('riftlight:slot:0')).toBe(before);
+      expect(r.rl.ui.widgets().some((w) => w.id === 'delete'), 'a new run only picks its slot').toBe(false);
+      r.rl.press('Escape');
+      r.rl.ui.click('load'); // what can be done to a save is on the Load page
       r.rl.ui.click('delete');
       expect(r.rl.ui.stack().at(-1)).toBe('ask');
       r.rl.ui.click('no');
       expect(storage.items.get('riftlight:slot:0')).toBe(before);
+      r.rl.press('Escape');
+      r.rl.ui.click('new');
       r.rl.ui.click('slot0');
       r.rl.ui.click('yes');
       await step(r, 5);

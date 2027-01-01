@@ -296,7 +296,7 @@ describe('couch co-op: a guest who joins mid-stage', () => {
       press(0, 3); // player 1 picks up pad 0
       expect(model().heroes, 'no guests: no heroes for strips').toBeUndefined();
       press(0, 9); // Options: the pause menu
-      for (let n = 0; n < 12 && h.rl.ui.widgets().find((w) => w.focus)?.id !== 'coop'; n++) press(0, 13); // the d-pad down to Couch co-op
+      for (let n = 0; n < 18 && h.rl.ui.widgets().find((w) => w.focus)?.id !== 'coop'; n++) press(0, n % 9 === 8 ? 15 : 13); // the d-pad down to Couch co-op (or in the other column)
       press(0, 0); // Cross
       expect(h.rl.ui.stack()).toEqual(['pause', 'coop']);
       h.engine.step(10);

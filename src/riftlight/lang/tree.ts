@@ -151,12 +151,12 @@ const VIEW: Readonly<Record<string, Line>> = {
   'tree.mastery.flavour': 'Allocate, then choose one.',
   'tree.region.heart': 'Heart',
   // kinds of node
-  'tree.kind.small': 'Small',
+  'tree.kind.small': 'Small passive',
   'tree.kind.notable': 'Notable',
   'tree.kind.keystone': 'Keystone',
   'tree.kind.mastery': 'Mastery',
-  'tree.kind.start': 'Gate',
-  'tree.tip.kind_region': '{kind}  {region}',
+  'tree.kind.start': 'Where a path begins',
+  'tree.tip.kind_region': '{kind} · {region}',
   // the stat summary (Tab)
   'tree.summary.rules': 'Rules',
   'tree.summary.offence': 'Offence',

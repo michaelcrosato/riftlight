@@ -22,6 +22,13 @@ export const RARITY_COLOURS: Readonly<Record<Rarity | 'currency' | 'gem', number
 
 export const GOLD_COLOUR = PALETTE.sand;
 
+/**
+ * The player's choices for loot on the ground (Settings, `lootFilter` by index): `auto` leaves out
+ * the labels of what the rules hide at that depth (plain gear, after the first few), `normal` and
+ * `rares` leave the things themselves out, plain gear or everything under rare. Orbs and gems always show.
+ */
+export const LOOT_FILTERS = ['auto', 'normal', 'rares', 'all'] as const;
+
 /** Display class: the rarity, or 'currency' / 'gem'. */
 export function itemClass(item: Item): Rarity | 'currency' | 'gem' {
   const slot = baseOf(item).slot;

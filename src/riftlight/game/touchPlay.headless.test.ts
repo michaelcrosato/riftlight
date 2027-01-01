@@ -11,6 +11,7 @@ import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type Engine, SWIPE_KEYS, type SwipeDirection } from '../../engine';
 import { TOUCH_AIM } from '../actors/aim';
+import { flat } from '../core/mods';
 import type { Item } from '../core/types';
 import { type HeadlessRiftlight, headlessRiftlight, makeRiftlight } from '../headless';
 import { t } from '../lang';
@@ -419,10 +420,14 @@ describe("a finger's taps", () => {
 });
 
 describe("a finger's assists", () => {
-  /** A monster at (dx, dz) from the hero, idle. */
+  /** A monster at (dx, dz) from the hero, idle, and too tough to fall before the test is over. */
   const spawnAt = (dx: number, dz: number) => {
     const p = h.game.hero.actor.position;
-    return h.rl.spawn({ seed: 1000 + Math.round(dx * 10 + dz), x: p.x + dx, z: p.z + dz })!;
+    const m = h.rl.spawn({ seed: 1000 + Math.round(dx * 10 + dz), x: p.x + dx, z: p.z + dz })!;
+    const { actor } = h.game.level!.monsters().find((x) => x.actor.id === m.id)!;
+    actor.stats.set('test', [flat('life', 1e5)]);
+    actor.life = 1e5;
+    return m;
   };
   /** The intents the hero gets over `frames` frames. */
   const intents = (frames: number): { attack: boolean; aim: Vector3 }[] => {

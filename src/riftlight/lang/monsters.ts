@@ -91,6 +91,9 @@ export function bossNameShown(boss: Pick<BossDef, 'id' | 'name'> | string): stri
   return parts ? t('monster.boss.name', { name: parts.name, epithet: t(lineKey('monster.boss.epithet', parts.epithet)) }) : name;
 }
 
+/** A boss's name as shown without its epithet: "Vorgath, the Ember Tyrant" is "Vorgath" (each language's own comma). */
+export const bossShortName = (shown: string): string => shown.split(/[,،，、]/)[0]!.trim();
+
 /** A designed boss's flavour line; a rift boss's (never shown) as it is. */
 export function bossFlavour(boss: Pick<BossDef, 'id' | 'flavour'>): string {
   return DESIGNED_BOSSES.some((b) => b.id === boss.id) ? t(lineKey('monster.boss', boss.id, 'flavour')) : boss.flavour;

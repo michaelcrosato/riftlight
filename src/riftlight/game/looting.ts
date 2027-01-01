@@ -1,0 +1,38 @@
+/**
+ * Loot on the ground as the shell handles it: gold comes to the hero from a few metres off, and
+ * which drops have a label, in the order they get their places (`HudLayout`). Pure over the loot port.
+ */
+import type { Vector3 } from 'three/webgpu';
+import type { LootPort, WorldLoot } from './ports';
+
+/** Metres from the hero: gold flies in from `pull` (`LootPort.pull`), and is picked up by walking within `walk` of it where it doesn't. */
+export const GOLD = { pull: 3.6, walk: 1.2 } as const;
+
+/** Labels reach this far (metres); a living monster this near the hero is a fight. */
+export const LABELS = { reach: 9, fight: 7 } as const;
+
+const flat = (a: Vector3, b: Vector3): number => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** The gold that is the hero's this frame. `flies` false: only what is walked over (a trial that counts gold is tuned on it). */
+export function goldReached(loot: LootPort, hero: Vector3, dt: number, flies: boolean): WorldLoot[] {
+  return loot.ground().filter((l) => {
+    if (l.drop.kind !== 'gold') return false;
+    const d = flat(l.position, hero);
+    return flies && loot.pull ? d < GOLD.pull && loot.pull(l, hero, dt) : d < GOLD.walk;
+  });
+}
+
+/**
+ * The drops to label round the hero, the most important first: the one in reach (`focus`), then the
+ * loud, then the nearest. In a fight only those: the loud and the nearest one, so names never cover
+ * the monsters. A quiet drop (plain gear deep down) has a label only in reach.
+ */
+export function labelled(ground: readonly WorldLoot[], hero: Vector3, focus: WorldLoot | null, fight: boolean): WorldLoot[] {
+  const first = (l: WorldLoot) => (l === focus ? 0 : l.tier === 'loud' ? 1 : 2);
+  const all = ground
+    .filter((l) => !l.filtered && l.drop.kind !== 'gold' && l.position.distanceTo(hero) <= LABELS.reach && (!l.quiet || l === focus))
+    .sort((a, b) => first(a) - first(b) || a.position.distanceTo(hero) - b.position.distanceTo(hero));
+  if (!fight) return all;
+  const nearest = focus ?? all.find((l) => l.tier !== 'loud');
+  return all.filter((l) => l === nearest || l.tier === 'loud');
+}

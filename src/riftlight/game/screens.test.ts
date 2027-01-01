@@ -662,11 +662,11 @@ describe('Riftlight at ten feet', () => {
     () => {
       const { game, engine } = h;
       const town = game.town;
-      const done: { id: string; nearest: string | null; d: number }[] = [];
+      const done: { id: string; nearest: string | null; reach: number }[] = [];
       // what a click on it does, without doing it (a panel, a showcase piece, Engine World's page)
       const spy = vi.spyOn(game as unknown as { interactWith: (it: Interactable) => boolean }, 'interactWith').mockImplementation((it) => {
         const p = game.hero.actor.position;
-        done.push({ id: it.id, nearest: town.nearest(p)?.id ?? null, d: Math.hypot(it.position.x - p.x, it.position.z - p.z) });
+        done.push({ id: it.id, nearest: town.nearest(p)?.id ?? null, reach: town.reach(it, p) });
         return true;
       });
       const missed: string[] = [];
@@ -680,7 +680,7 @@ describe('Riftlight at ten feet', () => {
             for (let f = 0; f < 60 * 20 && game.walkTo; f++) engine.step(1);
             const got = done.slice(before);
             if (got.length !== 1 || got[0]!.id !== it.id) missed.push(`${it.id} from ${from}: ${got.length ? got.map((x) => x.id).join() : 'nothing'}`);
-            else if (got[0]!.nearest !== it.id && got[0]!.d >= it.radius) missed.push(`${it.id} from ${from}: out of reach (${got[0]!.d.toFixed(1)} m)`);
+            else if (got[0]!.nearest !== it.id && got[0]!.reach >= 1) missed.push(`${it.id} from ${from}: out of reach (${got[0]!.reach.toFixed(2)})`);
           }
         }
       } finally {
@@ -785,8 +785,7 @@ describe('Riftlight at ten feet', () => {
       const { rl, game, engine } = h;
       await rl.enterDepth(1);
       engine.step(10);
-      expect(texts().some((s) => /^\d+:\d\d$/.test(s)), 'the clock in the normal font').toBe(true);
-      expect(texts().some((s) => s.includes(t('hud.slain', { killed: 0, total: 1 }).split(' ').at(-1)!)), 'the kills too').toBe(true);
+      expect(texts().some((s) => /^\d+:\d\d · 0\/\d+ slain$/.test(s)), 'the clock and the kills in the normal font').toBe(true);
       const foe = game.level!.monsters()[0]!.actor;
       for (let k = 0; k < 20 && !game.dead; k++) {
         (game.hero.actor as unknown as { iframes: number }).iframes = 0;

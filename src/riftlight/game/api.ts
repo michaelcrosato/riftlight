@@ -152,9 +152,10 @@ export function createApi(game: Riftlight) {
    * the route is found again every 30 frames), steering at a point a few cells ahead, sidestepping
    * whatever it bumps into (a townsperson in the way).
    */
-  const moveTo = (x: number, z: number, o: { maxFrames?: number; radius?: number } = {}) => {
+  const moveTo = (x: number, z: number, o: { maxFrames?: number; radius?: number; there?: () => boolean } = {}) => {
     const max = o.maxFrames ?? 900;
     const r = o.radius ?? 0.6;
+    const there = o.there ?? (() => Math.hypot(x - game.hero.actor.position.x, z - game.hero.actor.position.z) <= r);
     const walk = new HeroWalk(game.hero.actor.position);
     const goal = new Vector3(x, 0, z);
     let frames = 0;
@@ -163,7 +164,7 @@ export function createApi(game: Riftlight) {
       // a panel that pauses the world (the loot window at the portal) or a stage change ends the walk
       if (game.worldPaused || game.screen !== screen) break;
       const p = game.hero.actor.position;
-      if (Math.hypot(x - p.x, z - p.z) <= r) break;
+      if (there()) break;
       if (game.level) {
         const it = toIntent({});
         walk.level(game.level, p, goal, it.move);
@@ -176,7 +177,7 @@ export function createApi(game: Riftlight) {
       engine().step(1);
     }
     const p = game.hero.actor.position;
-    return { arrived: Math.hypot(x - p.x, z - p.z) <= r + 0.05, frames, state: state() };
+    return { arrived: there() || Math.hypot(x - p.x, z - p.z) <= r + 0.05, frames, state: state() };
   };
 
   /** One frame's intent toward a ground point in the level, along its grid route as `moveTo` walks it (null outside a level): for a test that steps the game itself. */
@@ -339,11 +340,13 @@ export function createApi(game: Riftlight) {
     steer,
     fight,
     collectGold,
-    /** Walk to a townsperson (or the stash) and talk to them / open it. */
+    /** Walk to a townsperson (the stash, the obelisk) and talk to them / open it. */
     talkTo(id: string) {
       const it = game.town.interactables.find((x) => x.id === id);
       if (!it) return { ok: false, state: state() };
-      const r = moveTo(it.position.x, it.position.z, { radius: Math.min(1.2, it.radius - 0.4) });
+      // what is reached from all round is walked up to, not onto its spot
+      const beside = it.radius < 0.5 ? { there: () => game.town.reach(it, game.hero.actor.position) < 1 } : { radius: Math.min(1.2, it.radius - 0.4) };
+      const r = moveTo(it.position.x, it.position.z, beside);
       const ok = r.arrived && game.interact();
       step(1);
       return { ok, state: state() };

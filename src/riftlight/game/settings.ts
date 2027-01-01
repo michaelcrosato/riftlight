@@ -8,6 +8,7 @@
  */
 import type { QualityLevel } from '../../engine';
 import { type Look, lookPresetName, normalizeLook } from '../../engine/render/look';
+import { LOOT_FILTERS } from '../loot/filter';
 import type { ShellSettings } from './ports';
 
 export interface Settings extends ShellSettings {
@@ -45,7 +46,7 @@ export function loadSettings(): Settings {
     const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Partial<Settings> | null;
     if (raw && typeof raw === 'object') {
       if (typeof raw.damageNumbers === 'boolean') out.damageNumbers = raw.damageNumbers;
-      if (typeof raw.lootFilter === 'number') out.lootFilter = Math.max(0, Math.min(2, Math.round(raw.lootFilter)));
+      if (typeof raw.lootFilter === 'number') out.lootFilter = Math.max(0, Math.min(LOOT_FILTERS.length - 1, Math.round(raw.lootFilter)));
       if (typeof raw.screenShake === 'number') out.screenShake = Math.max(0, Math.min(1, raw.screenShake));
       if (raw.customLook && typeof raw.customLook === 'object') out.customLook = normalizeLook(raw.customLook);
       if (typeof raw.look === 'string') {

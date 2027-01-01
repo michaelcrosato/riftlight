@@ -11,7 +11,7 @@ import { Lang } from '../../../engine';
 import { installLanguage, riftlightLines } from '../../lang';
 import type { Painter } from './paint';
 import { textWidth, wrap } from './paint';
-import { drawTooltip, measureTooltip, TIP_W, tooltipLines } from './tooltip';
+import { COMPARED, drawTooltip, measureTooltip, TIP_W, tooltipLines } from './tooltip';
 import { messageText, padOrbHint, windowHint } from './ItemsUi';
 
 const texts = (item: Item, opts = {}) => tooltipLines(item, opts).map((l) => l.text);
@@ -42,6 +42,16 @@ describe('tooltips', () => {
         { stat: 'armour', before: 2, after: 1, delta: -1, better: false, text: '-1 armour' },
       ],
     });
+    // under the name whether it is better (what doesn't change left out), and its price: in view however long the rest is
+    const told = texts(it, { verdict: { damage: 0.184, toughness: -0.042 }, price: { kind: 'buy', gold: 412 } });
+    expect(told.slice(2, 5)).toEqual(['+18% damage', '-4% toughness', 'Buy: 412 gold']);
+    expect(texts(it, { verdict: { damage: 0, toughness: 0.02 } }).slice(2, 4)).toEqual(['+2% toughness', '']);
+    expect(texts(it, { verdict: { damage: 0.001, toughness: 0 } })[2]).toBe('Damage and toughness as now');
+    // a long comparison: the most telling first, and how many more there are; all of them with Alt
+    const many = Array.from({ length: 14 }, (_, i) => ({ stat: i === 13 ? 'weapon.physical.max' : `light.${i}`, before: 0, after: 1, delta: 1, better: true, text: `stat ${i}` }));
+    const cut = texts(it, { compare: many });
+    expect(cut.slice(cut.indexOf('Compared to equipped:') + 1)).toEqual(['stat 13', ...Array.from({ length: COMPARED - 2 }, (_, i) => `stat ${i}`), '+5 more']);
+    expect(texts(it, { compare: many, showTiers: true }).filter((x) => x.startsWith('stat '))).toHaveLength(14);
     const life = cmp.find((l) => l.text === '+1 maximum life')!;
     const armour = cmp.find((l) => l.text === '-1 armour')!;
     expect(life.color).not.toBe(armour.color);

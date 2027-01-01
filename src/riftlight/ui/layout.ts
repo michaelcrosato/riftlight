@@ -23,6 +23,15 @@ export interface Box {
 
 export const overlaps = (a: Box, b: Box, pad = 1): boolean => a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
 
+/** How `HudLayout.place` looks for a free spot. */
+interface Spot {
+  readonly dir?: -1 | 1;
+  readonly step?: number;
+  readonly tries?: number;
+  readonly pad?: number;
+  readonly avoid?: readonly Box[];
+}
+
 export class HudLayout {
   readonly taken: Box[] = [];
   /** Screen size (art pixels): placed rects stay inside it. */
@@ -46,28 +55,36 @@ export class HudLayout {
 
   /**
    * Find a free spot for `r`: first where it is, then stepping up (`dir` −1) or down by `step`
-   * up to `tries` times; also nudged sideways into the screen. Reserves and returns the spot,
-   * or null when there is none.
+   * up to `tries` times; also nudged sideways into the screen. `avoid`: what it keeps off besides
+   * (this one alone: nothing is reserved there), stepping past it in one go. Reserves and returns
+   * the spot, or null when there is none.
    */
-  place(r: Box, o: { dir?: -1 | 1; step?: number; tries?: number; pad?: number } = {}): Box | null {
+  place(r: Box, o: Spot = {}): Box | null {
+    const c = this.find(r, o);
+    if (c) this.taken.push(c);
+    return c;
+  }
+
+  /** The spot `place` would take, not reserved. */
+  find(r: Box, o: Spot = {}): Box | null {
     const dir = o.dir ?? -1;
     const step = o.step ?? r.h + 1;
     const tries = o.tries ?? 6;
     const pad = o.pad ?? 1;
     const x = Math.max(1, Math.min(this.w - r.w - 1, r.x));
-    for (let i = 0; i <= tries; i++) {
-      const c = { x, y: r.y + dir * step * i, w: r.w, h: r.h };
+    let y = r.y;
+    for (let i = 0; i <= tries; i++, y += dir * step) {
+      for (const a of o.avoid ?? []) if (overlaps({ x, y, w: r.w, h: r.h }, a, pad)) y = dir < 0 ? a.y - r.h - pad : a.y + a.h + pad;
+      const c = { x, y, w: r.w, h: r.h };
       if (c.y < 1 || c.y + c.h > this.h - 1) break;
-      if (this.free(c, pad)) {
-        this.taken.push(c);
-        return c;
-      }
+      if (this.free(c, pad) && !o.avoid?.some((a) => overlaps(c, a, pad))) return c;
     }
     return null;
   }
 }
 
-export type BannerKind = 'card' | 'clear' | 'levelup' | 'notice';
+/** `boon`: a shrine's blessing, on the smaller plate a level-up has. */
+export type BannerKind = 'card' | 'clear' | 'levelup' | 'boon' | 'notice';
 
 export interface Banner {
   kind: BannerKind;
@@ -89,8 +106,8 @@ export interface Banner {
 export const BANNER_OPENS = 0.2;
 
 /** Higher first: a level clear cuts a level-up short, a level-up waits for the level card. */
-const PRIORITY: Readonly<Record<BannerKind, number>> = { clear: 3, card: 2, levelup: 1, notice: 0 };
-const DURATION: Readonly<Record<BannerKind, number>> = { card: 3.2, clear: 4, levelup: 2.4, notice: 2 };
+const PRIORITY: Readonly<Record<BannerKind, number>> = { clear: 3, card: 2, levelup: 1, boon: 1, notice: 0 };
+const DURATION: Readonly<Record<BannerKind, number>> = { card: 3.2, clear: 4, levelup: 2.4, boon: 3.2, notice: 2 };
 
 export class BannerQueue {
   current: Banner | null = null;

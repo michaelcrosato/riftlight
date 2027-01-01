@@ -171,6 +171,34 @@ export function addItem(grid: Grid, item: Item): { grid: Grid; rest: Item | null
   return { grid: { ...g, items: [...g.items, { item: rest, x: at.x, y: at.y }] }, rest: null };
 }
 
+/** Where an item goes in a tidy bag: gear first, the tallest and widest of it, then gems, then orbs; the rarer and higher of two alike before the other. */
+function tidyOrder(a: Item, b: Item): number {
+  const kind = (it: Item) => (CURRENCY.has(it.base) ? 2 : it.gem ? 1 : 0);
+  const rarity = (it: Item) => ['unique', 'rare', 'magic', 'normal'].indexOf(it.rarity);
+  const sa = itemSize(a);
+  const sb = itemSize(b);
+  return kind(a) - kind(b) || sb.h - sa.h || sb.w - sa.w || rarity(a) - rarity(b) || b.level - a.level || (a.base < b.base ? -1 : a.base > b.base ? 1 : 0);
+}
+
+/** The bag packed again in order (`tidyOrder`), its free cells together; as it is when its things don't all fit that way. */
+export function tidy(grid: Grid): Grid {
+  let out = emptyGrid(grid.w, grid.h);
+  for (const item of grid.items.map((p) => p.item).sort(tidyOrder)) {
+    const a = addItem(out, item);
+    if (a.rest) return grid;
+    out = a.grid;
+  }
+  return out;
+}
+
+/** `grid`, tidied, has no room left for a piece of armour (2 × 2 cells). */
+export function isFull(grid: Grid): boolean {
+  const packed = tidy(grid);
+  const taken = (x: number, y: number) => !!itemAt(packed, x, y);
+  for (let x = 0; x + 1 < grid.w; x++) for (let y = 0; y + 1 < grid.h; y++) if (!taken(x, y) && !taken(x + 1, y) && !taken(x, y + 1) && !taken(x + 1, y + 1)) return false;
+  return true;
+}
+
 /**
  * Drop `item` at (x, y): places it, merges a stack onto the same orb, or swaps with the one
  * item it covers (returned as `swapped`, e.g. to go back on the cursor).
@@ -302,9 +330,10 @@ export function setGrid(state: LootState, where: 'inventory' | number, grid: Gri
   return { ...state, stash: state.stash.map((g, i) => (i === where ? grid : g)) };
 }
 
-/** Pick up an item from the ground into the inventory. */
+/** Pick up an item from the ground into the inventory: a bag with no spot its size left is packed again first (`tidy`). */
 export function pickUp(state: LootState, item: Item): Result<LootState> {
-  const a = addItem(state.inventory, item);
+  let a = addItem(state.inventory, item);
+  if (a.rest) a = addItem(tidy(state.inventory), item);
   if (a.rest) return no('inventory_full');
   return okr({ ...state, inventory: a.grid });
 }

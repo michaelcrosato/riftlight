@@ -4,7 +4,6 @@ import { StatSheet } from '../core/mods';
 import { SCALING } from '../core/scaling';
 import type { Hit, HitResult } from '../core/types';
 import {
-  changedSliders,
   DIFFICULTY_PRESETS,
   difficultyMods,
   multiplierToSlider,
@@ -64,10 +63,10 @@ describe('difficulty', () => {
     expect(nudge(0.25, -1)).toBe(0.25);
   });
 
-  it('knows its presets and which sliders moved', () => {
+  it('knows its presets', () => {
     expect(presetOf(DIFFICULTY_PRESETS.hard)).toBe('hard');
+    expect(presetOf(NORMAL)).toBe('normal');
     expect(presetOf({ ...NORMAL, enemyLife: 1.3 })).toBe(null);
-    expect(changedSliders({ ...NORMAL, enemyLife: 1.3 })).toEqual(['enemyLife']);
   });
 });
 

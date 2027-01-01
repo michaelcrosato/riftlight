@@ -795,11 +795,15 @@ class LevelRuntime implements Level {
     w.sun.color.setHex(t.sun);
     w.ambient.color.setHex(t.ambient);
     FOG.color.value.setHex(t.palette.fog);
+    const sky = w.scene.background instanceof Color ? w.scene.background.setHex(t.palette.sky) : null;
     if (e.tint !== null && e.tintAmount > 0) {
       tmpColor.setHex(e.tint);
       w.sun.color.lerp(tmpColor, e.tintAmount);
       w.ambient.color.lerp(tmpColor, e.tintAmount);
-      FOG.color.value.lerp(tmpColor, e.tintAmount * 0.5);
+      // the fog and the sky together, what sinks into the one being seen against the other; a tenth
+      // as much, so they stay the dark behind the level (they are not lit: a tint shows whole)
+      FOG.color.value.lerp(tmpColor, e.tintAmount * 0.1);
+      sky?.lerp(tmpColor, e.tintAmount * 0.1);
     }
     w.sun.intensity = t.sunIntensity * e.sun;
     w.ambient.intensity = t.ambientIntensity * e.ambient;
