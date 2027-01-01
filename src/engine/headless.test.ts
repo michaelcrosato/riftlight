@@ -11,6 +11,7 @@ import { nodeAssets } from './node';
 import { GpuSwarm } from './render/gpuSwarm';
 import type { HeadlessView } from './render/headlessView';
 import { drawSheet } from './render/sprites';
+import { settle } from './node';
 import type { Recording } from './replay';
 
 const T = 30_000;
@@ -79,6 +80,55 @@ describe('Engine.headless', () => {
     expect(await after(2000, 20), 'a slow device is still found out').toEqual(['low', false, true]);
     info.mockRestore();
   }, T);
+
+  describe('a level that waits for a long work (`hold`) in the middle of play', () => {
+    /** Counts its updates; at the tenth it waits for `work`, and notes the update it was told at. */
+    class Waits implements Game {
+      name = 'Waits';
+      n = 0;
+      told = 0;
+      constructor(private readonly work: () => Promise<unknown>) {}
+      setup(): void {}
+      update(ctx: GameContext): void {
+        if (++this.n === 10) void ctx.engine.hold(this.work).then(() => (this.told = this.n));
+      }
+      cameraTarget = () => new Vector3();
+      fingerprint = () => `${this.n}:${this.told}`;
+    }
+    const nap = () => new Promise((done) => setTimeout(done, 20));
+
+    it('stands still in `step()` until it is done, and a replay of it waits as the run did', async () => {
+      const engine = await Engine.headless(new Waits(nap));
+      engine.step(30);
+      const game = engine.game as Waits;
+      expect(game.n, 'no frame while it works').toBe(10);
+      await nap();
+      await settle();
+      engine.step(20);
+      expect([game.n, game.told]).toEqual([30, 10]);
+      const [rec, print] = [JSON.parse(JSON.stringify(engine.recording())) as Recording, engine.fingerprint()];
+      const again = new Waits(nap);
+      await engine.replay(rec, () => engine.loadGame(again));
+      expect([again.n, again.told]).toEqual([30, 10]);
+      expect(engine.fingerprint()).toBe(print);
+      engine.dispose();
+    }, T);
+
+    it('left meanwhile, holds nothing up: the next level runs at once, and the old work’s end is nothing to it', async () => {
+      let finish = () => {};
+      const engine = await Engine.headless(new Waits(() => new Promise<void>((done) => (finish = done))));
+      engine.step(10);
+      const next = new Waits(nap);
+      await engine.loadGame(next);
+      engine.step(5);
+      expect(next.n).toBe(5);
+      finish();
+      await settle();
+      engine.step(10);
+      expect(next.n, 'its own hold still counts').toBe(10);
+      engine.dispose();
+    }, T);
+  });
 
   it('waits for no page to draw during a long work (`hold`), and runs on after it', async () => {
     const engine = await Engine.headless(new Dice());

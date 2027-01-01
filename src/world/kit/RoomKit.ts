@@ -105,8 +105,8 @@ export interface KitHost {
   padStepped(pad: Pad): void;
 }
 
-/** A floor's tiles lie this far over the slab under them (m): what lies on the floor goes over it. */
-export const TILE_LIFT = 0.002;
+/** Surfaces this far apart (m) are told apart by every renderer, the software one's coarse corners too. */
+export const APART = 0.012;
 
 const DEFAULT_LEGEND: Record<string, MapLegendCell> = {
   '.': {},
@@ -221,7 +221,7 @@ export class RoomKit {
       const b = grid.rect(r);
       const top = Number(y);
       const mesh = new Mesh(new PlaneGeometry(b.w, b.d).rotateX(-Math.PI / 2), toonMaterial(PALETTE[color]));
-      mesh.position.set(b.x, top + TILE_LIFT, b.z);
+      mesh.position.set(b.x, top, b.z);
       mesh.receiveShadow = true;
       this.statics.push(mesh);
     }
@@ -234,7 +234,7 @@ export class RoomKit {
       this.collider([b.x, top - 0.25, b.z], [b.w, 0.5, b.d], null, {});
       // what the tiles lie on: between two of them a pixel now and then falls through, and shows
       // this (in the floor's colour) instead of a dark speck
-      this.box([b.x, top - 0.25, b.z], [b.w, 0.5, b.d], fa, { ghost: true, side: 'night' });
+      this.box([b.x, top - 0.25 - APART, b.z], [b.w, 0.5, b.d], fa, { ghost: true, side: 'night' });
     }
     // blocks
     for (const r of grid.merge((ch) => {

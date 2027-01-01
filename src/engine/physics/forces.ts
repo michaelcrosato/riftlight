@@ -11,7 +11,7 @@
  *   physics.explode([0, 0.5, 0], { radius: 4, impulse: 12 });
  */
 import type RAPIER_TYPE from '@dimforge/rapier3d';
-import { warnOnce } from '../didYouMean';
+import { warnOnce } from '../names';
 
 type Vec3 = readonly [number, number, number];
 

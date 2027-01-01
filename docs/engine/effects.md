@@ -78,10 +78,12 @@ engine.setMood(null);                                // the light the level had 
 `storm`, `misty`, `winter`, `desert`, `dungeon` (dark: `ctx.lights` do the rest), `haunted`, `neon`,
 `underwater`. A `Mood` is plain data: a `SkyState` (sun, ambient, background, `night` for the
 lanterns), `mist` and `mistTop` (`groundFog`), and a `grade` (the `adjust` and `vignette` filters
-over the whole picture, on top of the game's own look; a look the player chose is left as it is).
-All uniforms: a change of mood compiles nothing after the first. It goes with the level;
-`engine.mood` and `state().mood` name it. A scene with a `fogNode` of its own keeps it. Engine
-World's Tweak panel tries each in any room.
+over the whole picture, on top of whatever look is set, and no part of it: `engine.look` and
+`engine.filters` are the game's own; a look the player chose is left as it is). All uniforms: a
+change of mood compiles nothing after the first. It goes with the level, and a save-state holds it,
+on its way from one to another too; `engine.mood` and `state().mood` name it. A level's own fog
+(`scene.fog`, `scene.fogNode`) stays; its own sky, a texture too, is back with `setMood(null)`.
+Engine World's Tweak panel tries each in any room.
 
 ## Weather, sky and fog
 

@@ -1,4 +1,4 @@
-import { warnOnce } from './didYouMean';
+import { warnOnce } from './names';
 import { KEY_CODES, meantCode } from './keyCodes';
 
 /**

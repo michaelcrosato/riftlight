@@ -1,4 +1,4 @@
-import { BufferAttribute, InterleavedBuffer, InterleavedBufferAttribute, type WebGPURenderer } from 'three/webgpu';
+import { BoxGeometry, BufferAttribute, type BufferGeometry, Color, InstancedMesh, InterleavedBuffer, InterleavedBufferAttribute, Mesh, type WebGPURenderer } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { keepBooks } from './bookkeeping';
 
@@ -13,7 +13,7 @@ function fakeRenderer() {
       if (!records.has(o)) records.set(o, {});
       return records.get(o)!;
     },
-    createNodeBuilder: () => ({}),
+    createNodeBuilder: (object: object) => ({ object, getUniformBufferLimit: () => 65536 }),
     createAttribute(a: BufferAttribute | InterleavedBufferAttribute) {
       if (this.has(a)) return;
       const buffer = 'data' in a ? a.data : a;
@@ -51,5 +51,26 @@ describe('the renderer’s books', () => {
     expect(updates, 'a third, met first once it had changed: not taken for current').toEqual([views[2]]);
     backend.createAttribute(new InterleavedBufferAttribute(shared, 3, 3));
     expect(updates.length, 'and it is current now').toBe(1);
+  });
+
+  it('put instance matrices in a vertex buffer where one is free, and leave them to three where none is', () => {
+    const { backend } = fakeRenderer();
+    /** A box with `own` vertex buffers of its own, or one holding them all. */
+    const box = (own: number, interleaved = false): BufferGeometry => {
+      const g = new BoxGeometry();
+      for (const name of Object.keys(g.attributes)) g.deleteAttribute(name);
+      const all = new InterleavedBuffer(new Float32Array(own * 24), own);
+      for (let i = 0; i < own; i++) g.setAttribute(`a${i}`, interleaved ? new InterleavedBufferAttribute(all, 1, i) : new BufferAttribute(new Float32Array(24), 1));
+      return g;
+    };
+    const limit = (g: BufferGeometry, colored = false, of: 'mesh' | 'instances' = 'instances') => {
+      const mesh = of === 'mesh' ? new Mesh(g) : new InstancedMesh(g, undefined, 4);
+      if (colored) (mesh as InstancedMesh).setColorAt(0, new Color('red'));
+      return backend.createNodeBuilder(mesh).getUniformBufferLimit();
+    };
+    expect(limit(box(3), false, 'mesh'), 'no instances: as three has it').toBe(65536);
+    expect([limit(box(3)), limit(box(7)), limit(box(8))], 'eight buffers at most, the matrices one of them').toEqual([0, 0, 65536]);
+    expect([limit(box(6), true), limit(box(7), true)], 'the colours another').toEqual([0, 65536]);
+    expect([limit(box(12, true)), limit(box(13, true))], 'sixteen attributes at most, the matrices four of them').toEqual([0, 65536]);
   });
 });

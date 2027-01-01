@@ -195,7 +195,8 @@ grows is a leak (e2e `systems`, `world` and `riftlight-levels` compare them).
   level compiles nothing. A shader written with a number that differs per level (a fog distance) is
   another shader: make it a uniform.
 - **Instanced meshes share shaders.** Their matrices are vertex buffers at any count (three's own
-  uniform buffer, up to 1,024, gives each mesh a shader compiled for it alone).
+  uniform buffer, up to 1,024, gives each mesh a shader compiled for it alone), as long as the mesh's
+  own attributes leave one of the eight a shader reads free.
 
 ## The sun
 

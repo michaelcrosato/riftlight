@@ -120,7 +120,7 @@ export class DebugUI {
     // Selects and checkboxes: only when the stack / camera changed (never mid-interaction).
     if (this.camSelect.value !== c.preset && document.activeElement !== this.camSelect) this.camSelect.value = c.preset;
     if (r.lookVersion !== this.syncedLook) {
-      const match = lookPresetOf(e.lookUnder) ?? '';
+      const match = lookPresetOf(e.look) ?? '';
       if (this.lookSelect.value !== match && document.activeElement !== this.lookSelect) this.lookSelect.value = match;
       for (const box of this.boxes) box.checked = r.filters.includes(box.value);
       this.syncedLook = r.lookVersion;

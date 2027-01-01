@@ -71,5 +71,9 @@ describe('a culled root', () => {
     expect(far.root.visible, 'shown again by its stop').toBe(true);
     sight.walk(scene, camera);
     expect(far.root.visible).toBe(true);
+    sight.cull(far.root, 2);
+    sight.clear(); // the level is gone: what it culled is nobody's to hide
+    sight.walk(scene, camera);
+    expect(far.root.visible).toBe(true);
   });
 });

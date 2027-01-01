@@ -41,9 +41,10 @@ describe('auto quality', () => {
     expect(await after((f) => (f(120), f(1, 700), f(30), f(1, 700), f(160))), 'two hitches').toEqual(['medium', true]);
     expect(await after(async (f, e) => (f(120), await e.loadGame(game()), f(1, 2500), f(180))), 'a level load').toEqual(['medium', true]);
     expect(await after((f) => f(120, 50)), '20 fps').toEqual(['low', true]);
-    expect(await after((f) => f(60, 400)), '2.5 fps').toEqual(['low', true]);
+    expect(await after((f) => f(13, 400)), '2.5 fps, within five seconds').toEqual(['low', true]);
     expect(await after((f) => f(200, 25)), '40 fps').toEqual(['low', true]);
     expect(await after((f) => f(200)), 'not enough yet').toEqual(['medium', false]);
+    expect(await after((f) => (f(30), f(1, 30_000), f(30))), 'nor with another tab’s half a minute').toEqual(['medium', false]);
   });
 
   it('is judged again as a later load begins: lower after slow play, back up once after play that keeps up, and never while a menu is open', async () => {
@@ -77,6 +78,22 @@ describe('auto quality', () => {
     frames(400, 40);
     await load();
     expect(e.quality, 'a level the player chose').toBe('high');
+  });
+});
+
+describe('a long work (`hold`)', () => {
+  it('is no time to the game: the frame after it lasts as long as any', async () => {
+    const seen: number[] = [];
+    const { engine: e, frames } = await live(game({ update: (_ctx, dt) => void seen.push(dt) }));
+    frames(3);
+    let done = () => {};
+    const work = e.hold(() => new Promise<void>((end) => (done = end)));
+    await settle();
+    frames(3, 400);
+    done();
+    await work;
+    frames(2, 400);
+    expect(seen.map((dt) => +dt.toFixed(3))).toEqual([0.017, 0.017, 0.017, 0.017, 0.1]);
   });
 });
 

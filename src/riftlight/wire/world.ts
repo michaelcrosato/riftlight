@@ -223,6 +223,11 @@ export class Worlds {
     this.map.delete(stage);
   }
 
+  /** How many stages there are. */
+  get size(): number {
+    return this.map.size;
+  }
+
   /** Drop every stage that maps to `world`. */
   forget(world: CombatWorld): void {
     for (const [s, w] of this.map) if (w === world) this.map.delete(s);

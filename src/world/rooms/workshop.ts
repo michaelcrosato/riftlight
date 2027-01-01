@@ -29,7 +29,7 @@ const PICK = {
   undo: ['Backspace', 'PadB', TOUCH_SLOTS[0]],
   place: ['Enter', 'NumpadEnter', 'PadX'],
 } as const;
-import { TILE_LIFT } from '../kit/RoomKit';
+import { APART } from '../kit/RoomKit';
 import { type Asset, assetsOf, clean, count, LIBRARY_SOURCE, libraryShelves, modelLine, packShelves, requestLight, type Shelf, sourceOf, spriteHeight, standModel, type StoodModel, textureLine, tilePatch, wrap } from './shelves';
 
 type Kind = 'model' | 'surface' | 'sprite';
@@ -65,7 +65,7 @@ const PATCH = 4;
  * top; models stand 1 cm above the highest patch under them, so a flat one (a ground tile) never
  * fights the floor or a patch for depth.
  */
-const PATCH_LIFT = TILE_LIFT + 0.004;
+const PATCH_LIFT = APART;
 const LIFT = 0.01;
 const TURN = Math.PI / 4;
 const FULL_TURN = Math.PI * 2;

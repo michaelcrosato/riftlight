@@ -556,6 +556,43 @@ async function runCameras(browserExe) {
         const frame = await capture(page, `camera-${preset}.png`);
         check(colorCount(frame) > 8, `renders (${colorCount(frame)} colors)`);
 
+        if (preset === 'third') {
+          // in perspective too the hero keeps an outline (told from raw depth: the near plane decides), and
+          // what touches the ground is shaded at the foot alone, not up its sides nor round what is in the air
+          const seen = await page.evaluate(async () => {
+            const e = window.__PIXEL_ENGINE__;
+            e.step(60);
+            const was = e.look;
+            const shot = async (outline, contact) => {
+              const look = e.look;
+              for (const layer of ['actors', 'environment']) Object.assign(look[layer].pixel, { outline, contact });
+              e.setLook(look);
+              e.step(1);
+              return e.renderer.capture();
+            };
+            const [bare, lined, touched] = [await shot(0, 0), await shot(0.45, 0), await shot(0, 1)];
+            e.setLook(was);
+            const { width, height, pixels } = bare;
+            const k = width / e.renderer.resolution.width;
+            const { feet } = e.game.hero;
+            const at = (y) => {
+              const p = e.camera.focus.clone().set(feet.x, feet.y + y, feet.z).project(e.camera.camera);
+              return [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
+            };
+            const [[x, top], [, foot]] = [at(1.9), at(0)];
+            const half = (foot - top) * 0.4;
+            const count = (shot, y0, y1) => {
+              let n = 0;
+              for (let j = Math.round(y0); j < y1; j += k) for (let i = Math.round(x - half); i < x + half; i += k) {
+                const o = (j * width + i) * 4;
+                if (Math.abs(shot.pixels[o] - pixels[o]) + Math.abs(shot.pixels[o + 1] - pixels[o + 1]) + Math.abs(shot.pixels[o + 2] - pixels[o + 2]) > 20) n++;
+              }
+              return n;
+            };
+            return { outline: count(lined, top, foot), body: count(touched, top + (foot - top) * 0.45, foot - (foot - top) * 0.2), foot: count(touched, foot - (foot - top) * 0.2, foot + 6 * k) };
+          });
+          check(seen.outline > 30 && seen.body < 15 && seen.foot > 5, `in perspective the hero has an outline (${seen.outline} art pixels) and is shaded where it touches the ground, not up its sides (${seen.foot} at the feet, ${seen.body} up the body)`);
+        }
         if (preset === 'free') {
           // Enter on the page's keyboard fixes the view; reload with the printed config as a 'fixed' preset.
           await page.keyboard.press('Enter');

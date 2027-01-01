@@ -762,8 +762,8 @@ function stepHang(c: PlatformerCharacter, dt: number, input: MoveInput): void {
     c.hvel.copy(ledge.normal).multiplyScalar(L.dropPush);
     return startFall(c);
   }
-  // the wall it hangs from may go (broken, taken away)
-  if (!c.ray(c.probe(ledge.y - c.feetY() - L.grip), toWall, T.body.radius + L.reach)) {
+  // what it hangs from may go (broken, taken away): nothing under its hands, be it a wall or a plank
+  if (!L.grip.some((under) => c.ray(c.probe(ledge.y - c.feetY() - under), toWall, T.body.radius + L.reach))) {
     c.ledge = null;
     return startFall(c);
   }

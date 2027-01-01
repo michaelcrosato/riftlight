@@ -20,7 +20,6 @@ import {
 } from 'three/webgpu';
 import { SCREEN_LAYER } from './renderView';
 import { convertToTexture, float, min, pass, renderOutput, rtt, screenUV, select, textureSize, uniform } from 'three/tsl';
-import { pixelationPass } from 'three/addons/tsl/display/PixelationPassNode.js';
 import { type AspectMode, type Framing, type Resolution, RESOLUTIONS, touchScale, type Viewport, frameView } from '../framing';
 import { droppedScopes } from './deviceLoss';
 import { FILTERS, type FilterContext, applyFilter, filterParams, getFilter } from './filters';
@@ -33,6 +32,7 @@ import {
   type LookTarget,
   cloneLook,
   filterStrength,
+  gradeLook,
   lookFilters,
   lookFromFilters,
   lookLayerOf,
@@ -44,6 +44,7 @@ import {
 } from './look';
 import { type Bookkeeping, type GpuMemory, keepBooks } from './bookkeeping';
 import { ContactShade } from './contact';
+import { EdgeDepth, PixelPass } from './edgeDepth';
 import { ScreenFx } from './screenFx';
 import { Sight } from './sight';
 import { vertexSnap } from './toon';
@@ -203,6 +204,7 @@ export class PixelRenderer implements View {
    */
   readonly screen = new ScreenFx();
   private readonly contact = new ContactShade();
+  private readonly edgeDepth = new EdgeDepth();
 
   private _renderer!: WebGPURenderer;
   private books!: Bookkeeping;
@@ -224,6 +226,9 @@ export class PixelRenderer implements View {
   /** Device pixels per art pixel (the framing's integer scale). */
   private readonly scale = uniform(1);
   private _look: Look;
+  private grade: readonly LookFilter[] = [];
+  /** What is drawn: the look with the grade over it. */
+  private graded: Look;
   private plan: LookPlan;
   /** The whole-scene filter ids (stable array until they change: the debug UI compares it). */
   private _filters: readonly string[] = [];
@@ -254,6 +259,7 @@ export class PixelRenderer implements View {
     this._aspect = options.aspect ?? 'fill';
     this._touchDensity = options.touchDensity ?? 0;
     this._look = startingLook({ look: options.look, filters: options.filters, edges: options.edges ?? DEFAULT_EDGES });
+    this.graded = this._look;
     this.plan = planLook(this._look);
     this.syncLookState();
     this.createRenderer();
@@ -396,8 +402,22 @@ export class PixelRenderer implements View {
   setLook(look: Look): void {
     this._look = normalizeLook(look);
     this.lookVersion++;
+    this.syncGrade();
+  }
+
+  /**
+   * Filters over the whole picture on top of whatever look is set, now or later (a mood's): no part
+   * of `look` or `filters`. One the look has itself stays as the look has it.
+   */
+  setGrade(grade: readonly LookFilter[]): void {
+    this.grade = grade;
+    this.syncGrade();
+  }
+
+  private syncGrade(): void {
+    this.graded = gradeLook(this._look, this.grade);
     const before = this.plan.key;
-    this.plan = planLook(this._look);
+    this.plan = planLook(this.graded);
     this.syncLookState();
     if (this.plan.key !== before) this.rebuildOutput();
     else this.syncFilterEffects();
@@ -406,7 +426,7 @@ export class PixelRenderer implements View {
   /** Mirror the look into uniforms: parameter values, pixel sizes and edges, the scene filter ids. */
   private syncLookState(): void {
     for (const target of LOOK_TARGETS) {
-      for (const f of lookFilters(this._look, target)) {
+      for (const f of lookFilters(this.graded, target)) {
         for (const [key, value] of Object.entries(paramsOf(f))) this.paramNode(target, f.id, key).value = value;
       }
     }
@@ -452,7 +472,7 @@ export class PixelRenderer implements View {
    */
   private syncFilterEffects(layer?: LookLayer): void {
     const targets: LookTarget[] = this._mode === 'raw' ? [] : layer ? ['scene', layer] : ['scene'];
-    for (const f of FILTERS) f.setStrength?.(filterStrength(this._look, f.id, targets));
+    for (const f of FILTERS) f.setStrength?.(filterStrength(this.graded, f.id, targets));
   }
 
   toggleMode(): RenderMode {
@@ -594,6 +614,7 @@ export class PixelRenderer implements View {
       this.renderViews();
       if (this.beforeRender.size) this.sight.walk(scene, this.camera); // a listener may have moved something
       this.contact.update(this.camera);
+      this.edgeDepth.update(this.camera);
       this.camera.layers.enable(SCREEN_LAYER); // the main camera always sees the screens' layer
       this._pipeline.render();
     } finally {
@@ -770,8 +791,8 @@ export class PixelRenderer implements View {
     const start = (src: LookSource): Img => {
       const s = this.source(src.layer);
       const depthTex = s.pass.getTextureNode('depth');
-      const depth = (uv: Node) => (depthTex.sample(uv as never) as unknown as { r: Node }).r;
-      const scene = src.pixel ? this.contact.node(s.pass, { normal: s.pass.getTextureNode('normal'), depth: depthTex, size: textureSize(depthTex as never) as unknown as Node }, s.contact as unknown as Node) : s.pass;
+      const depth = (uv: Node) => this.edgeDepth.at(depthTex as unknown as Node, uv);
+      const scene = src.pixel ? this.contact.node(s.pass, { color: s.pass.getTextureNode(), normal: s.pass.getTextureNode('normal'), depth: depthTex, size: textureSize(depthTex as never) as unknown as Node }, s.contact as unknown as Node) : s.pass;
       const node = renderOutput(scene as never, this._renderer.toneMapping, this._renderer.outputColorSpace) as unknown as Node;
       return src.pixel
         ? { node, art: true, px: s.size as unknown as Node, devicePx: s.pixelSize as unknown as Node, depth }
@@ -807,7 +828,7 @@ export class PixelRenderer implements View {
     const depthEdge = uniform(0);
     const normalEdge = uniform(0);
     const contact = uniform(0);
-    const pass = pixelationPass(this.scene, this.camera, pixelSize, normalEdge, depthEdge) as unknown as PassNode;
+    const pass = new PixelPass(this.scene, this.camera, pixelSize as unknown as Node, normalEdge as unknown as Node, depthEdge as unknown as Node, this.edgeDepth) as unknown as PassNode;
     if (layer !== 'all') this.drawOnly(pass, layer);
     s = { pass, pixelSize, size, depthEdge, normalEdge, contact };
     this.sources.set(layer, s);

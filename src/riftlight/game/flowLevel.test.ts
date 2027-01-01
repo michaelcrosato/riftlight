@@ -3,10 +3,13 @@
 // slider by keys, applied to live monsters → Settings → Engine → the look studio (L) → a monster
 // spawned after the tuning → the boss kills the hero → the recap → town with the penalty → save →
 // a reload (a new engine on the same saves) → Continue. Tests in order; one engine at a time.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Color } from 'three/webgpu';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { settle } from '../../engine/node';
 import { type HeadlessRiftlight, headlessRiftlight, headlessTrial } from '../headless';
 import { TRIALS } from '../trials/table';
 import type { Menu } from '../ui/menu';
+import type { Worlds } from '../wire/world';
 import { SaveStore } from './save';
 import type { LevelStage } from '../wire/levels';
 import type { MonsterUnit } from '../wire/monsters';
@@ -240,6 +243,55 @@ describe('Riftlight flow: menus in a level, death, reload and Continue', () => {
         expect(r.game.layer.stack.map((o) => o.panel.id), 'in the hub’s round').toEqual([]);
       } finally {
         r.engine.dispose();
+      }
+    },
+    T,
+  );
+
+  it(
+    'left while a level is built, by going home or asking for another: that build stops, and the last one asked for opens in its own light',
+    async () => {
+      const { rl, engine, game } = h;
+      const stages = () => engine.scene.children.filter((c) => c.name.startsWith('level:')).map((c) => c.name);
+      const light = () => [engine.sun.color.getHexString(), engine.sun.intensity, engine.ambient.color.getHexString(), (engine.scene.background as Color).getHexString()];
+      await rl.toTown();
+      engine.step(5);
+      const town = light();
+      // a page draws before a build and between its steps, and so takes orders there
+      const pause = async () => void (await new Promise((done) => setTimeout(done, 0)));
+      const hold = engine.hold.bind(engine);
+      vi.spyOn(engine, 'hold').mockImplementation((work, draw) => hold(async () => (await pause(), work(pause)), draw));
+      const built = vi.spyOn(game.ports.levels, 'build');
+      const builds = () => Promise.allSettled(built.mock.results.map((r) => r.value as Promise<unknown>)).then((all) => all.map((r) => r.status));
+      const kept = (game.ports.levels as unknown as { worlds: Worlds }).worlds;
+      const stagesKept = kept.size; // (the town's among them)
+      try {
+        const leave = async (begun: boolean) => {
+          const entering = game.enterDepth(6);
+          while (begun && !built.mock.calls.length) await pause();
+          expect(game.screen).toBe('loading');
+          rl.toTown();
+          engine.step(2);
+          await entering;
+          await settle();
+          engine.step(2);
+          expect([game.screen, game.level, stages(), kept.size, light()], begun ? 'under way' : 'before it began').toEqual(['town', null, [], stagesKept, town]);
+        };
+        await leave(false);
+        expect(await builds()).toEqual([]);
+        await leave(true);
+        expect(await builds()).toEqual(['rejected']);
+        const again = [game.enterDepth(1)];
+        while (built.mock.calls.length < 2) await pause();
+        rl.toTown();
+        again.push(game.enterDepth(6));
+        await Promise.all(again);
+        engine.step(5);
+        expect([game.screen, game.level!.spec.depth, stages().length, kept.size]).toEqual(['level', 6, 1, stagesKept]);
+        expect(await builds()).toEqual(['rejected', 'rejected', 'fulfilled']);
+        expect(engine.errors).toEqual([]);
+      } finally {
+        vi.restoreAllMocks();
       }
     },
     T,

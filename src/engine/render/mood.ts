@@ -9,13 +9,13 @@
  *   engine.setMood(null);                                // the light the level had before
  *
  * A mood is plain data over what a game could set itself: `applySky` (sun, ambient, background),
- * `groundFog`, and the look's `adjust` and `vignette` filters over whatever look is on. All of it
- * is uniforms, so changing mood compiles nothing after the first.
+ * `groundFog`, and `adjust` and `vignette` filters over whatever look is on (never part of
+ * `engine.look`). All of it is uniforms, so changing mood compiles nothing after the first.
  */
 import { Color, type Node, type Scene } from 'three/webgpu';
-import type { Tween, Tweens } from '../tween';
 import { unknownName } from '../names';
-import type { Look, LookFilter } from './look';
+import { EASES } from '../tween';
+import type { LookFilter } from './look';
 import { applySky, groundFog, type SkyState } from './sky';
 
 /** What a mood does to the finished colours: the `adjust` filter's settings, and how dark the corners get (0..1). */
@@ -106,16 +106,14 @@ export function mixMoods(a: Mood, b: Mood, u: number): Mood {
   };
 }
 
-const isPlain = (g: MoodGrade) => GRADES.every((k) => g[k] === PLAIN[k]);
-
-/** `look` with a mood's grade over it, on the whole picture: an `adjust` or a `vignette` it has already stays its own. */
-export function gradeLook(look: Look, g: MoodGrade): Look {
+/** What a grade puts over the picture: an `adjust` and a `vignette`, or nothing for one that changes nothing. */
+export function gradeFilters(g: MoodGrade): LookFilter[] {
+  if (GRADES.every((k) => g[k] === PLAIN[k])) return [];
   const { vignette, ...adjust } = g;
-  const over: LookFilter[] = [
-    { id: 'adjust', params: { ...adjust } },
+  return [
+    { id: 'adjust', params: adjust },
     { id: 'vignette', params: { intensity: vignette, softness: 0.6 } },
   ];
-  return { ...look, scene: [...look.scene, ...over.filter((f) => !look.scene.some((s) => s.id === f.id))] };
 }
 
 type SkyHost = Parameters<typeof applySky>[0];
@@ -123,69 +121,102 @@ type SkyHost = Parameters<typeof applySky>[0];
 /** What moods set on (Engine is one). */
 export interface MoodHost extends SkyHost {
   readonly sunDir: { x: number; y: number; z: number };
-  readonly look: Look;
-  setLook(look: Look): void;
-  readonly renderer: { readonly lookVersion: number };
-  readonly tweens: Tweens;
+  readonly renderer: { setGrade(grade: readonly LookFilter[]): void };
   /** The player chose a look (`engine.settings`): it stays as they chose it. */
   readonly lookChosen: boolean;
 }
 
+/** A mood as plain data (a save-state's): its name, what is on, the light the level had before, and the way to the next one. */
+export interface MoodState {
+  readonly name: string | null;
+  readonly now: Mood;
+  readonly before: Mood;
+  readonly ease: { readonly from: Mood; readonly to: Mood; readonly at: number; readonly seconds: number } | null;
+}
+
 /** The engine's one mood: puts it on, eases between two, and takes it off with the level. */
 export class MoodSetter {
-  /** The name it was set by, `'custom'` for one of the game's own, null without one. */
-  name: string | null = null;
-  private now: Mood | null = null;
-  /** The light the level had before its first mood. */
-  private before: Mood | null = null;
-  private ease: Tween | null = null;
-  /** The look under the grade, and the look version the grade made (another: something else set a look since). */
-  private base: Look | null = null;
-  private version = -1;
+  private on: MoodState | null = null;
+  /** The level's own background, put back as it was (a texture is no colour a mood could hold). */
+  private background: Scene['background'] = null;
   /** One fog for every level: a new one would compile every material again. */
   private readonly fog = groundFog();
 
   constructor(private readonly host: MoodHost) {}
 
+  /** The name it was set by, `'custom'` for one of the game's own, null without one. */
+  get name(): string | null {
+    return this.on?.name ?? null;
+  }
+
   /** Put a mood on (null: the light there was before the first), at once or over `seconds` of game time. */
   set(m: Mood | string | null, seconds: number): void {
     const own = m === null ? null : moodOf(m);
+    if (!own && !this.on) return;
     const from = this.shown(own);
-    this.before ??= from;
-    const to = own ?? this.before;
-    this.ease?.cancel();
-    this.ease = null;
-    this.name = m === null ? null : typeof m === 'string' ? m : 'custom';
-    const scene = this.host.scene as Scene & { fogNode?: Node | null };
-    if (!scene.fogNode) scene.fogNode = this.fog.node; // (a level with a fog of its own keeps it)
-    if (seconds > 0) this.ease = this.host.tweens.value(0, 1, { duration: seconds, ease: 'smooth' }, (u) => this.put(mixMoods(from, to, u)));
-    else this.put(to);
+    if (!this.on) this.begin();
+    const before = this.on?.before ?? from;
+    const to = own ?? before;
+    this.on = { name: m === null ? null : typeof m === 'string' ? m : 'custom', now: from, before, ease: seconds > 0 ? { from, to, at: 0, seconds } : null };
+    if (seconds > 0) return;
+    this.put(to);
+    this.settle();
   }
 
-  /** The look under the grade, or null where there is none (none set, or something else set a look since). */
-  get under(): Look | null {
-    return this.host.renderer.lookVersion === this.version ? this.base : null;
+  /** The engine's, once a frame: on the way by `dt` seconds of game time. */
+  update(dt: number): void {
+    const e = this.on?.ease;
+    if (!e || dt <= 0) return;
+    const at = Math.min(e.seconds, e.at + dt);
+    this.on = { ...this.on!, ease: at < e.seconds ? { ...e, at } : null };
+    this.put(mixMoods(e.from, e.to, EASES.smooth(at / e.seconds)));
+    this.settle();
   }
 
-  /** The look changed under it (the player chose one, or gave it back): grade that one. */
+  /** Graded again: the player chose a look, or gave it back. */
   refresh(): void {
-    if (this.now) this.grade(this.now.grade);
+    this.host.renderer.setGrade(this.on && !this.host.lookChosen ? gradeFilters(this.on.now.grade) : []);
   }
 
-  /** The level is gone, and with it its light and fog (the engine resets those): the look under the grade is back. */
+  /** The level is gone, and with it its light and fog (the engine resets those). */
   clear(): void {
-    this.ease = null;
-    this.name = null;
-    this.now = this.before = null;
-    const under = this.under;
-    if (under) this.host.setLook(under);
-    this.version = -1;
+    this.on = null;
+    this.background = null;
+    this.refresh();
+  }
+
+  /** As plain data, null without one. */
+  state(): MoodState | null {
+    return this.on;
+  }
+
+  /** Back to a saved one, on its way where it was. */
+  setState(s: MoodState | null): void {
+    if (!s) return this.set(null, 0);
+    if (!this.on) this.begin();
+    this.on = s;
+    this.put(s.now);
+  }
+
+  /** The first mood of a level: its own sky is kept for later, its own fog stays. */
+  private begin(): void {
+    const scene = this.host.scene as Scene & { fogNode?: Node | null };
+    this.background = scene.background;
+    if (!scene.fogNode && !scene.fog) scene.fogNode = this.fog.node;
+  }
+
+  /** There: with the mood taken off, the level has its light to itself again. */
+  private settle(): void {
+    if (!this.on || this.on.name || this.on.ease) return;
+    this.host.scene.background = this.background;
+    this.clear();
   }
 
   /** What is on screen, as a mood: where easing starts from (`to`: what fills in for a background that is no colour). */
   private shown(to: Mood | null): Mood {
     const h = this.host;
     const { x, y, z } = h.sunDir;
+    const now = this.on?.now;
     return {
       sunDir: [x, y, z],
       sunColor: h.sun.color.getHex(),
@@ -193,29 +224,19 @@ export class MoodSetter {
       ambientColor: h.ambient.color.getHex(),
       ambientIntensity: h.ambient.intensity,
       sky: h.scene.background instanceof Color ? h.scene.background.getHex() : (to?.sky ?? 0),
-      night: this.now?.night ?? 0,
-      mist: this.now?.mist ?? 0,
-      mistTop: this.now?.mistTop ?? to?.mistTop ?? 1.5,
-      grade: this.now?.grade ?? PLAIN,
+      night: now?.night ?? 0,
+      mist: now?.mist ?? 0,
+      mistTop: now?.mistTop ?? to?.mistTop ?? 1.5,
+      grade: now?.grade ?? PLAIN,
     };
   }
 
-  private put(m: Mood): void {
-    this.now = m;
-    applySky(this.host, m);
-    this.fog.color.value.setHex(m.sky);
-    this.fog.amount.value = m.mist;
-    this.fog.top.value = m.mistTop;
-    this.grade(m.grade);
-  }
-
-  private grade(g: MoodGrade): void {
-    const h = this.host;
-    if (h.lookChosen) return;
-    const under = this.under;
-    if (!under && isPlain(g)) return; // nothing to add, nothing of ours to take away
-    this.base = under ?? h.look;
-    h.setLook(isPlain(g) ? this.base : gradeLook(this.base, g));
-    this.version = h.renderer.lookVersion;
+  private put(now: Mood): void {
+    this.on = { ...this.on!, now };
+    applySky(this.host, now);
+    this.fog.color.value.setHex(now.sky);
+    this.fog.amount.value = now.mist;
+    this.fog.top.value = now.mistTop;
+    this.refresh();
   }
 }

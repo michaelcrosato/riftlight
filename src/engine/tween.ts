@@ -13,7 +13,7 @@
  * Pure (no three.js): `Tweens.update(dt)` is all it needs, so it is unit-tested.
  */
 
-import { didYouMean, warnOnce } from './didYouMean';
+import { didYouMean, warnOnce } from './names';
 import { cube, pow, sq } from './math';
 
 export type EaseName =

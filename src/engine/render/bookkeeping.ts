@@ -20,14 +20,15 @@
  *   with them, each held by a record emptied of its scene.
  * - An instanced mesh of up to 1,024 had a shader of its own, compiled for it alone, and its
  *   matrices uploaded in every pass of every frame. Here they are in a vertex buffer at any count
- *   (uploaded when they change), so meshes of one material share one shader. And a pass that first
+ *   (uploaded when they change), so meshes of one material share one shader, unless the mesh's own
+ *   data leaves no buffer free (a shader reads eight). And a pass that first
  *   draws such a mesh uploads them as they are now: three took a buffer another pass had put up for
  *   current, and drew old matrices until the next change.
  *
  * It reaches into three's private parts (the version is pinned); e2e `systems` holds it by the
  * counts `memory()` reads.
  */
-import { type BufferAttribute, BufferGeometry, type InterleavedBuffer, type Object3D, type WebGPURenderer } from 'three/webgpu';
+import { type BufferAttribute, BufferGeometry, type InstancedMesh, type InterleavedBuffer, type Object3D, type WebGPURenderer } from 'three/webgpu';
 
 /** Compiled shaders kept once nothing uses them: a few levels' worth. */
 export const KEPT_SHADERS = 96;
@@ -129,6 +130,13 @@ export interface Bookkeeping {
   sweep(): void;
   /** What is held now, once everything that left the scene is let go. */
   memory(): GpuMemory;
+}
+
+/** Whether an instanced mesh's matrices (a buffer of four attributes) and colours fit beside its geometry's own data: a shader reads 8 vertex buffers and 16 attributes. */
+function matricesFit(mesh: InstancedMesh): boolean {
+  const own = Object.values(mesh.geometry.attributes) as View[];
+  const colors = mesh.instanceColor ? 1 : 0;
+  return new Set(own.map(bufferOf)).size + 1 + colors <= 8 && own.length + 4 + colors <= 16;
 }
 
 /** Take over `renderer`'s bookkeeping. Once, after `renderer.init()`. */
@@ -255,7 +263,7 @@ export function keepBooks(renderer: WebGPURenderer): Bookkeeping {
   const build = backend.createNodeBuilder;
   backend.createNodeBuilder = function (object, r) {
     const builder = build.call(this, object, r);
-    if (object?.isInstancedMesh) builder.getUniformBufferLimit = () => 0;
+    if (object?.isInstancedMesh && matricesFit(object as InstancedMesh)) builder.getUniformBufferLimit = () => 0;
     return builder;
   };
   /** The version each buffer was last uploaded at. */

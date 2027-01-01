@@ -6,7 +6,7 @@
  */
 import type { Camera, Object3D } from 'three/webgpu';
 import type { AspectMode, Framing, Resolution, Viewport } from '../framing';
-import type { Look } from './look';
+import type { Look, LookFilter } from './look';
 import type { BackendName, CapturedFrame, EdgeSettings, GpuErrorRecord, RenderMode } from './PixelRenderer';
 import type { GpuMemory } from './bookkeeping';
 import type { ScreenFx } from './screenFx';
@@ -49,6 +49,8 @@ export interface View {
   toggleMode(): RenderMode;
   setFilters(ids: readonly string[]): void;
   setLook(look: Look): void;
+  /** Filters on the whole picture over whatever look is set (a mood's): no part of `look`. */
+  setGrade(grade: readonly LookFilter[]): void;
   setEdges(edges: Partial<EdgeSettings>): void;
   setResolution(resolution: Resolution): void;
   setAspect(aspect: AspectMode): void;

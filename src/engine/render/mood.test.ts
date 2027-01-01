@@ -1,7 +1,9 @@
-import { Color, Vector3 } from 'three/webgpu';
-import { afterEach, describe, expect, it } from 'vitest';
-import { Engine, type Game, LOOK_PRESETS, MOODS, MOOD_NAMES, mixMoods, type Mood, normalizeLook, PALETTE, skyAt } from '..';
-import { gradeLook } from './mood';
+import { Color, Fog, Texture, Vector3 } from 'three/webgpu';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Engine, type Game, LOOK_PRESETS, MOODS, MOOD_NAMES, mixMoods, type Mood, PALETTE, skyAt } from '..';
+import type { HeadlessView } from './headlessView';
+import { gradeLook } from './look';
+import { gradeFilters } from './mood';
 
 class Level implements Game {
   readonly name = 'level';
@@ -12,13 +14,21 @@ class Level implements Game {
   cameraTarget() {
     return new Vector3();
   }
+  snapshot() {
+    return null;
+  }
+  restore() {}
 }
 
 let engine: Engine;
 afterEach(() => engine?.dispose());
 
 const light = () => ({ sun: engine.sun.color.getHex(), strength: engine.sun.intensity, fill: engine.ambient.color.getHex(), sky: (engine.scene.background as Color).getHex() });
-const filters = () => engine.look.scene.map((f) => f.id);
+/** The picture's filters as drawn: the look's own, and the mood's over them. */
+const drawn = () => (engine.renderer as HeadlessView).graded.scene;
+const filters = () => drawn().map((f) => f.id);
+const vignette = () => drawn().find((f) => f.id === 'vignette')!.params!.intensity;
+const fogNode = () => (engine.scene as { fogNode?: unknown }).fogNode ?? null;
 
 describe('moods', () => {
   it('ships named moods that are whole, in range and all different', () => {
@@ -29,9 +39,8 @@ describe('moods', () => {
       expect(m.sunDir[1], `${name}: the sun is over the ground`).toBeGreaterThan(0.2);
       expect(m.mist >= 0 && m.mist <= 1 && m.night >= 0 && m.night <= 1, name).toBe(true);
       // every grade is a value the filters take as it is
-      const graded = gradeLook(LOOK_PRESETS.none!, m.grade);
-      const kept = normalizeLook(graded).scene;
-      for (const f of graded.scene) for (const [k, v] of Object.entries(f.params!)) expect(kept.find((x) => x.id === f.id)!.params![k], `${name} ${f.id}.${k}`).toBeCloseTo(v, 1);
+      const graded = gradeLook(LOOK_PRESETS.none!, gradeFilters(m.grade)).scene;
+      for (const f of gradeFilters(m.grade)) for (const [k, v] of Object.entries(f.params!)) expect(graded.find((x) => x.id === f.id)!.params![k], `${name} ${f.id}.${k}`).toBeCloseTo(v, 1);
       seen.add(JSON.stringify(m));
     }
     expect(seen.size).toBe(MOOD_NAMES.length);
@@ -60,13 +69,13 @@ describe('moods', () => {
     expect(engine.sunDir.distanceTo(new Vector3(...d.sunDir))).toBeLessThan(1e-6);
     expect(filters()).toEqual(['adjust', 'vignette']);
     expect(engine.state().look, 'the look under the grade').toBe('none');
-    const fog = (engine.scene as { fogNode?: unknown }).fogNode;
+    const fog = fogNode();
     expect(fog).toBeTruthy();
     engine.setMood({ ...MOODS.noon!, ...skyAt(18) });
     expect(engine.mood).toBe('custom');
     expect(filters(), 'noon grades nothing').toEqual([]);
     engine.setMood('misty');
-    expect((engine.scene as { fogNode?: unknown }).fogNode, 'one fog for every mood').toBe(fog);
+    expect(fogNode(), 'one fog for every mood').toBe(fog);
     engine.setMood(null);
     expect(engine.mood).toBeNull();
     expect(light()).toEqual(start);
@@ -86,7 +95,7 @@ describe('moods', () => {
     expect(Math.abs(engine.sun.intensity - half)).toBeLessThan(0.1);
     engine.step(70);
     expect(engine.sun.intensity).toBe(MOODS.dawn!.sunIntensity);
-    expect(engine.look.scene.find((f) => f.id === 'vignette')!.params!.intensity).toBeCloseTo(MOODS.dawn!.grade.vignette);
+    expect(vignette()).toBeCloseTo(MOODS.dawn!.grade.vignette);
   });
 
   it('goes with its level: the next one has the engine\'s light and the look there was', async () => {
@@ -97,29 +106,99 @@ describe('moods', () => {
     expect(engine.mood).toBeNull();
     expect(engine.look).toEqual(LOOK_PRESETS.pixel_heroes);
     expect((engine.scene.background as Color).getHex()).toBe(PALETTE.navy);
-    expect((engine.scene as { fogNode?: unknown }).fogNode ?? null).toBeNull();
+    expect(filters()).toEqual(LOOK_PRESETS.pixel_heroes!.scene.map((f) => f.id));
+    expect(fogNode()).toBeNull();
   });
 
   it('grades the look that is on: the player\'s own is left alone, and graded again when they give it back', async () => {
     engine = await Engine.headless(new Level((e) => e.setMood('dusk')));
     engine.settings.persist = false;
+    const noir = LOOK_PRESETS.noir!.scene.map((f) => f.id);
     engine.settings.set({ look: 'noir' });
-    expect(engine.look).toEqual(LOOK_PRESETS.noir);
+    expect(filters()).toEqual(noir);
     engine.setMood('storm');
-    expect(engine.look, 'a new mood too').toEqual(LOOK_PRESETS.noir);
+    expect(filters(), 'a new mood too').toEqual(noir);
     expect(engine.sun.intensity).toBe(MOODS.storm!.sunIntensity);
     engine.settings.set({ look: undefined });
     expect(engine.state().look).toBe('none');
-    expect(engine.look.scene.find((f) => f.id === 'vignette')!.params!.intensity).toBeCloseTo(MOODS.storm!.grade.vignette);
-    // a look the game sets under a mood is graded by the next one, and keeps filters of its own
+    expect(vignette()).toBeCloseTo(MOODS.storm!.grade.vignette);
+    // a look the game sets under a mood is graded at once, and keeps filters of its own
     engine.setLook('noir');
-    engine.setMood('dawn');
-    expect(filters()).toEqual(['grayscale', 'grain', 'vignette', 'adjust']);
+    expect(filters()).toEqual([...noir, 'adjust']);
+    expect(vignette(), 'its own vignette').toBe(LOOK_PRESETS.noir!.scene.find((f) => f.id === 'vignette')!.params!.intensity);
     engine.setMood(null);
-    expect(engine.look).toEqual(LOOK_PRESETS.noir);
+    expect(filters()).toEqual(noir);
     // the look keys step on from the look under the grade
     engine.setMood('dusk');
     const names = Object.keys(LOOK_PRESETS);
     expect(engine.cycleLook(1)).toBe(names[names.indexOf('noir') + 1]);
+  });
+
+  it('a mood is no part of the look: what a game reads, adds a filter to and sets again is its own', async () => {
+    engine = await Engine.headless(new Level((e) => e.setMood('dusk')));
+    expect([engine.look, engine.filters]).toEqual([LOOK_PRESETS.none, []]);
+    engine.setFilters([...engine.filters, 'scanlines']);
+    expect([engine.filters, filters()]).toEqual([['scanlines'], ['scanlines', 'adjust', 'vignette']]);
+    engine.setLook(engine.look);
+    engine.setMood('night');
+    expect(filters()).toEqual(['scanlines', 'adjust', 'vignette']);
+    await engine.loadGame(new Level());
+    expect([engine.filters, filters()], 'the next level').toEqual([['scanlines'], ['scanlines']]);
+  });
+
+  it('a mood taken off gives the level back what was its own: its sky, its light since, its fog all along', async () => {
+    const sky = new Texture();
+    const fog = new Fog(0xff0000, 1, 30);
+    engine = await Engine.headless(new Level((e) => Object.assign(e.scene, { background: sky, fog })));
+    engine.setMood(null); // none to take off
+    expect([engine.mood, engine.scene.background, fogNode()]).toEqual([null, sky, null]);
+    engine.setMood('night');
+    expect([(engine.scene.background as Color).getHex(), fogNode(), engine.scene.fog]).toEqual([MOODS.night!.sky, null, fog]);
+    engine.setMood(null, { seconds: 1 });
+    engine.step(30);
+    expect(engine.scene.background, 'on the way').not.toBe(sky);
+    engine.step(40);
+    expect(engine.scene.background).toBe(sky);
+    engine.sun.intensity = 5; // the level's own light changes between two moods
+    engine.setMood('storm');
+    engine.setMood(null);
+    expect([engine.sun.intensity, engine.scene.background]).toEqual([5, sky]);
+    await engine.loadGame(new Level());
+    engine.setMood(null);
+    expect(fogNode(), 'nothing to take off: no fog to compile every material for').toBeNull();
+  });
+
+  it('a save-state holds the mood, also on its way; one from before it takes it off', async () => {
+    engine = await Engine.headless(new Level((e) => (e.scene.background = new Color(PALETTE.teal))));
+    engine.step(5);
+    const [own, none] = [light(), await engine.snapshot()];
+    engine.setMood('storm', { seconds: 4 });
+    engine.step(60);
+    const [half, way] = [light(), JSON.parse(JSON.stringify(await engine.snapshot()))];
+    const old = { ...way };
+    delete old.mood; // (taken by an engine that had none)
+    engine.step(240);
+    const there = light();
+    expect(there.strength).toBe(MOODS.storm!.sunIntensity);
+    engine.setMood('dusk');
+    await engine.restore(old);
+    expect(engine.mood, 'an old one says nothing of it').toBe('dusk');
+    await engine.restore(way);
+    expect([engine.mood, light()]).toEqual(['storm', half]);
+    engine.step(240);
+    expect(light()).toEqual(there);
+    await engine.restore(way);
+    await engine.restore(none);
+    engine.step(600);
+    expect([engine.mood, light(), filters()]).toEqual([null, own, []]);
+    await engine.restore(way);
+    vi.spyOn(Level.prototype, 'restore').mockImplementation(() => {
+      throw new Error('no');
+    });
+    await expect(engine.restore(none), 'one that cannot be put back changes nothing').rejects.toThrow('no');
+    expect([engine.mood, light()]).toEqual(['storm', half]);
+    vi.restoreAllMocks();
+    engine.setMood(null);
+    expect(light(), 'the level\'s own light, from a save-state').toEqual(own);
   });
 });
