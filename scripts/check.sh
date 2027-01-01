@@ -134,7 +134,10 @@ if [[ $mode == full ]]; then
   verdict # seconds, not minutes, to learn of a type error
   step build npm_run build
   title tests
-  npm_run test 2>&1 | tee "$logs/tests" || failed+=(tests)
+  # CI: the first part; the browser jobs with time to spare run the rest (`TEST_PARTS`, scripts/e2e.mjs)
+  part=()
+  if [[ -n "${GITHUB_ACTIONS:-}" ]]; then part=(-- --shard=1/4); fi
+  npm_run test "${part[@]}" 2>&1 | tee "$logs/tests" || failed+=(tests)
   if [[ -n "${GITHUB_ACTIONS:-}" ]]; then echo "::endgroup::"; fi
   ran=$((ran + 1))
   finish

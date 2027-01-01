@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { configDefaults, defineConfig, type Plugin } from 'vitest/config';
+import { defineConfig, type Plugin } from 'vitest/config';
 
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
@@ -110,9 +110,6 @@ export default defineConfig({
     // and a limit is there for one that hangs, not to time one. (Longer ones name their own.)
     testTimeout: 30_000,
     hookTimeout: 30_000,
-    // Every trial played through (minutes of simulated play): in CI the e2e job runs them, beside the
-    // other checks (scripts/e2e.mjs `trials`), so that the check job stays well inside its time.
-    exclude: [...configDefaults.exclude, ...(process.env.CI && !process.env.TRIAL_PLAYS ? ['src/riftlight/trials/play.*.test.ts'] : [])],
     // Transformed modules are kept between runs (a small run takes two thirds of the time). In the
     // checkout, not in node_modules: worktrees may share that. CI starts from nothing every time.
     fsModuleCache: !process.env.CI,
