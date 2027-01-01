@@ -14,7 +14,8 @@
 // or refunds it.
 //
 // Frames land in .scratch/e2e/riftlight-tree-*.png. Self-contained: e2e.mjs passes its helpers in.
-/* global window, document, getComputedStyle */
+/* global window, document, getComputedStyle, requestAnimationFrame */
+import { framesOn } from './browser.mjs';
 
 /**
  * @param {object} h helpers from e2e.mjs: { exe, launch, check, BASE, OUT }
@@ -169,7 +170,11 @@ export async function runRiftlightTree(h) {
       const fake = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
       const real = navigator.getGamepads;
       navigator.getGamepads = () => [fake];
-      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      // a while, and a few frames of it: a press the view never looked at is none
+      const wait = async (ms) => {
+        const until = performance.now() + ms;
+        for (let n = 0; n < 3 || performance.now() < until; n++) await new Promise((r) => requestAnimationFrame(r));
+      };
       t.view.setQuery(''); // no search under way (one stays in its box on a pad)
       t.view.focus('start:zeal', 0.3);
       await wait(100);
@@ -240,7 +245,7 @@ export async function runRiftlightTree(h) {
       const { tree, view } = window.__RIFT_TREE__;
       const id = tree.node('start:might').links.find((l) => l.startsWith('p:'));
       view.focus(id, 0.4);
-      await new Promise((r) => setTimeout(r, 150));
+      for (let n = 0; n < 4; n++) await new Promise((r) => requestAnimationFrame(r));
       const [x, y] = view.screenOf(id);
       const c = document.querySelector('canvas[data-rift-tree="canvas"]').getBoundingClientRect();
       const art = view.debug().art;
@@ -248,7 +253,7 @@ export async function runRiftlightTree(h) {
     });
     await ctx.page.touchscreen.tap(tapAt.x, tapAt.y);
     await ctx.page.waitForFunction((id) => window.__RIFT_TREE__.view.debug().hover === id, tapAt.id, { timeout: 5000 }).catch(() => {});
-    await ctx.page.waitForTimeout(150);
+    await framesOn(ctx.page);
     const tapped = await ctx.page.evaluate(() => window.__RIFT_TREE__.view.debug());
     check(tapped.hover === tapAt.id && tapped.tip.join(' ').includes('Tap twice: take 1 point (40 left)') && tapped.spent === 0, `a phone: one tap shows a node's tooltip, which names the second tap that takes it (${tapped.hover}: ${tapped.tip.join(' | ')}; spent ${tapped.spent}; a phone's narrow tooltip wraps its lines)`);
     await ctx.page.screenshot({ path: new URL('riftlight-tree-phone-tip.png', OUT).pathname });
