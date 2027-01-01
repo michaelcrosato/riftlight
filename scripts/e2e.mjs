@@ -589,9 +589,11 @@ async function runCameras(browserExe) {
               }
               return n;
             };
-            return { outline: count(lined, top, foot), body: count(touched, top + (foot - top) * 0.45, foot - (foot - top) * 0.2), foot: count(touched, foot - (foot - top) * 0.2, foot + 6 * k) };
+// between its ledges (the scarf, the belt, the boots' cuffs: where two surfaces do meet): chest and sleeves, trousers
+            const sides = (a, b) => count(touched, top + (foot - top) * a, top + (foot - top) * b);
+                        return { outline: count(lined, top, foot), body: sides(0.5, 0.58) + sides(0.75, 0.86), foot: count(touched, foot - (foot - top) * 0.2, foot + 6 * k) };
           });
-          check(seen.outline > 30 && seen.body < 15 && seen.foot > 5, `in perspective the hero has an outline (${seen.outline} art pixels) and is shaded where it touches the ground, not up its sides (${seen.foot} at the feet, ${seen.body} up the body)`);
+          check(seen.outline > 30 && seen.body < 6 && seen.foot > 5, `in perspective the hero has an outline (${seen.outline} art pixels) and is shaded where it touches the ground, not up its sides (${seen.foot} at the feet, ${seen.body} up the body)`);
         }
         if (preset === 'free') {
           // Enter on the page's keyboard fixes the view; reload with the printed config as a 'fixed' preset.
