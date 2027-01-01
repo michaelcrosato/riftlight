@@ -36,6 +36,7 @@ import type { Rank } from '../../src/riftlight/core/scaling';
 import { DAMAGE_TYPES } from '../../src/riftlight/core/types';
 import { AILMENTS } from '../../src/riftlight/combat/ailments';
 import { WEAPON_CLASSES } from '../../src/riftlight/combat/tuning';
+import { OFFHAND_LOOKS } from '../../src/riftlight/actors/weapons';
 import { planLevel } from '../../src/riftlight/levels/plan';
 import { levelSpec } from '../../src/riftlight/levels/rift';
 import { buildBoss, buildMonster, designedBoss, generateBoss, generateGenome, genomeBudget, MECHANIC_THEMES } from '../../src/riftlight/monsters';
@@ -176,6 +177,7 @@ function staticReaders(): Set<string> {
   for (const t of DAMAGE_TYPES) for (const k of [`${t}.damage`, `res.${t}`, `res.max.${t}`, `pen.${t}`, `added.${t}.min`, `added.${t}.max`, `weapon.${t}.min`, `weapon.${t}.max`, `no.${t}`]) names.add(k);
   for (const a of AILMENTS.all()) for (const k of [`${a.id}.chance`, `avoid.${a.id}`, `${a.id}.threshold`, `${a.id}.damage`, `${a.id}.effect`, `${a.id}.duration`]) names.add(k);
   for (const c of WEAPON_CLASSES) names.add(`weapon.${c}`); // HeroController: skills tagged bow / wand need one
+  for (const k of OFFHAND_LOOKS) names.add(`offhand.${k}`); // HeroWeapons: the model in the left hand
   return names;
 }
 const readers = staticReaders();

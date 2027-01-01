@@ -409,6 +409,17 @@ describe('trap', () => {
     w.run(60 * 4);
     expect(w.combat.active('zone')).toEqual([]);
   });
+  it('a plague cloud poisons all that stand in it, out to its edge, and nobody past it or behind a wall', () => {
+    const w = world({ wallX: 1.8 });
+    const radius = (w.skill('plague-cloud').delivery as { radius: number }).radius;
+    const inside = [w.dummy(0, 5, 1e6), w.dummy(-1.6, 5, 1e6), w.dummy(-radius, 5, 1e6), w.dummy(0, 5 + radius - 0.3, 1e6)];
+    const past = w.dummy(0, 5 + radius + 1.2, 1e6);
+    const shielded = w.dummy(2.3, 5, 1e6);
+    w.combat.cast(w.hero, w.skill('plague-cloud'), new Vector3(0, 0, 5));
+    w.run(150);
+    for (const [i, a] of inside.entries()) expect(a.counters.hitsTaken, `in it: ${i}`).toBeGreaterThanOrEqual(4);
+    expect([past.counters.hitsTaken, shielded.counters.hitsTaken]).toEqual([0, 0]);
+  });
 });
 
 describe('combat runtime', () => {

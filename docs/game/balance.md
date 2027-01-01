@@ -68,7 +68,8 @@ The summary prints the geared spread through depth 40 (slowest over fastest buil
 clear time) and the worst outliers. Tune `core/scaling.ts`, rerun, compare the CSVs.
 Two numbers to keep: a boss's biggest blow takes about a third of a geared hero's life at depth 20 and all
 of it only past depth 32 (damage grows 8.5% a depth in the rifts, a hero's life 5 to 6%); and every skill
-that costs mana beats the free Slash on one target or on several.
+that costs mana beats the free attack somewhere (`combat/worth.headless.test.ts` measures it in the real
+game: on one foe, three abreast or eight around, the sim's pack reach aside).
 
 **Endless** (`npm run balance -- endless [--max 1000] [--every 50] [--no-levels]`,
 `balance/endless.ts`, `endless.test.ts`): proves "scales infinitely" headlessly in ~3 s. Every
