@@ -22,6 +22,8 @@ A third outside audit's repairs: recordings and save-states hold on to more, and
 **New**
 
 - `EngineOptions.layouts`: the least art sizes your screens are laid out for; the view always holds one of them whole, on any screen and at any pixel size.
+- `HubSession.finish(outcome, { last, least })`: every copy of a shared world has the host's last word before its round ends. `LocalHub` takes `round`.
+- `physics.left` gives each fixed step of a long frame its own moment.
 - `engine.waiting` (and `state().waiting`): what `step()` stands still for, `'load'`, `'hold'` or null.
 - Recordings follow a phone that is turned, a resized window and the player's pixel size (`InputFrame.view`).
 - `check.mjs` waits for `engine.hold`; `report.json` says how many `frames` ran and in which step a run `stopped`, and is written whatever throws.
@@ -31,6 +33,7 @@ A third outside audit's repairs: recordings and save-states hold on to more, and
 
 - A save-state keeps all that a force field does and the keys held over a level change, and bound meshes stand in place at once after a restore.
 - `stepUntil` keeps to its limit.
+- A hub session on a slow page still sends thirty packets a second.
 - In 52in1 without WebGPU, instances that came and went no longer stay in memory.
 
 ## 0.85.0
