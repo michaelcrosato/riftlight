@@ -465,7 +465,9 @@ export async function runCompanion({ exe, root, dir, port, check }) {
   await mkdir(out, { recursive: true });
   const browser = await chromium.launch({ executablePath: exe, headless: true, args: WEBGPU_ARGS });
   try {
-    const wall = `http://localhost:${port}/companion.html?game=${encodeURIComponent(`http://127.0.0.1:${port}/games/riftlight.html?lang=en`)}`;
+    // (the quality given: `auto` steps down after seconds of a software renderer's frames, and the page
+    // stands still for its new shaders just where a stick is nudged for a third of a second)
+    const wall = `http://localhost:${port}/companion.html?game=${encodeURIComponent(`http://127.0.0.1:${port}/games/riftlight.html?lang=en&quality=low`)}`;
     await onTheWall(browser, wall, check, { shot: fileURLToPath(new URL('hub-companion-desktop.png', out)) });
     await onTheWall(browser, wall, check, { phone: true, shot: fileURLToPath(new URL('hub-companion-phone.png', out)) });
     await gameNight(browser, `http://localhost:${port}/harness.html?game=games/riftlight.html&mode=parallel&players=2&auto=1`, check);
