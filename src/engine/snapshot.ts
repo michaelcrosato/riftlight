@@ -17,6 +17,7 @@ import type { CameraRigState } from './camera';
 import type { ClockState } from './clock';
 import type { InputState } from './input';
 import type { PhysicsState } from './physics/Physics';
+import type { MoodState } from './render/mood';
 import type { ShakeState } from './shake';
 
 export interface Snapshot {
@@ -35,6 +36,8 @@ export interface Snapshot {
   readonly camera: CameraRigState;
   readonly shake: ShakeState;
   readonly input: InputState;
+  /** The mood on (`engine.setMood`), null without one; missing in snapshots from before there were moods. */
+  readonly mood?: MoodState | null;
   /** The game's own state (`Game.snapshot`), as JSON. */
   readonly state: unknown;
 }

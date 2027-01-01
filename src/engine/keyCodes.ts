@@ -2,7 +2,7 @@
  * The key codes input knows: `KeyboardEvent.code`'s (a key by its place on the keyboard, not the
  * letter it types), and what a code that is none of them was meant to be.
  */
-import { nearestName } from './didYouMean';
+import { nearestName } from './names';
 
 const range = (from: number, to: number, code: (n: number) => string) => Array.from({ length: to - from + 1 }, (_, i) => code(from + i));
 const LETTERS = range(65, 90, (c) => String.fromCharCode(c));

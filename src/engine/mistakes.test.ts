@@ -3,7 +3,7 @@
 // meant (docs/engine/game-api.md *Mistakes that say so*).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AudioManager } from './audio/AudioManager';
-import { didYouMean, nearestName } from './didYouMean';
+import { didYouMean, nearestName } from './names';
 import { Hud } from './hud/Hud';
 import { Input } from './input';
 import { KEY_CODES, meantCode } from './keyCodes';

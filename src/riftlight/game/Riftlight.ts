@@ -86,6 +86,8 @@ export type Screen = 'title' | 'town' | 'level' | 'loading';
 
 /** Metres from the hero within which an elite says what it is. */
 const ELITES_WITHIN = 11;
+/** What ends the build of a level that was left before it was done. */
+const LEFT = new Error('left while it was built');
 /** What a save-state's shape is called: raised when one from before could not be restored whole. */
 const SNAPSHOT_FORMAT = 2;
 /** Seconds a hero who arrives in a level and does nothing yet can't be hurt: long enough to read its name. */
@@ -850,15 +852,27 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const spec = { ...this.ports.levels.spec(d, this.save.seed), ...(only ? { only } : {}) };
     this.rng = new Rng(this.save.seed).fork(`level:${d}:${this.save.stats?.runs ?? 0}`);
     this.fx = this.rng.fork('presentation');
-    const { at, level } = await this.ctx.engine.hold(
-      async (breathe) => ({
-        at: { spec, rng: this.rng.state, actors: actorIds(), props: PropTarget.nextId() },
-        level: await this.ports.levels.build(spec, { ...this.levelDeps(), breathe }),
-      }),
-      (dt) => this.drawOpening((this.opening += dt)),
-    );
-    // left meanwhile, by a tool or with the whole game: a page draws, and so takes orders, while it is built
-    if (this.screen !== 'loading' || this.ctx.engine.game !== this) return level.dispose();
+    // it may be left meanwhile, by a tool or with the whole game (a page draws, and so takes orders, while it
+    // is built): then its build stops where it is, before it lights a scene that is another's by now
+    const build = (this.build = {});
+    const stay = () => {
+      if (this.build !== build || this.screen !== 'loading' || this.ctx.engine.game !== this) throw LEFT;
+    };
+    const opened = await this.ctx.engine
+      .hold(
+        async (breathe) => {
+          stay();
+          const at = { spec, rng: this.rng.state, actors: actorIds(), props: PropTarget.nextId() };
+          const level = await this.ports.levels.build(spec, { ...this.levelDeps(), breathe: () => breathe().then(stay) });
+          return { at, level };
+        },
+        (dt) => this.drawOpening((this.opening += dt)),
+      )
+      .catch((e: unknown) => {
+        if (e !== LEFT) throw e;
+      });
+    if (!opened) return;
+    const { at, level } = opened;
     this.level = level;
     // what it was planned as, from the plan it was built with (planning a level costs tens of ms)
     const entry: LevelEntry = { ...at, plan: level.signature ?? this.ports.levels.signature?.(spec) ?? null };
@@ -2923,6 +2937,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   /** Seconds the loading screen has been up (real ones: the game stands still behind it). */
   private opening = 0;
+  /** The level being built, one object a build: another by the time it is done is another level asked for. */
+  private build: object = {};
 
   /** The loading screen: a line, and three dots under it filling in turn. */
   private drawOpening(seconds: number): void {

@@ -142,8 +142,14 @@ export function lookFromFilters(ids: readonly string[], base: Look = defaultLook
  */
 export function startingLook(o: { look?: Look | string; filters?: readonly string[]; edges: { depth: number; normal: number } }): Look {
   if (o.look) return normalizeLook(lookOf(o.look));
-  const pixel = normalizePixel({ ...DEFAULT_PIXEL, outline: o.edges.depth, crease: o.edges.normal });
+  const pixel = normalizePixel({ outline: o.edges.depth, crease: o.edges.normal });
   return lookFromFilters(o.filters ?? [], { scene: [], actors: { pixel, filters: [] }, environment: { pixel, filters: [] } });
+}
+
+/** `look` with filters of someone else's over the whole picture (a mood's grade); one it has itself stays as it has it. */
+export function gradeLook(look: Look, grade: readonly LookFilter[]): Look {
+  const over = grade.filter((f) => !look.scene.some((s) => s.id === f.id));
+  return over.length ? { ...look, scene: [...look.scene, ...normalizeFilters(over, false)] } : look;
 }
 
 export function cloneLook(look: Look): Look {
@@ -189,6 +195,7 @@ function normalizeFilters(raw: unknown, layer: boolean): LookFilter[] {
   return out;
 }
 
+/** Pixel-art settings from anything, each in its range; what is missing has its default (`contact`: none where no line is drawn either). */
 export function normalizePixel(raw: unknown): PixelLook | null {
   if (raw === null || raw === false) return null;
   const given = isRecord(raw) ? raw : {};
@@ -197,7 +204,7 @@ export function normalizePixel(raw: unknown): PixelLook | null {
     const v = given[p.key];
     (out as Record<string, number>)[p.key] = clampParam(p, typeof v === 'number' ? v : p.default);
   }
-  return out;
+  return typeof given.contact !== 'number' && !out.outline && !out.crease ? { ...out, contact: 0 } : out;
 }
 
 /**

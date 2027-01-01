@@ -1045,7 +1045,12 @@ export class RealLevels implements LevelPort {
 
   async build(spec: LevelSpec, deps: LevelDeps): Promise<LevelHandle> {
     const stage = new LevelStage(spec, deps, this.worlds);
-    await stage.load(deps.breathe);
+    try {
+      await stage.load(deps.breathe);
+    } catch (e) {
+      stage.dispose(); // `breathe` says so where nobody waits for it any more
+      throw e;
+    }
     return stage;
   }
 }

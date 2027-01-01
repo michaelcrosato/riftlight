@@ -4,6 +4,7 @@ import { FILTERS, FILTER_PRESETS, clampParam, defaultParams, filterParams, filte
 import {
   DEFAULT_PIXEL,
   LOOK_PRESETS,
+  type Look,
   PIXEL_PARAMS,
   PIXEL_PRESETS,
   defaultLook,
@@ -19,6 +20,7 @@ import {
   planLook,
   scenePixel,
   setLookLayer,
+  startingLook,
 } from './look';
 
 describe('looks', () => {
@@ -102,6 +104,17 @@ describe('looks', () => {
     expect(look.environment).toEqual({ pixel: null, filters: [] });
     // normalizing twice changes nothing
     expect(normalizeLook(JSON.parse(JSON.stringify(look)))).toEqual(look);
+  });
+
+  it('a look that draws no lines has no contact shading either, unless it asks for some', () => {
+    const contact = (look: Look) => [look.actors, look.environment].map((l) => l.pixel?.contact);
+    const layers = (pixel: unknown) => normalizeLook({ actors: { pixel }, environment: { pixel } });
+    expect(contact(layers({ size: 2 }))).toEqual([DEFAULT_PIXEL.contact, DEFAULT_PIXEL.contact]);
+    expect(contact(layers({ outline: 0.2, crease: 0 }))).toEqual([DEFAULT_PIXEL.contact, DEFAULT_PIXEL.contact]);
+    expect(contact(layers({ outline: 0, crease: 0 })), 'saved before there was any').toEqual([0, 0]);
+    expect(contact(layers({ outline: 0, crease: 0, contact: 0.5 }))).toEqual([0.5, 0.5]);
+    expect(contact(startingLook({ edges: { depth: 0, normal: 0 } })), 'a game that starts with no lines').toEqual([0, 0]);
+    expect(contact(startingLook({ edges: { depth: 0.4, normal: 0 } }))).toEqual([DEFAULT_PIXEL.contact, DEFAULT_PIXEL.contact]);
   });
 
   it('ships every plain filter stack as a look, plus looks that mix layers', () => {

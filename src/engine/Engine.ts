@@ -1199,7 +1199,7 @@ export class Engine {
     this.renderer.setFilters(ids);
   }
 
-  /** The current look (a copy): per-layer pixel art and filters, whole-scene filters. */
+  /** The look the game or the player set (a copy): per-layer pixel art and filters, whole-scene filters. A mood's grade is no part of it. */
   get look(): Look {
     return this.renderer.look;
   }
@@ -1234,11 +1234,6 @@ export class Engine {
     return this.moods.name;
   }
 
-  /** The look without a mood's grade over it: what the game or the player chose. */
-  get lookUnder(): Look {
-    return this.moods.under ?? this.look;
-  }
-
   /** @internal The player chose a look: a mood leaves the picture's colours to it. */
   get lookChosen(): boolean {
     return !!this.settings.values.look;
@@ -1247,7 +1242,7 @@ export class Engine {
   /** Cycle through LOOK_PRESETS ([ and ] keys). */
   cycleLook(step: 1 | -1): string {
     const names = Object.keys(LOOK_PRESETS);
-    const name = lookPresetOf(this.lookUnder);
+    const name = lookPresetOf(this.look);
     const current = name ? names.indexOf(name) : -1;
     const next = names[(current + step + names.length) % names.length]!;
     this.renderer.setLook(LOOK_PRESETS[next]!);
@@ -1294,7 +1289,7 @@ export class Engine {
           : null,
       filters: [...r.filters],
       /** The look preset in use, or `custom`; `split` when layers render as two passes. */
-      look: lookPresetOf(this.lookUnder) ?? 'custom',
+      look: lookPresetOf(this.look) ?? 'custom',
       mood: this.mood,
       split: r.split,
       status: this.game.status?.(this.context) ?? '',
@@ -1310,10 +1305,10 @@ export class Engine {
   step(n = 1, dt = 1 / 60): void {
     if (!(dt >= 0 && dt <= 1)) throw new RangeError(`Engine.step: a frame lasts 0 to 1 second, not ${dt}: step(n) runs n frames of 1/60 s`);
     // Before the first start finishes nothing can advance, and manual time would freeze the
-    // game once it starts. During a later loadGame() it runs 0 frames, as a tool polling expects.
+    // game once it starts. During a later loadGame() or a hold it runs 0 frames, as a tool polling expects.
     if (!this.started) throw new Error('engine not ready: await window.__PIXEL_READY__');
     this.manual = true;
-    for (let i = 0; i < n && this.ready; i++) this.frameStep(dt);
+    for (let i = 0; i < n && this.ready && !this.holds.size; i++) this.frameStep(dt);
     this.hud.sync(this.renderer.resolution, this.renderer.framing);
   }
 
@@ -1519,6 +1514,8 @@ export class Engine {
 
   /** Long works the game waits for (`hold`), and what each draws meanwhile. */
   private readonly holds = new Set<{ readonly draw?: (dt: number) => void }>();
+  /** Told once no hold is left. */
+  private readonly onReleased: (() => void)[] = [];
   /** Told once the page has drawn its next frame. */
   private onDrawn: (() => void)[] = [];
 
@@ -1529,7 +1526,9 @@ export class Engine {
    * first of all the frame that asked: a loading screen is up before the work begins. `await
    * breathe()` between the steps of the work lets a frame through when the last is a while ago; `draw`
    * runs in each of those frames, with the real seconds since the one before (dots that move). Where
-   * no frame is coming (manual time: `step()`, a replay; headless) nothing waits for one.
+   * no frame is coming (manual time; headless) nothing waits for one: `step()` runs none until the work
+   * is done, and a replay waits for it. A level that is left takes its holds with it: the next one runs,
+   * whatever is still at work (which can tell: `engine.game`).
    */
   async hold<T>(work: (breathe: () => Promise<void>) => Promise<T>, draw?: (dt: number) => void): Promise<T> {
     if (!this.holds.size) this.judgeAtLoad();
@@ -1546,8 +1545,15 @@ export class Engine {
       return await work(breathe);
     } finally {
       this.holds.delete(hold);
-      this.lastTime = -1; // the next frame is 1/60 s, not a catch-up
+      this.release();
     }
+  }
+
+  /** A hold is over: the game runs on once none is left. */
+  private release(): void {
+    if (this.holds.size) return;
+    this.lastTime = -1; // the next frame is 1/60 s, not a catch-up
+    for (const fn of this.onReleased.splice(0)) fn();
   }
 
   /** The page has drawn a frame from now on; at once where none is coming. */
@@ -1703,6 +1709,10 @@ export class Engine {
       for (; played < n && this.ready; played++) {
         const f = rec.frames[played]!;
         if (!f.sync) await settle();
+        while (this.holds.size) {
+          await new Promise<void>((done) => this.onReleased.push(done)); // the recorded game stood still for it
+          await settle(); // and heard of its end before its next frame
+        }
         // a promise callback loaded another level (or is loading it): its frames are not these
         if (!this.ready || this.disposed || this.rec !== level) break;
         this.frameStep(f.dt, f);
@@ -1752,6 +1762,7 @@ export class Engine {
       camera: this.camera.state(),
       shake: this.shake.state(),
       input: this.input.state(),
+      mood: this.moods.state(),
       state: game.snapshot(this.context) ?? null,
     }) as Snapshot;
   }
@@ -1786,7 +1797,7 @@ export class Engine {
       // all or nothing: the saved physics world is built first, and if anything below throws the
       // engine's own part goes back as it was (the game's is its restore's to keep whole)
       const physics = this.physics.restoreState(snap.physics);
-      const before = { seed: this._seed, time: this.time, clock: this.clock.state(), random: this._random.state, camera: this.camera.state(), shake: this.shake.state(), input: this.input.state(), now: this.time };
+      const before = { seed: this._seed, time: this.time, clock: this.clock.state(), random: this._random.state, camera: this.camera.state(), shake: this.shake.state(), input: this.input.state(), mood: this.moods.state(), now: this.time };
       try {
         this._seed = snap.seed;
         this.time = snap.time;
@@ -1795,6 +1806,7 @@ export class Engine {
         this.setCameraState(snap.camera);
         this.shake.setState(snap.shake);
         this.input.setState(snap.input, snap.time);
+        if (snap.mood !== undefined) this.moods.setState(snap.mood);
         await game.restore(this.context, snap.state);
       } catch (e) {
         physics.undo();
@@ -1805,6 +1817,7 @@ export class Engine {
         this.camera.setState(before.camera);
         this.shake.setState(before.shake);
         this.input.setState(before.input, before.now);
+        this.moods.setState(before.mood);
         throw e;
       }
       physics.commit();
@@ -1856,6 +1869,10 @@ export class Engine {
     }
     end();
     this.level = newLevel();
+    if (this.holds.size) {
+      this.holds.clear();
+      this.release();
+    }
     // the next level runs, whatever menu led to it (once the settings close, if they are open over it)
     if (this.settings.isOpen) this.pausedBeforeSettings = false;
     else this.paused = false;
@@ -1912,12 +1929,13 @@ export class Engine {
     // fixed-step physics accumulator catches up exactly).
     if (!this.limiter.shouldRun(timeMs)) return;
     const t = timeMs / 1000;
-    const dt = this.lastTime < 0 ? 1 / 60 : Math.min(t - this.lastTime, 0.1);
+    const since = this.lastTime < 0 ? 1 / 60 : t - this.lastTime;
+    const dt = Math.min(since, 0.1);
     this.lastTime = t;
     if (this.manual) return;
     const began = performance.now(); // real time: how much of a frame is the page's own work (auto quality)
     try {
-      this.liveFrame(timeMs, dt);
+      this.liveFrame(timeMs, dt, since);
     } catch (e) {
       this.reportError(e); // drawing it (a mesh without a geometry), its status line...
     } finally {
@@ -1927,10 +1945,10 @@ export class Engine {
     }
   }
 
-  /** One frame of the render loop, up to its end (`tick`). */
-  private liveFrame(timeMs: number, dt: number): void {
+  /** One frame of the render loop, up to its end (`tick`), `since` seconds after the last. */
+  private liveFrame(timeMs: number, dt: number, since: number): void {
     const running = this.ready && !this.paused && !this.holds.size;
-    this.measure(timeMs, dt, running); // (a menu's frames, or a loading screen's, say nothing of the game's)
+    this.measure(timeMs, since, running); // (a menu's frames, or a loading screen's, say nothing of the game's)
     let gameDt = 0; // game time stops while paused, loading or held
     if (running) gameDt = this.startFrame(dt);
     else {
@@ -2027,11 +2045,11 @@ export class Engine {
   }
 
   /**
-   * Rendered-fps counter, and the one-shot `auto` quality check a few seconds in. That one counts the
-   * frames' own seconds (`dt`, 0.1 s at most each), not the clock's: while a tab is hidden or a
-   * level's pipelines compile no frame can run, and that says nothing about how fast they do.
+   * Rendered-fps counter, and the `auto` quality check a few seconds in. That one counts a frame as
+   * a second at most: while a tab is hidden or a level's pipelines compile none can run, and that
+   * says nothing about how fast they do.
    */
-  private measure(now: number, dt: number, playing: boolean): void {
+  private measure(now: number, since: number, playing: boolean): void {
     if (this.fpsSince < 0) this.fpsSince = now;
     this.fpsFrames++;
     if (now - this.fpsSince >= 500) {
@@ -2040,7 +2058,7 @@ export class Engine {
       this.fpsSince = now;
     }
     if (!this.autoQuality || !playing) return;
-    this.played.add(dt * 1000, this.worked);
+    this.played.add(Math.min(since, 1) * 1000, this.worked);
     if (!this.autoMeasured && this.played.seconds >= AUTO_QUALITY.first) this.judge();
   }
 
@@ -2053,6 +2071,7 @@ export class Engine {
     this.physics.update(dt, this.fixedStep);
     if (!this.ready) return; // a hook disposed the engine mid-frame
     this.tweens.update(dt);
+    this.moods.update(dt);
     this.input.claiming = true; // the game's reads of Options and Esc are its own (`input.claimed`)
     try {
       this.game.update?.(ctx, dt);

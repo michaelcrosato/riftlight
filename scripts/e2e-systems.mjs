@@ -339,13 +339,16 @@ export async function runSystems(h) {
       off();
       stop();
       const stopped = body.visible;
+      renderer.cull(body, 2);
+      await e.loadGame(window.__PIXEL_GAMES__.playground()); // the level's culls go with it
+      const left = (await frame())[1];
       body.position.x -= 500;
       scene.remove(body);
       delete scene.updateMatrixWorld;
       e.manual = false;
-      return { near, far, listened, stopped };
+      return { near, far, listened, stopped, left };
     });
-    check(JSON.stringify(frames) === '{"near":[1,true],"far":[1,false],"listened":[2,false],"stopped":true}', `a frame walks the scene once (again after listeners), and leaves out a culled body it can't see (${JSON.stringify(frames)})`);
+    check(JSON.stringify(frames) === '{"near":[1,true],"far":[1,false],"listened":[2,false],"stopped":true,"left":true}', `a frame walks the scene once (again after listeners), and leaves out a culled body it can't see (${JSON.stringify(frames)})`);
 
     // Long work holds the game, not the page: the frame that asked is drawn before it begins, more are
     // between its steps, and to the game (its time, its recording) none of it happened.

@@ -23,7 +23,7 @@ function fakeHost(start: Partial<{ look: Look; mode: RenderMode; resolution: Res
   const host: SettingsHost & { calls: string[]; state: typeof h } = {
     calls,
     state: h,
-    get lookUnder() {
+    get look() {
       return h.look;
     },
     setLook: (look) => {

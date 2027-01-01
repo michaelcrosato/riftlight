@@ -80,10 +80,12 @@ engine.setFilters(['crt']);                         // = the whole-scene stack; 
   `normalizeLook` drops them from layer stacks; they run on the whole scene.
 - **Pixel art per layer.** `pixel: { size, outline, crease, contact }` or `null` (clean: the scene at the
   device resolution, like Raw mode but with filters). `size` is art pixels per rendered pixel
-  (1 native, 2+ chunkier); `outline` and `crease` are the pass's edges; `contact` darkens the
+  (1 native, 2+ chunkier); `outline` and `crease` are the pass's edges, as strong with every camera
+  (`render/edgeDepth.ts`: depth steps the same a metre whatever its planes are); `contact` darkens the
   ground, two art pixels wide, where the side of something meets it (`render/contact.ts`: from the
-  pass's normals and depth, about ten texture reads per art pixel of ground, no noise and no blur,
-  so nothing shimmers under a moving camera). Each layer grounds what is in it.
+  pass's colours, normals and depth, about ten texture reads per art pixel of ground, no noise and no
+  blur, so nothing shimmers under a moving camera; none where mist hides both). Left out, it goes with
+  the lines: 0.4, or 0 where `outline` and `crease` are 0. Each layer grounds what is in it.
 - **What rebuilds.** `planLook(look).key` (pixel on/off per layer and the filter ids in order)
   picks the graph; parameter values and pixel sizes are uniforms. Graphs are cached (8).
 - **Presets.** `LOOK_PRESETS` starts with the default (`none`: pixel art, no filters; menus call

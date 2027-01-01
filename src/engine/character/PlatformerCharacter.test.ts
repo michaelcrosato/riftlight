@@ -529,6 +529,32 @@ describe('PlatformerCharacter', () => {
     expect(h.feet.y, 'on the floor').toBeLessThan(0.1);
   });
 
+  it('shimmies along a ledge that goes down a little at a time, and holds on', async () => {
+    const p = await setup();
+    for (let i = 0; i < 4; i++) box(p, [-0.5 + i * 0.7, 1.2 - i * 0.02, -2], [0.35, 1.2 - i * 0.02, 0.5]); // 4 cm lower each
+    const h = new PlatformerCharacter(p, { position: [-0.5, 0, -1.1] });
+    h.facing = Math.PI;
+    for (let n = 0; h.state !== 'hang' && n < 200; n++) run(p, h, inp({ move: new Vector3(0, 0, -1), jump: n === 0, jumpHeld: true }), 1);
+    run(p, h, inp(), 30);
+    expect([...run(p, h, inp({ move: new Vector3(1, 0, 0) }), 80)], 'never lets go').toEqual(['hang']);
+    expect(h.feet.x).toBeGreaterThan(1);
+  });
+
+  it('hangs from a plank as from a wall, and pulls up onto it', async () => {
+    for (const thick of [0.1, 0.25, 0.6]) {
+      const p = await setup();
+      box(p, [0, 2.9 - thick / 2, -3], [2, thick / 2, 1.5]);
+      const h = new PlatformerCharacter(p, { position: [0, 0, -1.1] });
+      h.facing = Math.PI;
+      for (let n = 0; h.state !== 'hang' && n < 200; n++) run(p, h, inp({ move: new Vector3(0, 0, -1), jump: n === 0, jumpHeld: true }), 1);
+      run(p, h, inp(), 60);
+      expect(h.state, `${thick} m thick`).toBe('hang');
+      run(p, h, inp({ move: new Vector3(0, 0, -1) }), 20);
+      run(p, h, inp(), 60);
+      expect(h.feet.y, `${thick} m thick: on top`).toBeCloseTo(2.9, 1);
+    }
+  });
+
   it('attack while falling straight down is a jump kick', async () => {
     const p = await Physics.create();
     box(p, [0, -60.5, 0], [80, 0.5, 80]);

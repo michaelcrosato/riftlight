@@ -1,7 +1,7 @@
 import { Color } from 'three/webgpu';
 import { sq } from '../math';
 import { drawText, GLYPH_H, noteText, pixelCovers, textPixels } from '../animation/font';
-import { nearestName, warnOnce } from '../didYouMean';
+import { nearestName, warnOnce } from '../names';
 import { drawDeviceText, surfaceScale, textWidthPx } from './deviceText';
 import type { Framing, Resolution } from '../framing';
 import { isPaletteName, PALETTE, type PaletteColor } from '../palette';

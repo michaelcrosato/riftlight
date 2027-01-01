@@ -391,6 +391,7 @@ export class ThirdPersonRig extends CameraRig {
   constructor(config: CameraConfig = {}) {
     super(config);
     this.snap = false;
+    // (near enough that a ball the near plane fits in fits beside a hero who hugs a wall: `step`)
     this.camera = new PerspectiveCamera(config.fov ?? 50, this.aspect, 0.1, 160);
     this.baseDistance = config.distance ?? 7;
     this.currentDistance = this.baseDistance;

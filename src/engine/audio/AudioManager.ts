@@ -1,4 +1,4 @@
-import { didYouMean, warnOnce } from '../didYouMean';
+import { didYouMean, warnOnce } from '../names';
 import { pow } from '../math';
 import { noteSound, parseSong, type ParsedSong, type Song } from './music';
 import { SFX } from './sfx';

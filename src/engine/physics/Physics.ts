@@ -5,7 +5,7 @@ import { type KinematicBody, type Mover, type MoverOptions, Movers } from './mov
 import { initRapier } from './rapierWasm';
 import { Trigger, type TriggerOptions, type TriggerShape } from './Trigger';
 import { guardWorld, isAlive } from './alive';
-import { warnOnce } from '../didYouMean';
+import { warnOnce } from '../names';
 
 export { RAPIER, Trigger, type TriggerOptions, type TriggerShape };
 

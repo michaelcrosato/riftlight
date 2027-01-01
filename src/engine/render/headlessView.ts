@@ -8,7 +8,7 @@
  */
 import type { Camera } from 'three/webgpu';
 import { type AspectMode, type Framing, type Resolution, RESOLUTIONS, touchScale, type Viewport, frameView } from '../framing';
-import { cloneLook, type Look, lookFromFilters, normalizeLook, planLook, startingLook } from './look';
+import { cloneLook, gradeLook, type Look, type LookFilter, lookFromFilters, normalizeLook, planLook, startingLook } from './look';
 import { type BackendName, type CapturedFrame, DEFAULT_EDGES, type EdgeSettings, type GpuErrorRecord, type RenderMode } from './PixelRenderer';
 import { ScreenFx } from './screenFx';
 import type { View } from './view';
@@ -49,6 +49,7 @@ export class HeadlessView implements View {
   private _touchDensity: number;
   private _mode: RenderMode;
   private _look: Look;
+  private grade: readonly LookFilter[] = [];
   private _filters: readonly string[] = [];
   private camera: Camera;
   private readonly beforeRender = new Set<() => void>();
@@ -134,6 +135,15 @@ export class HeadlessView implements View {
     this._look = normalizeLook(look);
     this.lookVersion++;
     this.syncFilters();
+  }
+
+  setGrade(grade: readonly LookFilter[]): void {
+    this.grade = grade;
+  }
+
+  /** What a page would draw: the look with the grade over it. */
+  get graded(): Look {
+    return gradeLook(this._look, this.grade);
   }
 
   private syncFilters(): void {

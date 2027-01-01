@@ -239,3 +239,23 @@ it('the menu\'s way to Riftlight does nothing headless (no page to leave); the r
   expect(engine.game.name).toBe(room);
   expect(engine.state().errors).toEqual([]);
 });
+
+it(
+  'a mood picked in the Tweak panel goes along from room to room; picked back, each room has its own',
+  async () => {
+    const moodIn = async (room: string) => {
+      await w.goto(room, { instant: true });
+      return engine.mood;
+    };
+    const pick = (name: string | null) => {
+      const knob = w.knobs().find((k) => k.id === 'engine-mood') as unknown as { options: string[] };
+      w.knob('engine-mood', name === null ? 0 : knob.options.indexOf(name));
+    };
+    expect([await moodIn('plants'), await moodIn('atrium')], 'a room with one of its own, and one without').toEqual(['golden', null]);
+    pick('storm');
+    expect([engine.mood, await moodIn('plants'), await moodIn('atrium')]).toEqual(['storm', 'storm', 'storm']);
+    pick(null);
+    expect([engine.mood, await moodIn('plants'), await moodIn('atrium')]).toEqual([null, 'golden', null]);
+  },
+  WORLD_T,
+);

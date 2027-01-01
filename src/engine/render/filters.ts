@@ -67,7 +67,7 @@ export interface FilterContext {
    * Without it every parameter is its default, as a constant.
    */
   param?(id: string, key: string): N;
-  /** Scene depth (0 near … 1 far) at a screen uv, where the stage has one (the cel filter's ink). */
+  /** Scene depth at a screen uv, growing away from the camera and by as much a metre for every camera (render/edgeDepth.ts), where the stage has one (the cel filter's ink). */
   depth?(uv: N): N;
 }
 
