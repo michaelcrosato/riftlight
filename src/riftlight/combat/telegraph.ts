@@ -1,5 +1,5 @@
-import { type BufferGeometry, CircleGeometry, Group, type Material, Mesh, MeshBasicNodeMaterial, PlaneGeometry, RingGeometry, Vector3 } from 'three/webgpu';
-import { abs, color, float, floor, fwidth, length, max, min, mod, positionGeometry, screenCoordinate, select, time, uv } from 'three/tsl';
+import { type BufferGeometry, CircleGeometry, Color, Group, type Material, Mesh, MeshBasicNodeMaterial, PlaneGeometry, RingGeometry, Vector3 } from 'three/webgpu';
+import { abs, color, float, floor, fwidth, length, materialReference, max, min, mod, positionGeometry, screenCoordinate, select, time, uv } from 'three/tsl';
 import { PALETTE } from '../../engine/palette';
 import { DAMAGE_TYPES, DAMAGE_WORLD_COLORS, type DamageType } from '../core/types';
 import type { WallQuery } from './Combat';
@@ -85,8 +85,8 @@ const CUT_POINTS = 96;
  * Colours follow the damage type (`DAMAGE_WORLD_COLORS`, `core/types.ts`). Decals are transparent and never write
  * depth, so actors standing on them draw over them (no z-fighting, no decal over a body).
  * `cut` keeps a circle or a cone off the floor a wall hides from its middle, where it does not hurt.
- * Materials are shared per shape × colour (a fixed small set: no shader builds mid-fight
- * after the first of each).
+ * One shader for the rim of a shape and one for its sweep: a material per colour and for the blink
+ * only says with which values (`paint`), so no first attack of a kind waits for a shader.
  */
 export interface Telegraph {
   readonly object: Group;
@@ -132,11 +132,21 @@ function stipple(density: 'sparse' | 'dots' | 'checker'): Node {
   return mod(p.x.add(p.y.mul(3)).add(floor(time.mul(10))), 8).lessThan(0.5).and(mod(p.y, 2).lessThan(0.5));
 }
 
+/** What a decal's material says its shader draws with: its colours, 1 in the last moment (hot), a cone's half angle as sine and cosine. */
+interface Paint {
+  readonly rim: Color;
+  readonly fill: Color;
+  readonly hot: number;
+  readonly sin: number;
+  readonly cos: number;
+}
+const paint = (key: keyof Paint): Node => materialReference(`userData.${key}`, key === 'rim' || key === 'fill' ? 'color' : 'float');
+
 /**
  * Distance (in decal units) from the fragment to the shape's edge, and the size of one art
  * pixel in the same units. `front` is the sweep's leading edge only (the outer arc / far end).
  */
-function edge(shape: Shape, arc: number, front: boolean): { d: Node; px: Node } {
+function edge(shape: Shape, front: boolean): { d: Node; px: Node } {
   const p = positionGeometry;
   if (shape === 'circle') {
     const r = length(p.xz);
@@ -146,9 +156,8 @@ function edge(shape: Shape, arc: number, front: boolean): { d: Node; px: Node } 
     const r = length(p.xz);
     const outer = float(1).sub(r);
     if (front) return { d: outer, px: fwidth(r) };
-    const h = Math.min(Math.PI * 0.999, arc / 2);
     // distance to the nearer side: z·sin(h) − |x|·cos(h) (≥ 0 inside the wedge)
-    const side = p.z.mul(Math.sin(h)).sub(abs(p.x).mul(Math.cos(h)));
+    const side = p.z.mul(paint('sin')).sub(abs(p.x).mul(paint('cos')));
     return { d: min(outer, side), px: fwidth(r) };
   }
   // line: x ∈ [-0.5, 0.5], z ∈ [0, 1], scaled non-uniformly: measure each axis in its own pixels
@@ -160,37 +169,60 @@ function edge(shape: Shape, arc: number, front: boolean): { d: Node; px: Node } 
   return { d: min(min(sides, far), p.z.div(fz)), px: float(1) };
 }
 
+/** A graph, made once: three tells shaders apart by their nodes, so every material drawn with it shares one. */
+interface Graph {
+  readonly colorNode: Node;
+  readonly opacityNode: Node;
+}
+const graphs = new Map<string, Graph>();
+function graphOf(key: string, make: () => Graph): Graph {
+  let g = graphs.get(key);
+  if (!g) graphs.set(key, (g = make()));
+  return g;
+}
+
+function decalGraph(shape: Shape, role: Role): Graph {
+  const { d, px } = edge(shape, role === 'fill');
+  const hot = paint('hot');
+  const heats = (calm: Node, burning: Node): Node => select(hot.greaterThan(0.5), burning, calm);
+  if (role === 'rim') {
+    // 2 px rim, 1 px ink line inside it (contrast on bright floors), sparse stipple inside
+    const onRim = d.lessThan(px.mul(2));
+    const onInk = d.lessThan(px.mul(3));
+    const area = heats(stipple('sparse'), stipple('dots'));
+    return {
+      colorNode: select(onRim, paint('rim'), select(onInk, color(PALETTE.ink), paint('fill'))),
+      opacityNode: select(onRim, float(1), select(onInk, float(0.55), select(area, heats(float(0.55), float(0.7)), float(0)))),
+    };
+  }
+  // the sweep: a bright 1 px front, a stipple behind it
+  const onFront = d.lessThan(px);
+  const area = heats(stipple('dots'), stipple('checker'));
+  return { colorNode: select(onFront, paint('rim'), paint('fill')), opacityNode: select(onFront, float(0.95), select(area, heats(float(0.42), float(0.6)), float(0))) };
+}
+
 const materials = new Map<string, MeshBasicNodeMaterial>();
 
-function decalMaterial(shape: Shape, arc: number, role: Role, rim: number, fill: number, hot: boolean): Material {
-  const key = `${shape}:${shape === 'cone' ? Math.round((arc * 180) / Math.PI) : 0}:${role}:${rim}:${fill}:${hot ? 1 : 0}`;
+/** A floor decal's material: drawn over the floor, writing no depth, `with` its own values. */
+function floorMaterial(key: string, graph: Graph, values: Paint): MeshBasicNodeMaterial {
   let m = materials.get(key);
   if (m) return m;
   m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
   m.name = `telegraph-${key}`;
   m.polygonOffset = true;
   m.polygonOffsetFactor = -2;
-  m.userData.shared = true;
-  const { d, px } = edge(shape, arc, role === 'fill');
-  const ink = color(PALETTE.ink);
-  const rimC = color(hot ? PALETTE.white : rim);
-  const fillC = color(fill);
-  if (role === 'rim') {
-    // 2 px rim, 1 px ink line inside it (contrast on bright floors), sparse stipple inside
-    const onRim = d.lessThan(px.mul(2));
-    const onInk = d.lessThan(px.mul(3));
-    const area = stipple(hot ? 'dots' : 'sparse');
-    m.colorNode = select(onRim, rimC, select(onInk, ink, fillC));
-    m.opacityNode = select(onRim, float(1), select(onInk, float(0.55), select(area, float(hot ? 0.7 : 0.55), float(0))));
-  } else {
-    // the sweep: a bright 1 px front, a stipple behind it
-    const onFront = d.lessThan(px);
-    const area = stipple(hot ? 'checker' : 'dots');
-    m.colorNode = select(onFront, color(rim), fillC);
-    m.opacityNode = select(onFront, float(0.95), select(area, float(hot ? 0.6 : 0.42), float(0)));
-  }
+  m.userData = { shared: true, ...values };
+  Object.assign(m, graph);
   materials.set(key, m);
   return m;
+}
+
+function decalMaterial(shape: Shape, arc: number, role: Role, rim: number, fill: number, hot: boolean): Material {
+  const half = Math.min(Math.PI * 0.999, arc / 2);
+  const key = `${shape}:${shape === 'cone' ? Math.round((arc * 180) / Math.PI) : 0}:${role}:${rim}:${fill}:${hot ? 1 : 0}`;
+  // the last moment's rim is white; the sweep's front keeps its colour
+  const bright = new Color(hot && role === 'rim' ? PALETTE.white : rim);
+  return floorMaterial(key, graphOf(`${shape}:${role}`, () => decalGraph(shape, role)), { rim: bright, fill: new Color(fill), hot: hot ? 1 : 0, sin: Math.sin(half), cos: Math.cos(half) });
 }
 
 const circleGeometry = (points = 48) => new CircleGeometry(1, points).rotateX(-Math.PI / 2);
@@ -234,7 +266,7 @@ export function createTelegraph(spec: TelegraphShape, tint: TelegraphColor = 'ph
     m.receiveShadow = false;
   }
   object.add(rim, fill);
-  const paint = (h: boolean) => {
+  const heat = (h: boolean) => {
     hot = h;
     rim.material = decalMaterial(shape, arc, 'rim', colors.rim, colors.fill, h);
     fill.material = decalMaterial(shape, arc, 'fill', colors.rim, colors.fill, h);
@@ -251,7 +283,7 @@ export function createTelegraph(spec: TelegraphShape, tint: TelegraphColor = 'ph
     }
     // the last 20%: blink (every ~1/16 of the wind-up), then hold hot on the hit
     const h = !o.zone && t >= 0.8 && (t >= 0.97 || Math.floor(t * 32) % 2 === 0);
-    if (h !== hot) paint(h);
+    if (h !== hot) heat(h);
   };
   update(0);
   return {
@@ -259,7 +291,7 @@ export function createTelegraph(spec: TelegraphShape, tint: TelegraphColor = 'ph
     update,
     tint: (c) => {
       colors = colorsOf(c);
-      paint(hot);
+      heat(hot);
       update(last);
     },
     dispose: () => {
@@ -280,20 +312,13 @@ export interface WaveDecal {
 
 /** The wave's look: a bright front and back, and a dense stipple between them that leaves the floor to be read. */
 function waveMaterial(type: DamageType): Material {
-  const key = `wave:${type}`;
-  let m = materials.get(key);
-  if (m) return m;
-  m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
-  m.name = `telegraph-${key}`;
-  m.polygonOffset = true;
-  m.polygonOffsetFactor = -2;
-  m.userData.shared = true;
-  const across = uv().x; // 0 at its back, 1 at its front
-  const edge = across.greaterThan(0.84).or(across.lessThan(0.06));
-  m.colorNode = select(edge, color(HEX[type].rim), color(HEX[type].fill));
-  m.opacityNode = select(edge, float(1), select(stipple('checker'), float(0.85), float(0)));
-  materials.set(key, m);
-  return m;
+  const graph = graphOf('wave', () => {
+    const across = uv().x; // 0 at its back, 1 at its front
+    const edge = across.greaterThan(0.84).or(across.lessThan(0.06));
+    return { colorNode: select(edge, paint('rim'), paint('fill')), opacityNode: select(edge, float(1), select(stipple('checker'), float(0.85), float(0))) };
+  });
+  const { rim, fill } = HEX[type];
+  return floorMaterial(`wave:${type}`, graph, { rim: new Color(rim), fill: new Color(fill), hot: 0, sin: 0, cos: 0 });
 }
 
 /** A `WaveDecal` round `object.position`; `open`: the share of `far` metres that lies open each way out (`wallCut`). Its geometry is its own: `dispose` it. */
