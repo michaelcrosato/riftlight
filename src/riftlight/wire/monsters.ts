@@ -582,6 +582,7 @@ export class MonsterUnit implements MonsterHandle {
     const scale = genome.scale;
     const brainOpts = { body: this.body, skills: this.built.skills, home: o.at.clone(), scale: Math.max(0.6, scale), sight: new StatQuery(this.actor.stats).scale('aggro.radius'), maxLife: this.actor.maxLife };
     this.brain = this.boss ? new BossBrain(this.boss, { ...brainOpts, stand: M.steeled.seconds }) : mindOf({ ...brainOpts, archetype: genome.archetype, elite: genome.elite });
+    if (this.boss) this.inPhase(0);
     this.holdLine();
     this.object.position.copy(o.at);
     this.object.rotation.y = this.actor.facing;
@@ -842,11 +843,17 @@ export class MonsterUnit implements MonsterHandle {
     this.heed(e);
   }
 
+  /** What the boss is stronger by in phase `n`, in place of what it was in the last. */
+  private inPhase(n: number): void {
+    this.phase = n;
+    const mods = this.boss?.phases[n]?.mods ?? [];
+    if (mods.length) this.actor.stats.set('phase', mods);
+    else this.actor.stats.remove('phase');
+  }
+
   private heed(e: MonsterEvent): void {
     if (e.type === 'phase' && this.boss) {
-      this.phase = e.phase;
-      const mods = this.boss.phases[e.phase]?.mods ?? [];
-      if (mods.length) this.actor.stats.set('phase', mods);
+      this.inPhase(e.phase);
       if (e.phase > 0) this.steel();
     }
     if (e.type === 'heal') return void this.actor.heal(e.amount);

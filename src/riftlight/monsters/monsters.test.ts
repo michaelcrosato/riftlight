@@ -723,7 +723,10 @@ describe('bosses', () => {
         expect([from[0], from.every((f, i) => i === 0 || f < from[i - 1]!)], where).toEqual([1, true]);
         const all = new Set(boss.phases.flatMap((p) => p.attacks));
         expect(all.size, where).toBe(4);
-        for (const p of boss.phases) expect(new Set(p.attacks).size, `${where}: ${p.name}`).toBeGreaterThanOrEqual(2);
+        for (const p of boss.phases) {
+          expect(new Set(p.attacks).size, `${where}: ${p.name}`).toBeGreaterThanOrEqual(2);
+          expect(p.attacks.some((id) => BOSS_ATTACKS.get(id).pattern !== 'summon'), `${where}: ${p.name} has a blow of its own`).toBe(true);
+        }
         expect(new Set(boss.phases.at(-1)!.attacks), where).toEqual(all);
         expect([...all].some((id) => BOSS_ATTACKS.get(id).tags.some((x) => mechanics.includes(x as never))), `${where}: its rules' own`).toBe(true);
         shapes.set(from.join(), (shapes.get(from.join()) ?? 0) + 1);

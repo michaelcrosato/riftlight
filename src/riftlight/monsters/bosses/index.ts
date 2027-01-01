@@ -109,7 +109,10 @@ export function generateBoss(rng: Rng, depth: number, mechanics: readonly string
   const generic = ids({ all: ['generic'] });
   // its rules' own first, then anybody's, none twice
   const own = mechanics.length ? ids({ any: [...mechanics] }).filter((id) => !generic.includes(id)) : [];
-  const pool = [...own.slice(0, 3), ...generic, ...own.slice(3)];
+  const all = [...own.slice(0, 3), ...generic, ...own.slice(3)];
+  // at most one of the four calls others in: a phase has always something the boss does itself
+  const calls = (id: string) => (BOSS_ATTACKS.get(id) as BossAttackDef).pattern === 'summon';
+  const pool = all.filter((id, at) => !calls(id) || !all.slice(0, at).some(calls));
   const adds = BOSS_ATTACKS.query({ filter: (e) => (e as BossAttackDef).pattern === 'summon' && (e as BossAttackDef).tags.some((t) => mechanics.includes(t) || t === 'generic') });
   const dealt: Dealt = { a: [pool[0]!, pool[1]!], b: pool[2]!, c: pool[3]!, calls: adds.length ? [r.pick(adds).id] : [] };
   const cadence = Math.max(3.5, 6.5 - depth * 0.05);

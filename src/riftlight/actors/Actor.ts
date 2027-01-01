@@ -245,10 +245,9 @@ export class Actor implements ActorLike {
   deadFor = -1;
   /** True once the death visuals are over: the manager removes it. */
   gone = false;
-  /** Counters for tools and tests. */
-  /** `crits`: critical strikes landed, but for those of skills that cast themselves (`TRIGGER`). */
   /** The skills whose critical strikes landed since somebody last asked (a hero's Cast on Critical: `HeroController`). */
   readonly critSkills = new Set<string>();
+  /** Counters for tools and tests. `crits`: critical strikes landed, but for those of skills that cast themselves (`TRIGGER`). */
   readonly counters = { hitsTaken: 0, damageTaken: 0, kills: 0, evaded: 0, blocked: 0, crits: 0 };
   /** Endurance, frenzy and power charges (combat/charges.ts): the `charges` stat source. */
   readonly charges: Charges;

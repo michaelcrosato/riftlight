@@ -11,6 +11,7 @@ import { riftlightTranslations } from '../lang/translations';
 import { levelTitle } from '../game/progress';
 import { MECHANIC_ORDER } from '../levels/mechanics';
 import { SHRINES } from '../levels/plan';
+import { levelSpec } from '../levels/rift';
 import { designedBoss } from '../monsters/bosses';
 import { DESIGNED_BOSSES } from '../monsters/bosses/designed';
 import { TRIALS } from '../trials/table';
@@ -1388,6 +1389,22 @@ it('a rift of four rules says them all, on its card and after it; the label is t
     engine.dispose();
   }
 }, 120_000);
+
+it('the list of rifts names every rule of each on the narrowest phone', async () => {
+  for (const width of [344, 360, 390]) {
+    const h = await headlessRiftlight({ seed: 1, viewport: { width, height: 844, dpr: 3 }, options: { touch: true } });
+    const { rl, game, engine } = h;
+    rl.newRun({ slot: 0, seed: 1 });
+    game.save.deepest = 52;
+    rl.ui.open('rift');
+    engine.step(2);
+    const said = hudTexts(engine, 2).map((x) => x.text).join(' ');
+    const shown = [43, 44, 45, 46, 47, 48, 49, 50, 51, 52].filter((d) => said.includes(String(d)));
+    expect(shown.length, said).toBeGreaterThan(1);
+    for (const d of shown) for (const m of levelSpec(d, game.save.seed).mechanics) expect(said, `rift ${d} at ${width}`).toContain(mechanicName(m));
+    engine.dispose();
+  }
+}, 60_000);
 
 it('what lies over the play keeps off the row of effects: the guide’s line on a phone held upright', async () => {
   const h = await headlessRiftlight({ seed: 11, viewport: { width: 390, height: 844, dpr: 3 }, options: { touch: true } });

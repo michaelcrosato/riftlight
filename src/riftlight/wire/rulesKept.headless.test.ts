@@ -3,7 +3,7 @@
 // hero carries is the light that counts; a spell doesn't set itself off.
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Actor } from '../actors/Actor';
-import { flat, inc } from '../core/mods';
+import { flat, inc, type Mod } from '../core/mods';
 import { Rng } from '../core/rng';
 import { Couch } from '../game/testCouch';
 import { emptySockets, gemItem } from '../loot/sockets';
@@ -147,5 +147,27 @@ describe('Cast on Critical', () => {
     h.rl.press('Digit2');
     h.engine.step(60);
     expect(other()).toContain('frost-nova');
+  });
+});
+
+describe('a rift boss', () => {
+  it('has what its phase says from the first on, each in place of the last; a save-state of a phase it doesn’t have says so', { timeout: T }, async () => {
+    // one whose first phase has something already: slow and heavy until half its life
+    const bossOf = (l: TestLevel) => l.stage.units().find((u) => u.boss)!;
+    for (let seed = 1; !open || !bossOf(open).boss!.phases[0]!.mods; seed++) {
+      open?.h.engine.dispose();
+      open = await enterLevel(13, 26, seed);
+      expect(seed, 'a quarter of them are').toBeLessThan(30);
+    }
+    const boss = bossOf(open);
+    const say = (mods: readonly Mod[] | undefined) => JSON.stringify(mods ?? []);
+    const has = () => say(boss.actor.stats.entries().filter((e) => e.source === 'phase').map((e) => e.mod));
+    for (let n = 0; n < boss.boss!.phases.length; n++) {
+      if (n) boss.emit({ type: 'phase', phase: n } as never);
+      expect(has(), `phase ${n + 1}`).toBe(say(boss.boss!.phases[n]!.mods));
+    }
+    const state = structuredClone(boss.brain.save()) as unknown as { boss: { phase: number } };
+    state.boss.phase = 7;
+    expect(() => boss.brain.load(state as never, () => null)).toThrow(`phase 8 of ${boss.boss!.name}, who has ${boss.boss!.phases.length}`);
   });
 });

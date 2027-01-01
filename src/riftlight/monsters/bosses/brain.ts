@@ -64,6 +64,7 @@ export class BossBrain extends MonsterBrain {
   override load(s: MonsterBrainState, actors: ActorIndex): void {
     const b = (s as Partial<BossBrainState>).boss;
     if (!b) throw new Error('BossBrain.load: the state of a brain without a boss script');
+    if (b.phase >= this.boss.phases.length) throw new Error(`BossBrain.load: phase ${b.phase + 1} of ${this.boss.name}, who has ${this.boss.phases.length} (the save-state is of another version's boss)`);
     super.load(s, actors);
     this.phase = b.phase;
     this.enraged = b.enraged;
