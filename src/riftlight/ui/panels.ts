@@ -896,7 +896,7 @@ export class LootWindow implements Panel {
 
   /** The words over the rows in a window `w` wide, broken into lines: the summary, what is said of the floor (`full`: the bag is, or the stash), and how tall they are with the longest that could be said of it. */
   private words(w: number): { summary: string[]; note: string[]; full: boolean; h: number } {
-    const measure = (s: string) => textWidthPx(s);
+    const measure: (s: string) => number = textWidthPx;
     const summary = this.summary().flatMap((s) => {
       if (!this.narrow) return wrap(s, w - 6);
       // a phone breaks the line between its " · " parts rather than inside one (one too long for a row breaks anyway)

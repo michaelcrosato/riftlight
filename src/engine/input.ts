@@ -495,6 +495,11 @@ interface PressClock {
   askedFor(codes: readonly string[]): void;
 }
 
+/** Clear a set that holds something: an empty one's `clear()` makes it a new table, for every seat of every frame. */
+function empty(set: Set<unknown>): void {
+  if (set.size) set.clear();
+}
+
 /**
  * One pad on its own (`input.player(slot)`, couch co-op), read the way the merged input is: its
  * buttons' `Pad*` codes (the d-pad's arrows too) held, pressed this frame and queued for fixed-step
@@ -595,8 +600,8 @@ export class PadPlayer implements KeyReader {
     this.connected = false;
     this.gamepad = null;
     this.rumbleWant = null;
-    this.held.clear();
-    this.latched.clear();
+    empty(this.held);
+    empty(this.latched);
     this.padAxis.x = this.padAxis.y = this.lookAxis.x = this.lookAxis.y = 0;
     this.triggers.left = this.triggers.right = 0;
   }
@@ -1577,7 +1582,7 @@ export class Input {
     this.motionTurn.x = 0;
     this.motionTurn.y = 0;
     this.wheel = 0;
-    for (const p of this.pads) p.pressed.clear();
+    for (const p of this.pads) empty(p.pressed);
     this._joinedNow = [];
     this.inPlayed = false;
   }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { drawText, glyphFor, pixelCovers, setTextLocale, textCells, textWidth } from '../animation/font';
 import { runsRtl, surfaceScale, textWidthPx } from './deviceText';
-import { wrapText } from './wrap';
+import { steadyMeasure, wrapText } from './wrap';
 
 /** A text drawn into rows of '#' and '.' (the two rows over the cell first), for looking at glyphs in a test. */
 function picture(text: string): string[] {
@@ -71,6 +71,30 @@ describe('the pixel font in other languages', () => {
 });
 
 describe('wrapText', () => {
+  it('remembers lines without giving the same list out twice, by width, by language and by measure', () => {
+    const half = steadyMeasure((s) => s.length * 3);
+    const first = wrapText('ONE TWO THREE', 6 * 7);
+    first.push('mine');
+    expect(wrapText('ONE TWO THREE', 6 * 7)).toEqual(['ONE TWO', 'THREE']);
+    expect(wrapText('ONE TWO THREE', 6 * 4)).toEqual(['ONE', 'TWO', 'THRE', 'E']);
+    expect(wrapText('ONE TWO THREE', 6 * 7, half)).toEqual(['ONE TWO THREE']);
+    // Turkish capitals, and a language the device's font draws: the same text, other widths
+    const wide = wrapText('ijij ijij', 100);
+    setTextLocale('vi');
+    try {
+      expect([half('abc'), wrapText('ijij ijij', 100)]).toEqual([9, wide]);
+      expect(wrapText('ONE TWO THREE', 6 * 7)).toEqual(['ONE TWO', 'THREE']);
+    } finally {
+      setTextLocale(undefined);
+    }
+    let asked = 0;
+    const counted = steadyMeasure((s) => (asked++, s.length * 6));
+    wrapText('FOUR FIVE SIX', 60, counted);
+    const once = asked;
+    for (let n = 0; n < 5; n++) wrapText('FOUR FIVE SIX', 60, counted);
+    expect([once > 0, asked]).toEqual([true, once]);
+  });
+
   it('wraps at spaces by measured width, a long word cut between letters', () => {
     expect(wrapText('THE QUICK BROWN FOX', 6 * 10)).toEqual(['THE QUICK', 'BROWN FOX']);
     expect(wrapText('ABCDEFGHIJKL', 6 * 5)).toEqual(['ABCDE', 'FGHIJ', 'KL']);

@@ -178,14 +178,28 @@ export interface HeroControllerState {
   readonly drawn: { hips: number; backpedal: boolean; lift: number; lastClip: string; gaitLegs: boolean; gaitPhase: number; gaitRun: boolean; gaitRate: number; gaitHold: boolean; startT: number; lastSpeed: number; viewYaw: number; snapView: boolean; hop: { t: number; time: number; from: number; to: number } | null; spinAngle: number; spinT: number; spinRate: number };
 }
 
-/** Compile clip definitions against the hero model (loops marked for the animator). */
+/** What `compileHeroClips` made, by the clips asked for and how the model stands at rest. */
+const compiled = new WeakMap<readonly ClipDef[], Map<string, AnimationClip[]>>();
+
+/**
+ * Compile clip definitions against the hero model (loops marked for the animator): once for every hero of
+ * the same model, who share them (a guest joins in the middle of a fight).
+ */
 export function compileHeroClips(model: Object3D, defs: readonly ClipDef[]): AnimationClip[] {
   const rest = restPoseOf(model, HERO_RIG);
-  return defs.map((d) => {
-    const c = compileClip(d, HERO_RIG, rest);
-    c.userData.loop = d.loop === true;
-    return c;
-  });
+  const of = compiled.get(defs) ?? new Map<string, AnimationClip[]>();
+  compiled.set(defs, of);
+  const key = JSON.stringify(rest);
+  let clips = of.get(key);
+  if (!clips) {
+    clips = defs.map((d) => {
+      const c = compileClip(d, HERO_RIG, rest);
+      c.userData.loop = d.loop === true;
+      return c;
+    });
+    of.set(key, clips);
+  }
+  return [...clips];
 }
 
 const tmp = new Vector3();

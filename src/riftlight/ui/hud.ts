@@ -623,7 +623,7 @@ function leftRows(W: number, m: HudModel, g: ReturnType<typeof hudGeometry>, rig
   const out: LeftRow[] = g.compact ? [{ text: rows[0]!, y: 5, color: 'sand' }] : rows.map((text, i) => ({ text, y: 6 + i * WHERE_ROW, color: 'sand' }));
   let ty = (g.compact ? 12 : 17) + (rows.length - 1) * WHERE_ROW;
   const step = g.compact ? 7 : 9;
-  const measure = g.compact ? miniWidth : (s: string) => textWidthPx(s);
+  const measure = g.compact ? miniWidth : textWidthPx;
   const room = Math.max(24, right - g.textX);
   const row = (text: string, color: HudColor) => {
     out.push({ text, y: ty, color });
@@ -804,7 +804,7 @@ const BANNER_SUB_ROWS = 5;
  * accents, which the mini font can't draw).
  */
 function bannerSub(sub: string, room: number, most: number): BannerSub {
-  const normal = (s: string) => textWidthPx(s);
+  const normal: (s: string) => number = textWidthPx;
   if (!sub) return { rows: [], mini: false, key: 0, cut: false };
   const lines = sub.split('\n');
   const key = lines.length > 1 ? 1 : 0;

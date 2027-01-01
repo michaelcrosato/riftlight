@@ -8,6 +8,7 @@
  * gamepad alike (see game/controls.ts), so every view works with all four.
  */
 import { clusters, controlGlyph, fontCase, type Glyph, type Hud, type HudColor, type InputDevice, type MenuEvent, noteText, type PadGlyphs, type PaletteColor, pixelCovers, textWidthPx, wrapText } from '../../engine';
+import { steadyMeasure } from '../../engine/hud/wrap';
 import { CONTROLS, type ControlAction } from '../game/controls';
 import { lang } from '../lang';
 
@@ -89,7 +90,7 @@ export function miniRows(text: string): string[] {
 }
 
 /** Width of `text` as `UiCanvas.mini` draws it: the mini font, or the normal font when it can't. */
-export const miniWidth = (text: string): number => (miniCovers(text) ? Math.max(0, [...fontCase(text)].length * 4 - 1) : textWidthPx(text));
+export const miniWidth = steadyMeasure((text) => (miniCovers(text) ? Math.max(0, [...fontCase(text)].length * 4 - 1) : textWidthPx(text)));
 
 /**
  * `text` cut to `width` art pixels (whole letters, a `.` where it was cut): the last resort for
@@ -347,7 +348,7 @@ export function scrollBar(ui: UiCanvas, r: Rect, y: number, view: number, total:
  * where the language breaks words (the engine's `wrapText`).
  */
 export function wrap(text: string, width: number, scale = 1): string[] {
-  return wrapText(text, width, (s) => textWidthPx(s, scale));
+  return wrapText(text, width, scale === 1 ? textWidthPx : (s) => textWidthPx(s, scale));
 }
 
 /**
