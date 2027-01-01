@@ -62,9 +62,14 @@ export const WEAPON_CLASS_TAGS: Readonly<Record<string, string>> = {
   'weapon.dual': 'dualwield',
 };
 
+/** The class tags of the weapons whoever wears `stats` holds (`WEAPON_CLASS_TAGS`): what is scoped to a class counts with one of it in hand. */
+export function weaponTags(stats: { has(flag: string): boolean }): string[] {
+  return Object.keys(WEAPON_CLASS_TAGS).filter((flag) => stats.has(flag)).map((flag) => WEAPON_CLASS_TAGS[flag]!);
+}
+
 /** Skills that cast themselves (a trigger support). */
 export const TRIGGER = {
-  /** The share of maximum life lost that sets one off. */
+  /** The share of maximum life and energy shield lost that sets one off. */
   hurt: 0.2,
   /** Seconds before the same skill may again. */
   again: 0.5,

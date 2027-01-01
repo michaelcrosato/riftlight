@@ -4,7 +4,7 @@ import { isPercentStat } from '../core/stats';
 import { type AilmentType, DAMAGE_TYPES, type DamageType, type Delivery, type Effect } from '../core/types';
 import type { DamageSpec, Range } from '../combat/damage';
 import { StatQuery } from '../combat/stats';
-import { PLACEMENT, REFERENCE_APS, REFERENCE_REACH, WEAPON_CLASS_TAGS } from '../combat/tuning';
+import { PLACEMENT, REFERENCE_APS, REFERENCE_REACH, weaponTags } from '../combat/tuning';
 import { SKILLS } from './actives';
 import { SUPPORTS } from './supports';
 import type { ResolvedSkill, SkillGem, SupportGem, SupportLink } from './types';
@@ -29,6 +29,8 @@ export function baseDamageScale(tags: readonly string[], level: number): number 
 /** Mana cost grows with gem level. */
 export const COST_PER_LEVEL = 0.05;
 export const MAX_GEM_LEVEL = 20;
+/** What the `repeats` of a shrine or a piece of gear goes for: what strikes, and neither moves its user nor stands on its own (as Multistrike and Spell Echo have it). */
+const REPEATABLE = (tags: readonly string[]): boolean => tags.includes('damage') && !tags.some((t) => ['channel', 'movement', 'minion', 'aura', 'trap', 'zone', 'buff', 'warcry', 'curse'].includes(t));
 /** The most a skill's level is with gear's "+1 to the level of ... gems" on top of its gem's. */
 export const MAX_SKILL_LEVEL = 30;
 /** How much a buff's percentages grow with each gem level (its flat numbers grow as a spell's damage does). */
@@ -63,7 +65,8 @@ export function hitTypes(def: SkillGem, links: readonly SupportGem[] = [], stats
 
 /**
  * Which of `links` work on `def`, whatever order they are linked in: the tags they ask for (one of
- * them may add another's), none they rule out, a hit they do something for (`needs`), one placement.
+ * them may add another's), none they rule out, a hit they do something for (`needs`), one placement,
+ * one trigger, and none of those on what a totem or a trap uses (they would set each other off).
  */
 export function fittingSupports(def: SkillGem, links: readonly SupportGem[], stats: StatSheet | null = null): SupportGem[] {
   const own = def.tags ?? [];
@@ -71,8 +74,9 @@ export function fittingSupports(def: SkillGem, links: readonly SupportGem[], sta
   for (;;) {
     const tags = new Set([...own, ...fit.flatMap((g) => g.changes?.addTags ?? [])]);
     const placed = fit.find((g) => g.placement && g.requires.every((t) => tags.has(t)));
+    const triggered = fit.find((g) => g.trigger && g.requires.every((t) => tags.has(t)));
     const types = hitTypes(def, fit, stats);
-    const next = fit.filter((g) => g.requires.every((t) => tags.has(t)) && (!g.placement || g === placed) && (!g.needs || g.needs.some((t) => types.has(t))));
+    const next = fit.filter((g) => g.requires.every((t) => tags.has(t)) && (!g.placement || g === placed) && (!g.trigger || (g === triggered && !placed)) && (!g.needs || g.needs.some((t) => types.has(t))));
     if (next.length === fit.length) return next;
     fit = next;
   }
@@ -115,7 +119,7 @@ export function buildSkill(skill: SkillGem | string, supports: readonly SupportL
   }
   // attacks carry the equipped weapon's class (`weapon.axe` → 'axe', `weapon.twohand` → 'twohand'),
   // so passives and affixes scoped to a weapon class reach them
-  if (tags.includes('attack')) for (const [stat, tag] of Object.entries(WEAPON_CLASS_TAGS)) if (!tags.includes(tag) && actorStats.has(stat)) tags.push(tag);
+  if (tags.includes('attack')) for (const tag of weaponTags(actorStats)) if (!tags.includes(tag)) tags.push(tag);
   // a totem or trap support turns the skill into something you place (the first one wins)
   const placement = applied.find((a) => a.gem.placement)?.gem.placement ?? null;
   const trigger = applied.find((a) => a.gem.trigger)?.gem.trigger;
@@ -165,7 +169,7 @@ export function buildSkill(skill: SkillGem | string, supports: readonly SupportL
     delivery: applyChanges(def.delivery, q, tags, change, radius, duration),
     area,
     duration,
-    repeats: 1 + change.repeats + Math.round(q.flat('repeats', tags)),
+    repeats: 1 + change.repeats + (REPEATABLE(tags) ? Math.round(q.flat('repeats', tags)) : 0),
     projectileSpeed: q.scale('projectile.speed', tags),
     damage: damageSpec(def, tags, level),
     effects: def.effects.map((e) => (e.kind === 'buff' ? { ...e, mods: buffAt(e.mods, level), ...(e.duration > 0 ? { duration: e.duration * duration } : {}) } : e)),

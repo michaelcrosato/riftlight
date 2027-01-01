@@ -173,9 +173,10 @@ export function weaponClassOf(has: (flag: string) => boolean): WeaponClass {
 export type OffhandLook = 'sword' | 'axe' | 'mace' | 'sceptre' | 'dagger' | 'shield' | 'kite-shield' | 'quiver' | 'focus';
 export const OFFHAND_LOOKS: readonly OffhandLook[] = ['sword', 'axe', 'mace', 'sceptre', 'dagger', 'shield', 'kite-shield', 'quiver', 'focus'];
 
-/** What the off hand holds (`offhand.<look>` flags), or null: nothing. */
+/** What the off hand holds (`offhand.<look>` flags), or null: nothing (a weapon worn there alone is the one the right hand strikes with). */
 export function offhandOf(has: (flag: string) => boolean): OffhandLook | null {
-  return OFFHAND_LOOKS.find((k) => has(`offhand.${k}`)) ?? null;
+  const look = OFFHAND_LOOKS.find((k) => has(`offhand.${k}`)) ?? null;
+  return look && (CLASS_ORDER as readonly string[]).includes(look) && !has('weapon.dual') ? null : look;
 }
 
 /** Where each joint carries it: a shield faces ahead and out from the left fist, a quiver leans over the right shoulder. */

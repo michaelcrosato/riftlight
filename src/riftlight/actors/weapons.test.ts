@@ -90,7 +90,7 @@ describe('hero weapons', () => {
     // two weapons: the main hand's is the one the off hand doesn't give
     expect(weaponClassOf(flags('weapon.sword', 'weapon.axe', 'offhand.axe'))).toBe('sword');
     expect(weaponClassOf(flags('weapon.axe', 'offhand.axe'))).toBe('axe');
-    expect(offhandOf(flags('weapon.axe', 'offhand.axe'))).toBe('axe');
+    expect(offhandOf(flags('weapon.axe', 'offhand.axe', 'weapon.dual'))).toBe('axe');
     expect(offhandOf(flags('weapon.axe'))).toBeNull();
   });
 
@@ -113,6 +113,14 @@ describe('hero weapons', () => {
     expect(shown()).toEqual([]);
     w.hold('quiver');
     expect(shown()).toEqual(['quiver Torso']);
+  });
+
+  it('a weapon worn in the off hand alone is in the hand that strikes, once', () => {
+    const hands = (...flags: string[]) => [weaponClassOf((f) => flags.includes(f)), offhandOf((f) => flags.includes(f))];
+    expect(hands('weapon.axe', 'offhand.axe')).toEqual(['axe', null]);
+    expect(hands('weapon.axe', 'offhand.axe', 'weapon.sword', 'weapon.dual')).toEqual(['sword', 'axe']);
+    expect(hands('weapon.axe', 'offhand.axe', 'weapon.dual')).toEqual(['axe', 'axe']);
+    expect(hands('offhand.shield')).toEqual(['sword', 'shield']);
   });
 
   it('draws the bow string to the drawing hand only while engaged', async () => {

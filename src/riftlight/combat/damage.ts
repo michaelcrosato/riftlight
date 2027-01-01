@@ -33,6 +33,7 @@ import { DAMAGE_TYPES, type ActorLike, type AilmentType, type DamageType, type H
 import type { Vector3 } from 'three/webgpu';
 import { AILMENTS, ailmentDamage, type AilmentDef } from './ailments';
 import type { StatQuery } from './stats';
+import { WEAPON_CLASS_TAGS, weaponTags } from './tuning';
 
 export type Range = readonly [number, number];
 export type Damage = Partial<Record<DamageType, number>>;
@@ -64,6 +65,9 @@ export const UNARMED: Range = [2, 6];
 export const BASE_CRIT_MULTIPLIER = 1.5;
 export const DEFAULT_ATTACK_CRIT = 0.05;
 export const DEFAULT_RES_MAX = 0.75;
+const CLASS_TAGS: ReadonlySet<string> = new Set(Object.values(WEAPON_CLASS_TAGS));
+/** No resistance goes past this, whatever raises its cap. */
+export const MOST_RES = 0.9;
 export const MIN_RES = -2;
 export const ARMOUR_CAP = 0.9;
 export const BLOCK_CAP = 0.75;
@@ -302,16 +306,18 @@ export function armourReduction(armour: number, damage: number): number {
   return Math.min(ARMOUR_CAP, armour / (armour + 5 * damage));
 }
 
-/** Effective resistance: capped at `res.max.<type>` (75% default), lowered by penetration, floored at −200%. */
+/** Effective resistance: capped at 75% and what `res.max.<type>` adds (at most `MOST_RES`), lowered by penetration, floored at −200%. */
 export function resistance(stats: StatSheet, type: DamageType, pen = 0): number {
-  const max = stats.get(`res.max.${type}`) || DEFAULT_RES_MAX;
+  const max = Math.min(MOST_RES, DEFAULT_RES_MAX + stats.get(`res.max.${type}`));
   return Math.max(MIN_RES, Math.min(stats.get(`res.${type}`), max) - pen);
 }
 
 export function blockChance(stats: StatSheet, tags: readonly string[]): number {
   // `block.spells`: the block chance covers spells too
-  const spell = tags.includes('spell') ? Math.max(stats.get('spell.block', tags), stats.has('block.spells') ? stats.get('block.chance', tags) : 0) : 0;
-  const c = tags.includes('attack') ? stats.get('block.chance', tags) : spell;
+  // the weapon it blocks with is the defender's own (two blades parry), whatever it is struck with
+  const own = [...tags.filter((t) => !CLASS_TAGS.has(t)), ...weaponTags(stats)];
+  const spell = tags.includes('spell') ? Math.max(stats.get('spell.block', own), stats.has('block.spells') ? stats.get('block.chance', own) : 0) : 0;
+  const c = tags.includes('attack') ? stats.get('block.chance', own) : spell;
   return Math.min(BLOCK_CAP, Math.max(0, c));
 }
 

@@ -313,6 +313,32 @@ describe('riftlight items: loot, inventory, skills, vendor, crafting, stash', ()
   );
 
   it(
+    'an item put back goes where it may be worn: what came out of the bag in exchange for an off hand’s dagger does not',
+    () => {
+      const { rl } = h;
+      const s = loot().store;
+      const { equipment } = s.state;
+      s.set({ ...s.state, equipment: { weapon: item({ uid: 'pb-sword', base: 'rusted-blade' }), offhand: item({ uid: 'pb-shiv', base: 'shiv' }) } });
+      loot().add(item({ uid: 'pb-maul', base: 'maul' }));
+      expect(rl.press('KeyI').ui.join()).toBe('inventory');
+      const at = (slot: 'offhand') => {
+        const r = ui().slotRect(slot);
+        return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+      };
+      click(at('offhand')); // the dagger is on the cursor
+      click(ui().itemCenter('pb-maul')); // it lies down in the maul's place
+      expect(inBag('pb-shiv')).toBe(true);
+      ui().returnHeld();
+      const { weapon, offhand } = loot().store.state.equipment;
+      expect([weapon?.uid, offhand?.uid, inBag('pb-maul')]).toEqual(['pb-sword', undefined, true]);
+      rl.press('Escape');
+      s.set({ ...s.state, equipment });
+      for (const uid of ['pb-shiv', 'pb-maul']) loot().discard(uid);
+    },
+    T,
+  );
+
+  it(
     "Brann's anvil: a Kindling Shard on the bench makes the boots magic",
     () => {
       const { rl, engine } = h;

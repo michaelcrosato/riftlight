@@ -1401,7 +1401,7 @@ export class ItemsUi {
         this.say(this.cursorMode !== 'pad' ? { id: 'item.say.apply_orb', values } : { id: 'item.say.apply_orb_pad', values, ...(this.focusMode() === 'keys' ? { key: WINDOW_KEYS.PadA } : { pad: 'PadA' }) }, null);
       } else if (isGem(item)) {
         if (this.left !== 'skills') return this.say({ id: 'item.say.open_skills' });
-        const ref = autoSocket(this.store.skills, item, this.skillSlot);
+        const ref = autoSocket(this.store.skills, item, this.skillSlot, this.sheet());
         if (!ref) return this.say({ id: 'item.say.no_free_link', values: { slot: this.skillSlot + 1 } });
         this.socketFromBag(item, ref);
       } else if (isEquipment(item)) {
@@ -1427,7 +1427,7 @@ export class ItemsUi {
         if (r.ok) this.sold(r.value.item, r.value.state);
         else this.say(why(r.reason));
       } else if (this.left === 'skills' && isGem(item)) {
-        const ref = autoSocket(this.store.skills, item, this.skillSlot);
+        const ref = autoSocket(this.store.skills, item, this.skillSlot, this.sheet());
         if (ref) this.socketFromBag(item, ref);
       }
     } else if (t.kind === 'grid') {
@@ -1491,7 +1491,7 @@ export class ItemsUi {
   }
 
   private noteSupport(socket: (typeof this.store.skills)[number], item: Item): void {
-    if (item.gem?.support && supportApplies(socket, item) === false)
+    if (item.gem?.support && supportApplies(socket, item, this.sheet()) === false)
       this.say(socket.gem ? { id: 'item.say.not_supported', values: { support: itemName(item), skill: itemName(socket.gem) } } : { id: 'item.say.not_supported_here', values: { support: itemName(item) } }, null);
   }
 
@@ -1586,7 +1586,9 @@ export class ItemsUi {
     } else if (o.kind === 'socket') {
       if (!gemAt(skills, o) && !socketBlocker(held.item, o)) return { state: s, skills: setSocket(skills, o, held.item).sockets };
     } else if (!s.equipment[o.slot]) {
-      return { state: { ...s, equipment: { ...s.equipment, [o.slot]: held.item } }, skills };
+      // (what came out of the bag in exchange for it may not belong there: then into the bag)
+      const r = equipItem(s.equipment, held.item, o.slot, Number.POSITIVE_INFINITY);
+      if (r.ok && !r.value.displaced.length) return { state: { ...s, equipment: r.value.equipment }, skills };
     }
     const a = addItem(s.inventory, held.item);
     if (!a.rest) return { state: { ...s, inventory: a.grid }, skills };
@@ -1907,7 +1909,7 @@ export class ItemsUi {
       // links between the sockets
       p.rect(a.x + a.w, a.y + 9, 3 + SUPPORT_LINKS * 13 - 3, 1, sock.gem ? PALETTE.slate : UI.cellEdge);
       this.drawSocket(p, a, sock.gem, cur, s, -1);
-      for (let l = 0; l < SUPPORT_LINKS; l++) this.drawSocket(p, this.socketRect(s, l), sock.supports[l] ?? null, cur, s, l, sock.gem && sock.supports[l] ? supportApplies(sock, sock.supports[l]!) === false : false);
+      for (let l = 0; l < SUPPORT_LINKS; l++) this.drawSocket(p, this.socketRect(s, l), sock.supports[l] ?? null, cur, s, l, sock.gem && sock.supports[l] ? supportApplies(sock, sock.supports[l]!, this.sheet()) === false : false);
       // gem XP: a bar under every socketed gem (full and orange while it waits on the hero's level)
       for (let l = -1; l < SUPPORT_LINKS; l++) {
         const gem = l < 0 ? sock.gem : (sock.supports[l] ?? null);
@@ -2209,7 +2211,7 @@ export class ItemsUi {
     let extra: { text: string; color: number }[] | undefined;
     if (at.kind === 'socket' && at.link < 0) extra = this.skillLines(this.numbers()[at.slot] ?? null, width, item).slice(1);
     else if (at.kind === 'socket') {
-      const ok = supportApplies(this.store.skills[at.slot]!, item);
+      const ok = supportApplies(this.store.skills[at.slot]!, item, this.sheet());
       if (ok === false) extra = [{ text: t('item.tip.not_supported', { skill: itemName(this.store.skills[at.slot]!.gem!) }), color: UI.bad }];
     }
     const orbHint = this.cursorMode === 'pad' ? padOrbHint(style, this.focusMode()) : undefined;

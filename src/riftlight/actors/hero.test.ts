@@ -8,6 +8,7 @@ import { HERO_CLIPS } from '../../game/hero';
 import { flat, inc } from '../core/mods';
 import { Combat } from '../combat/Combat';
 import { TRIGGER } from '../combat/tuning';
+import { KEYSTONES } from '../tree/data/keystones';
 import { Actor, actorIds, setActorIds } from './Actor';
 import { ActorManager } from './ActorManager';
 import { AIM } from './aim';
@@ -140,6 +141,22 @@ describe('HeroController', () => {
     expect(cast).toEqual(['frost-nova']);
     hurt(0.5); // a great blow is one answer, not two
     expect(cast).toEqual(['frost-nova', 'frost-nova']);
+  });
+
+  it('to one who gave up life for a shield, the shield is what hurts: a prick sets nothing off, a fifth of it does', async () => {
+    const w = await world({ mods: [...KEYSTONES.get('chaos-inoculation').mods, flat('es', 400)] });
+    w.hero.setSlot(1, { skill: 'frost-nova', supports: ['cast-when-hurt'] });
+    const cast = casts(w.combat);
+    const a = w.hero.actor;
+    a.es = a.maxEs;
+    const prick = (damage: number) => {
+      a.takeHit({ source: null, tags: ['test'], damage: { fire: damage }, crit: false });
+      w.step(40);
+    };
+    for (let i = 0; i < 10; i++) prick(2);
+    expect(cast).toEqual([]);
+    prick(70);
+    expect(cast).toEqual(['frost-nova']);
   });
 
   it('the right stick aims along itself, snapped to a monster within the aim assist’s few degrees (the shell’s rule, actors/aim.ts)', async () => {
