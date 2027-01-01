@@ -501,14 +501,18 @@ export class SaveStore {
    * played now. True when less waits than did: it is stored, or another tab's run is there now.
    */
   retry(): boolean {
-    const waiting = () => this.refused.size + (this.refusedProfile ? 1 : 0);
-    const before = waiting();
+    const before = this.waiting;
     this.lastError = '';
     for (const [slot, text] of [...this.refused]) {
       if (this.stored(KEY(slot)) !== undefined && this.read(slot) === text && this.put(slot, text)) this.ours.set(slot, text);
     }
     if (this.refusedProfile) this.saveProfile(newProfile());
-    return waiting() < before;
+    return this.waiting < before;
+  }
+
+  /** How much of the player's storage has refused so far, and this page alone still has. */
+  get waiting(): number {
+    return this.refused.size + (this.refusedProfile ? 1 : 0);
   }
 
   /** The envelope around a run's text. */

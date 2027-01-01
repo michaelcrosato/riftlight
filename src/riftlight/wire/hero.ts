@@ -313,8 +313,9 @@ export class RealHero implements HeroPort {
     }
     if (!world) {
       // a stage without its own world (the town), or a phantom anywhere: the hero brings one. A
-      // phantom's has an event bus of its own too: its hits, lights and deaths stay its own.
-      const services = this.phantom ? (Object.create(this.services, { events: { value: new EventBus<GameEvents>() } }) as ShellServices) : this.services;
+      // phantom's has an event bus of its own too: its hits, lights and deaths stay its own, and its
+      // blows shake nobody's picture.
+      const services = this.phantom ? (Object.create(this.services, { events: { value: new EventBus<GameEvents>() }, shake: { value: () => {} } }) as ShellServices) : this.services;
       world = new CombatWorld({ services, root: stage.root, depth: 0, stage, ...(stage.wall ? { wall: (from: Vector3, to: Vector3) => stage.wall!(from, to) } : {}) });
       if (!this.phantom) this.worlds.set(stage, world);
       this.owned = world;

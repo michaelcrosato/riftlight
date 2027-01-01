@@ -39,6 +39,8 @@ export interface RuntimeState {
   readonly killed: number;
   readonly total: number;
   readonly lastSafe: Vec;
+  /** The same of the party's others, by actor (`LevelStage.safe`); none in an older save-state. */
+  readonly safe?: readonly (readonly [number, Vec])[];
   readonly warmFrames: number;
   readonly addedFilters: readonly string[];
   /** The stage's random stream (adds' places and seeds, genomes made on the way). */
@@ -162,7 +164,8 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   private killed = 0;
   private total = 0;
   private preHero: ActorLike | null = null;
-  private readonly lastSafe = new Vector3();
+  /** Where each hero last stood on floor that stays: a fall puts it back there. */
+  private readonly safe = new Map<ActorLike, Vector3>();
   private readonly packGenomes = new Map<number, Genome>();
   private readonly packMembers = new Map<number, number>();
   private readonly addGenomes = new Map<string, Genome>();
@@ -219,7 +222,6 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
       },
       this.hooks(),
     );
-    this.lastSafe.copy(this.level.start);
     this.songs = themeSongs(this.level.theme.song);
     this.listen();
   }
@@ -623,13 +625,12 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     this.globes.fixedUpdate(dt, this.world.heroActors.filter((h) => !h.puppet)); // (another copy's hero finds its own there)
     this.level.fixedUpdate(dt);
     for (const u of this.list) if (u.boss) u.stand();
-    const h = this.heroActor();
-    // a fall puts the hero back here: solid floor only (a crumbling Collapse tile under the
-    // hero would drop it again and again)
-    if (h && h.alive) {
+    // solid floor only (a crumbling Collapse tile under a hero would drop it again and again)
+    for (const h of this.world.heroActors) {
+      if (!h.alive || h.puppet) continue;
       const x = Math.floor(h.position.x);
       const z = Math.floor(h.position.z);
-      if (this.layout.cell(x, z) === FLOOR && !this.level.plan.dynamicFloor[z * this.layout.width + x]) this.lastSafe.copy(h.position);
+      if (this.layout.cell(x, z) === FLOOR && !this.level.plan.dynamicFloor[z * this.layout.width + x]) this.safe.set(h, (this.safe.get(h) ?? new Vector3()).copy(h.position));
     }
   }
 
@@ -678,7 +679,8 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     return {
       killed: this.killed,
       total: this.total,
-      lastSafe: this.lastSafe.toArray(),
+      lastSafe: this.safeFor(this.heroActor()).toArray(),
+      safe: this.world.heroActors.flatMap((h) => (h !== this.heroActor() && this.safe.has(h) ? [[h.id, this.safe.get(h)!.toArray()] as const] : [])).sort((a, b) => a[0] - b[0]),
       warmFrames: this.warmFrames,
       addedFilters: [...this.addedFilters],
       rng: this.rng.state,
@@ -720,7 +722,8 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     this.globes.load(s.globes);
     this.killed = s.killed;
     this.total = s.total;
-    this.lastSafe.fromArray(s.lastSafe);
+    this.safe.clear();
+    for (const [h, at] of [[this.heroActor(), s.lastSafe], ...(s.safe ?? []).map(([id, at]) => [actors(id), at])] as const) if (h) this.safe.set(h as ActorLike, new Vector3().fromArray(at as Vec));
     this.rng.state = s.rng;
     this.addGenomes.clear();
     for (const [k, g] of s.addGenomes) this.addGenomes.set(k, structuredClone(g));
@@ -824,12 +827,19 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     return result;
   }
 
+  /** Where `hero` last stood safely; one that hasn't yet, where player 1 did, or the level's start. */
+  private safeFor(hero: ActorLike | null): Vector3 {
+    const first = this.heroActor();
+    return (hero && this.safe.get(hero)) ?? (first && this.safe.get(first)) ?? this.level.start;
+  }
+
   private fall(a: ActorLike): void {
     if (!(a instanceof Actor) || a.puppet) return; // another copy's: it falls there
     if (a.faction === 'hero') {
       // `collapse.fallImmune` (Collapse Runner, Featherfall Sash): climb back out unhurt
       if (!a.stats.has('collapse.fallImmune')) this.applyHit(a, { source: null, skill: 'fall', tags: ['fall', 'physical'], damage: { physical: a.maxLife * 0.15 }, crit: false });
-      a.mover.teleport(this.lastSafe.x, 0, this.lastSafe.z);
+      const back = this.safeFor(a.root);
+      a.mover.teleport(back.x, 0, back.z);
       a.position.copy(a.mover.position);
       a.impulse.set(0, 0, 0);
       this.ctx.particles.burst('dust', a.position.clone().setY(0.2), { count: 10 });

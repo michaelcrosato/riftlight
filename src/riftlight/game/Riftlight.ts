@@ -1581,7 +1581,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
    * stored does it itself); the title's menus then list the slots as they are.
    */
   private storeWaiting(): void {
-    if (this.storing && this.store.retry() && this.screen === 'title') this.ctx.input.send({ rl: 'slots', saves: this.store.view() });
+    if (!this.storing || !this.store.retry()) return;
+    this.unsaved = this.store.waiting > 0;
+    if (this.screen === 'title') this.ctx.input.send({ rl: 'slots', saves: this.store.view() });
   }
 
   /** What was saved last is not in storage: there is no room for it, it is blocked, or the slot is another tab's now. */
@@ -3316,6 +3318,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   /** Player 1's controller is gone, and what has them play on: across the top, and in the pause menu it opens (`MenuHost`). */
   notice(): string | null {
+    if (this.screen === 'title') return this.unsaved ? t('menu.title.unsaved') : null;
     return this.padGone ? t(this.coop.guests.length ? 'hud.pad.gone.couch' : 'hud.pad.gone') : null;
   }
 
@@ -3785,7 +3788,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       this.screen = 'level';
       const guests = await this.coop.load(s.coop ?? []);
       // the level's actors come back first (with their ids), the heroes through them, the level's combat last
-      level.loadState(s.level.state, actors, (index) => {
+      // (only the hero is not the level's own: `actors` would ask the level again, for an id nobody has without end)
+      level.loadState(s.level.state, (id) => (id === hero.actor.id ? hero.actor : null), (index) => {
         hero.loadState!(s.hero, index);
         guests(index);
       });

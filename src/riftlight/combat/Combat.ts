@@ -228,7 +228,8 @@ export class Combat {
       this.events.on('hit', ({ target, result, hit }) => {
         const hero = this.heroOf();
         const isHero = target === hero;
-        this.numbers.spawn(target.position, result, { hero: isHero, dot: hit.tags.includes('dot') });
+        const ours = target.faction === 'hero' && !(target as Partial<Actor>).owner; // a guest's too
+        this.numbers.spawn(target.position, result, { hero: ours, dot: hit.tags.includes('dot') });
         if (result.total > 0 && !hit.tags.includes('dot')) {
           this.stats.hits++;
           this.stats.damage += result.total;

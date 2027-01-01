@@ -2,7 +2,7 @@
 // real game headless on a storage of the test's own, closed at any moment and opened again.
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type HeadlessRiftlight, headlessRiftlight, pointAtArt, settle } from '../headless';
+import { type HeadlessRiftlight, headlessRiftlight, hudTexts, pointAtArt, settle } from '../headless';
 import type { Actor } from '../actors/Actor';
 import { Rng } from '../core/rng';
 import type { Item } from '../core/types';
@@ -675,6 +675,7 @@ describe('the player’s progress', () => {
       const storage = new Storage();
       const r = await page(storage);
       const stored = () => parseSave(storage.items.get('riftlight:slot:0')!).hero.gold;
+      const warned = () => hudTexts(r.engine, 2).some((x) => x.text.includes('could not be saved'));
       let gold = 0;
       /** The run in slot 1 played on with no room for it, and left for the title. */
       const unsaved = async () => {
@@ -683,6 +684,7 @@ describe('the player’s progress', () => {
         r.game.saveAndQuit();
         await step(r, 2);
         expect([stored(), r.game.saves.lastError]).toEqual([gold, expect.stringMatching(/Quota/)]);
+        expect(warned(), 'the title says so').toBe(true);
         gold += 1000;
         storage.full = false;
       };
@@ -692,6 +694,7 @@ describe('the player’s progress', () => {
       expect(stored()).toBe(gold);
       await step(r, 2);
       expect([r.game.saves.lastError, r.game.saves.slots[0]!.gold], 'the slots’ menu no longer says it could not be').toEqual(['', gold]);
+      expect(warned(), 'nor does the title').toBe(false);
       r.game.loadSlot(0);
       await unsaved();
       r.rl.newRun({ slot: 1, seed: 4 });

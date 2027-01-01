@@ -225,6 +225,34 @@ describe('what a level gives is the party’s, whoever finds it', () => {
     expect(dark()).toEqual([false, false, false]);
   });
 
+  it('whoever falls comes back where they last stood, not where player 1 does; a save-state knows where', { timeout: T }, async () => {
+    const { engine, heroes, level } = await party(3);
+    const [one, two, three] = heroes as [RealHero, RealHero, RealHero];
+    const { layout } = level;
+    const [x0, z0] = [layout.start.x + 0.5, layout.start.z + 0.5];
+    one.snap(new Vector3(x0, 0, z0), 0);
+    /** A place to stand, `off` from player 1, which is turned into a pit under whoever stands there. */
+    const spots = [3, -3].flatMap((dx) => [3, -3, 0].map((dz) => ({ x: x0 + dx, z: z0 + dz }))).filter((s) => level.nav.walkableLine({ x: x0, z: z0 }, s));
+    expect(spots.length).toBeGreaterThan(1);
+    const safe = [spots[0]!, spots[1]!];
+    for (const [i, g] of [two, three].entries()) g.snap(new Vector3(safe[i]!.x, 0, safe[i]!.z), 0);
+    engine.step(3);
+    const state = await engine.snapshot();
+    const drop = (g: RealHero) => (level as unknown as { fall(a: Actor): void }).fall(g.actor);
+    const near = (g: RealHero, at: { x: number; z: number }) => Math.hypot(g.actor.position.x - at.x, g.actor.position.z - at.z);
+    for (const g of [two, three]) drop(g);
+    expect([near(two, safe[0]!) < 0.6, near(three, safe[1]!) < 0.6], 'each on their own ledge').toEqual([true, true]);
+    const { runtime } = (state.state as { level: { state: { runtime: { safe: unknown[] } } } }).level.state;
+    expect(runtime.safe).toHaveLength(2);
+    runtime.safe.push([987_654, [0, 0, 0]]); // an actor nobody knows is no reason to fail
+    await engine.restore(state);
+    const again = h!.game.level as LevelStage;
+    const guests = h!.game.coop.guests.map((g) => g.hero!) as RealHero[];
+    for (const g of guests) g.snap(new Vector3(x0, 0, z0), 0);
+    for (const g of guests) (again as unknown as { fall(a: Actor): void }).fall(g.actor);
+    expect([near(guests[0]!, safe[0]!) < 0.6, near(guests[1]!, safe[1]!) < 0.6], 'after a restore as well').toEqual([true, true]);
+  });
+
   it('depth 12: a guest opens a cache', { timeout: T }, async () => {
     const { game, heroes, level } = await party(12);
     const zone = level.level.plan.elements.find((e) => e.mechanic === 'collapse' && (e.data.cache as number) >= 0)!;
