@@ -222,6 +222,8 @@ export interface HeroPort {
   setLevel(level: number): void;
   /** Mod sources from other systems (tree, gear, difficulty), replaced wholesale by key. */
   setMods(source: string, mods: readonly Mod[]): void;
+  /** It is about to become another hero where it stands (a couch guest's role): what this one cast and raised goes, and the blow it was at. */
+  shed?(): void;
   /** What the best on its bar deals one foe a second, on paper: with what it is and wears, not what the moment has put on it. */
   power?(): number;
   /** Full life, mana and shield; clear ailments (town entry, respawn). */

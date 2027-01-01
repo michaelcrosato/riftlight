@@ -48,7 +48,8 @@ other player has a pad of their own (`input.player(slot)`, which never drives pl
   (`choiceCard`) opens by their hero as they join, their d-pad turns it, and the hero beside player 1 is
   that one at once, its weapon in hand. It shuts `COOP.choose` (8) s after the last turn, or as they
   fight; in town Options on their pad opens it again (its last words say so), and in the Couch co-op menu
-  the d-pad turns everyone's, in a level too. A role is the guest's while they stay (`Guest.role`): over
+  the d-pad turns everyone's, in a level too. What the old role raised and cast goes as it turns
+  (`HeroPort.shed`). A role is the guest's while they stay (`Guest.role`): over
   levels, runs, trials and save-states.
   - **Made of** player 1's level, passives and all they wear, but for the weapon and off hand, which are
     the role's as its gems are (`roleFit`; a gem's level as a trial hero's), and but for keystones: those
@@ -64,7 +65,8 @@ other player has a pad of their own (`input.player(slot)`, which never drives pl
   clear; and what a level gives is the party's, whoever finds it (`MechanicLevel.heroes`, `buff`):
   a shrine, a haste pad, a lantern or what a mechanic pays for kills goes to every hero played here, a
   cache opens for any of them, an altar's pact, a pylon's nearness, a brazier's harmless flame and a boss's
-  darkness are everyone's, everyone's skills echo, the map shows what each has seen, a health globe
+  darkness are everyone's, one who rises or joins has what is left of what the party was given
+  (`Marks.share`), everyone's skills echo, the map shows what each has seen, a health globe
   heals the one who touches it, and gold flies to the nearest, into the one purse.
   `game/coop.party.test.ts`.
 - **One owner** (`Guest`): the seat and the pad are a guest's while they stay; the hero is one run's.

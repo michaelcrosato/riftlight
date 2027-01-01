@@ -497,9 +497,14 @@ export class HeroController {
     if (combat === this.combat) return;
     this.combat = combat;
     combat.wire(this.actor, (w) => this.wiring(w));
+    this.drop();
+    this.cooldowns.clear();
+  }
+
+  /** The action in progress is dropped, and the press that waited behind it. */
+  drop(): void {
     this.action = null;
     this.buffered = null;
-    this.cooldowns.clear();
     if (this.state !== 'dead') this.state = 'idle';
   }
   get facing(): number {
