@@ -557,7 +557,7 @@ export class Actor implements ActorLike {
     } else if (result.blocked) {
       // a block staggers for a moment; `block.recovery` shortens it
       const recovery = Math.max(0.1, new StatQuery(this.stats).scale('block.recovery'));
-      this.hitStop = Math.max(this.hitStop, Math.round(BLOCK_STAGGER / recovery));
+      this.hold(Math.round(BLOCK_STAGGER / recovery));
     }
     this.events?.emit('hit', { target: this, result, hit });
     if (result.killed) this.die(hit.source);

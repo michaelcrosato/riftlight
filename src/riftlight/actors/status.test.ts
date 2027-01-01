@@ -108,6 +108,17 @@ describe('hit-stop', () => {
     expect(held('boss')).toBeLessThanOrEqual(HIT_STOP.boss / HIT_STOP.window + 0.03);
   });
 
+  it('a block’s stagger is held to the same limit: a shield in a crowd is no stun', () => {
+    const a = actor({ 'block.chance': 0.75 });
+    let n = 0;
+    run(a, 5, () => {
+      a.takeHit(hit({ tags: ['attack'], damage: { physical: 1 } }));
+      if (a.hitStop > 0) n++;
+    });
+    expect(a.counters.blocked).toBeGreaterThan(200);
+    expect(n / 300).toBeLessThanOrEqual(HIT_STOP.most / HIT_STOP.window + 0.03);
+  });
+
   it('time goes on for what is on it: leech, regeneration, buffs and burns', () => {
     const a = actor({ 'life.regen': 600 });
     a.life = 5000;

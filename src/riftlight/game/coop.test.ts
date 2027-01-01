@@ -190,9 +190,13 @@ describe('couch co-op', () => {
     for (const m of game.level!.monsters()) m.actor.life = 0; // whatever the fight left: out of the way
     engine.step(2);
     const gp = g.actor.position;
-    const ang = Math.atan2(away.dot(forward), away.dot(right));
-    const r = ang + (10 * Math.PI) / 180;
-    const at = gp.clone().addScaledVector(right, Math.cos(r) * 4).addScaledVector(forward, Math.sin(r) * 4);
+    const { nav } = (game.level as LevelStage).level;
+    const beside = (a: number) => gp.clone().addScaledVector(right, Math.cos(a) * 4).addScaledVector(forward, Math.sin(a) * 4);
+    const off10 = (10 * Math.PI) / 180;
+    const ang = Array.from({ length: 24 }, (_, k) => (k * Math.PI) / 12)
+      .filter((a) => nav.walkableLine(gp, beside(a + off10))) // floor under it all the way
+      .sort((a, b) => beside(b).sub(gp).dot(away) - beside(a).sub(gp).dot(away))[0]!;
+    const at = beside(ang + off10);
     const foe = rl.spawn({ seed: 5, x: at.x, z: at.z })!;
     const it = (game.level!.actors() as readonly ActorLike[]).find((a) => a.id === foe.id)!;
     setPads([{}, { r: [Math.cos(ang), Math.sin(ang)] }]);
@@ -202,7 +206,6 @@ describe('couch co-op', () => {
     expect(AIM.assist).toBeGreaterThan(10);
     // player 1's pad: player 1 moves (over open floor, away from the open portal, which would bring up its screen), the guest doesn't
     const g0 = g.actor.position.clone();
-    const { nav } = (game.level as LevelStage).level;
     const ways = Array.from({ length: 16 }, (_, k) => new Vector3(Math.sin((k * Math.PI) / 8), 0, Math.cos((k * Math.PI) / 8))).filter((d) => nav.walkableLine(p1, p1.clone().addScaledVector(d, 2)));
     const fromExit = p1.clone().sub(game.level!.exit);
     const off = ways.sort((a, b) => b.dot(fromExit) - a.dot(fromExit))[0]!;
@@ -215,6 +218,27 @@ describe('couch co-op', () => {
     engine.step(2);
     game.dev.ai = true;
     expect(engine.errors).toEqual([]);
+  });
+
+  it('a guest arrives sheltered as player 1 does, and for itself: until it acts', async () => {
+    const { game, engine, rl } = h;
+    setPads([{}, {}]);
+    await rl.enterDepth(2);
+    engine.step(3);
+    const hurt = (a: Actor) => {
+      a.life = a.maxLife;
+      a.takeHit({ source: null, tags: ['test'], damage: { chaos: 5 }, crit: false });
+      return a.life < a.maxLife;
+    };
+    const [one, two] = [game.hero.actor as Actor, guest()!.hero!.actor as Actor];
+    engine.step(60);
+    expect([hurt(one), hurt(two)]).toEqual([false, false]);
+    setPads([{}, { l: [0, 1] }]); // the guest walks; player 1 reads on
+    engine.step(8);
+    expect([hurt(one), hurt(two)]).toEqual([false, true]);
+    setPads([{}, {}]);
+    await rl.enterDepth(1);
+    engine.step(2);
   });
 
   it('a save-state is refused while a guest plays (a couch session replays from its recording)', async () => {

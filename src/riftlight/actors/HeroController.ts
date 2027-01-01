@@ -680,9 +680,9 @@ export class HeroController {
 
   /** Skills with a trigger support go off by themselves: a critical strike landed, or enough life lost, since they last did. */
   private castThemselves(): void {
-    const { counters, maxLife } = this.actor;
+    const { counters, maxLife, maxEs } = this.actor;
     const crit = counters.crits > this.answered.crits;
-    const hurt = counters.damageTaken - this.answered.hurt >= maxLife * TRIGGER.hurt;
+    const hurt = counters.damageTaken - this.answered.hurt >= (maxLife + maxEs) * TRIGGER.hurt; // (the shield is part of what a hero stands on, all of it for one who gave up life)
     this.answered.crits = counters.crits;
     if (hurt) this.answered.hurt = counters.damageTaken;
     if (this.follows || !(crit || hurt)) return; // (another player's hero does what its own copy says)

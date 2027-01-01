@@ -133,7 +133,7 @@ export function setSocket(s: Sockets, ref: SocketRef, item: Item | null): { sock
 }
 
 /** Where a right-clicked gem goes: the active socket of `slot`, or that slot's first free (else first non-fitting) support link. */
-export function autoSocket(s: Sockets, item: Item, slot: number): SocketRef | null {
+export function autoSocket(s: Sockets, item: Item, slot: number, sheet: StatSheet | null = null): SocketRef | null {
   if (isActive(item)) return { slot, link: -1 };
   if (!isSupport(item)) return null;
   const socket = s[slot];
@@ -141,15 +141,22 @@ export function autoSocket(s: Sockets, item: Item, slot: number): SocketRef | nu
   const free = socket.supports.findIndex((g) => !g);
   if (free >= 0) return { slot, link: free };
   // replace a support that doesn't apply to this skill
-  const bad = socket.supports.findIndex((g) => g && !(supportApplies(socket, g) ?? false));
+  const bad = socket.supports.findIndex((g) => g && !(supportApplies(socket, g, sheet) ?? false));
   return bad >= 0 ? { slot, link: bad } : null;
 }
 
-/** Does a support gem do anything for the active gem in its slot, with the slot's other links and the hero's own stats? (null when the slot has no skill.) */
+/**
+ * Does a support gem do anything for the active gem in its slot, with the slot's other links and the
+ * hero's own stats (one not linked yet: as the last link)? Null when the slot has no skill.
+ */
 export function supportApplies(socket: SkillSocket, item: Item, sheet: StatSheet | null = null): boolean | null {
   if (!socket.gem || !isSupport(item)) return null;
-  const links = [item, ...socket.supports.filter((g) => g && g.uid !== item.uid)].map((g) => SUPPORTS.get(g!.gem!.id));
-  return fittingSupports(SKILLS.get(socket.gem.gem!.id), links, sheet).includes(links[0]!);
+  const linked = socket.supports.filter((g) => g !== null);
+  const all = linked.some((g) => g.uid === item.uid) ? linked : [...linked, item];
+  const at = all.findIndex((g) => g.uid === item.uid);
+  const gems = all.map((g) => SUPPORTS.get(g.gem!.id));
+  if (gems.indexOf(gems[at]!) !== at) return false; // the same support twice works once
+  return fittingSupports(SKILLS.get(socket.gem.gem!.id), gems, sheet).includes(gems[at]!);
 }
 
 /** Every gem in the sockets (saving, "all items" counts). */

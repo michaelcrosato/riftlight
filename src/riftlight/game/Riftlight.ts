@@ -83,6 +83,8 @@ import { gemName, itemLabel } from '../loot/names';
 
 export type Screen = 'title' | 'town' | 'level' | 'loading';
 
+/** What a save-state's shape is called: raised when one from before could not be restored whole. */
+const SNAPSHOT_FORMAT = 2;
 /** Seconds a hero who arrives in a level and does nothing yet can't be hurt: long enough to read its name. */
 const ARRIVAL = 4;
 /** Seconds the level's card stays when it explains a rule met for the first time: long enough to read its sentence. */
@@ -864,6 +866,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (!this.round?.trial) this.hero.shelter?.(ARRIVAL); // a trial starts in the middle of it, by design
     this.screen = 'level';
     this.coop.enter(level.start, Math.PI);
+    if (!this.round?.trial) for (const g of this.coop.guests) g.hero?.shelter?.(ARRIVAL);
     this.stripHeroes = null; // a new stage: the strips placed anew once its heroes are known
     this.ctx.engine.camera.teleport(this.camTarget.copy(level.start).setY(0.9));
     this.zoomGoal = CAMERA.level;
@@ -3445,7 +3448,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const v = (p: Vector3) => p.toArray();
     // a copy as it is (Infinity, -0 kept): engine.snapshot() makes it JSON
     return structuredClone({
-      format: 1,
+      format: SNAPSHOT_FORMAT,
       screen: this.screen,
       slot: this.slot,
       save: this.save,
@@ -3522,7 +3525,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   async restore(_ctx: GameContext, state: unknown): Promise<void> {
     const s = state as RiftSnapshot;
     if (this.round && !this.away) throw new Error('Riftlight.restore: a 52in1 round is on (its run is the hub’s)');
-    if (s?.format !== 1 || (s.screen !== 'town' && s.screen !== 'level') || (s.screen === 'level' && !s.level)) throw new Error('Riftlight.restore: not a Riftlight snapshot this game can restore');
+    if (s?.format !== SNAPSHOT_FORMAT || (s.screen !== 'town' && s.screen !== 'level') || (s.screen === 'level' && !s.level)) throw new Error('Riftlight.restore: not a Riftlight snapshot this game can restore');
     const hero = this.hero;
     const loot = this.ports.loot;
     if (!hero.loadState || !loot.loadState) throw new Error('Riftlight.restore: these ports keep no state');
@@ -3729,7 +3732,7 @@ interface LevelEntry {
 
 /** `Riftlight.snapshot`: plain JSON. */
 interface RiftSnapshot {
-  readonly format: 1;
+  readonly format: typeof SNAPSHOT_FORMAT;
   readonly screen: 'town' | 'level';
   readonly slot: number;
   readonly save: SaveData;

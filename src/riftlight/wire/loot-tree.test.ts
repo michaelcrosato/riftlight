@@ -61,6 +61,21 @@ describe('skill sockets', () => {
     expect(autoSocket(s, gem('arc'), 2)).toEqual({ slot: 2, link: -1 });
   });
 
+  it('a link is judged where it is, with what the hero wears: the second trigger and a double do nothing', () => {
+    const [crit, hurt, twice] = [gem('cast-on-critical'), gem('cast-when-hurt'), { ...gem('cast-on-critical'), uid: 'again' }];
+    const linked = (gems: Item[]) => gems.reduce((s, g, link) => setSocket(s, { slot: 0, link }, g).sockets, setSocket(emptySockets(), { slot: 0, link: -1 }, gem('fireball')).sockets)[0]!;
+    const both = linked([crit, hurt]);
+    expect([supportApplies(both, crit), supportApplies(both, hurt)]).toEqual([true, false]);
+    const same = linked([crit, twice]);
+    expect([supportApplies(same, crit), supportApplies(same, twice)]).toEqual([true, false]);
+    expect(supportApplies(linked([crit]), hurt), 'one that is not linked yet').toBe(false);
+    // burning damage does something for a cleave only with fire on the weapon or the gear
+    const cleave = setSocket(emptySockets(), { slot: 0, link: -1 }, gem('cleave')).sockets[0]!;
+    const fiery = new StatSheet();
+    fiery.set('gear', [flat('added.fire.max', 5, ['attack'])]);
+    expect([supportApplies(cleave, gem('burning-damage')), supportApplies(cleave, gem('burning-damage'), fiery)]).toEqual([false, true]);
+  });
+
   it('turn into hero controller slots and resolved numbers', () => {
     let s = setSocket(emptySockets(), { slot: 0, link: -1 }, gem('fireball', 4)).sockets;
     s = setSocket(s, { slot: 0, link: 0 }, gem('lmp', 2)).sockets;

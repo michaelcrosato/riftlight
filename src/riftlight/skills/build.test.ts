@@ -76,6 +76,22 @@ describe('supports', () => {
     expect(ids('ice-spear', ['cold-penetration', 'fire-penetration'])).toEqual(['cold-penetration']);
     expect(buildSkill('fireball', ['brutality', 'lmp'], hero())).toMatchObject({ supports: ['lmp'], unsupported: ['brutality'] });
   });
+  it('what makes a totem or a trap of a skill leaves it no trigger, in either order; of two triggers the first works', () => {
+    for (const place of ['spell-totem', 'trap-support'])
+      for (const trigger of ['cast-on-critical', 'cast-when-hurt'])
+        for (const order of [[place, trigger], [trigger, place]]) {
+          const s = buildSkill('fireball', order, hero());
+          expect([s.supports, s.unsupported, s.trigger], order.join()).toEqual([[place], [trigger], undefined]);
+          expect(s.inner!.trigger, order.join()).toBeUndefined();
+        }
+    expect(buildSkill('fireball', ['cast-when-hurt', 'cast-on-critical'], hero())).toMatchObject({ supports: ['cast-when-hurt'], trigger: 'hurt' });
+  });
+  it('a shrine’s or a locket’s repeats are for what strikes: never a dodge, a blink, an aura, a summons', () => {
+    const echoing = hero([flat('repeats', 1)]);
+    const times = (id: string) => buildSkill(id, [], echoing).repeats;
+    for (const id of ['slash', 'fireball', 'frost-nova', 'arc', 'cleave']) expect(times(id), id).toBe(2);
+    for (const s of ACTIVE_SKILLS) if (['movement', 'aura', 'minion', 'channel', 'trap', 'zone', 'warcry', 'curse'].some((t) => s.tags?.includes(t))) expect(times(s.id), s.id).toBe(1);
+  });
   it('no fitting one leaves a skill hitting for nothing', () => {
     const armed = hero([flat('weapon.physical.min', 5), flat('weapon.physical.max', 9)]);
     for (const s of ACTIVE_SKILLS)
