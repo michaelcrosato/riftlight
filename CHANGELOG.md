@@ -8,6 +8,31 @@ A section is written when a kit is released, with the version's bump (minor whil
 merges since the last one changed in the public API (`src/bundle.ts` exports) or in what a game can see.
 `npm test` fails when `package.json`'s version has no section.
 
+## 0.86.0
+
+A third outside audit's repairs: recordings and save-states hold on to more, and the checker and the engine say what they wait for.
+
+**Changed**
+
+- `NavGrid.lineOfSight` is the same from both ends and blocked where it would pass exactly through a wall's corner; with a `radius` it tests the whole width. Cells a short map row leaves out are walls.
+- `BulletPool.graze` counts a near miss once the bullet has gone by, never one that then hits: a bullet's `grazed` is 0, 1 or 2.
+- A frame of one second is sixty fixed steps (it was 59): recordings made before may drift where frames were that long.
+- `input.player(slot).moveAxis()`: a d-pad held wins over that pad's resting stick, as in the merged input.
+
+**New**
+
+- `EngineOptions.layouts`: the least art sizes your screens are laid out for; the view always holds one of them whole, on any screen and at any pixel size.
+- `engine.waiting` (and `state().waiting`): what `step()` stands still for, `'load'`, `'hold'` or null.
+- Recordings follow a phone that is turned, a resized window and the player's pixel size (`InputFrame.view`).
+- `check.mjs` waits for `engine.hold`; `report.json` says how many `frames` ran and in which step a run `stopped`, and is written whatever throws.
+- The guide starts with a table of what to read for which task, and every example in the kit compiles.
+
+**Repaired**
+
+- A save-state keeps all that a force field does and the keys held over a level change, and bound meshes stand in place at once after a restore.
+- `stepUntil` keeps to its limit.
+- In 52in1 without WebGPU, instances that came and went no longer stay in memory.
+
 ## 0.85.0
 
 A second outside audit's repairs, a smaller public surface, and levels that open in two thirds of the time.
