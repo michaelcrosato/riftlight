@@ -281,6 +281,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
    * too: it opens the tree), the loot feed's lines and
    * the NPC's line over a panel (a swipe from one dismisses it).
    */
+  /** Where the prompt lay in the frame before (`PromptRoom.last`). */
+  private promptLast: Box | null = null;
   private touchable: { loot: { id: number; rect: Box }[]; prompt: Box | null; feed: Box[]; dialogue: Box | null; points: Box | null } = { loot: [], prompt: null, feed: [], dialogue: null, points: null };
   private readonly right = new Vector3();
   private readonly forward = new Vector3();
@@ -596,6 +598,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   /** Title screen: the town at dusk behind the logo and menu, no hero. */
   toTitle(): void {
+    this.settleClear();
     if (this.time > 0) this.savesMoved(); // while this one played, another tab may have
     this.leaveLevel();
     this.coop.leaveAll(); // couch guests leave with the run
@@ -829,6 +832,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   /** Into town: restore, autosave, music. */
   goTown(reason: 'new' | 'load' | 'portal' | 'death' | 'quit' | 'trial' = 'portal'): void {
+    this.settleClear();
     const home = !!this.level; // from a level, with what was found there
     if (this.cleared && reason === 'portal') this.guide.did('portal');
     this.leaveLevel();
@@ -969,12 +973,16 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   }
 
   /** Out of the level (to town, the title, a new run, another level): its map closes, a pulse still to come is dropped. */
+  /** The player leaves the level (home, or to the title): cleared, if the boss fell on the very frame they paused to leave. */
+  private settleClear(): void {
+    if (this.level?.exitOpen && !this.cleared && !this.round) this.onClear();
+  }
+
   private leaveLevel(): void {
     this.levelEntry = null;
     this.mapOpen = false;
     this.feel.cancel();
     if (!this.level) return;
-    if (this.level.exitOpen && !this.cleared && !this.round) this.onClear(); // the boss fell on the very frame the player paused to leave
     this.ports.loot.clearGround();
     this.level.dispose();
     this.level = null;
@@ -2625,6 +2633,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (this.round) return this.pauseTrial();
     const stack = this.layer.stack;
     if (stack.some((o) => o.sticky)) return false;
+    if (this.layer.deaf) return true; // (no press of the play before answers it: the ending)
     if (this.layer.has('pause')) {
       while (this.layer.stack.length > 1) this.layer.close(undefined, true);
       this.resume();
@@ -3103,6 +3112,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const model = this.hudModel();
     model.controls = this.hudControls = this.touchPad.zones((x, y) => this.pointer.toArt(x, y));
     const { dialogue: talking, points: badge } = this.touchable; // the NPC's line (it stays put: `placeTalk`) and the points' badge as last placed
+    this.promptLast = this.touchable.prompt;
     this.touchable = { loot: [], prompt: null, feed: [], dialogue: null, points: null };
     const layout = this.hudLayout;
     layout.clear(ui.w, ui.h);
@@ -3249,7 +3259,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   /** "[F] Talk to Brann" (ui/prompt.ts); a tap on it does what F does. */
   private prompt(label: string, sub?: string): void {
     const stick = this.touchPad.stickZone();
-    this.touchable.prompt = drawPrompt(this.ui, this.hudLayout, label, sub, { g: this.geometry(), stick, heroes: this.heroBoxes(this.ctx.engine.camera.camera) ?? [] });
+    this.touchable.prompt = drawPrompt(this.ui, this.hudLayout, label, sub, { g: this.geometry(), stick, heroes: this.heroBoxes(this.ctx.engine.camera.camera) ?? [], last: this.promptLast });
   }
 
   /** The fixed HUD's rects in art pixels and the touch controls (agent API `ui.hud()`, the phone e2e). */

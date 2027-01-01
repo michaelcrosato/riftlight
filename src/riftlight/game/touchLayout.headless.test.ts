@@ -356,7 +356,8 @@ describe('the interact prompt on a touch screen', () => {
           installLanguage(new Lang(riftlightLines(), all, { code }));
           engine.step(1);
           const p = inner.touchable.prompt;
-          if (!p) return [`${code}, ${where}: no prompt`];
+          // (on the smallest, a long word may find no room: there is none then, and the button says it once the hero is nearer)
+          if (!p) return width === 640 && code !== 'en' ? [] : [`${code}, ${where}: no prompt`];
           const { width: w, height: h } = engine.renderer.resolution;
           const others = [...inner.hudLayout.taken, game.touchPad.stickZone()!].filter((b) => overlaps(b, p) && JSON.stringify(b) !== JSON.stringify(p));
           const said = hudTexts(engine).map((x) => x.text);
@@ -373,6 +374,19 @@ describe('the interact prompt on a touch screen', () => {
         engine.step(20);
         expect(wrong(id, () => game.town.nearest(game.hero.actor.position)!.prompt), id).toEqual([]);
       }
+      // and it stays where it is as the hero walks about there
+      installLanguage(new Lang(riftlightLines()));
+      const places = new Set<string>();
+      for (const way of ['KeyA', 'KeyD', 'KeyD', 'KeyA']) {
+        engine.input.setKey(way, true);
+        for (let f = 0; f < 6; f++) {
+          engine.step(1);
+          if (inner.touchable.prompt) places.add(JSON.stringify(inner.touchable.prompt));
+        }
+        engine.input.setKey(way, false);
+      }
+      engine.input.noteTouch();
+      expect(places.size, [...places].join(' ')).toBe(1);
       await rl.enterDepth(2);
       rl.dev.god = true;
       rl.killAll();

@@ -55,7 +55,7 @@ describe('the ending', () => {
       expect(said).toMatch(/1,[23]\d\d monsters slain/);
       const before = up();
       // a player who rolls, swings and talks on as it opens has not answered it
-      for (const key of ['Space', 'KeyF', 'Enter', 'Escape']) {
+      for (const key of ['Space', 'KeyF', 'Enter', 'Escape', 'PadStart']) {
         rl.press(key);
         seconds(0.3);
       }

@@ -165,6 +165,8 @@ export class MoodSetter {
 
   /** The engine's, once a frame: on the way by `dt` seconds of game time. */
   update(dt: number): void {
+    const scene = this.host.scene as Scene & { fogNode?: Node | null };
+    if (this.on && scene.fog && scene.fogNode === this.fog.node) scene.fogNode = null; // the level has a fog of its own by now: that one
     const e = this.on?.ease;
     if (!e || dt <= 0) return;
     const at = Math.min(e.seconds, e.at + dt);

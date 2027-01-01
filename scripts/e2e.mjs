@@ -568,8 +568,7 @@ async function runCameras(browserExe) {
               const look = e.look;
               for (const layer of ['actors', 'environment']) Object.assign(look[layer].pixel, { outline, contact });
               e.setLook(look);
-              e.step(1);
-              return e.renderer.capture();
+              return e.renderer.capture(); // (the same frame again: a step would move the hero)
             };
             const [bare, lined, touched] = [await shot(0, 0), await shot(0.45, 0), await shot(0, 1)];
             e.setLook(was);
