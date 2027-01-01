@@ -1,0 +1,146 @@
+// A boss drawn off and left behind goes home: over the whole length of its level, round every corner,
+// frozen, stunned and thrown back on its way, and over floor that was gone for a while. A level whose
+// exit waits for it can always be finished (docs/game/monsters.md).
+import type { Vector3 } from 'three/webgpu';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Snapshot } from '../../engine';
+import { FLOOR, VOID } from '../levels/layout/grid';
+import { LevelNav } from '../levels/nav';
+import type { RealHero } from './hero';
+import type { LevelStage } from './levels';
+import { enterLevel, floor, put, sturdy, type TestLevel } from './testLevel';
+
+const T = 120_000;
+let open: TestLevel | null = null;
+afterEach(() => {
+  open?.h.engine.dispose();
+  open = null;
+});
+
+/** The boss of a level, nobody else there, drawn off to the entrance by a hero who is out of its sight now. */
+async function drawnOff(depth: number) {
+  const l = (open = await enterLevel(depth));
+  const { h, stage } = l;
+  sturdy(l);
+  for (const u of stage.units()) if (!u.boss) stage.vanish(u);
+  h.engine.step(2);
+  const boss = stage.units().find((u) => u.boss)!;
+  const home = boss.brain.home.clone();
+  /** Metres on foot from where it stands to its place. */
+  const way = () => stage.level.nav.path(boss.actor.position, home).reduce((n, c, i, p) => n + (i ? Math.hypot(c.x - p[i - 1]!.x, c.z - p[i - 1]!.z) : 0), 0);
+  put(boss.actor, stage.start);
+  const far = way();
+  expect(boss.actor.position.distanceTo(home), 'farther than it goes after anybody').toBeGreaterThan(boss.brain.params.leash);
+  boss.brain.alert(l.actor);
+  /** Seconds until it is home and minds its business (`each`: before every step), at most `most`. */
+  const back = (most: number, each: (step: number) => void = () => {}): number => {
+    for (let i = 0; i < most * 60; i++) {
+      each(i);
+      // out of its sight, wherever it is: this is about its way, not about a fight
+      l.hero.shelter(1e9);
+      h.engine.step(1);
+      if (boss.brain.state === 'idle' && boss.actor.position.distanceTo(home) < 1.5) return i / 60;
+    }
+    return Infinity;
+  };
+  /** How long the way takes at the pace it goes home. */
+  const pace = boss.actor.moveSpeed * boss.brain.params.speed * 0.8;
+  return { ...l, boss, home, way, far, back, pace };
+}
+
+describe('a boss that gives up the chase', () => {
+  for (const depth of [3, 5, 9, 12, 15])
+    it(`goes home from the other end of level ${depth}, without dawdling, and the exit opens when it falls there`, async () => {
+      const s = await drawnOff(depth);
+      expect(s.far, 'metres on foot').toBeGreaterThan(35);
+      s.h.engine.step(1);
+      expect(s.boss.brain).toMatchObject({ state: 'leash', target: null }); // (or it would blink back to them)
+      expect(s.back(120), `${s.far.toFixed(0)} m at ${s.pace.toFixed(1)} m/s`).toBeLessThan((s.far / s.pace) * 1.25 + 2);
+      expect(s.boss.brain.home.distanceTo(s.home), 'its place is the one it had').toBe(0);
+      expect(s.stage.exitOpen).toBe(false);
+      s.boss.actor.die(s.actor);
+      s.h.engine.step(5);
+      expect(s.stage.exitOpen).toBe(true);
+    }, T);
+
+  it('frozen, stunned and thrown back on its way, it goes on where it was', async () => {
+    const s = await drawnOff(5);
+    const { actor, brain } = s.boss;
+    const at: Vector3[] = [];
+    let [stopped, thrown] = [0, 0];
+    const t = s.back(180, (i) => {
+      expect(brain.home.distanceTo(s.home), `settled after ${(i / 60).toFixed(1)} s`).toBe(0);
+      if (i % 200 === 100) actor.ailments.push({ id: i % 400 === 100 ? 'freeze' : 'stun', magnitude: 1, remaining: 2, duration: 2, source: s.actor });
+      // now and then back to where it was four seconds ago
+      if (i % 600 === 500) {
+        thrown += actor.position.distanceTo(at[i - 240]!);
+        put(actor, at[i - 240]!);
+      }
+      at.push(actor.position.clone());
+      stopped += actor.stopped ? 1 / 60 : 0;
+    });
+    expect(stopped, 'seconds it could not move').toBeGreaterThan(5);
+    expect(thrown, 'metres it was thrown back').toBeGreaterThan(12);
+    expect(t).toBeLessThan(180);
+  }, T);
+
+  it('in a fight near its place and the hero off and away through half the level: it goes back, and does not push at a wall for good', async () => {
+    const l = (open = await enterLevel(7));
+    const { h, stage, actor } = l;
+    sturdy(l);
+    for (const u of stage.units()) if (!u.boss) stage.vanish(u);
+    h.engine.step(2);
+    const boss = stage.units().find((u) => u.boss)!;
+    const home = boss.brain.home.clone();
+    const way = stage.level.nav.path(home, stage.start);
+    const on = (i: number) => ({ x: way[i]!.x + 0.5, z: way[i]!.z + 0.5 });
+    put(boss.actor, on(10));
+    put(actor, on(14));
+    boss.brain.alert(actor);
+    h.engine.step(30);
+    expect(boss.brain.state).toBe('combat');
+    put(actor, stage.start);
+    h.engine.step(60 * 20);
+    expect(boss.brain.state).toBe('idle');
+    expect(boss.actor.position.distanceTo(home)).toBeLessThan(4.5); // (it strolls about there)
+  }, T);
+
+  it('a save-state taken on its way: put back, it goes on the same way', async () => {
+    const s = await drawnOff(9);
+    const { engine, game } = s.h;
+    const play = (steps: number) => {
+      for (let i = 0; i < steps; i++) {
+        (game.hero as RealHero).shelter(1e9);
+        engine.step(1);
+      }
+    };
+    const boss = () => (game.level as LevelStage).units().find((u) => u.boss)!;
+    play(260);
+    const snap = JSON.parse(JSON.stringify(await engine.snapshot())) as Snapshot;
+    const was = boss().brain.save();
+    expect(was).toMatchObject({ state: 'leash', via: expect.any(Array) });
+    const on = () => (play(300), [engine.fingerprint(), boss().actor.position.toArray()]);
+    const went = on();
+    await engine.restore(snap);
+    expect(boss().brain.save()).toEqual(was);
+    expect(on()).toEqual(went);
+  }, T);
+
+  it('its way gone for a while, it waits awake where it is, and goes home once there is one again', async () => {
+    const s = await drawnOff(5);
+    s.h.engine.step(60);
+    const { layout } = s.stage;
+    // all the floor ten to fourteen metres of way from it
+    const from = new LevelNav(layout);
+    from.setTarget(s.boss.actor.position);
+    const gone = floor(s.stage).filter((c) => Math.abs(from.distance(c.x, c.z) - 12) <= 2).map((c) => [Math.floor(c.x), Math.floor(c.z)] as const);
+    for (const [x, z] of gone) layout.set(x, z, VOID);
+    expect(s.way(), 'no way').toBe(0);
+    s.back(10);
+    expect(s.boss.brain.state).toBe('idle');
+    expect(layout.cell(Math.floor(s.boss.actor.position.x), Math.floor(s.boss.actor.position.z)), 'on firm ground').toBe(FLOOR);
+    for (const [x, z] of gone) layout.set(x, z, FLOOR);
+    expect(s.back(120)).toBeLessThan(120);
+    expect(s.boss.brain.home.distanceTo(s.home)).toBe(0);
+  }, T);
+});

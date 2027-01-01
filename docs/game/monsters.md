@@ -87,8 +87,10 @@ set the reach, whatever the delivery's own, and the brain starts it only within 
 
 `MonsterBrain` is a small utility AI: every `think` seconds it scores `approach` (to its place at a
 distance), `seek` (a wall hides its target: to them, by the way that leads there, till it sees them),
-`strafe`, `retreat`, `attack` (one per ready skill), `flee`, `leash` (lured too far, it goes home; where a
-wall holds it on the way, it settles), `wander` and `idle` and runs the best. It only talks to a
+`strafe`, `retreat`, `attack` (one per ready skill), `flee`, `leash` (lured too far, or left behind
+by everybody, it gives its target up and goes home by the way there is, `LevelNav.way`; frozen or thrown
+back, it goes on. Where nothing leads there, or it walks and comes no nearer, it settles awake and tries
+again after six seconds: nobody, a boss least of all, is left standing about for good), `wander` and `idle` and runs the best. It only talks to a
 **`MonsterBody`** (`brains/types.ts`): `actor` (ActorLike), `moveTo`, `stop`, `face`,
 `useSkill(id, target)`, `busy`, `cooldown`, and optional `teleport`, `telegraph`, `setGlow`,
 `setCondition`, `emit(MonsterEvent)`. A **`BrainWorld`** answers `enemies(of, r)`, `allies(of, r)` and

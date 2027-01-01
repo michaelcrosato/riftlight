@@ -72,6 +72,14 @@ export interface BrainWorld {
   aimed?(): number;
   /** No wall stands between two ground points (default: none does). */
   sees?(from: Vector3, to: Vector3): boolean;
+  /** Every hero is farther off on foot than anybody finds their way to them from here (default: never). */
+  lost?(from: Vector3): boolean;
+  /**
+   * The way on foot between two ground points: the next place to go to, straight on from here, and how
+   * many metres there are in all (default: straight there). `close`: one step only, round a corner it
+   * hangs on. Null: there is no way.
+   */
+  way?(from: Vector3, to: Vector3, close?: boolean): { readonly x: number; readonly z: number; readonly left: number } | null;
   /** Other monster brains within `radius` (pack alerts, frenzy, flanking). */
   allies(of: ActorLike, radius: number): readonly BrainLike[];
   /**

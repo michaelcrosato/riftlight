@@ -42,6 +42,53 @@ function same(l: Layout, targets: readonly number[], radius: number): void {
   expect(got).toEqual(want);
 }
 
+describe('the way on foot', () => {
+  /** Walk from `a` to `b` place by place, as `way` says: how far that was, null if it ends before. */
+  const walk = (nav: LevelNav, a: { x: number; z: number }, b: { x: number; z: number }, close: boolean) => {
+    let [at, metres] = [a, 0];
+    for (let i = 0; i < 400; i++) {
+      const next = nav.way(at, b, close);
+      if (!next) return null;
+      expect(nav.walkableLine(at, next), `straight on from ${at.x}, ${at.z}`).toBe(true);
+      const d = Math.hypot(next.x - at.x, next.z - at.z);
+      // room for a body on both sides, wherever it cuts across cells
+      const [sx, sz] = [(-(next.z - at.z) / d) * 0.4, ((next.x - at.x) / d) * 0.4];
+      if (!close && d > 1.5) for (let k = 0; k <= d; k += 0.1) for (const s of [-1, 1]) expect(nav.isWalkable(at.x + ((next.x - at.x) * k) / d + sx * s, at.z + ((next.z - at.z) * k) / d + sz * s), `beside the way from ${at.x}, ${at.z}`).toBe(true);
+      // what is left is this stretch and what is left from its end (or less: from there it may go straighter)
+      const then = nav.way(next, b, close);
+      expect(next.left).toBeGreaterThanOrEqual(d + then!.left - 1e-6);
+      metres += d;
+      at = next;
+      if (at.x === b.x && at.z === b.z) return metres;
+    }
+    return null;
+  };
+
+  it('leads there on every level, straight on wherever one can go straight, no longer than the shortest way from cell to cell', () => {
+    for (let depth = 1; depth <= 16; depth++) {
+      const { layout } = planLevel(levelSpec(depth, 3));
+      const nav = new LevelNav(layout);
+      const a = { x: layout.start.x + 0.5, z: layout.start.z + 0.5 };
+      const b = { x: layout.exit.x + 0.5, z: layout.exit.z + 0.5 };
+      const cells = nav.path(a, b);
+      const shortest = cells.reduce((n, c, i) => n + (i ? Math.hypot(c.x - cells[i - 1]!.x, c.z - cells[i - 1]!.z) : 0), 0);
+      const long = walk(nav, a, b, false);
+      expect(long, `depth ${depth}`).not.toBeNull();
+      expect(long!).toBeLessThanOrEqual(shortest + 1e-6);
+      expect(nav.way(a, b)!.left).toBeLessThanOrEqual(shortest + 1e-6);
+      expect(walk(nav, a, b, true), `depth ${depth}, step by step`).toBeCloseTo(shortest, 6);
+    }
+  });
+
+  it('says so when there is none', () => {
+    const { layout } = planLevel(levelSpec(4, 3));
+    const nav = new LevelNav(layout);
+    const b = { x: layout.exit.x + 0.5, z: layout.exit.z + 0.5 };
+    for (let z = layout.exit.z - 1; z <= layout.exit.z + 1; z++) for (let x = layout.exit.x - 1; x <= layout.exit.x + 1; x++) if (x !== layout.exit.x || z !== layout.exit.z) layout.set(x, z, WALL);
+    expect(nav.way({ x: layout.start.x + 0.5, z: layout.start.z + 0.5 }, b)).toBeNull();
+  });
+});
+
 describe('the flow field', () => {
   it('is the textbook’s on random floors, for one target or several, near and far', () => {
     const rng = new Rng(7);

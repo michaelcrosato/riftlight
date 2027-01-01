@@ -211,6 +211,8 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
       rng: this.rng.fork('brains'),
       enemies: (of, r) => actors.query(of.position, r, [], (x) => x.alive && !isProp(x) && !justArrived(x) && (of as Actor).hostileTo(x)),
       sees: (from, to) => this.level.nav.lineOfSight(from, to),
+      lost: (from) => this.level.nav.distance(from.x, from.z) === Infinity,
+      way: (from, to, close) => this.level.nav.way(from, to, close),
       aimed: () => this.list.reduce((n, u) => n + (u.actor.alive && u.aiming ? 1 : 0), 0),
       allies: (of, r) => this.list.filter((u) => u.actor !== of && u.actor.alive && u.actor.position.distanceTo(of.position) < r).map((u) => u.brain),
       escape: (of, to, ahead) => this.escape(of as Actor, to, ahead),

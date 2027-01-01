@@ -24,7 +24,7 @@ export interface BrainOptions {
   /** Resolved skill ids (BuiltMonster.skills). */
   skills: readonly string[];
   elite?: readonly string[];
-  /** Where it spawned (or settled, when a wall held it on its way back); leashing returns here. */
+  /** Where it spawned (or settled for now, when something held it on its way back); leashing returns here. */
   home?: Vector3;
   /** Monster scale: ranges and telegraphs grow with it. */
   scale?: number;
@@ -60,6 +60,11 @@ export interface MonsterBrainState {
   readonly time: number;
   readonly home: Vec;
   readonly homeward: number;
+  /** On its way home only: seconds since it last came nearer; the next place on the way (x, y, z) and the metres beyond it. */
+  readonly strayed?: number;
+  readonly via?: readonly number[];
+  /** Held away from home only: where it belongs (x, y, z) and the time it tries again. */
+  readonly astray?: readonly number[];
   readonly maxLife: number;
 }
 
@@ -91,6 +96,9 @@ const MOST_AIMED = 4;
 /** Metres beyond which nobody notices anyone, however big it is and its eyes: about what a player sees on screen, and less than a level keeps clear round its entrance (`QUIET`, levels/plan.ts). */
 export const NOTICES = 16;
 
+/** On its way home, in seconds of walking without coming nearer: it looks for the way again, step by step, and then it settles; and after how long it tries again. */
+const HELD = { looks: 0.5, settles: 1.5, again: 6 } as const;
+
 export class MonsterBrain implements BrainLike, EliteHost {
   readonly body: MonsterBody;
   readonly archetype: string;
@@ -118,8 +126,13 @@ export class MonsterBrain implements BrainLike, EliteHost {
   private readonly elites: EliteSlot[] = [];
   private started = false;
   private time = 0;
-  /** How far from home it was when it last thought on its way back there (0: not on its way). */
+  /** On its way home: how many metres were left when it last came nearer (0: not on its way), and for how many seconds it has walked since. */
   private homeward = 0;
+  private strayed = 0;
+  /** The next place on the way there, and how many metres there are from that on. */
+  private via: { at: Vector3; beyond: number } | null = null;
+  /** Held somewhere else: where it belongs, and when it tries again to get there. */
+  private astray: { home: Vector3; again: number } | null = null;
 
   constructor(o: BrainOptions) {
     this.body = o.body;
@@ -156,6 +169,9 @@ export class MonsterBrain implements BrainLike, EliteHost {
       time: this.time,
       home: this.home.toArray(),
       homeward: this.homeward,
+      ...(this.strayed > 0 ? { strayed: this.strayed } : {}),
+      ...(this.via ? { via: [...this.via.at.toArray(), this.via.beyond] } : {}),
+      ...(this.astray ? { astray: [...this.astray.home.toArray(), this.astray.again] } : {}),
       maxLife: this.maxLife,
     };
   }
@@ -188,6 +204,9 @@ export class MonsterBrain implements BrainLike, EliteHost {
     this.time = s.time;
     this.home.fromArray(s.home);
     this.homeward = s.homeward;
+    this.strayed = s.strayed ?? 0;
+    this.via = s.via ? { at: new Vector3().fromArray(s.via), beyond: s.via[3]! } : null;
+    this.astray = s.astray ? { home: new Vector3().fromArray(s.astray), again: s.astray[3]! } : null;
     this.maxLife = s.maxLife;
   }
 
@@ -201,7 +220,6 @@ export class MonsterBrain implements BrainLike, EliteHost {
     const was = this.state;
     this.target = target;
     this.state = 'combat';
-    this.homeward = 0;
     this.thinkIn = 0;
     if (was !== 'combat') this.pack?.alert(target, this);
   }
@@ -222,12 +240,16 @@ export class MonsterBrain implements BrainLike, EliteHost {
       // it notices what it can see: a wall hides the hero till they come round it, wake its pack or hit it
       const seen = world.enemies(actor, Math.min(NOTICES, this.params.aggro * this.sight * Math.sqrt(this.scale))).find((e) => world.sees?.(actor.position, e.position) ?? true);
       if (seen) this.alert(seen);
+      else if (this.astray && this.time >= this.astray.again) {
+        this.home.copy(this.astray.home);
+        this.astray = null;
+        this.giveUp();
+        this.thinkIn = 0;
+      }
     }
-    if (this.target && !this.target.alive) {
-      this.target = null;
-      this.state = 'leash';
-    }
+    if (this.target && !this.target.alive) this.giveUp();
     if (this.body.busy()) return; // mid-attack: the animation owns the body
+    if (this.state === 'leash') this.strayed += dt; // (neither frozen nor thrown: those seconds don't count)
     this.thinkIn -= dt;
     if (this.thinkIn <= 0) {
       this.thinkIn = this.params.think * (0.8 + world.rng.next() * 0.4);
@@ -246,17 +268,17 @@ export class MonsterBrain implements BrainLike, EliteHost {
     const out: Decision[] = [];
     const add = (action: ActionId, score: number, skill?: string) => out.push(skill ? { action, score, skill } : { action, score });
     const fromHome = _v.copy(me).sub(this.home).length();
-    if (this.state === 'leash' || (!p.rooted && p.leash > 0 && fromHome > p.leash)) {
-      // no nearer than when it last thought: a wall is in its way, and it settles before it
-      const held = this.homeward > 0 && fromHome > this.homeward - 0.05;
-      if (held) this.home.copy(me);
-      this.homeward = held || fromHome < 1 ? 0 : fromHome;
-      this.state = this.homeward > 0 ? 'leash' : 'idle';
-      if (this.state === 'leash') {
+    // too far from home, or whom it was after has got away from it: home it goes
+    const away = () => !!this.target && me.distanceTo(this.target.position) > NOTICES && !!world.lost?.(me);
+    if (this.state !== 'leash' && !p.rooted && p.leash > 0 && (fromHome > p.leash || away())) this.giveUp();
+    if (this.state === 'leash') {
+      if (this.goesHome(world)) {
         add('leash', 1);
         return this.pick(out);
       }
-      this.target = null;
+      this.state = 'idle';
+      this.homeward = this.strayed = 0;
+      this.via = null;
     }
     const t = this.target;
     if (!t || this.state !== 'combat') {
@@ -298,6 +320,48 @@ export class MonsterBrain implements BrainLike, EliteHost {
     }
     add('idle', 0.1);
     return this.pick(out);
+  }
+
+  /** Home it goes, after nobody any more: nothing it has (a blink to its target, strikes on them) follows whom it gave up. */
+  private giveUp(): void {
+    this.state = 'leash';
+    this.target = null;
+    this.homeward = this.strayed = 0;
+    this.via = null;
+  }
+
+  /**
+   * On its way home, by whatever way leads there. False: it is there, or something holds it (there is no
+   * way, or it has walked for a while and come no nearer), and it settles where it stands, awake. That
+   * is for now, where it knows the ground: floors come back, others move on, and it tries again.
+   */
+  private goesHome(world: BrainWorld): boolean {
+    const me = this.body.actor.position;
+    if (me.distanceTo(this.home) < 1) return false;
+    const left = this.wayHome(world);
+    if (left !== null) {
+      const nearer = this.homeward === 0 || left < this.homeward - 0.05;
+      if (nearer) this.strayed = 0;
+      // (thrown back, or sent round another way: from here on, then)
+      if (nearer || left > this.homeward + 0.5) this.homeward = left;
+      if (this.strayed < HELD.settles) return true;
+    }
+    if (world.way) this.astray = { home: this.astray?.home ?? this.home.clone(), again: this.time + HELD.again };
+    this.home.copy(me);
+    return false;
+  }
+
+  /** Metres to go, `via` being the next place on the way; null: there is no way. */
+  private wayHome(world: BrainWorld): number | null {
+    const me = this.body.actor.position;
+    if (!world.way) return me.distanceTo(this.home);
+    if (!this.via || this.strayed > HELD.looks || me.distanceTo(this.via.at) < 0.5) {
+      const next = world.way(me, this.home, this.strayed > HELD.looks);
+      if (!next) return null;
+      const at = new Vector3(next.x, this.home.y, next.z);
+      this.via = { at, beyond: next.left - me.distanceTo(at) };
+    }
+    return me.distanceTo(this.via.at) + this.via.beyond;
   }
 
   private pick(out: Decision[]): Decision {
@@ -391,7 +455,8 @@ export class MonsterBrain implements BrainLike, EliteHost {
         break;
       }
       case 'leash':
-        go(this.home, 0.8);
+        go(this.via?.at ?? this.home, 0.8);
+        if (this.via && me.distanceTo(this.via.at) < 0.5) this.thinkIn = 0; // round that corner: on to the next
         break;
       case 'wander': {
         if (!this.wanderTo || me.distanceTo(this.wanderTo) < 0.4 || world.rng.chance(0.01)) {

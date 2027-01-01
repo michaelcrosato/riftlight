@@ -24,6 +24,9 @@ export interface NavState {
   readonly radius: number;
 }
 
+/** Half of what a body needs to get past a corner (m): a monster's own toward walls (`wallRadius`, wire/tuning.ts). */
+const WIDTH = 0.42;
+
 export class LevelNav {
   readonly width: number;
   readonly height: number;
@@ -231,6 +234,32 @@ export class LevelNav {
   /** Shortest walkable path between two world positions (cells), [] if none. */
   path(from: { x: number; z: number }, to: { x: number; z: number }): Cell[] {
     return findPath(this.width, this.height, { x: Math.floor(from.x), z: Math.floor(from.z) }, { x: Math.floor(to.x), z: Math.floor(to.z) }, (i) => this.layout.cells[i] === FLOOR);
+  }
+
+  /**
+   * The next place to walk to on the shortest way from one point to another: as far along it as a body
+   * gets straight on (`close`: the very next cell, for one that hangs on a corner), and how many
+   * metres there are in all. Null: there is no way.
+   */
+  way(from: { x: number; z: number }, to: { x: number; z: number }, close = false): { x: number; z: number; left: number } | null {
+    const d = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(b.x - a.x, b.z - a.z);
+    if (!close && this.roomy(from, to)) return { x: to.x, z: to.z, left: d(from, to) };
+    const cells = this.path(from, to);
+    if (!cells.length) return null;
+    const at = (k: number) => (k >= cells.length - 1 ? to : { x: cells[k]!.x + 0.5, z: cells[k]!.z + 0.5 });
+    let k = 1;
+    if (!close) while (k + 1 < cells.length && this.roomy(from, at(k + 1))) k++;
+    let left = d(from, at(k));
+    for (let i = k; i + 1 < cells.length; i++) left += d(at(i), at(i + 1));
+    return { x: at(k).x, z: at(k).z, left };
+  }
+
+  /** `walkableLine` for a body of some width. */
+  private roomy(a: { x: number; z: number }, b: { x: number; z: number }): boolean {
+    const d = Math.hypot(b.x - a.x, b.z - a.z);
+    if (d < 1e-6) return true;
+    const [sx, sz] = [(-(b.z - a.z) / d) * WIDTH, ((b.x - a.x) / d) * WIDTH];
+    return [0, -1, 1].every((s) => this.walkableLine({ x: a.x + sx * s, z: a.z + sz * s }, { x: b.x + sx * s, z: b.z + sz * s }));
   }
 
   private build(): void {
