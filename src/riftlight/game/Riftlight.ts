@@ -3271,13 +3271,16 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       drawLogo(ui, ui.w / 2, ly, this.time, 'RIFTLIGHT', scale);
       const tag = t('title.tagline');
       if (ui.measure(tag) <= ui.w - 8) {
-        ui.text(ui.w / 2, ly + lh + 8, tag, { align: 'center', color: 'mist', shadow: 'ink' });
+        ui.rect(Math.round((ui.w - ui.measure(tag)) / 2) - 4, ly + lh + 6, ui.measure(tag) + 8, 11, 'ink');
+        ui.text(ui.w / 2, ly + lh + 8, tag, { align: 'center', color: 'mist', shadow: false });
         this.titleBottom = ly + lh + 8 + 9;
       } else {
         // a phone: the mini font, on as many rows as it takes (rows 7 apart; 9 for the normal font's accents)
         const rows = wrapText(tag, ui.w - 8, miniWidth);
         const gap = rows.every(miniCovers) ? 7 : 9;
-        rows.forEach((row, i) => ui.mini(ui.w / 2, ly + lh + 6 + i * gap, row, 'mist', 'center', 'ink'));
+        const wide = Math.max(...rows.map((row) => miniWidth(row)));
+        ui.rect(Math.round((ui.w - wide) / 2) - 3, ly + lh + 4, wide + 6, rows.length * gap + 2, 'ink');
+        rows.forEach((row, i) => ui.mini(ui.w / 2, ly + lh + 6 + i * gap, row, 'mist', 'center'));
         this.titleBottom = ly + lh + 6 + rows.length * gap;
       }
       this.layer.draw(ui, this.time);

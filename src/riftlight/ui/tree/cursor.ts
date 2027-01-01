@@ -45,8 +45,8 @@ export function startNode(tree: PassiveTree, allocated: ReadonlySet<string>): Tr
   return id ? tree.get(id) : undefined;
 }
 
-/** Where the tree opens (`TreeCursor.openAt`): near enough for the notables' names to show (`TreeView`'s closest tier), and no nearer than shows the ring of starts whole (`ring` tree units across, room around it). */
-const OPENING = { zoom: 0.32, ring: 560 } as const;
+/** Where the tree opens (`TreeCursor.openAt`): near enough for the notables' names to show (`TreeView`'s closest tier), and no nearer than shows the ring of starts whole (`ring` tree units across, room around it), with the `names` under the lowest (art pixels, whatever the zoom). */
+const OPENING = { zoom: 0.32, ring: 560, names: 18 } as const;
 
 /** The d-pad: its codes (`GAMEPAD_BUTTONS`) and the way each steps. */
 const STEPS: readonly (readonly [string, number, number])[] = [
@@ -79,7 +79,7 @@ export class TreeCursor {
   openAt(last: TreeCam | null, allocated: ReadonlySet<string>): void {
     const own = [...allocated].flatMap((id) => this.tree.get(id) ?? []);
     const mean = (of: (n: TreeNode) => number) => own.reduce((s, n) => s + of(n), 0) / Math.max(1, own.length);
-    const zoom = Math.min(OPENING.zoom, this.width / OPENING.ring, (this.height - TOP - BOTTOM) / OPENING.ring);
+    const zoom = Math.min(OPENING.zoom, this.width / OPENING.ring, (this.height - TOP - BOTTOM - OPENING.names) / OPENING.ring);
     this.cam = this.clamp(last ?? { x: mean((n) => n.x), y: mean((n) => n.y), zoom });
   }
 

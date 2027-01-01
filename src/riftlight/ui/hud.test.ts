@@ -15,7 +15,9 @@ import { designedBoss } from '../monsters/bosses';
 import { DESIGNED_BOSSES } from '../monsters/bosses/designed';
 import { TRIALS } from '../trials/table';
 import { trialGoal } from '../trials/words';
+import type { Actor } from '../actors/Actor';
 import type { SkillSlotView } from '../game/ports';
+import { headlessRiftlight, hudTexts } from '../headless';
 import { buffIcon } from './buffs';
 import { BANNER_WORDS, bannerOpen, drawHud, type GuestStrip, type HudBox, hudBoxes, hudGeometry, type HudModel, hudZones, mapView, secondsLeft } from './hud';
 import { type Align, miniCovers, miniWidth, UiCanvas } from './kit';
@@ -1351,3 +1353,21 @@ it('a banner is an empty plate for no more than a blink as it opens and shuts', 
     expect(wordless.length, kind).toBeLessThan(20);
   }
 });
+
+it('what lies over the play keeps off the row of effects: the guide’s line on a phone held upright', async () => {
+  const h = await headlessRiftlight({ seed: 11, viewport: { width: 390, height: 844, dpr: 3 }, options: { touch: true } });
+  const { rl, game, engine } = h;
+  rl.newRun({ slot: 0, seed: 11 });
+  game.save.taught = ['move'];
+  await rl.enterDepth(1);
+  rl.dev.ai = false;
+  const hero = game.hero.actor as Actor;
+  for (const id of ['war-cry', 'rallied']) hero.addBuff(id, [], 60);
+  hero.life = hero.maxLife * 0.3; // "Drink to heal"
+  engine.step(200);
+  const line = hudTexts(engine, 2).find((x) => x.text === t('guide.flask'))!;
+  const buffs = game.hudRects().zones.find((z) => z.id === 'buffs')!;
+  expect([line, buffs].every(Boolean), JSON.stringify([line, buffs])).toBe(true);
+  expect(overlaps(line, buffs, 0), JSON.stringify([line, buffs])).toBe(false);
+  engine.dispose();
+}, 60_000);

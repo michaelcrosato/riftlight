@@ -350,7 +350,7 @@ export function hudZones(W: number, H: number, m: HudModel): Box[] {
 }
 
 /** A zone of the fixed HUD and what it is (`hudBoxes`). */
-export type HudBox = Box & { readonly id: 'control' | 'bar' | 'flask' | 'xp' | 'life' | 'mana' | 'minimap' | 'gold' | 'where' | 'points' | 'sets' | 'boss' | 'time' | 'banner' | 'guests' };
+export type HudBox = Box & { readonly id: 'control' | 'bar' | 'flask' | 'xp' | 'life' | 'mana' | 'minimap' | 'gold' | 'where' | 'points' | 'buffs' | 'sets' | 'boss' | 'time' | 'banner' | 'guests' };
 
 /**
  * Every zone the fixed HUD covers for this model, named (`hudZones` without the names; the phone
@@ -385,6 +385,7 @@ function fixedBoxes(W: number, H: number, m: HudModel, g: ReturnType<typeof hudG
   if (m.minimap) z.push({ id: 'minimap', x: W - g.map.w - 6, y: g.map.y, w: g.map.w + 4, h: g.map.h + 4 });
   z.push({ id: 'gold', ...goldZone(W, m, g) });
   z.push({ id: 'where', ...whereZone(W, m, g) });
+  if (m.buffs.length) z.push({ id: 'buffs', x: g.buffs.x - 1, y: g.buffs.y - 2, w: m.buffs.length * 13 + 1, h: 14 });
   const points = pointsPlace(m, g);
   if (points) z.push({ id: 'points', x: points.x, y: points.y, w: points.w, h: points.h });
   const sets = setsPlace(m, g);
@@ -1260,8 +1261,11 @@ export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn
     const { x, y, w: bw, name } = boss;
     // a long name in the mini font, its epithet ("…, the Ember Tyrant") dropped, and cut to its room
     const cx = boss.top ? W / 2 : x + bw / 2;
-    if (!name.mini) ui.text(cx, y - 11, name.text, { align: 'center', color: 'orange' });
-    else ui.mini(cx, y - 8, name.text, 'orange', 'center', 'ink');
+    // (on a plate: it may stand before the boss itself, as bright as its name)
+    const nw = name.mini ? miniWidth(name.text) : ui.measure(name.text);
+    ui.rect(Math.round(cx - nw / 2) - 3, y - (name.mini ? 9 : 12), nw + 6, name.mini ? 7 : 10, 'ink');
+    if (!name.mini) ui.text(cx, y - 11, name.text, { align: 'center', color: 'orange', shadow: false });
+    else ui.mini(cx, y - 8, name.text, 'orange', 'center');
     // standing fast as a phase begins: a bar of steel, which blows hardly mark
     const fast = m.boss.steeled;
     if (fast) ui.rect(x - 2, y - 2, bw + 4, 9, time % 0.4 < 0.2 ? 'white' : 'mist');
