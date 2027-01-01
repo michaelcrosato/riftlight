@@ -6,11 +6,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Actor } from '../actors/Actor';
 import { bfs } from '../game/nav';
 import { Riftlight } from '../game/Riftlight';
-import { type KeyValueStore, SaveStore } from '../game/save';
+import { keepForGood, type KeyValueStore, newProfile, newSave, SaveStore, withProfile } from '../game/save';
 import { type HeadlessRiftlight, headlessRiftlight, headlessTrial, playTrial, settle, trialPlayer } from '../headless';
 import { t } from '../lang';
 import { BANNER_WORDS, bannerOpen } from '../ui/hud';
 import { TRIAL_HEROES } from './heroes';
+import { Rng } from '../core/rng';
 import { medalOf, recordTrial } from './record';
 import { TRIALS } from './table';
 import { TRIAL_LIMIT, type TrialSpec } from './types';
@@ -263,6 +264,24 @@ describe('medals and records', () => {
     expect(play(60)).toMatchObject({ improved: true, gold: 160, best: { medal: 3 } });
     expect(play(50)).toMatchObject({ improved: true, gold: 0, best: { seconds: 50 } });
     expect(save.hero.gold).toBe(240);
+  });
+
+  it('what the player keeps for good is the same best as a run keeps, whatever the trial: a new run starts with it', () => {
+    const rng = new Rng(7);
+    for (const trial of TRIALS.all()) {
+      const one = newSave(1); // plays them all
+      const kept = newProfile(); // a run for each, and what it made kept for good
+      for (let i = 0; i < 20; i++) {
+        const { aim } = trial;
+        const won = rng.chance(0.7);
+        const result = aim.is === 'gold' ? { score: rng.int(0, aim.target * 2), target: aim.target, seconds: trial.seconds } : { won, score: won ? 100 : rng.int(0, 99), target: 100, seconds: rng.int(1, trial.seconds) };
+        recordTrial(one, trial, result);
+        const run = newSave(2);
+        recordTrial(run, trial, result);
+        keepForGood(kept, run);
+        expect(withProfile(newSave(3), kept).trials, `${trial.id}, result ${i + 1}`).toEqual(one.trials);
+      }
+    }
   });
 });
 

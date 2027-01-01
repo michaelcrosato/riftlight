@@ -20,7 +20,7 @@ new Riftlight({ monsters: myMonsters }); // the real game with one port replaced
 title (town at dusk behind the logo) ─ Continue / New Run (slot) / Load·Import / Settings
   └▶ town (Emberfall): talk to Vex at the obelisk ─▶ rift menu (every cleared depth + the next)
        └▶ level: name card "III · GALE" ─▶ fight ─▶ the boss dead = clear (time, autosave)
-            ├▶ portal ─▶ loot window (what's still on the floor: take all / leave) ─▶ town
+            ├▶ portal ─▶ loot window (what's still on the floor, the best first: take, to the stash, take all / leave) ─▶ town
             └▶ death ─▶ recap (killer, damage by type, worst enemies, tip, penalty) ─▶ town
 ```
 
@@ -121,7 +121,7 @@ wide) and clamps every panel to the screen; menus then put labels above their co
 character sheet moves its explain column under the list. On a phone the codex is a list of
 tall rows that opens one entry at a time (with a back row), the death recap stacks its columns
 over a full-width button, and the loot window breaks its summary between parts, with tall rows
-and stacked buttons: every tap target is at least 14 art pixels (42 CSS pixels at 3×). A panel's
+that scroll and stacked buttons: every tap target is at least 14 art pixels (42 CSS pixels at 3×). A panel's
 close box takes presses around it too; the passive tree has one in its top bar.
 
 ## Saves and settings

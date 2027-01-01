@@ -80,6 +80,16 @@ except bow + quiver; a one-handed melee weapon fits either hand, a right-click t
 **Sold** tab has the `BUY_BACK` things sold last, for what they brought (`askingPrice`), while
 the run is played on: another run, a trial from the board or a new page empties it.
 
+**Moving things by hand** (`move.ts`): `lift` what lies at a `Place` (cells of the bag or a stash tab, an
+equipment slot, a socket), `lay` it at another; what it takes the place of is in hand then. Until nothing
+is, the hero's things stay as they were and the windows alone show the exchange (`Move.rest`): a save, or
+whatever else reads the store in the middle of one, has every item, and putting it back (right-click, Esc,
+Circle: `ItemsUi.putBack`) undoes all of it. As the windows close, what is in hand goes where the first
+thing came from if it may be there, else into the bag (`finish`); with room for neither, nothing has moved.
+Where a thing may lie is asked in one place for each kind: `dropAt`, `equipItem`, `socketItem`. What comes
+in meanwhile (gold, a find, a gem's XP) goes to the hero's things, and the same move is made on them
+`again`. `move.test.ts` and `ui/items/moves.headless.test.ts` press everything at random and count.
+
 **Gold sinks** (`vendor.ts`), so gold is worth having at any depth. Ilsa's **gems** tab adds
 `HONED_GEMS.count` honed gems to its ten level 1 ones: levelled to within 3 of what a hero of the
 area can socket (`gemLevelCap(itemLevel)`), priced × their level. Her **gamble** tab sells an
@@ -107,6 +117,14 @@ altogether, or label it all. Alt toggles the filter off and on.
 then the nearest; with a monster near, only the loud and the nearest have one, and none covers a
 hero. Gold flies to the hero from `GOLD.pull` metres (`LootPort.pull`), in the player's own levels
 only: the gold trial is tuned to walking over it.
+
+**At the portal** (`ui/panels.ts` `LootWindow`, opened by the shell's `atPortal`): what the hero would leave
+behind (`leftBehind`) is listed the best first (`bestFirst`, `loot/filter.ts`: a boss's trophy, uniques, orbs, rares, gems,
+then plain gear), and Take all takes it in that order, as the playtest bot does, so a full bag leaves the
+least. The list scrolls through all of it: a pad or the arrow keys (left and right a page), the wheel, a finger's drag. A row the bag has no
+room for says so, however the bag is packed (`LootPort.room`). Its chest, or Triangle / V on it, sends a thing straight to the stash
+(`stow`: the first tab with room). The focus starts on Take all and stays there while anything is left, so a second press
+never leaves things behind.
 
 **UI** (`ui/items/`; item icons: docs/game/ui.md *Item icons*): `new ItemsUi(ctx, new ItemsStore({ sheet, heroLevel, rng }))`, then
 `InventoryView`, `StashView` and `VendorView` (`open`/`close`/`isOpen`); call `ui.update(dt)`

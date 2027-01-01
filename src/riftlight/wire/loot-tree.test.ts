@@ -41,8 +41,8 @@ describe('skill sockets', () => {
 
   it('active gems go in the big socket, supports in the links; a socketed gem is displaced', () => {
     const fb = gem('fireball');
-    expect(socketBlocker(fb, { slot: 0, link: 0 })).toEqual({ id: 'skill_in_socket' });
-    expect(reasonText(socketBlocker(gem('lmp'), { slot: 0, link: -1 })!)).toMatch(/link/);
+    expect(socketBlocker(fb, { slot: 0, link: 0 }, 1)).toEqual({ id: 'skill_in_socket' });
+    expect(reasonText(socketBlocker(gem('lmp'), { slot: 0, link: -1 }, 1)!)).toMatch(/link/);
     const a = setSocket(emptySockets(), { slot: 0, link: -1 }, fb);
     expect(a.displaced).toBeNull();
     const b = setSocket(a.sockets, { slot: 0, link: -1 }, gem('arc'));

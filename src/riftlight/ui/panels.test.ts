@@ -116,7 +116,7 @@ describe('the panels in any language', () => {
         death.draw(ui, fit(death));
       }
       for (const items of [loot, Array.from({ length: 9 }, () => loot[0]!), []]) {
-        const window = new LootWindow(() => items, () => ['[Çléáréd] · [12 kíllś]'], () => true, () => {});
+        const window = new LootWindow(() => items, () => ['[Çléáréd] · [12 kíllś]'], () => true, () => {}, { room: () => ({ bag: false, stash: true }), send: () => true });
         window.draw(ui, fit(window));
       }
       dialogue(ui, talkPlace(ui, 'town.npc.brann.talk.1', [{ ...RECT(200, 100), y: 60 }])); // room above the panel: one wide box

@@ -22,7 +22,7 @@ import { Rng } from '../../core/rng';
 import type { Genome } from '../../core/types';
 import { lang, lineKey, t } from '../../lang';
 import { archetypeName, bossNameShown, partName, planName } from '../../lang/monsters';
-import { buildMonster, type BuiltMonster, crossover, MonsterRuntime, mutate, validateGenome } from '../../monsters';
+import { buildMonster, type BuiltMonster, crossover, MonsterRuntime, mutate, PLANS, validateGenome } from '../../monsters';
 import type { UiCanvas, UiEvent, Rect } from '../../ui/kit';
 import { clip, inside, miniCovers, miniWidth, wrap } from '../../ui/kit';
 import { monsterName } from '../../wire/monsters';
@@ -140,8 +140,9 @@ export class BestiaryMode implements ShowcaseMode {
 
   constructor(private readonly host: Showcase) {}
 
+  /** The species on show, in order: a body this build doesn't have (a newer one's save) stays in the save alone. */
   get entries(): BestiaryEntry[] {
-    return exhibitOrder(showcaseOf(this.host.game.save).bestiary);
+    return exhibitOrder(showcaseOf(this.host.game.save).bestiary).filter((e) => PLANS.has(e.genome.plan));
   }
 
   get wings(): number {

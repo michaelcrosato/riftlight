@@ -2,29 +2,38 @@
  * Save slots in localStorage, versioned, every access in try/catch (private windows,
  * blocked storage and quota errors fall back to memory for the session).
  *
- *   riftlight:slot:<n>   { format: 'riftlight-save', version, slot, savedAt, data: SaveData }
- *   riftlight:profile    { format: 'riftlight-profile', version, data: Profile }
+ *   riftlight:slot:<n>   { format: 'riftlight-save', version, slot, savedAt, data: the run, packed }
+ *   riftlight:profile    { format: 'riftlight-profile', version, data: Profile, its bestiary packed }
  *
- * Versioning: `SAVE_VERSION` is the SaveData shape this build writes. `migrate()` upgrades
- * anything older step by step (v0 = pre-release saves without a version), fills fields a
- * save lacks with defaults, and refuses saves from a newer build instead of mangling them.
- * Export / import use the same envelope as JSON text, so a save can move between machines.
+ * Versioning: `SAVE_VERSION` is the shape this build writes (`packSave`). `migrate()` reads that and
+ * upgrades anything older (v1 = every item whole, v0 = pre-release saves without a version), fills
+ * fields a save lacks with defaults, and refuses saves from a newer build instead of mangling them.
+ * `parseSave` then makes the hero's things from it as a run does (`ownedFromSave`): what it can't
+ * make is never offered, nor let in. Export / import use the same envelope as JSON text, so a save
+ * can move between machines.
+ *
+ * Other tabs write to the same storage. What a slot or the profile becomes is made from what it
+ * holds at that moment, whoever put it there: `SaveStore`.
  */
-import type { SaveData } from '../core/types';
+import { hashString } from '../core/rng';
+import type { Item, SaveData } from '../core/types';
 import { NORMAL, sanitizeTuning } from './difficulty';
 import { TAUGHT } from './guide';
 import { DESIGNED_LEVELS, emptyStats } from './progress';
-import { sanitizeTrials, type TrialRecord } from '../trials/record';
-import { mergeShowcase, sanitizeShowcase } from '../showcase/save';
+import { betterTrial, sanitizeTrials, type TrialRecord } from '../trials/record';
+import { mergeShowcase, packShowcase, sanitizeShowcase } from '../showcase/save';
+import { emptyLoot, stow } from '../loot/inventory';
+import { ItemPacker, itemReader, known, ownedFromSave, readPlace, type StoredPlace } from '../loot/stored';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const SAVE_FORMAT = 'riftlight-save';
 export const SLOT_COUNT = 3;
 const KEY = (slot: number) => `riftlight:slot:${slot}`;
 const PROFILE = 'riftlight:profile';
-const PROFILE_VERSION = 1;
-/** Why a save was not written (`SaveStore.lastError`): the run in its slot went on in another tab. The shell says it in the player's language. */
+const PROFILE_VERSION = 2;
+/** Why a slot was not written to (`SaveStore.lastError`): another tab did since, or emptied it. The shell says it in the player's language. */
 export const ELSEWHERE = 'elsewhere';
+export const DELETED = 'deleted';
 
 /**
  * Every storage key that holds the player's progress, as the page's head names them (`hub:saves`,
@@ -39,7 +48,8 @@ export interface SaveEnvelope {
   slot: number;
   /** ms since epoch */
   savedAt: number;
-  data: SaveData;
+  /** The run, packed (`packSave`; `migrate` reads it). */
+  data: unknown;
 }
 
 /** A slot as the title screen lists it. */
@@ -51,9 +61,13 @@ export interface SlotSummary {
   gold: number;
   savedAt: number;
   playtime: number;
+  /** Which save it is, told from any other that was or will be there ('' for none): a question about it, and what the answer does to it, are about this one alone. */
+  rev: string;
   /** Unreadable or from a newer build. */
   error?: string;
 }
+
+const emptySlot = (slot: number): SlotSummary => ({ slot, empty: true, level: 0, deepest: 0, gold: 0, savedAt: 0, playtime: 0, rev: '' });
 
 /**
  * What the player keeps for good, whichever run it was made in and whatever becomes of that run: a
@@ -86,7 +100,7 @@ export function mergeProfile(p: Profile, from: Profile): void {
   for (const id of from.taught ?? []) if (!p.taught.includes(id)) p.taught.push(id);
   for (const [id, r] of Object.entries(from.trials)) {
     const was = p.trials[id];
-    if (!was || r.medal > was.medal || (r.medal === was.medal && (r.medal > 0 ? r.seconds < was.seconds : r.score > was.score))) p.trials[id] = { ...r };
+    if (!was || betterTrial(id, r, was)) p.trials[id] = { ...r };
   }
   for (const [depth, seconds] of Object.entries(from.best)) if (p.best[depth] === undefined || seconds < p.best[depth]!) p.best[depth] = seconds;
   if (from.showcase) p.showcase = mergeShowcase(p.showcase, from.showcase);
@@ -122,20 +136,20 @@ export interface SavesView {
 }
 
 /** A slot's summary from its data (`SaveStore.summaries` reads the same from storage). */
-export function summaryOf(slot: number, data: SaveData, savedAt = 0): SlotSummary {
-  return { slot, empty: false, level: data.hero.level, deepest: data.deepest, gold: data.hero.gold, savedAt, playtime: data.stats?.playtime ?? 0 };
+function summaryOf(slot: number, data: SaveData, savedAt: number, rev: string): SlotSummary {
+  return { slot, empty: false, level: data.hero.level, deepest: data.deepest, gold: data.hero.gold, savedAt, playtime: data.stats?.playtime ?? 0, rev };
 }
 
 /** The game saved `data` in `slot` (it is now the last played: later than every other, by no clock, so a replay's view is the same). */
 export function viewSaved(v: SavesView, slot: number, data: SaveData): void {
-  v.slots[slot] = summaryOf(slot, data, Math.max(...v.slots.map((s) => s.savedAt)) + 1);
+  v.slots[slot] = summaryOf(slot, data, Math.max(...v.slots.map((s) => s.savedAt)) + 1, revOf(runText(data)));
   v.last = slot;
   v.lastError = ''; // a write that failed says so a frame later (the 'storage' command)
 }
 
 /** The game deleted `slot`: Continue offers the one played before it. */
 export function viewRemoved(v: SavesView, slot: number): void {
-  v.slots[slot] = { slot, empty: true, level: 0, deepest: 0, gold: 0, savedAt: 0, playtime: 0 };
+  v.slots[slot] = emptySlot(slot);
   v.last = lastPlayed(v.slots);
 }
 
@@ -158,7 +172,7 @@ export interface KeyValueStore {
 
 export function newSave(seed: number): SaveData {
   return {
-    version: 1,
+    version: SAVE_VERSION,
     hero: { level: 1, xp: 0, gold: 0, allocated: [], equipment: {}, inventory: [], skills: [] },
     stash: [],
     deepest: 0,
@@ -174,7 +188,14 @@ export function newSave(seed: number): SaveData {
 /** The guide's steps a save or a profile holds; one from before the guide with a level cleared has done them all. */
 const taughtIn = (raw: unknown, cleared: boolean): string[] => (Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : cleared ? [...TAUGHT] : []);
 
-/** Upgrade any older (or partial) save to the current shape. Throws on newer or garbage. */
+/** The deepest level a save may say was cleared: farther than anyone gets, and every level down to it is listed. */
+const DEEPEST = 9999;
+
+/**
+ * Upgrade any older (or partial) save to the current shape, its items made again. Throws on newer,
+ * garbage, or an item that can't be read. One this build has no such thing for (`known`) is put
+ * aside, and kept with the save: a build that has it finds a place for it in the stash.
+ */
 export function migrate(raw: unknown): SaveData {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('not a save');
   const r = raw as Record<string, unknown>;
@@ -183,51 +204,133 @@ export function migrate(raw: unknown): SaveData {
   if (version > SAVE_VERSION) throw new Error(`save is from a newer version (v${version}; this build reads up to v${SAVE_VERSION})`);
   const base = newSave(typeof r.seed === 'number' ? r.seed : 1);
   // v0 → v1: pre-release saves kept gold at the top level and had no difficulty.
-  const heroIn = (r.hero && typeof r.hero === 'object' ? r.hero : {}) as Record<string, unknown>;
+  const heroIn = r.hero as Record<string, unknown>;
   const num = (v: unknown, d: number, min = 0) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, v) : d);
   const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+  const texts = (v: unknown) => arr(v).filter((s): s is string => typeof s === 'string');
+  // v1 → v2: items were stored whole, with the cells of the bag and the stash in a list of their own
+  const positions: NonNullable<SaveData['positions']> = Object.fromEntries(
+    Object.entries((r.positions ?? {}) as Record<string, Partial<StoredPlace> | null>).flatMap(([uid, p]) => {
+      const at = readPlace([p?.x, p?.y, p?.tab]);
+      return at ? [[uid, at]] : [];
+    }),
+  );
+  const read = itemReader(r.affixes);
+  const aside: Item[] = [];
+  const uids = new Set<string>();
+  /** An item, or null for one put aside. Of two with one id the second gets its own (they are moved by it). */
+  const thing = (v: unknown, where: string): Item | null => {
+    try {
+      const stored = read(v);
+      let { uid } = stored.item;
+      for (let n = 2; uids.has(uid); n++) uid = `${stored.item.uid}.${n}`;
+      uids.add(uid);
+      const item = uid === stored.item.uid ? stored.item : { ...stored.item, uid };
+      if (stored.at) positions[uid] = stored.at;
+      if (known(item)) return item;
+      aside.push(item);
+      return null;
+    } catch (e) {
+      throw new Error(`not a whole save: ${e instanceof Error ? e.message : String(e)} (${where})`, { cause: e });
+    }
+  };
+  /** What holds items: left out, there are none; anything else in its place is no save. */
+  const held = <T extends object>(v: unknown, none: T, name: string): T => {
+    if (v === undefined || v === null) return none;
+    if (typeof v !== 'object' || Array.isArray(v) !== Array.isArray(none)) throw new Error(`not a whole save (${name})`);
+    return v as T;
+  };
+  const things = (v: unknown, where: string): Item[] => held<unknown[]>(v, [], where).flatMap((x, i) => thing(x, `${where} ${i + 1}`) ?? []);
   const hero: SaveData['hero'] = {
     level: Math.min(100, Math.floor(num(heroIn.level, 1, 1))),
     xp: Math.floor(num(heroIn.xp, 0)),
     gold: Math.floor(num(heroIn.gold, num(r.gold, 0))),
-    allocated: arr<string>(heroIn.allocated).filter((s) => typeof s === 'string'),
-    equipment: heroIn.equipment && typeof heroIn.equipment === 'object' ? (heroIn.equipment as SaveData['hero']['equipment']) : {},
-    inventory: arr(heroIn.inventory),
-    skills: arr(heroIn.skills),
+    allocated: texts(heroIn.allocated),
+    equipment: Object.fromEntries(Object.entries(held(heroIn.equipment, {}, 'gear')).map(([slot, v]) => [slot, v ? thing(v, slot) : null] as const).filter((e): e is [string, Item] => !!e[1])),
+    inventory: things(heroIn.inventory, 'bag'),
+    skills: held<unknown[]>(heroIn.skills, [], 'skills').map((v, i) => {
+      const s = held<{ slot?: unknown; gem?: unknown; supports?: unknown }>(v, {}, `skill ${i + 1}`);
+      const gem = (g: unknown) => (g ? thing(g, `skill ${i + 1}`) : null);
+      return { slot: typeof s.slot === 'number' ? s.slot : i, gem: gem(s.gem), supports: held<unknown[]>(s.supports, [], `skill ${i + 1}`).map(gem) };
+    }),
   };
+  const stash = things(r.stash, 'stash');
+  // what waits aside and is known now: into the stash, while it has room
+  const waiting = things(r.aside, 'aside');
+  let { state } = waiting.length ? ownedFromSave({ ...base, hero, stash, positions }) : { state: emptyLoot() };
+  for (const item of waiting) {
+    const put = stow(state, item);
+    if (put.ok) state = put.value;
+    (put.ok ? stash : aside).push(item);
+  }
   const statsIn = (r.stats && typeof r.stats === 'object' ? r.stats : {}) as Record<string, unknown>;
   const stats = emptyStats();
   for (const k of ['runs', 'clears', 'deaths', 'kills', 'playtime'] as const) stats[k] = num(statsIn[k], 0);
   if (statsIn.best && typeof statsIn.best === 'object') for (const [k, v] of Object.entries(statsIn.best)) if (typeof v === 'number') stats.best[k] = v;
   const bought = r.bought as { visit?: unknown; uids?: unknown } | undefined;
+  const deepest = Math.min(DEEPEST, Math.floor(num(r.deepest, 0)));
   return {
     ...base,
     hero,
-    stash: arr(r.stash),
-    deepest: Math.floor(num(r.deepest, 0)),
-    ...(r.ended === true || (r.taught === undefined && num(r.deepest, 0) > DESIGNED_LEVELS) ? { ended: true } : {}), // a save from before the ending, past the twelfth: it is no news
+    stash,
+    ...(aside.length ? { aside } : {}),
+    deepest,
+    ...(r.ended === true || (r.taught === undefined && deepest > DESIGNED_LEVELS) ? { ended: true } : {}), // a save from before the ending, past the twelfth: it is no news
     difficulty: sanitizeTuning(r.difficulty),
     settings: r.settings && typeof r.settings === 'object' ? (r.settings as Record<string, unknown>) : {},
-    codex: arr<string>(r.codex).filter((s) => typeof s === 'string'),
-    taught: taughtIn(r.taught, num(r.deepest, 0) > 0),
+    codex: texts(r.codex),
+    taught: taughtIn(r.taught, deepest > 0),
     stats,
     // grid cells of the inventory and stash (loot keeps items where the player put them)
-    ...(r.positions && typeof r.positions === 'object' && !Array.isArray(r.positions) ? { positions: r.positions as NonNullable<SaveData['positions']> } : {}),
+    ...(Object.keys(positions).length ? { positions } : {}),
     ...(r.trials ? { trials: sanitizeTrials(r.trials) } : {}),
-    ...(typeof bought?.visit === 'string' ? { bought: { visit: bought.visit, uids: arr<string>(bought.uids).filter((u) => typeof u === 'string') } } : {}),
+    ...(typeof bought?.visit === 'string' ? { bought: { visit: bought.visit, uids: texts(bought.uids) } } : {}),
     // the showcase's records (arcade times, the bestiary), cleaned
     ...(r.showcase ? { showcase: sanitizeShowcase(r.showcase) } : {}),
   };
 }
 
-/** A run as text for an export file, a line for each value. */
-export function exportSave(data: SaveData, slot: number, now = Date.now()): string { // real time: the save's timestamp
-  return JSON.stringify(envelope(slot, now, data), null, 1);
+/** A run as it is stored: every item packed, with its place (loot/stored.ts), and the bestiary. */
+function packSave({ positions = {}, hero, stash, aside, showcase, ...rest }: SaveData): unknown {
+  const packer = new ItemPacker();
+  const pack = (it: Item) => packer.pack(it, positions[it.uid]);
+  const gem = (g: Item | null) => g && packer.pack(g);
+  return {
+    ...rest,
+    hero: {
+      ...hero,
+      equipment: Object.fromEntries(Object.entries(hero.equipment).flatMap(([slot, it]) => (it ? [[slot, packer.pack(it)]] : []))),
+      inventory: hero.inventory.map(pack),
+      skills: hero.skills.map((s) => ({ slot: s.slot, gem: gem(s.gem), supports: s.supports.map(gem) })),
+    },
+    stash: stash.map(pack),
+    ...(aside?.length ? { aside: aside.map(pack) } : {}),
+    affixes: packer.affixes,
+    ...(showcase ? { showcase: packShowcase(showcase) } : {}),
+  };
 }
 
-const envelope = <T>(slot: number, savedAt: number, data: T) => ({ format: SAVE_FORMAT, version: SAVE_VERSION, slot, savedAt, data }) satisfies Omit<SaveEnvelope, 'data'> & { data: T };
+/** A run as its stored text: an envelope's `data`. */
+const runText = (data: SaveData): string => JSON.stringify(packSave(data));
+/** The run in a slot's text, without the slot and the time around it; all of the text when it is no envelope. */
+const runIn = (text: string): string => {
+  const at = text.indexOf('"data":');
+  return at < 0 ? text : text.slice(at + 7, -1);
+};
+/** `SlotSummary.rev` of a run's text. */
+const revOf = (run: string): string => hashString(run).toString(36);
 
-/** Parse an export (an envelope, or a bare SaveData). Throws with a readable message. */
+const envelope = (slot: number, savedAt: number, data: unknown): SaveEnvelope => ({ format: SAVE_FORMAT, version: SAVE_VERSION, slot, savedAt, data });
+
+/** A run as text for an export file, a line for each value. */
+export function exportSave(data: SaveData, slot: number, now = Date.now()): string { // real time: the save's timestamp
+  return JSON.stringify(envelope(slot, now, packSave(data)), null, 1);
+}
+
+/**
+ * The run in an export, or in a slot (an envelope, or a bare SaveData), made as the game makes it
+ * when it is played on: throws with a readable message where that can't be.
+ */
 export function parseSave(text: string): SaveData {
   let raw: unknown;
   try {
@@ -235,87 +338,129 @@ export function parseSave(text: string): SaveData {
   } catch {
     throw new Error('not JSON');
   }
-  const env = raw as Partial<SaveEnvelope> | null;
-  if (env && typeof env === 'object' && env.format === SAVE_FORMAT) {
-    if (typeof env.version === 'number' && env.version > SAVE_VERSION) throw new Error(`save is from a newer version (v${env.version})`);
-    return migrate(env.data);
-  }
-  return migrate(raw);
+  const env = raw as Partial<Record<keyof SaveEnvelope, unknown>> | null;
+  const wrapped = !!env && typeof env === 'object' && env.format === SAVE_FORMAT;
+  if (wrapped && typeof env.version === 'number' && env.version > SAVE_VERSION) throw new Error(`save is from a newer version (v${env.version})`);
+  const data = migrate(wrapped ? env.data : raw);
+  ownedFromSave(data);
+  return data;
 }
 
+/** What storage holds of the player's for good, and whether a newer build wrote it: then it counts as nothing, and is left as it is. What can't be read counts as nothing until there is more to keep. */
+function readProfile(text: string | null | undefined): { profile: Profile; newer: boolean } {
+  const profile = newProfile();
+  try {
+    const raw = JSON.parse(text ?? 'null') as { version?: unknown; data?: Partial<Record<keyof Profile, unknown>> } | null;
+    if (typeof raw?.version === 'number' && raw.version > PROFILE_VERSION) return { profile, newer: true };
+    const d = raw?.data;
+    if (!d || typeof d !== 'object') return { profile, newer: false };
+    if (Array.isArray(d.codex)) profile.codex = d.codex.filter((x): x is string => typeof x === 'string');
+    profile.trials = sanitizeTrials(d.trials);
+    if (d.best && typeof d.best === 'object') for (const [k, v] of Object.entries(d.best)) if (typeof v === 'number' && Number.isFinite(v)) profile.best[k] = v;
+    profile.taught = taughtIn(d.taught, Object.keys(profile.best).length > 0);
+    if (d.showcase) profile.showcase = sanitizeShowcase(d.showcase);
+  } catch {
+    /* broken: nothing kept that can be read */
+  }
+  return { profile, newer: false };
+}
+
+/** Storage where there is none to use: this session's. */
+class SessionStorage implements KeyValueStore {
+  private readonly items = new Map<string, string>();
+  getItem(key: string): string | null {
+    return this.items.get(key) ?? null;
+  }
+  setItem(key: string, value: string): void {
+    this.items.set(key, value);
+  }
+  removeItem(key: string): void {
+    this.items.delete(key);
+  }
+}
+
+/**
+ * The player's slots and profile in storage that other tabs write to as well. Nothing here trusts
+ * what it read before: a slot changes only while it holds what the change is meant to take the place
+ * of, which is this page's own run as it stored it last (`ours`), or the very save the player was
+ * asked about (`SlotSummary.rev`). Anything else there, an empty slot included, is another tab's
+ * doing: it stays, and `lastError` says so. What the player keeps for good is merged with what is there.
+ */
 export class SaveStore {
-  private readonly memory = new Map<string, string>();
-  /** Keys whose last write the storage refused (it is full): what they hold is in `memory`, and is what this page reads. */
-  private readonly unsaved = new Set<string>();
+  private readonly storage: KeyValueStore;
+  /** True when saves only live for this session (storage blocked or `?save=memory`). */
+  readonly volatile: boolean;
+  /** The run this page plays in a slot, as the slot held it when it was loaded or last stored: what may be written over unasked. */
+  private readonly ours = new Map<number, string | null>();
+  /** A run storage refused (it is full), by slot: what this page reads there, and tries again. */
+  private readonly refused = new Map<number, string>();
+  /** What storage refused of the player's for good. */
+  private refusedProfile: Profile | null = null;
   /** Last storage error (shown in the slots menu), or ''. */
   lastError = '';
+  /** The latest time stamped on a slot, that this store knows of. */
+  private latest = 0;
 
-  constructor(private readonly storage: KeyValueStore | null = pageStorage()) {}
-
-  /** True when saves only live for this session (storage blocked or `?save=memory`). */
-  get volatile(): boolean {
-    return this.storage === null;
+  constructor(storage: KeyValueStore | null = pageStorage()) {
+    this.volatile = storage === null;
+    this.storage = storage ?? new SessionStorage();
   }
 
-  private read(key: string): string | null {
-    if (this.storage && !this.unsaved.has(key)) {
-      try {
-        return this.storage.getItem(key);
-      } catch (e) {
-        this.lastError = String(e);
-      }
-    }
-    return this.memory.get(key) ?? null;
-  }
-
-  private write(key: string, value: string): boolean {
-    this.memory.set(key, value); // a session copy, whatever happens below
-    if (!this.storage) return true;
+  /** What storage holds now, whoever put it there; undefined when it can't be read (why: `lastError`). */
+  private stored(key: string): string | null | undefined {
     try {
-      this.storage.setItem(key, value);
-      this.unsaved.delete(key);
+      return this.storage.getItem(key);
+    } catch (e) {
+      this.lastError = String(e);
+      return undefined;
+    }
+  }
+
+  /** Slot `slot` as this page finds it: what is stored there, or its own run that storage refused, while nobody else wrote there since. */
+  private read(slot: number): string | null {
+    const there = this.stored(KEY(slot));
+    const refused = this.refused.get(slot);
+    if (refused === undefined) return there ?? null;
+    if (there === undefined || there === (this.ours.get(slot) ?? null)) return refused;
+    this.refused.delete(slot); // another tab's run is there now
+    return there;
+  }
+
+  /** `SlotSummary.rev` of what slot `slot` holds now. */
+  rev(slot: number): string {
+    const text = this.read(slot);
+    return text ? revOf(runIn(text)) : '';
+  }
+
+  /** The slot holds something else than the change was for: it stays as it is. */
+  private elsewhere(slot: number): false {
+    this.lastError = this.read(slot) === null ? DELETED : ELSEWHERE;
+    return false;
+  }
+
+  /** A slot's text in storage (null: nothing); false when storage refuses. */
+  private put(slot: number, text: string | null): boolean {
+    try {
+      if (text === null) this.storage.removeItem(KEY(slot));
+      else this.storage.setItem(KEY(slot), text);
+      this.refused.delete(slot);
       return true;
     } catch (e) {
       this.lastError = String(e);
-      this.unsaved.add(key);
       return false;
     }
   }
 
-  private delete(key: string): void {
-    this.memory.delete(key);
-    this.unsaved.delete(key);
-    try {
-      this.storage?.removeItem(key);
-    } catch (e) {
-      this.lastError = String(e);
-    }
-  }
-
-  /** What each slot held when this store last read or wrote it: a slot that holds something else since is another tab's. */
-  private readonly seen = new Map<number, string | null>();
-
-  /** Slot `slot`'s text, known from here on. */
-  private open(slot: number): string | null {
-    const text = this.read(KEY(slot));
-    if (!this.unsaved.has(KEY(slot))) this.seen.set(slot, text);
-    return text;
-  }
-
-  /** Another tab wrote to `slot` since this store last read or wrote it. */
-  private taken(slot: number): boolean {
-    if (!this.storage || !this.seen.has(slot)) return false;
-    try {
-      const now = this.storage.getItem(KEY(slot));
-      return now !== null && now !== this.seen.get(slot);
-    } catch {
-      return false;
-    }
-  }
-
+  /** The run in a slot, to play on with (null: none that can be read, and why in `lastError`). */
   load(slot: number): SaveData | null {
     this.lastError = '';
-    const text = this.open(slot);
+    const text = this.read(slot);
+    const data = this.parsed(slot, text);
+    if (data && !this.refused.has(slot)) this.ours.set(slot, text);
+    return data;
+  }
+
+  private parsed(slot: number, text: string | null): SaveData | null {
     if (!text) return null;
     try {
       return parseSave(text);
@@ -325,98 +470,95 @@ export class SaveStore {
     }
   }
 
-  /** What each slot last held as this store wrote it: a save that changed nothing writes nothing. */
-  private readonly written = new Map<number, string>();
-  /** The latest time stamped on a slot, that this store knows of. */
-  private latest = 0;
-
   /**
-   * Store a run whole, in one write (true: it is stored). The slot saved last always has the latest
-   * time, whatever the clock did since. A slot another tab has played on in the meantime keeps that
-   * tab's run, and this says so; `over`: it was the player's word to replace what is there.
+   * Store the run played in a slot whole, in one write (true: it is stored; nothing is written when
+   * nothing changed). The slot saved last always has the latest time, whatever the clock did since.
+   * `over`: the save there that the player agreed to replace with it (`SlotSummary.rev`). What
+   * storage refuses stays this page's, and is tried again.
    */
-  save(slot: number, data: SaveData, now = Date.now(), over = false): boolean { // real time: the save's timestamp
+  save(slot: number, data: SaveData, now = Date.now(), over?: string): boolean { // real time: the save's timestamp
     this.lastError = '';
-    if (!over && this.taken(slot)) {
-      this.lastError = ELSEWHERE;
-      return false;
+    const there = this.stored(KEY(slot));
+    if (there !== undefined && (over === undefined ? there !== (this.ours.get(slot) ?? null) : this.rev(slot) !== over)) return this.elsewhere(slot);
+    const run = runText(data);
+    if (there && runIn(there) === run) {
+      this.refused.delete(slot);
+      this.ours.set(slot, there);
+      return true;
     }
-    const what = JSON.stringify(data);
-    if (this.written.get(slot) === what && this.read(KEY(slot))) return true;
     this.latest = Math.max(now, this.latest + 1);
-    // the envelope around the text there is: a full bag and stash are a third of a megabyte, written as play goes on
-    const ok = this.write(KEY(slot), JSON.stringify(envelope(slot, this.latest, null)).replace(/null}$/, () => `${what}}`));
-    if (ok) this.written.set(slot, what);
-    else this.written.delete(slot);
-    if (ok) this.seen.set(slot, this.memory.get(KEY(slot)) ?? null);
+    const text = this.stamped(slot, run);
+    const ok = there !== undefined && this.put(slot, text);
+    if (!ok) this.refused.set(slot, text);
+    if (there !== undefined) this.ours.set(slot, ok ? text : there);
     return ok;
   }
 
-  /** Forget a run. What found no room before may find it now. */
-  remove(slot: number): void {
-    this.delete(KEY(slot));
-    this.written.delete(slot);
-    this.seen.set(slot, null);
-    for (const key of [...this.unsaved]) this.write(key, this.memory.get(key)!);
+  /** The envelope around a run's text. */
+  private stamped(slot: number, run: string): string {
+    return JSON.stringify(envelope(slot, this.latest, null)).replace(/null}$/, () => `${run}}`);
   }
 
-  /** The profile stored is a newer build's: this one leaves it as it is. */
-  private newer = false;
+  /** Forget the run in a slot, if it is the one the player was asked about (`rev`). What found no room before may find it now. */
+  remove(slot: number, rev = this.rev(slot)): boolean {
+    this.lastError = '';
+    if (this.rev(slot) !== rev) return this.elsewhere(slot);
+    if (!this.put(slot, null)) return false;
+    for (const [s, text] of [...this.refused]) if (this.read(s) === text && this.put(s, text)) this.ours.set(s, text);
+    if (this.refusedProfile) this.saveProfile(newProfile());
+    return true;
+  }
 
-  /** What the player keeps for good, as stored; what can't be read of it counts as nothing, and is left as it is until there is more to keep. */
+  /** What the player keeps for good: what is stored now, and what of this page's storage refused. */
   profile(): Profile {
-    const out = newProfile();
-    try {
-      const raw = JSON.parse(this.read(PROFILE) ?? 'null') as { version?: unknown; data?: Partial<Record<keyof Profile, unknown>> } | null;
-      this.newer = typeof raw?.version === 'number' && raw.version > PROFILE_VERSION;
-      const d = this.newer ? null : raw?.data;
-      if (!d || typeof d !== 'object') return out;
-      if (Array.isArray(d.codex)) out.codex = d.codex.filter((x): x is string => typeof x === 'string');
-      out.trials = sanitizeTrials(d.trials);
-      if (d.best && typeof d.best === 'object') for (const [k, v] of Object.entries(d.best)) if (typeof v === 'number' && Number.isFinite(v)) out.best[k] = v;
-      out.taught = taughtIn(d.taught, Object.keys(out.best).length > 0);
-      if (d.showcase) out.showcase = sanitizeShowcase(d.showcase);
-    } catch {
-      /* broken: nothing kept that can be read */
-    }
-    return out;
+    const { profile } = readProfile(this.stored(PROFILE));
+    if (this.refusedProfile) mergeProfile(profile, this.refusedProfile);
+    return profile;
   }
 
-  /** The profile as this store last stored it, and as text what it was given then. */
+  /** The profile as it was stored last, and as text what it was given then. */
   private kept = { stored: '', given: '' };
 
-  /**
-   * Store what the player keeps for good (true: it is stored), with what is stored already: another
-   * tab may have added to it since this one read it. Writes nothing when nothing is new.
-   */
+  /** Store what the player keeps for good (true: it is stored), with what is stored already, another tab's too. Writes nothing when nothing is new. */
   saveProfile(p: Profile): boolean {
+    const there = this.stored(PROFILE);
     const given = JSON.stringify(p);
-    if (given === this.kept.given && this.kept.stored === this.read(PROFILE) && !this.unsaved.has(PROFILE)) return true;
+    if (!this.refusedProfile && given === this.kept.given && there === this.kept.stored) return true;
+    if (readProfile(there).newer) return true;
     const all = this.profile();
-    if (this.newer) return true;
-    const was = JSON.stringify(all);
+    const was = this.refusedProfile ? '' : JSON.stringify(all);
     mergeProfile(all, p);
-    const text = JSON.stringify({ format: 'riftlight-profile', version: PROFILE_VERSION, data: all });
-    const ok = (JSON.stringify(all) === was && !this.unsaved.has(PROFILE)) || this.write(PROFILE, text);
-    if (ok) this.kept = { stored: this.read(PROFILE) ?? '', given };
-    return ok;
+    let text = there ?? '';
+    if (JSON.stringify(all) !== was) {
+      text = JSON.stringify({ format: 'riftlight-profile', version: PROFILE_VERSION, data: { ...all, ...(all.showcase ? { showcase: packShowcase(all.showcase) } : {}) } });
+      try {
+        this.storage.setItem(PROFILE, text);
+      } catch (e) {
+        this.lastError = String(e);
+        this.refusedProfile = all;
+        return false;
+      }
+    }
+    this.refusedProfile = null;
+    this.kept = { stored: text, given };
+    return true;
   }
 
   /** Every slot as the menus list it; `each` gets the run of every one that can be read. */
   summaries(each?: (data: SaveData) => void): SlotSummary[] {
     return Array.from({ length: SLOT_COUNT }, (_, slot) => {
-      const text = this.open(slot);
-      const empty: SlotSummary = { slot, empty: true, level: 0, deepest: 0, gold: 0, savedAt: 0, playtime: 0 };
-      if (!text) return empty;
+      const text = this.read(slot);
+      if (!text) return emptySlot(slot);
+      const rev = revOf(runIn(text));
       try {
-        const env = JSON.parse(text) as Partial<SaveEnvelope>;
         const data = parseSave(text);
-        const savedAt = typeof env.savedAt === 'number' && Number.isFinite(env.savedAt) ? env.savedAt : 0;
+        const { savedAt: at } = JSON.parse(text) as Partial<SaveEnvelope>;
+        const savedAt = typeof at === 'number' && Number.isFinite(at) ? at : 0;
         this.latest = Math.max(this.latest, savedAt);
         each?.(data);
-        return summaryOf(slot, data, savedAt);
+        return summaryOf(slot, data, savedAt, rev);
       } catch (e) {
-        return { ...empty, empty: false, error: e instanceof Error ? e.message : String(e) };
+        return { ...emptySlot(slot), empty: false, rev, error: e instanceof Error ? e.message : String(e) };
       }
     });
   }
@@ -434,22 +576,25 @@ export class SaveStore {
 
   /** The slot's envelope as JSON text (export). */
   exportSlot(slot: number): string | null {
-    const data = this.load(slot);
+    this.lastError = '';
+    const data = this.parsed(slot, this.read(slot));
     return data ? exportSave(data, slot) : null;
   }
 
-  /** Import JSON text into a slot. Throws with a readable message on a bad file, or when it can't be stored (the slot then holds what it did). */
-  importSlot(slot: number, text: string): SaveData {
-    const data = parseSave(text);
-    const was = this.unsaved.has(KEY(slot)) ? this.memory.get(KEY(slot)) : undefined;
-    if (this.save(slot, data, undefined, true)) return data;
-    const error = this.lastError;
-    if (was !== undefined) this.memory.set(KEY(slot), was);
-    else {
-      this.memory.delete(KEY(slot));
-      this.unsaved.delete(KEY(slot));
-    }
-    throw new Error(error);
+  /**
+   * Import JSON text into a slot, in place of the save the player was asked about (`rev`): first the
+   * run is made from it, apart from any that is played, and made again from what would be stored.
+   * Throws with a readable message when that can't be, or it can't be stored; the slot then holds
+   * what it did.
+   */
+  importSlot(slot: number, text: string, rev = this.rev(slot)): SaveData {
+    this.lastError = '';
+    this.latest = Math.max(Date.now(), this.latest + 1); // real time: the save's timestamp
+    const stored = this.stamped(slot, runText(parseSave(text)));
+    const data = parseSave(stored);
+    if (this.rev(slot) !== rev) this.elsewhere(slot);
+    else if (this.put(slot, stored)) return data;
+    throw new Error(this.lastError);
   }
 }
 

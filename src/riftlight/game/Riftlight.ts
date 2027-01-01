@@ -50,14 +50,14 @@ import { LevelEnd, type LevelEndState } from './clear';
 import { Ending, ENDING, endingDue, type EndingState } from './ending';
 import { Guide, type GuideState, type GuideView } from './guide';
 import { LightPool } from './lights';
-import { goldReached, LABELS, labelled } from './looting';
+import { goldReached, LABELS, labelled, leftBehind } from './looting';
 import { HeroWalk, type HeroWalkState } from './walk';
 import { LEVEL_GAP, lightFor, PadFeel, RUMBLE } from './padFeel';
 import { type DevFlags, type HeroIntent, type HeroPort, ITEM_GROUP, type LevelHandle, type Panel, type PanelHost, type RiftlightPorts, type ShellServices, type WorldLoot } from './ports';
 import { addGemXp } from '../loot/sockets';
 import { addXp, applyDeath, DESIGNED_LEVELS, emptyStats, formatTime, killXp, levelTitle, type Penalty, recordClear, unlockedDepths, xpFraction } from './progress';
 import { RecapTracker, type RecapState } from './recap';
-import { ELSEWHERE, freeSlot, keepForGood, lastPlayed, newProfile, newSave, type Profile, SaveStore, type SavesView, viewRemoved, viewSaved, withProfile } from './save';
+import { DELETED, ELSEWHERE, freeSlot, keepForGood, lastPlayed, newProfile, newSave, type Profile, SaveStore, type SavesView, viewRemoved, viewSaved, withProfile } from './save';
 import { loadSettings, playSettings, type Settings, storeSettings } from './settings';
 import { corePorts } from '../wire';
 import { realLootPort } from '../wire/loot';
@@ -586,12 +586,12 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.layer.open(titleMenu(this), { modal: false, bare: true, sticky: true, silent: true, below: () => this.titleBottom + 6, legend: true });
   }
 
-  /** Start a fresh run in a slot. */
-  newRun(slot: number, seed = this.seed ?? (Date.now() ^ (slot * 7919)) >>> 0): void { // real time: a new run's seed when none is given (the save keeps it)
+  /** Start a fresh run in a slot, over the save there (`over`: the one the player was asked about, `SlotSummary.rev`; default: whichever it is). */
+  newRun(slot: number, seed = this.seed ?? (Date.now() ^ (slot * 7919)) >>> 0, over = this.store.rev(slot)): void { // real time: a new run's seed when none is given (the save keeps it)
     this.startRun();
     this.slot = slot;
     this.save = withProfile(newSave(seed), this.saves.profile); // what the player keeps for good outlives the run it replaces
-    this.keep(slot, this.save, true);
+    this.keep(slot, this.save, over);
     this.applySave();
     this.note('run', `new run in slot ${slot + 1} seed ${seed}`);
     this.goTown('new');
@@ -635,7 +635,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (choice.kind === 'new') {
       const slot = choice.slot ?? 0;
       if (this.savesMoved(slot)) return; // another tab played there since: the menu shows its run, and asks before it goes
-      this.ctx.input.send({ rl: 'run', slot, seed: this.seed ?? (Date.now() ^ (slot * 7919)) >>> 0 }); // real time: a new run's seed when none is given (the save keeps it)
+      this.ctx.input.send({ rl: 'run', slot, seed: this.seed ?? (Date.now() ^ (slot * 7919)) >>> 0, over: this.saves.slots[slot]!.rev }); // real time: a new run's seed when none is given (the save keeps it)
       return;
     }
     const slot = choice.kind === 'continue' ? this.saves.last : (choice.slot ?? null);
@@ -650,14 +650,15 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   /**
    * Another tab played, deleted or imported a run since this one last read the slots (`slot`: that
-   * one): what storage holds now is on its way to the menus, as data (a replay has the recording's).
+   * one, which the player was about to change: the menu says why the run they saw there was not):
+   * what storage holds now is on its way to the menus, as data (a replay has the recording's).
    */
   private savesMoved(slot?: number): boolean {
     if (this.replaying || this.round) return false;
+    if (this.saves.slots.every((s) => (slot ?? s.slot) !== s.slot || this.store.rev(s.slot) === s.rev)) return false;
     const now = this.store.view();
-    const listed = (v: SavesView) => JSON.stringify(v.slots.filter((s) => slot === undefined || s.slot === slot).map((s) => [s.empty, s.error ?? '', s.level, s.deepest, s.gold]));
-    if (listed(now) === listed(this.saves)) return false;
-    this.ctx.input.send({ rl: 'slots', saves: now });
+    const why = slot !== undefined && this.saves.slots[slot]!.rev ? t(now.slots[slot]!.empty ? 'menu.slots.error.deleted' : 'menu.slots.error.elsewhere') : now.lastError;
+    this.ctx.input.send({ rl: 'slots', saves: { ...now, lastError: why } });
     return true;
   }
 
@@ -665,8 +666,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (this.screen === 'title' && (e.key === null || e.key.startsWith('riftlight:'))) this.savesMoved();
   };
 
-  /** Write run `save` to its slot, and what it adds for good beside it (true: both are stored); the menus list it. */
-  private keep(slot: number, save: SaveData, over = false): boolean {
+  /** Write run `save` to its slot, and what it adds for good beside it (true: both are stored); the menus list it. `over`: `SaveStore.save`'s. */
+  private keep(slot: number, save: SaveData, over?: string): boolean {
     keepForGood(this.saves.profile, save);
     const ok = !this.storing || this.write(slot, save, this.saves.profile, over);
     viewSaved(this.saves, slot, save);
@@ -674,7 +675,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   }
 
   /** Both writes, the second whatever became of the first. */
-  private write(slot: number, save: SaveData, profile: Profile, over = false): boolean {
+  private write(slot: number, save: SaveData, profile: Profile, over?: string): boolean {
     const run = this.store.save(slot, save, undefined, over);
     const error = this.store.lastError;
     const ok = this.store.saveProfile(profile) && run;
@@ -685,7 +686,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   /** This frame's data from the page (`play`, the settings at setup), live or replayed. */
   private command(c: unknown): void {
     const m = c as Partial<RiftCommand> | null;
-    if (m?.rl === 'run' && typeof m.slot === 'number' && typeof m.seed === 'number') this.newRun(m.slot, m.seed);
+    if (m?.rl === 'run' && typeof m.slot === 'number' && typeof m.seed === 'number') this.newRun(m.slot, m.seed, m.over);
     else if (m?.rl === 'load' && typeof m.slot === 'number' && m.data) this.loadData(m.slot, m.data);
     else if (m?.rl === 'round' && 'info' in m && m.info) {
       // live, the session made the round at setup; replayed, the recording's info makes one with no hub behind it
@@ -1328,13 +1329,14 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.menuInput.mute(); // the hero walked in: the way they were going is no choice in the window
     this.layer.open(
       new LootWindow(
-        () => this.ports.loot.ground().filter((l) => !l.filtered),
+        () => leftBehind(this.ports.loot),
         () => [
           t('loot_window.cleared', { level: levelTitle(this.level!.spec), time: formatTime(this.levelTime) }),
           t('loot_window.summary', { kills: t('loot_window.kills', { count: this.session.kills }), xp: t('loot_window.xp', { count: this.session.xp }), gold: t('loot_window.gold', { count: this.session.gold }) }),
         ],
         (l) => this.pickup(l),
         () => this.returnToTown(),
+        this.ports.loot.room && { room: (l) => this.ports.loot.room!(l), send: (l) => this.pickup(l, 'stash') },
       ),
       { modal: true },
     );
@@ -1399,14 +1401,14 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     return true;
   }
 
-  /** Pick up one ground drop (gold or an item). */
-  pickup(l: WorldLoot): boolean {
+  /** Pick up one ground drop (gold or an item), an item straight into the stash if that is where it goes. */
+  pickup(l: WorldLoot, into: 'bag' | 'stash' = 'bag'): boolean {
     if (l.drop.kind === 'gold') return this.takeGold([l]) > 0;
-    const r = this.ports.loot.pickup(l);
+    const r = this.ports.loot.pickup(l, into);
     if (!r.ok) {
       // said once for a try at several (Take all), not a line and a buzz each
-      const full = t('feed.inventory_full');
-      if (this.feed[0]?.text === full && this.feed[0].t < 1) return false;
+      const full = t(into === 'bag' ? 'feed.inventory_full' : 'feed.stash_full');
+      if (this.feed.some((f) => f.text === full && f.t < 1)) return false;
       this.feedLine(full, 'red');
       this.sound('error');
       return false;
@@ -1501,15 +1503,19 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   /** The last save was written, or not: then it is tried again as play goes on, and the player told (`always`: each time, not the first alone). */
   private saved(ok: boolean, always: boolean): void {
-    const error = this.store.lastError === ELSEWHERE ? t('menu.slots.error.elsewhere') : this.store.lastError || t('menu.slots.error.unwritable');
-    if (!ok && (always || !this.unsaved)) this.ctx.input.send({ rl: 'storage', error });
+    if (!ok && (always || !this.unsaved)) this.ctx.input.send({ rl: 'storage', error: this.storeError() });
     this.unsaved = !ok;
     this.stepped = !ok;
     this.sinceSave = 0;
   }
 
-  /** What was saved last is not in storage: there is no room for it, or it is blocked. */
+  /** What was saved last is not in storage: there is no room for it, it is blocked, or the slot is another tab's now. */
   private unsaved = false;
+
+  /** Why the store did not do what it was asked, in the player's language (the browser's own words where it was the browser). */
+  private storeError(error = this.store.lastError): string {
+    return error === ELSEWHERE ? t('menu.slots.error.elsewhere') : error === DELETED ? t('menu.slots.error.deleted') : error || t('menu.slots.error.unwritable');
+  }
 
   private readonly onHide = (): void => {
     if (!document.hidden) return;
@@ -1524,13 +1530,14 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     else this.openPanel('pause');
   }
 
-  autosave(why: string): boolean {
+  /** Save the run (true: it is stored). `over`: `SaveStore.save`'s. */
+  autosave(why: string, over?: string): boolean {
     if (this.screen === 'title' && why !== 'quit') return false;
     if (this.round) return true; // a round's run is the hub's, a trial's is the trial's: nothing of either is the player's to keep but what the trial pays (`trialDone`)
     this.ports.loot.write(this.save);
     const stats = (this.save.stats ??= emptyStats());
     stats.playtime = Math.round(this.playtime);
-    const ok = this.keep(this.slot, this.save);
+    const ok = this.keep(this.slot, this.save, over);
     this.saved(ok, true);
     this.note('save', `${why} → slot ${this.slot + 1}${ok ? '' : ' (memory only)'}`);
     return ok;
@@ -1604,6 +1611,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   importSlot(slot: number): void {
     if (this.replaying || this.savesMoved(slot)) return; // the recording carries what was imported (the 'imported' command)
+    const { rev } = this.saves.slots[slot]!; // what the player agreed to replace, however long the file takes them
     if (!this.ctx.engine.renderer.container) return; // headless: no file to pick (send the 'imported' command instead)
     const input = (this.fileInput ??= Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' }));
     input.style.display = 'none';
@@ -1612,20 +1620,21 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       const f = input.files?.[0];
       if (!f) return;
       void f.text().then((text) => {
-        this.importText(slot, text);
+        this.importText(slot, text, rev);
         input.value = '';
       });
     };
     input.click();
   }
 
-  /** A run's exported text into `slot`: data from the page, so what the slot holds then reaches the game as a command. */
-  importText(slot: number, text: string): void {
+  /** A run's exported text into `slot`, over the save there that is `rev`: data from the page, so what the slot holds then reaches the game as a command. */
+  importText(slot: number, text: string, rev = this.saves.slots[slot]!.rev): void {
     if (this.storing) this.store.saveProfile(this.saves.profile); // what the run it goes over made for good stays
     try {
-      this.ctx.input.send({ rl: 'imported', slot, data: this.store.importSlot(slot, text) });
+      this.ctx.input.send({ rl: 'imported', slot, data: this.store.importSlot(slot, text, rev) });
     } catch (e) {
-      this.ctx.input.send({ rl: 'imported', slot, error: e instanceof Error ? e.message : String(e) });
+      this.savesMoved();
+      this.ctx.input.send({ rl: 'imported', slot, error: this.storeError(e instanceof Error ? e.message : String(e)) });
     }
   }
 
@@ -1633,7 +1642,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   deleteSlot(slot: number): void {
     if (this.replaying || this.savesMoved(slot)) return;
     if (this.storing) this.store.saveProfile(this.saves.profile); // what its run made for good stays
-    this.store.remove(slot);
+    if (!this.store.remove(slot, this.saves.slots[slot]!.rev)) return this.ctx.input.send({ rl: 'storage', error: this.storeError() });
     this.ctx.input.send({ rl: 'deleted', slot });
   }
 
@@ -1851,7 +1860,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (act === 'close') this.layer.close();
     else if (act === 'death' && this.layer.has('death')) this.goTown('death');
     else if (act === 'portal' && this.layer.has('loot')) {
-      for (const l of [...this.ports.loot.ground()]) if (!l.filtered) this.pickup(l);
+      for (const l of leftBehind(this.ports.loot)) this.pickup(l);
       this.returnToTown();
     }
   }
@@ -3819,7 +3828,7 @@ const whole = (v: SavesView): SavesView => ({ ...v, profile: v.profile ?? newPro
 
 /** Data the shell takes from the page, through `ctx.input.send` (recorded with the frame it arrives in). */
 type RiftCommand =
-  | { readonly rl: 'run'; readonly slot: number; readonly seed: number }
+  | { readonly rl: 'run'; readonly slot: number; readonly seed: number; readonly over?: string }
   | { readonly rl: 'load'; readonly slot: number; readonly data: SaveData }
   | { readonly rl: 'settings'; readonly settings: Partial<Settings> }
   | { readonly rl: 'saves'; readonly saves: SavesView }

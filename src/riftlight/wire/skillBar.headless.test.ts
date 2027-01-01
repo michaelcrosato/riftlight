@@ -3,7 +3,7 @@
 // reload. Only a hero with no sockets at all gets gems it never socketed: an old save's starter
 // gems (the loot port sockets them), and an old save's old gem ids are renamed, not lost.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Item, SaveData } from '../core/types';
+import type { Item } from '../core/types';
 import { newSave, SaveStore } from '../game/save';
 import { type HeadlessRiftlight, headlessRiftlight, pointAtArt } from '../headless';
 import { STARTER_GEMS } from '../loot/sockets';
@@ -76,13 +76,13 @@ describe('the skill bar is the sockets', () => {
     () => {
       const old = newSave(5) as unknown as { hero: Record<string, unknown> };
       delete old.hero.skills; // from before sockets
-      store.save(1, old as unknown as SaveData);
+      store.importSlot(1, JSON.stringify(old));
       h.rl.continueRun(1);
       expect(sockets(), 'the starter gems, socketed').toEqual([...STARTER_GEMS]);
       expect(bar()).toEqual([...STARTER_GEMS]);
       const renamed = newSave(6);
       renamed.hero.skills = [{ slot: 2, gem: gem('ice-nova', 5), supports: [gem('multiple-projectiles', 2, true)] }];
-      store.save(2, renamed);
+      store.importSlot(2, JSON.stringify(renamed));
       h.rl.continueRun(2);
       expect(sockets(), 'ice-nova is frost-nova now').toEqual([null, null, 'frost-nova', null]);
       expect(h.game.save.hero.skills[2]!.supports.map((g) => g?.gem?.id ?? null)).toEqual(['gmp', null, null]);

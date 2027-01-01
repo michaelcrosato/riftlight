@@ -291,6 +291,7 @@ const MENUS: LineArea = {
     'menu.slots.error.empty': 'Slot {slot} is empty',
     'menu.slots.error.unwritable': 'The save could not be written',
     'menu.slots.error.elsewhere': 'This run went on in another tab',
+    'menu.slots.error.deleted': 'This run was deleted in another tab',
 
     'menu.rift.title': 'The Rift Obelisk',
     'menu.rift.next.hint': 'Deeper: new territory',
@@ -396,7 +397,8 @@ const MENUS: LineArea = {
     'menu.slots.error': 'A save could not be written or read; {error} is the browser’s own message (not translated), or one of the lines below.',
     'menu.slots.error.empty': 'After "Save error:": the slot asked to load has no save.',
     'menu.slots.error.unwritable': 'After "Save error:": the browser refused to store the save.',
-    'menu.slots.error.elsewhere': 'After "Save error:": the same run is open in another browser tab, which has saved since; this one does not write over it.',
+    'menu.slots.error.elsewhere': 'After "Save error:": the same run is open in another browser tab, which has saved since; this one does not write over it. Also over the question before a save is replaced, when that happened while it was asked.',
+    'menu.slots.error.deleted': 'After "Save error:": the player deleted this run in another browser tab; the one still playing it here does not store it again.',
     'menu.rift.title': 'Title of the list of levels the rift keeper (Vex) can send the hero to. The Rift Obelisk is a stone in town.',
     'menu.rift.next.hint': 'Under the next, never-played level in the list.',
     'menu.rift.new': 'At the right of the next, never-played level in the list, where a cleared one has its best time. One short word.',
@@ -530,6 +532,7 @@ const PLAY: LineArea = {
 
     'feed.gem_level': '{gem} reached level {level}',
     'feed.inventory_full': 'Inventory full',
+    'feed.stash_full': 'Stash full',
     'feed.gold': { one: '+{count} gold', other: '+{count} gold' },
     'feed.codex': 'Codex: {mechanic}',
 
@@ -618,6 +621,7 @@ const PLAY: LineArea = {
     'banner.levelup.point': 'Under the level-up banner: a point to spend on the passive tree, and the key that opens it.',
     'feed.gem_level': 'A line in the loot feed (right side) when a skill gem gains a level: the gem’s name.',
     'feed.inventory_full': 'In the loot feed when an item can’t be picked up.',
+    'feed.stash_full': 'In the loot feed when an item on the ground can’t be sent to the stash, as no tab of it has room.',
     'feed.gold': 'In the loot feed when gold is picked up.',
     'feed.codex': 'In the loot feed when a level mechanic is added to the codex (the game’s encyclopedia).',
     'prompt.pick_up': 'Prompt by an item on the ground; the key to press is drawn before it.',

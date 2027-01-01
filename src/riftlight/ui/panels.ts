@@ -9,6 +9,7 @@ import { describeMod, type StatSheet } from '../core/mods';
 import { critChance, type DamageSpec } from '../combat/damage';
 import { StatQuery } from '../combat/stats';
 import { DAMAGE_COLORS, DAMAGE_TYPES } from '../core/types';
+import { KEYS } from '../game/controls';
 import type { MechanicInfo, Panel, WorldLoot } from '../game/ports';
 import type { Penalty } from '../game/progress';
 import { type Recap, recapTip } from '../game/recap';
@@ -16,8 +17,8 @@ import { lang, lineKey, t } from '../lang';
 import { damageName } from '../loot/names';
 import { type SkillNumbers, skillNumbers, type SkillSocket } from '../loot/sockets';
 import { talkText } from '../town/npcs';
-import { clip, inside, miniCovers, miniWidth, type Rect, UI, type UiCanvas, type UiEvent, wrap, wrapParts, wrapTo } from './kit';
-import type { LegendItem } from './legend';
+import { clip, inside, miniCovers, miniWidth, type Rect, scrollBar, UI, type UiCanvas, type UiEvent, wrap, wrapParts, wrapTo } from './kit';
+import { type LegendItem, menuLegend } from './legend';
 
 /** A number in the player's language (12,500 · 12.500), `digits` after the point. */
 const num = (v: number, digits = 0): string => lang().formatNumber(v, { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -818,49 +819,87 @@ export class DeathRecap implements Panel {
 
 /** The loot window's "+3 more" under its rows, art pixels. */
 const MORE_ROW = 9;
+/** The widest it gets, and the most rows it grows to on a wide screen (past that it scrolls): the level stays in sight round it. */
+const WIDEST = 320;
+const MOST_ROWS = 12;
 
+/** The chest that sends a thing to the stash, at the end of its row. */
+const CHEST = ['.wwwwwww.', 'wwwwwwwww', 'wwwkgkwww', 'kkkkgkkkk', 'wwwkgkwww', 'wwwwwwwww', 'wwwwwwwww'];
+
+/** The stash, from the loot window: where there is room for a thing, and sending it there (false: no room). */
+export interface LootChest {
+  room(l: WorldLoot): { readonly bag: boolean; readonly stash: boolean };
+  send(l: WorldLoot): boolean;
+}
+
+/**
+ * What is still on the floor as the hero leaves a cleared level, in the order it is given (the best
+ * first): a list that scrolls through all of it, each row taken with a press, or sent to the stash
+ * with its chest; then Take all, which goes down the list, and the way home. A thing the bag has no
+ * room for says so.
+ */
 export class LootWindow implements Panel {
   readonly id = 'loot';
   get title(): string {
     return t('panel.loot.title');
   }
-  /** The row focused, the buttons after the items: Take all first, else (nothing left) the way home. */
-  private focus: number;
+  /** The thing focused, by its place in the list; null: one of the two buttons is (`button`), Take all first. */
+  private row: number | null = null;
+  private button = 0;
+  /** The pointer is on the focused row's chest. */
+  private onChest = false;
+  /** The first thing in view, and how many show. */
+  private first = 0;
+  private shown = 1;
+  /** The most things listed since it opened: it keeps the height they took, so nothing moves under a thumb as they go. */
+  private most = 0;
   /** The bag had no room for something just taken: the window says why it is still there. */
   private full = false;
+  /** The rows in view, then the two buttons, as drawn last. */
   private rects: Rect[] = [];
+  /** A press waiting to see a tap or a drag (a finger's, or any on a list that scrolls). */
+  private press: { x: number; y: number; first: number; moved: boolean; touch: boolean } | null = null;
   /** Room the shell has (`fit`): a phone wraps the summary, gets tall rows and stacked buttons. */
   private room = { w: 260, h: 150 };
   /** A finger's target height (`fit`'s `tap`): rows and buttons that tall, fewer rows. */
   private tap = 0;
+
+  /** What is left, as it was asked for last: each frame (`fit`), and as something is pressed. */
+  private items: readonly WorldLoot[];
 
   constructor(
     private readonly loot: () => readonly WorldLoot[],
     private readonly summary: () => string[],
     private readonly take: (l: WorldLoot) => boolean,
     private readonly leave: () => void,
+    private readonly chest?: LootChest,
   ) {
-    this.focus = this.takeAllAt();
+    this.items = [...loot()];
   }
 
-  /** The Take all button's place in the focus order: after the rows shown. */
-  private takeAllAt(): number {
-    return Math.min(this.shown, this.loot().length);
-  }
-
-  /** The window shows another number of rows (a phone's taller ones, longer words over them): the focus stays on its button. */
+  /** As many rows as the room holds between its words and its buttons, at most what there was to list. */
   fit(w: number, h: number, tap = 0): void {
-    const button = this.focus - this.takeAllAt();
     this.room = { w, h };
     this.tap = tap;
-    const size = this.size;
-    const room = size.h - this.words(size.w).h - (this.narrow ? 2 : 1) * (this.buttonH + 2);
-    const holds = (more: number) => Math.min(this.narrow ? 4 : tap > 10 ? 3 : 6, Math.floor((room - more) / this.rowH));
-    this.shown = Math.max(1, this.loot().length <= holds(0) ? holds(0) : holds(MORE_ROW));
-    if (button >= 0) this.focus = this.takeAllAt() + button;
+    this.items = [...this.loot()];
+    this.most = Math.max(this.most, this.items.length);
+    const free = h - this.rest;
+    const most = Math.min(this.most, this.narrow ? Infinity : MOST_ROWS);
+    const holds = (more: number) => Math.floor((free - more) / this.rowH);
+    this.shown = Math.max(1, this.most <= Math.min(most, holds(0)) ? this.most : Math.min(most, holds(MORE_ROW)));
+    this.scrollTo(this.first);
   }
 
-  /** The words over the rows in a window `w` wide, broken into lines: the summary, what is said of the floor (`full`: the bag is), and how tall they are. */
+  get size(): { w: number; h: number } {
+    return { w: Math.min(WIDEST, this.room.w), h: this.rest + this.shown * this.rowH + (this.most > this.shown ? MORE_ROW : 0) };
+  }
+
+  /** The height of all but the rows: the words over them and the buttons under. */
+  private get rest(): number {
+    return this.words(Math.min(WIDEST, this.room.w)).h + (this.narrow ? 2 : 1) * (this.buttonH + 2) + 2;
+  }
+
+  /** The words over the rows in a window `w` wide, broken into lines: the summary, what is said of the floor (`full`: the bag is), and how tall they are with the longest that could be said of it. */
   private words(w: number): { summary: string[]; note: string[]; full: boolean; h: number } {
     const measure = (s: string) => textWidthPx(s);
     const summary = this.summary().flatMap((s) => {
@@ -874,34 +913,46 @@ export class LootWindow implements Panel {
       }
       return lines.flatMap((x) => wrap(x, w - 6));
     });
-    const items = this.loot().length;
+    const items = this.items.length;
     const full = this.full && items > 0;
-    const said = t(full ? 'panel.loot.bag_full' : items ? 'panel.loot.still_on_floor' : 'panel.loot.nothing_left');
     // in the normal font (a phone: the mini font, where it can draw it)
-    const note = this.narrow ? wrapText(said, w - 6, miniWidth) : [clip(said, w - 6, measure)];
-    return { summary, note, full, h: 4 + summary.length * (this.narrow ? 9 : 10) + (this.narrow ? note.reduce((n, l) => n + miniStep(l, 8), 0) : 10) };
+    const lines = (said: string) => (this.narrow ? wrapText(said, w - 6, miniWidth) : [clip(said, w - 6, measure)]);
+    const tall = (note: string[]) => (this.narrow ? note.reduce((n, l) => n + miniStep(l, 8), 0) : 10);
+    const notes = [lines(t('panel.loot.still_on_floor')), lines(t('panel.loot.bag_full')), lines(t('panel.loot.nothing_left'))];
+    return { summary, note: notes[full ? 1 : items ? 0 : 2]!, full, h: 4 + summary.length * (this.narrow ? 9 : 10) + Math.max(...notes.map(tall)) };
   }
 
   get narrow(): boolean {
     return this.room.w < 200;
   }
 
-  get size(): { w: number; h: number } {
-    return this.narrow ? { w: this.room.w, h: Math.min(this.room.h, 200) } : { w: 260, h: 150 + Math.max(0, this.tap - 14) };
-  }
-
-  /** A row's height and a button's (wide layout): a thumb's on a touch screen. */
+  /** A row's height and a button's: a thumb's on a touch screen; a phone's has room for its name and, under it, that the bag has none. */
   private get rowH(): number {
-    return this.narrow ? Math.max(14, this.tap) : Math.max(10, this.tap);
+    return this.narrow ? Math.max(9 + miniStep(t('panel.loot.no_room'), 6), this.tap) : Math.max(10, this.tap);
   }
 
   private get buttonH(): number {
     return this.narrow ? Math.max(15, this.tap) : Math.max(14, this.tap);
   }
 
+  /** The chest at the end of row `r`. */
+  private chestIn(r: Rect): Rect {
+    const w = Math.max(15, this.tap);
+    return { x: r.x + r.w - w, y: r.y, w, h: r.h };
+  }
+
+  /** There is more to list than shows. */
+  private get scrolls(): boolean {
+    return this.items.length > this.shown;
+  }
+
+  private scrollTo(first: number): void {
+    this.first = Math.max(0, Math.min(this.items.length - this.shown, first));
+  }
+
   private actions(): { id: string; label: string; run: () => void }[] {
     return [
-      { id: 'takeAll', label: t('panel.loot.take_all'), run: () => (this.full = [...this.loot()].filter((l) => !this.take(l)).length > 0) },
+      { id: 'takeAll', label: t('panel.loot.take_all'), run: () => (this.full = this.items.filter((l) => !this.take(l)).length > 0) },
       { id: 'leave', label: t('panel.button.return_to_town'), run: this.leave },
     ];
   }
@@ -909,26 +960,49 @@ export class LootWindow implements Panel {
   /** Agent API: 'takeAll' or 'leave'. */
   activate(id: string): boolean {
     const i = this.actions().findIndex((x) => x.id === id);
-    if (i >= 0) this.press(this.takeAllAt() + i);
-    return i >= 0;
+    if (i < 0) return false;
+    this.focusOn(this.items.length + i);
+    this.act();
+    return true;
   }
 
-  /** The row or button at `i` in the focus order. */
-  private press(i: number): void {
-    const items = this.loot().slice(0, this.shown);
-    if (i < items.length) this.full = !this.take(items[i]!);
-    else this.actions()[i - items.length]?.run();
+  /** The focus to place `i`: the things, then the buttons. */
+  private focusOn(i: number): void {
+    const n = this.items.length;
+    this.row = i < n ? i : null;
+    this.button = Math.max(0, i - n);
+    this.onChest = false;
+    if (i < n) this.scrollTo(Math.max(i - this.shown + 1, Math.min(i, this.first)));
+  }
+
+  /** What the focus is on, done: the thing taken (`stash`: sent to the stash), or the button pressed. */
+  private act(stash = false): void {
+    const thing = this.row === null ? undefined : this.items[this.row];
+    if (!thing) this.actions()[this.button]!.run();
+    else if (stash) this.chest?.send(thing);
+    else this.full = !this.take(thing);
     // on the way home once nothing is left; while something is, a second press never leaves it behind
-    const buttons = this.takeAllAt();
-    this.focus = !this.loot().length ? buttons + 1 : i < items.length ? Math.min(this.focus, buttons) : buttons;
+    this.items = [...this.loot()];
+    const left = this.items.length;
+    this.focusOn(!left ? 1 : thing ? Math.min(this.row!, left) : left);
+    this.scrollTo(this.first);
   }
 
-  /** Rows shown: as many as the window holds between its words and its buttons, at most six (a phone: four taller ones, three held sideways). */
-  private shown = 6;
+  /** Up and down through the things and the buttons after them, around; left and right a page of the things at a time. */
+  private nav(dir: 'up' | 'down' | 'left' | 'right'): void {
+    const n = this.items.length;
+    const by = dir === 'up' || dir === 'left' ? -1 : 1;
+    const end = by < 0 ? 0 : n - 1;
+    let to = (this.row ?? n + this.button) + by;
+    if (this.row !== null && this.row !== end && (dir === 'left' || dir === 'right')) to = Math.max(0, Math.min(n - 1, this.row + by * this.shown));
+    // up from the buttons: the row right over them, wherever the list is
+    else if (this.row === null && this.button === 0 && by < 0) to = Math.min(n, this.first + this.shown) - 1;
+    this.focusOn((to + n + 2) % (n + 2));
+  }
 
   draw(ui: UiCanvas, r: Rect): void {
     const narrow = this.narrow;
-    const { summary, note, full } = this.words(r.w);
+    const { summary, note, full, h } = this.words(r.w);
     let y = r.y + 2;
     for (const l of summary) {
       ui.text(r.x + 3, y, l, { color: 'sand' });
@@ -941,50 +1015,127 @@ export class LootWindow implements Panel {
       else ui.text(r.x + 3, y, l, { color });
       y += narrow ? miniStep(l, 8) : 10;
     }
-    const items = this.loot();
-    this.rects = [];
-    const rowH = this.rowH;
-    const rows = items.slice(0, this.shown);
-    rows.forEach((l, i) => {
-      const rect = { x: r.x, y, w: r.w, h: rowH };
-      this.rects.push(rect);
-      if (this.focus === i) ui.rect(rect.x, rect.y, rect.w, rect.h, 'night');
-      ui.text(r.x + 4, y + Math.floor((rowH - 8) / 2), clip(l.label, r.w - 8, (s) => ui.measure(s)), { color: l.color });
-      y += rowH;
+    const top = r.y + h;
+    const { items, rowH, shown, first } = this;
+    this.rects = items.slice(first, first + shown).map((l, k) => {
+      const rect = { x: r.x, y: top + k * rowH, w: r.w, h: rowH };
+      this.drawRow(ui, rect, l, this.row === first + k);
+      return rect;
     });
-    const more = t('panel.loot.more', { count: items.length - this.shown });
-    if (items.length > this.shown) {
-      if (narrow) ui.mini(r.x + 4, y + 1, more, 'slate');
-      else ui.text(r.x + 4, y + 1, more, { color: 'slate' });
+    const more = items.length - first - shown;
+    if (more > 0) {
+      const text = t('panel.loot.more', { count: more });
+      if (narrow) ui.mini(r.x + 4, top + shown * rowH + 1, text, 'slate');
+      else ui.text(r.x + 4, top + shown * rowH + 1, text, { color: 'slate' });
     }
+    if (this.scrolls) scrollBar(ui, r, top, shown * rowH, items.length * rowH, first * rowH);
     const bh = this.buttonH;
     this.actions().forEach((a, i) => {
       const rect = narrow
         ? { x: r.x, y: r.y + r.h - (2 - i) * (bh + 2), w: r.w, h: bh }
         : { x: r.x + 6 + i * (r.w / 2), y: r.y + r.h - bh - 2, w: r.w / 2 - 12, h: bh };
       this.rects.push(rect);
-      ui.button(rect, a.label, { focus: this.focus === rows.length + i, glyph: 'confirm' });
+      ui.button(rect, a.label, { focus: this.row === null && this.button === i, glyph: 'confirm' });
     });
   }
 
+  /** A thing's row: its name, that the bag has no room for it, and the chest. */
+  private drawRow(ui: UiCanvas, r: Rect, l: WorldLoot, focus: boolean): void {
+    if (focus) ui.rect(r.x, r.y, r.w, r.h, 'night');
+    const room = this.chest?.room(l) ?? { bag: true, stash: false };
+    let right = r.x + r.w - 4;
+    if (this.chest) {
+      const c = this.chestIn(r);
+      if (focus && this.onChest) ui.rect(c.x, c.y, c.w, c.h, 'slate');
+      const [w, k, g] = room.stash ? (['orange', 'ink', 'sand'] as const) : (['slate', 'ink', 'slate'] as const);
+      ui.sprite(c.x + Math.floor((c.w - 9) / 2), c.y + Math.floor((c.h - 7) / 2), CHEST, { w, k, g });
+      right = c.x - 2;
+    }
+    const none = room.bag ? '' : t('panel.loot.no_room');
+    const two = !!none && this.narrow; // (on a phone under the name, beside it elsewhere)
+    if (none) {
+      if (two) ui.mini(r.x + 4, r.y + 9, none, 'orange');
+      else right -= ui.mini(right, r.y + Math.floor((r.h - 6) / 2), none, 'orange', 'right') + 4;
+    }
+    // (a name too long for its row in the mini font, which holds half as much again)
+    const w = right - r.x - 4;
+    const y = r.y + (two ? 1 : Math.floor((r.h - 8) / 2));
+    if (ui.measure(l.label) <= w) ui.text(r.x + 4, y, l.label, { color: l.color });
+    else ui.mini(r.x + 4, y + 1, clip(l.label, w, miniWidth), l.color);
+  }
+
+  /** On a thing, the button that sends it to the stash as well. */
+  legend(): LegendItem[] {
+    const [select, back] = menuLegend() as [LegendItem, LegendItem];
+    return this.row !== null && this.chest ? [select, { actions: ['quick'], label: t('item.act.to_stash') }, back] : [select, back];
+  }
+
+  /** A list that scrolls moves with a swipe up or down: not a swipe that closes the window (`UiLayer.swipe`). */
+  swipes(dir: 'left' | 'right' | 'up' | 'down'): boolean {
+    return this.scrolls && (dir === 'up' || dir === 'down');
+  }
+
   input(e: UiEvent): boolean {
-    const n = Math.min(this.shown, this.loot().length) + 2;
-    if (e.kind === 'nav') {
-      this.focus = (this.focus + (e.dir === 'up' || e.dir === 'left' ? -1 : 1) + n) % n;
+    switch (e.kind) {
+      case 'nav':
+        this.nav(e.dir);
+        return true;
+      case 'confirm':
+        this.act();
+        return true;
+      case 'key':
+        if (this.row === null || !this.chest || !(KEYS.quick as readonly string[]).includes(e.code)) return false;
+        this.act(true);
+        return true;
+      case 'wheel':
+        this.scrollTo(this.first + Math.sign(e.dy) * Math.min(3, this.shown));
+        this.keepInView();
+        return true;
+      case 'pointer':
+        return this.pointer(e.type, e.x, e.y, !!e.touch);
+      default:
+        return false;
+    }
+  }
+
+  /** The list moved under the focus: it goes to the nearest row that shows. */
+  private keepInView(): void {
+    if (this.row !== null) this.row = Math.max(this.first, Math.min(this.first + this.shown - 1, this.row));
+  }
+
+  /** A finger drags the list and acts as it lets go, where it went down; so does a mouse on a list that scrolls. */
+  private pointer(type: 'move' | 'down' | 'up', x: number, y: number, touch: boolean): boolean {
+    const p = this.press;
+    if (type === 'up') {
+      this.press = null;
+      if (p && !p.moved) this.hit(p.x, p.y, true);
+      return !!p;
+    }
+    if (p && type === 'move') {
+      // (a finger that slides sideways is a swipe, not a tap; a mouse's click keeps its drift)
+      if (Math.abs(y - p.y) > 3 || (p.touch && Math.abs(x - p.x) > 3)) p.moved = true;
+      if (p.moved) {
+        this.scrollTo(p.first - Math.round((y - p.y) / this.rowH));
+        this.keepInView();
+      }
       return true;
     }
-    if (e.kind === 'confirm') {
-      this.press(this.focus);
+    if (type === 'down' && (touch || this.scrolls)) {
+      this.press = { x, y, first: this.first, moved: false, touch };
       return true;
     }
-    if (e.kind === 'pointer') {
-      const i = this.rects.findIndex((r) => inside(r, e.x, e.y));
-      if (i < 0) return false;
-      this.focus = i;
-      if (e.type === 'down') this.press(i);
-      return true;
-    }
-    return false;
+    return this.hit(x, y, type === 'down');
+  }
+
+  /** The row or button under (x, y) gets the focus, and is pressed (`press`), a row's chest for itself. */
+  private hit(x: number, y: number, press: boolean): boolean {
+    const k = this.rects.findIndex((r) => inside(r, x, y));
+    if (k < 0) return false;
+    const rows = this.rects.length - 2;
+    this.focusOn(k < rows ? this.first + k : this.items.length + k - rows);
+    this.onChest = k < rows && !!this.chest && inside(this.chestIn(this.rects[k]!), x, y);
+    if (press) this.act(this.onChest);
+    return true;
   }
 }
 

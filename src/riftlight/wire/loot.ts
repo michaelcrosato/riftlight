@@ -29,10 +29,11 @@ import { Rng } from '../core/rng';
 import type { GameEvents, Item, Rarity, SaveData } from '../core/types';
 import { filterTier, itemClass, LOOT_FILTERS } from '../loot/filter';
 import { rollDrops, rollItem } from '../loot/generate';
-import { allItems, findItem, INVENTORY_SIZE, isFull, type LootState, lootFromSave, lootToSave, pickUp, removeItem, tidy } from '../loot/inventory';
+import { allItems, findItem, INVENTORY_SIZE, isFull, type LootState, lootToSave, pickUp, removeItem, stow, tidy } from '../loot/inventory';
 import { EQUIP_SLOTS, equipmentMods, isEquipment, requiredLevel, sourceKey } from '../loot/itemMods';
 import { goldLabel, itemLabel } from '../loot/names';
-import { normalizeSockets, type SkillSocket, socketedGems, starterSockets } from '../loot/sockets';
+import { normalizeSockets, type SkillSocket, socketedGems } from '../loot/sockets';
+import { ownedFromSave } from '../loot/stored';
 import { vendorStock, type VendorKind } from '../loot/vendor';
 import { type GroundDrop, WorldLoot as WorldLootSystem, type WorldLootState } from '../loot/world';
 import { t } from '../lang';
@@ -223,7 +224,7 @@ export class RealLoot implements LootPort {
     return out;
   }
 
-  pickup(loot: WorldLoot): { ok: boolean; gold: number; item?: Item } {
+  pickup(loot: WorldLoot, into: 'bag' | 'stash' = 'bag'): { ok: boolean; gold: number; item?: Item } {
     const d = this.drops.get(loot.id);
     if (!d) return { ok: false, gold: 0 };
     if (d.drop.kind === 'gold') {
@@ -232,12 +233,25 @@ export class RealLoot implements LootPort {
     }
     const item = d.drop.item;
     if (!allItems(this.store.state).some((x) => x.uid === item.uid)) {
-      const r = pickUp(this.store.state, item);
+      const r = (into === 'stash' ? stow : pickUp)(this.store.state, item);
       if (!r.ok) return { ok: false, gold: 0 };
       this.store.set(r.value);
     }
     this.removeDrop(d);
     return { ok: true, gold: 0, item };
+  }
+
+  /** What `room` found for each thing, while the bags are as they were then (`of`). */
+  private rooms = { of: this.store.state, by: new Map<Item, { bag: boolean; stash: boolean }>() };
+
+  room(loot: WorldLoot): { readonly bag: boolean; readonly stash: boolean } {
+    if (loot.drop.kind === 'gold') return { bag: true, stash: false };
+    const { item } = loot.drop;
+    const { state } = this.store;
+    if (this.rooms.of !== state) this.rooms = { of: state, by: new Map() };
+    let r = this.rooms.by.get(item);
+    if (!r) this.rooms.by.set(item, (r = { bag: pickUp(state, item).ok, stash: stow(state, item).ok }));
+    return r;
   }
 
   pull(loot: WorldLoot, to: Vector3, dt: number): boolean {
@@ -286,11 +300,10 @@ export class RealLoot implements LootPort {
       this.ui?.closeAll();
       this.active = null;
       this.host = null; // the shell that opened a window last: the next window it opens hooks it up again
-      const state = lootFromSave({ hero: save.hero, stash: save.stash, positions: save.positions });
-      // gems in the sockets: a new run starts with the starter gems
-      const sockets = save.hero.skills.length ? normalizeSockets(save.hero.skills) : starterSockets(new Rng(save.seed).fork('starter'));
-      save.hero.skills = sockets.map((x) => ({ ...x, supports: [...x.supports] }));
-      this.store.skills = sockets;
+      const { state, skills, rest } = ownedFromSave(save);
+      if (rest.length) save.aside = [...(save.aside ?? []), ...rest];
+      save.hero.skills = skills.map((x) => ({ ...x, supports: [...x.supports] }));
+      this.store.skills = skills;
       this.store.set({ ...state, gold: save.hero.gold });
       this.lastEquipment = this.store.state.equipment;
       this.lastGold = save.hero.gold;
@@ -303,8 +316,7 @@ export class RealLoot implements LootPort {
   }
 
   write(save: SaveData): void {
-    // an item on the cursor is saved where it came from, and stays on the cursor
-    const { state, skills } = this.ui?.putBack() ?? this.store;
+    const { state, skills } = this.store;
     const l = lootToSave(state);
     save.hero.equipment = l.hero.equipment;
     save.hero.inventory = l.hero.inventory;
@@ -393,7 +405,7 @@ export class RealLoot implements LootPort {
   }
 
   peek(): unknown {
-    return { state: lootToSave(this.store.state), skills: this.store.skills, held: this.ui?.held?.item.uid ?? null };
+    return { state: lootToSave(this.store.state), skills: this.store.skills, held: this.ui?.held?.steps ?? null };
   }
 
   setSockets(skills: SaveData['hero']['skills']): void {

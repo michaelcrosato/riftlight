@@ -247,6 +247,8 @@ export const CONTROLS = {
   heading_prev: { key: 'ShiftTab', pad: 'PadLB' },
   heading_next: { key: 'Tab', pad: 'PadRB' },
   details: { key: 'Tab', pad: 'PadY' },
+  /** The loot window: the thing under the focus into the stash (`KEYS.quick`, as in the item windows). */
+  quick: { key: 'KeyV', pad: 'PadY' },
   turn: { key: 'MouseOrQE', pad: 'PadRStick', touch: 'TouchDrag' },
   drag: { key: 'MouseDrag', pad: 'PadRStick', touch: 'TouchDrag' },
   orbit: { key: 'DragOrQE', pad: 'PadRStick', touch: 'TouchDrag' },
