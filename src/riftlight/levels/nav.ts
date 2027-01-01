@@ -62,7 +62,9 @@ export class LevelNav {
 
   /**
    * Distance along the ground from `from` in direction (dx, dz) to the first wall cell (or void
-   * cell with `voidBlocks`), up to `max`. Null when nothing is hit. Grid DDA: exact per cell.
+   * cell with `voidBlocks`), up to `max`. Null when nothing is hit. Grid DDA: exact per cell. Exactly through a
+   * corner it is the same from either end: one may look between two cells of which one is clear, and walks
+   * (`voidBlocks`) only where both are (a body is wider than a look).
    */
   raycastWalls(from: { x: number; z: number }, dir: { x: number; z: number }, max: number, voidBlocks = false): number | null {
     const len = Math.hypot(dir.x, dir.z);
@@ -77,11 +79,21 @@ export class LevelNav {
     const tDeltaZ = dz !== 0 ? Math.abs(1 / dz) : Infinity;
     let tMaxX = dx !== 0 ? (dx > 0 ? cx + 1 - from.x : from.x - cx) * tDeltaX : Infinity;
     let tMaxZ = dz !== 0 ? (dz > 0 ? cz + 1 - from.z : from.z - cz) * tDeltaZ : Infinity;
+    const blocks = (c: number) => c === WALL || (voidBlocks && c !== FLOOR);
     let t = 0;
     while (t <= max) {
       const c = this.layout.cell(cx, cz);
-      if (c === WALL || (voidBlocks && c !== FLOOR)) return t;
-      if (tMaxX < tMaxZ) {
+      if (blocks(c)) return t;
+      if (Math.abs(tMaxX - tMaxZ) < 1e-9) {
+        t = tMaxX;
+        if (t > max) return null;
+        const [a, b] = [blocks(this.layout.cell(cx + stepX, cz)), blocks(this.layout.cell(cx, cz + stepZ))];
+        if (voidBlocks ? a || b : a && b) return t;
+        tMaxX += tDeltaX;
+        tMaxZ += tDeltaZ;
+        cx += stepX;
+        cz += stepZ;
+      } else if (tMaxX < tMaxZ) {
         t = tMaxX;
         tMaxX += tDeltaX;
         cx += stepX;

@@ -73,7 +73,9 @@ export const BLOODMOON: LevelMechanicDef = {
       chain: number;
     }
     const blasts: Blast[] = [];
-    const st = { lastBlast: { at: new Vector3(), time: -10, chain: 0 }, pactUntil: -1, heroBlasts: [] as number[] };
+    const st = { lastBlast: { at: new Vector3(), time: -10, chain: 0 }, pactUntil: -1 };
+    /** When blasts caught each hero of late (by actor id): the more of them at once, the less each hurts. */
+    const caught = new Map<number, number[]>();
     /** The red circle that telegraphs a corpse's blast, as far as walls let it reach. */
     const makeSign = (at: Vector3) => {
       const middle = at.clone().setY(0);
@@ -102,9 +104,9 @@ export const BLOODMOON: LevelMechanicDef = {
             heal(a, 0.04);
             continue;
           }
-          st.heroBlasts = st.heroBlasts.filter((at) => t - at < STACK_WINDOW);
-          st.heroBlasts.push(t);
-          level.damage(a, { physical: mechanicDamage(depth, 16) / st.heroBlasts.length }, 'bloodmoon', { knockback: 6, from: b.at });
+          const late = [...(caught.get(a.id) ?? []).filter((at) => t - at < STACK_WINDOW), t];
+          caught.set(a.id, late);
+          level.damage(a, { physical: mechanicDamage(depth, 16) / late.length }, 'bloodmoon', { knockback: 6, from: b.at });
         // `explosion.damage` (Bloodmoon Chalice, the Volatile prefix) feeds the chain
         } else level.damage(a, { physical: monsterScaleDamage(depth, 30) * (1 + 0.2 * b.chain) * heroScale(level.hero(), 'explosion.damage') }, 'bloodmoon', { knockback: 6, from: b.at, ailments: { bleed: 0.5 } });
       }
@@ -149,13 +151,13 @@ export const BLOODMOON: LevelMechanicDef = {
           blasts: blasts.map((b) => ({ at: b.at.toArray(), due: b.due, chain: b.chain })),
           lastBlast: { at: l.at.toArray(), time: l.time, chain: l.chain },
           pactUntil: st.pactUntil,
-          heroBlasts: [...st.heroBlasts],
+          caught: [...caught].map(([id, times]) => [id, [...times]]),
           used: altars.map((a) => a.used),
         };
       },
       load(raw) {
         type V = [number, number, number];
-        const s = raw as { blasts: { at: V; due: number; chain: number }[]; lastBlast: { at: V; time: number; chain: number }; pactUntil: number; heroBlasts: number[]; used: boolean[] };
+        const s = raw as { blasts: { at: V; due: number; chain: number }[]; lastBlast: { at: V; time: number; chain: number }; pactUntil: number; caught?: [number, number[]][]; used: boolean[] };
         sameCount('bloodmoon: altars', s.used, altars);
         for (const b of blasts) b.sign.dispose();
         blasts.length = 0;
@@ -167,7 +169,8 @@ export const BLOODMOON: LevelMechanicDef = {
         }
         st.lastBlast = { at: new Vector3().fromArray(s.lastBlast.at), time: s.lastBlast.time, chain: s.lastBlast.chain };
         st.pactUntil = s.pactUntil;
-        st.heroBlasts = [...s.heroBlasts];
+        caught.clear();
+        for (const [id, times] of s.caught ?? []) caught.set(id, [...times]);
         altars.forEach((al, i) => {
           al.used = s.used[i]!;
           al.pool.visible = !al.used;

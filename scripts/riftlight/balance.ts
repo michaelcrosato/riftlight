@@ -37,6 +37,7 @@ import { DAMAGE_TYPES } from '../../src/riftlight/core/types';
 import { AILMENTS } from '../../src/riftlight/combat/ailments';
 import { WEAPON_CLASSES } from '../../src/riftlight/combat/tuning';
 import { OFFHAND_LOOKS } from '../../src/riftlight/actors/weapons';
+import { WORN_SLOTS } from '../../src/riftlight/actors/outfit';
 import { planLevel } from '../../src/riftlight/levels/plan';
 import { levelSpec } from '../../src/riftlight/levels/rift';
 import { buildBoss, buildMonster, designedBoss, generateBoss, generateGenome, genomeBudget, MECHANIC_THEMES } from '../../src/riftlight/monsters';
@@ -178,6 +179,7 @@ function staticReaders(): Set<string> {
   for (const a of AILMENTS.all()) for (const k of [`${a.id}.chance`, `avoid.${a.id}`, `${a.id}.threshold`, `${a.id}.damage`, `${a.id}.effect`, `${a.id}.duration`]) names.add(k);
   for (const c of WEAPON_CLASSES) names.add(`weapon.${c}`); // HeroController: skills tagged bow / wand need one
   for (const k of OFFHAND_LOOKS) names.add(`offhand.${k}`); // HeroWeapons: the model in the left hand
+  for (const k of [...WORN_SLOTS, 'weapon', 'offhand']) names.add(`look.${k}`); // Outfit, HeroWeapons: what is worn and held shows
   return names;
 }
 const readers = staticReaders();
@@ -281,7 +283,7 @@ if (json) {
   if (result.aliasesUsed.length) console.log(`\n  stat names data writes another way (every StatSheet renames them): ${result.aliasesUsed.join('; ')}`);
   const none = deadStats.filter((d) => d.reader === 'none');
   const runtime = deadStats.filter((d) => d.reader === 'runtime');
-  if (none.length) console.log(`  stats the builds carry that nothing reads by that name (they do nothing): ${none.slice(0, 14).map((s) => `${s.stat} (${s.mods})`).join(', ')}${none.length > 14 ? ', …' : ''}`);
+  if (none.length) console.log(`  stats the builds carry whose name stands nowhere in the game's code (they do nothing, or their reader makes the name up: look before you delete one): ${none.slice(0, 14).map((s) => `${s.stat} (${s.mods})`).join(', ')}${none.length > 14 ? ', …' : ''}`);
   if (runtime.length) console.log(`  read only outside the sim (movement, loot, mechanics; not modelled): ${runtime.slice(0, 10).map((s) => s.stat).join(', ')}${runtime.length > 10 ? ', …' : ''}`);
   console.log(`\n  assumptions:`);
   for (const l of describeAssumptions(assumptions)) console.log(`  · ${l}`);

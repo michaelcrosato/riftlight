@@ -193,12 +193,12 @@ function walkFromStart(layout: Layout): Int32Array {
   return steps;
 }
 
-/** In plain view of the entrance and near enough to notice who comes in, whatever the way round (a line past a corner may be clear one way and not the other). */
+/** In plain view of the entrance and near enough to notice who comes in. */
 function seenFromStart(layout: Layout, nav: LevelNav): (x: number, z: number) => boolean {
   const start = { x: layout.start.x + 0.5, z: layout.start.z + 0.5 };
   return (x, z) => {
     const at = { x: x + 0.5, z: z + 0.5 };
-    return Math.hypot(at.x - start.x, at.z - start.z) < QUIET && (nav.lineOfSight(start, at) || nav.lineOfSight(at, start));
+    return Math.hypot(at.x - start.x, at.z - start.z) < QUIET && nav.lineOfSight(start, at);
   };
 }
 

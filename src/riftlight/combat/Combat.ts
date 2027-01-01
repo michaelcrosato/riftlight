@@ -273,7 +273,7 @@ export class Combat {
     // charges a skill gains or consumes on use (a consumed charge empowers this cast; repeats keep it)
     const use = placed || opts.repeat ? { skill, spent: opts.spent ?? 0 } : this.castCharges(caster, skill, opts.spent);
     skill = use.skill;
-    this.events.emit('skill', { actor: caster, skill: skill.id, ...(use.spent ? { spent: use.spent } : {}) });
+    this.events.emit('skill', { actor: caster, skill: skill.id, ...(use.spent ? { spent: use.spent } : {}), ...(opts.repeat ? { repeat: opts.repeat } : {}) });
     this.play(skill.def.look.sound?.cast, { pitch: opts.combo ? opts.combo * 2 : 0 });
     // a totem / trap support: plant or throw it; the totem or trap uses the skill itself later
     if (placed) return this.place(caster, skill, aim, opts);
@@ -390,22 +390,23 @@ export class Combat {
   /** Buffs a skill gives at cast: `self` and `allies` (enemy debuffs go out with its hits). */
   private applyCastBuffs(caster: Actor, skill: ResolvedSkill): void {
     if (skill.delivery.kind === 'aura') return; // auras apply their own buff while active
+    const key = skill.def.id; // (an echo's is its skill's own, not a second one beside it)
     for (const e of skill.effects) {
       if (e.kind !== 'buff') continue;
-      if (e.target === 'self') caster.addBuff(skill.id, e.mods, e.duration);
+      if (e.target === 'self') caster.addBuff(key, e.mods, e.duration);
       else if (e.target === 'allies') {
         if (caster.stats.has('auras.selfOnly')) {
-          caster.addBuff(skill.id, e.mods, e.duration); // keystone: only you
+          caster.addBuff(key, e.mods, e.duration); // keystone: only you
           continue;
         }
-        for (const a of this.actors.query(caster.position, 8, [], (x) => x.alive && !caster.hostileTo(x))) a.addBuff(skill.id, e.mods, e.duration);
+        for (const a of this.actors.query(caster.position, 8, [], (x) => x.alive && !caster.hostileTo(x))) a.addBuff(key, e.mods, e.duration);
       }
     }
   }
 
   /** Enemy debuffs from a skill (war cry) on one target. */
   applyEnemyBuffs(target: Actor, skill: ResolvedSkill): void {
-    for (const e of skill.effects as readonly Effect[]) if (e.kind === 'buff' && e.target === 'enemies' && target.alive) target.addBuff(`${skill.id}:debuff`, e.mods, e.duration);
+    for (const e of skill.effects as readonly Effect[]) if (e.kind === 'buff' && e.target === 'enemies' && target.alive) target.addBuff(`${skill.def.id}:debuff`, e.mods, e.duration);
   }
 
   // ------------------------------------------------------------------ hits

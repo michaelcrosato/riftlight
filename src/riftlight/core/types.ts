@@ -457,7 +457,7 @@ export interface GameEvents extends Record<string, unknown> {
   xp: { amount: number; level: number };
   levelUp: { level: number };
   /** `spent`: how many charges it consumed (none: left out). */
-  skill: { actor: ActorLike; skill: string; spent?: number };
+  skill: { actor: ActorLike; skill: string; spent?: number; /** The nth repeat of a use (Multistrike, Spell Echo), not a use of its own. */ repeat?: number };
   mechanic: { id: string; event: string; at?: Vector3 };
   levelClear: { depth: number; time: number };
   death: { actor: ActorLike };
