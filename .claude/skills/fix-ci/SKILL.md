@@ -13,7 +13,9 @@ reverted on the default branch, and the PR number if any.
    e2e failures upload their frames as the `e2e-frames-*` artifacts.
 2. **Reproduce locally.** Run the failing step, or `scripts/check.sh`. For e2e,
    `npm run build && npm run test:e2e -- <suite or @group from the job name>`.
-   Confirm you see the same failure before changing anything.
+   Confirm you see the same failure before changing anything. It passes here? CI draws in software on
+   a few slow cores: `taskset -c 0,1 npm run test:e2e -- <suite>` is about as slow (a check that waits
+   in milliseconds may see no frame drawn: count `engine.frame` too).
 3. **Root-cause it.** "Flaky" is not a root cause. If a test is timing- or
    order-dependent, make it deterministic.
 4. **Fix minimally.** Change only what the failure needs. Never skip, disable,

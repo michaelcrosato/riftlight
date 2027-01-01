@@ -258,14 +258,25 @@ export async function onTheWall(browser, url, check, { phone = false, shot = nul
     // never swings: a finger on the world swings once it stays down), and the hero watched for a swing
     const wakes = async () => (await heard('wake')).length;
     const cdp = phone ? await context.newCDPSession(page) : null;
-    /** A finger down at (x, y) CSS px for `ms`, then up a while: whether the hero swung meanwhile. */
-    const hold = async (x, y, ms = 300) => {
+    /**
+     * A finger down at (x, y) CSS px for a third of a second, then up a while: whether the hero swung
+     * meanwhile. For a few of the game's frames at least, as a slow machine's one may outlast the finger.
+     */
+    const hold = async (x, y) => {
       const point = { x, y, id: 1, radiusX: 3, radiusY: 3, force: 1 };
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+      const drawn = () => G(() => window.__PIXEL_ENGINE__.frame);
       let swung = false;
-      for (const end = Date.now() + ms; Date.now() < end; await sleep(40)) swung ||= await G(swinging);
+      const watch = async (ms, frames) => {
+        const [from, start] = [await drawn(), Date.now()];
+        do {
+          swung ||= await G(swinging);
+          await sleep(40);
+        } while (Date.now() < start + ms || ((await drawn()) < from + frames && Date.now() < start + 20_000));
+      };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+      await watch(300, 3);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      for (const end = Date.now() + 500; Date.now() < end; await sleep(40)) swung ||= await G(swinging);
+      await watch(500, 3);
       return swung;
     };
     const band = phone ? [30, 195, 360] : [80, 640, 1200];
