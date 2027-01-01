@@ -19,6 +19,12 @@ describe('modText', () => {
     expect(modText(flat('life', -5))).toBe('-5 maximum life');
     expect(modText(flat('res.fire', 0.3))).toBe('+30% fire resistance');
     expect(modText(flat('chance.bleed', -0.125))).toBe('-12.5% chance to cause bleeding');
+    // what is counted bends with its number, whatever scope it has
+    expect(modText(flat('projectiles', 1))).toBe('+1 projectile');
+    expect(modText(flat('projectiles', 2, ['bow']))).toBe('+2 projectiles with bows');
+    expect(modText(flat('repeats', 1, ['spell']))).toBe('repeats 1 more time with spells');
+    expect(modText(flat('chain', 3))).toBe('chains 3 more times');
+    expect(modText(flat('minions', -1))).toBe('-1 additional minions');
     expect(modText(flat('crit.multi', 0.25, ['twohand', 'melee']))).toBe('+25% critical strike multiplier with two-handed weapons and melee skills');
     expect(modText(override('life', 1))).toBe('maximum life is 1');
     expect(modText(override('crit.chance', 0))).toBe('critical strike chance is 0%');
