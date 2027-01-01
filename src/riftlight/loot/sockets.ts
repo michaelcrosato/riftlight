@@ -5,7 +5,7 @@
  * level and comes back to the inventory when it is taken out.
  *
  *   let s = normalizeSockets(save.hero.skills);
- *   const r = socketGem(s, { slot: 0, link: -1 }, gemItem);   // → { sockets, displaced }
+ *   const r = setSocket(s, { slot: 0, link: -1 }, gemItem);   // → { sockets, displaced }
  *   hero.setSkills(r.sockets);                                // HeroPort.setSkills
  *   socketsToSlots(r.sockets);                                // HeroController slots
  *   skillNumbers(r.sockets[0], hero.stats);                   // what the skill panel shows
