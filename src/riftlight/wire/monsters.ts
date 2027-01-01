@@ -441,6 +441,16 @@ export class MonsterUnit implements MonsterHandle {
   readonly builtAt: Vec;
   /** `dispose` ran (its corpse left the level). */
   disposed = false;
+
+  get height(): number {
+    return this.built.height;
+  }
+
+  /** A boss standing fast as a phase begins (`WIRE_TUNING.monster.steeled`). */
+  get steeled(): boolean {
+    return this.actor.hasBuff(STEELED);
+  }
+
   phase = 0;
   private act: Action | null = null;
   /** Where the host's copy of this monster is (a shared world's client), or null: its own brain drives it. */

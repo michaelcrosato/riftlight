@@ -26,6 +26,7 @@ const PLAY: readonly ControlRow[] = [
   { actions: ['attack'], line: 'controls.attack', icon: 'strike' },
   { actions: ['dodge'], line: 'controls.dodge', icon: 'dodge' },
   { actions: ['skill1', 'skill2', 'skill3', 'skill4'], line: 'controls.skills', icon: 'nova' },
+  { actions: ['flask'], line: 'controls.flask', icon: 'flask' },
   { actions: ['interact'], line: 'controls.interact' },
   { actions: ['map'], line: 'controls.map' },
   { actions: ['labels'], line: 'controls.labels', on: ['keyboard'] },
@@ -83,7 +84,7 @@ export class ControlsPage implements Panel {
   }
 
   /** The page laid out: every row (its words beside its buttons, under them where those take half the column), the line under them, the size. */
-  private layout(): { rows: Placed[]; note: readonly string[]; w: number; h: number } {
+  private layout(air = AIR): { rows: Placed[]; note: readonly string[]; w: number; h: number } {
     const cols = this.columns();
     const w = Math.min(this.room.w, COLUMN * cols.length);
     const cw = Math.floor(w / cols.length);
@@ -99,12 +100,13 @@ export class ControlsPage implements Panel {
         const under = gw > keys;
         const lines = wrap(t(row.line), under ? cw - 12 : cw - keys - 12);
         rows.push({ row, x: under ? x : x + keys - gw, y, textX: under ? x + 4 : x + keys + 5, textY: under ? y + LINE + 1 : y, lines });
-        y += (lines.length + (under ? 1 : 0)) * LINE + AIR;
+        y += (lines.length + (under ? 1 : 0)) * LINE + air;
       }
       h = Math.max(h, y);
     });
     const note = cols.length > 1 ? [] : wrap(t('controls.screens'), w - 8);
-    return { rows, note, w, h: Math.min(this.room.h, h + (note.length ? note.length * LINE + 2 : 0)) };
+    const all = h + (note.length ? note.length * LINE + 2 : 0);
+    return all > this.room.h && air > 0 ? this.layout(air - 1) : { rows, note, w, h: Math.min(this.room.h, all) }; // (a small window: closer rows)
   }
 
   get size(): { w: number; h: number } {

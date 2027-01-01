@@ -213,6 +213,8 @@ export const CONTROLS = {
   skill2: { key: 'Digit2', pad: 'PadY', touch: '2' },
   skill3: { key: 'Digit3', pad: 'PadLB', touch: '3' },
   skill4: { key: 'Digit4', pad: 'PadRB', touch: '4' },
+  /** A draught from the flask: an icon on a phone too (`key.touch.flask`). */
+  flask: { key: 'Digit5', pad: 'PadLT', touch: 'TouchFlask' },
   interact: { key: 'KeyF', pad: 'PadRT', touch: 'TouchInteract' },
   pause: { key: 'Escape', pad: 'PadStart', touch: '≡' },
   inventory: { key: 'KeyI', pad: 'PadBack', touch: '≡' },

@@ -309,7 +309,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     const a = b.actor;
     const hero = this.heroActor();
     if (a.alive && a.life >= a.maxLife && hero && a.position.distanceTo(hero.position) > 16) return null;
-    return { name: b.name, life: a.life, maxLife: a.maxLife, phases: b.boss.phases.slice(1).map((p) => p.from), phase: b.phase, position: a.position };
+    return { name: b.name, life: a.life, maxLife: a.maxLife, phases: b.boss.phases.slice(1).map((p) => p.from), phase: b.phase, position: a.position, steeled: b.steeled };
   }
 
   bossAt(): Vector3 | null {

@@ -1,6 +1,6 @@
 /**
  * The first steps (`GUIDE`): one line at a time, with the control of the device in use, as each comes
- * up, gone once it is done: walk, talk to Vex (marked), attack, use a skill, roll, pick up, wear,
+ * up, gone once it is done: walk, talk to Vex (marked), drink when hurt, attack, use a skill, roll, pick up, wear,
  * spend a point, take the portal. What a player has done is kept for good (`SaveData.taught`, the
  * profile's), whether the line had shown or not, so nothing is ever taught twice; a line that has
  * been on screen for `ENOUGH` seconds has been said, but for the way on (`way`), which stays until
@@ -14,6 +14,8 @@ export interface GuideView {
   readonly town: boolean;
   /** Metres to the nearest living monster (Infinity: none about). */
   readonly foe: number;
+  /** The hero is badly hurt, with a draught in the flask. */
+  readonly hurt: boolean;
   /** An item lies a few steps away. */
   readonly loot: boolean;
   /** The bag holds something the hero could wear. */
@@ -44,6 +46,7 @@ const CALM = 9;
 export const GUIDE = [
   { id: 'move', action: 'move', when: () => true },
   { id: 'vex', action: 'interact', when: (v) => v.town, way: true },
+  { id: 'flask', action: 'flask', when: (v) => v.hurt },
   { id: 'attack', action: 'attack', when: (v) => v.foe < 10 },
   { id: 'skill', action: 'skill1', when: (v) => v.foe < 8 },
   { id: 'dodge', action: 'dodge', when: (v) => v.foe < 8 },
@@ -107,7 +110,7 @@ export class Guide {
   }
 
   /** A fixed step of play: where the hero is, and what the player had them do. */
-  step(p: Vector3, did: { readonly attack: boolean; readonly skill: number; readonly dodge: boolean }): void {
+  step(p: Vector3, did: { readonly attack: boolean; readonly skill: number; readonly dodge: boolean; readonly flask?: boolean }): void {
     const moved = this.last ? Math.hypot(p.x - this.last[0], p.z - this.last[1]) : 0;
     this.last = [p.x, p.z];
     if (moved < 1) this.walked += moved; // (further in a step: put there, not walked)
@@ -115,6 +118,7 @@ export class Guide {
     if (did.attack) this.did('attack');
     if (did.skill >= 0) this.did('skill');
     if (did.dodge) this.did('dodge');
+    if (did.flask) this.did('flask');
   }
 
   /** A frame of play: the first step that has come up and is not done shows; one just done lingers a moment. */

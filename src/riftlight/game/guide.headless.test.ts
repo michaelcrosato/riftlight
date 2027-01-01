@@ -16,6 +16,7 @@ import { UiCanvas } from '../ui/kit';
 import { type Box, overlaps } from '../ui/layout';
 import { project } from '../ui/world';
 import type { RealLoot } from '../wire/loot';
+import type { Actor } from '../actors/Actor';
 import { GUIDE, type Guide, type GuideId, TAUGHT } from './guide';
 import { TOUCH_CODES } from './touch';
 
@@ -81,6 +82,13 @@ describe('a new player’s first rift', () => {
         expect(game.save.taught).toContain(id);
         seconds(1.2);
       }
+      // badly hurt, with the flask full: that first
+      game.hero.actor.life = (game.hero.actor as Actor).maxLife * 0.4;
+      seconds(0.1);
+      expect(said()).toEqual(['flask']);
+      hold('Digit5', 0.1);
+      expect(game.save.taught).toContain('flask');
+      seconds(1.2);
       // the fight over: what lies there, what it is for, the point the level gave, the way home
       rl.killAll();
       const ring: Item = { uid: 'guide-ring', base: 'iron-ring', rarity: 'normal', level: 1, name: 'Iron Ring', affixes: [] };
@@ -275,6 +283,7 @@ describe.each(SCREENS)('the guide’s line on $name', ({ device, viewport }) => 
       const zone = (c: string | null) => game.touchPad.zone((x, y) => game.pointer.toArt(x, y), c);
       const about: Partial<Record<GuideId, () => Box | null>> = {
         move: () => zone(null),
+        flask: () => zone(TOUCH_CODES.flask),
         attack: () => zone(TOUCH_CODES.attack),
         skill: () => zone(TOUCH_CODES.skills[0]),
         dodge: () => zone(TOUCH_CODES.dodge),

@@ -13,9 +13,16 @@ export interface TouchButton {
    * Place the button yourself instead of in the default grid: its centre, in CSS pixels from
    * `corner` (default bottom-right; `x` grows inward from the side, `y` inward from the top or
    * bottom edge), and its diameter (`size`, default 58). An action game's cluster (a big
-   * attack button with skills on an arc around it) is a list of these.
+   * attack button with skills on an arc around it) is a list of these. `sideways`: its centre (from
+   * the same corner) while the screen is wider than tall, for a button whose place on an upright
+   * phone is in the way on one held sideways.
    */
-  at?: { x: number; y: number; size?: number; corner?: TouchCorner };
+  at?: { x: number; y: number; size?: number; corner?: TouchCorner; sideways?: { x: number; y: number } };
+}
+
+/** Where a button's centre is from its corner on a screen of that shape: `at`, or its `sideways` on one wider than tall. */
+export function touchButtonAt(at: NonNullable<TouchButton['at']>, width: number, height: number): { x: number; y: number } {
+  return width > height && at.sideways ? at.sideways : at;
 }
 
 /**
@@ -127,6 +134,9 @@ export interface TouchControlsOptions {
 export class TouchControls {
   readonly root: HTMLDivElement;
   private readonly views: ButtonView[] = [];
+  /** Places the buttons that have a place of their own sideways (`at.sideways`), as the screen turns. */
+  private readonly onTurn: (() => void)[] = [];
+  private readonly turned = (): void => this.onTurn.forEach((place) => place());
   private readonly stick: HTMLDivElement;
   private readonly zone: HTMLDivElement | null;
   private readonly bar: HTMLDivElement;
@@ -167,6 +177,7 @@ export class TouchControls {
       this.bindButton(view.el, b.code, view);
     });
     if (!pad.childElementCount) pad.remove();
+    if (this.onTurn.length) window.addEventListener('resize', this.turned);
     this.bar = this.root.querySelector<HTMLDivElement>('.bar')!;
     this.bar.querySelectorAll<HTMLButtonElement>('button').forEach((el) => {
       const b = topBar[Number(el.dataset.top)]!;
@@ -272,6 +283,12 @@ export class TouchControls {
     zone.style.clipPath = gaps.length ? `path('${zonePath(r2(z.width), r2(z.height), gaps)}')` : '';
   }
 
+  /** Off the page, its listener with it. */
+  dispose(): void {
+    window.removeEventListener('resize', this.turned);
+    this.root.remove();
+  }
+
   private makeButton(b: TouchButton, i: number): ButtonView {
     const el = document.createElement('button');
     el.dataset.i = String(i);
@@ -284,8 +301,14 @@ export class TouchControls {
       const [v, h] = corner.split('-') as ['top' | 'bottom', 'left' | 'right'];
       el.classList.add('placed');
       el.style.width = el.style.height = `${size}px`;
-      el.style.setProperty(v, `calc(max(8px, env(safe-area-inset-${v})) + ${b.at.y - size / 2}px)`);
-      el.style.setProperty(h, `calc(max(8px, env(safe-area-inset-${h})) + ${b.at.x - size / 2}px)`);
+      const at = b.at;
+      const place = () => {
+        const { x, y } = touchButtonAt(at, window.innerWidth, window.innerHeight);
+        el.style.setProperty(v, `calc(max(8px, env(safe-area-inset-${v})) + ${y - size / 2}px)`);
+        el.style.setProperty(h, `calc(max(8px, env(safe-area-inset-${h})) + ${x - size / 2}px)`);
+      };
+      place();
+      if (at.sideways) this.onTurn.push(place);
       el.style.fontSize = `${Math.round(size * 0.31)}px`;
     }
     return {

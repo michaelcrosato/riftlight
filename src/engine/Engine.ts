@@ -1443,7 +1443,7 @@ export class Engine {
     this.dualsense.close(); // the triggers go and the light bar is the hub's again
     this.hubSettings.dispose();
     this.debug?.root.remove();
-    this.touch?.root.remove();
+    this.touch?.dispose();
     this.cursor.follow(null, false); // the canvas's own pointer back
     this.settingsPanel?.dispose();
     this.renderer.container?.querySelector('[data-engine-error]')?.remove();

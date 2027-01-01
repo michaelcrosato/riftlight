@@ -273,6 +273,8 @@ export interface BossView {
   readonly phases: readonly number[];
   readonly phase: number;
   readonly position: Vector3;
+  /** It stands fast for a moment, as a phase begins: blows hardly mark it. */
+  readonly steeled?: boolean;
 }
 
 export interface LevelDeps {
@@ -376,6 +378,8 @@ export interface MonsterHandle {
   readonly name: string;
   readonly rank: Rank;
   readonly genome: Genome;
+  /** How tall it stands, in metres (its label's place). Optional. */
+  readonly height?: number;
   /** The level plan's pack it was made for (`LevelPlan.packs` id); undefined for the boss, adds and spawns. */
   readonly pack?: number;
   /** The attack it is winding up, if any. */

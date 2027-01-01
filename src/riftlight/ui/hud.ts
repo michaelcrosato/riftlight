@@ -6,8 +6,9 @@
  * streak counter and the difficulty corner.
  */
 import { clusters, type HudColor, type InputDevice, type PadGlyphs, type PaletteColor, textWidthPx, wrapText } from '../../engine';
+import { drawFlask } from './flask';
 import type { ControlAction } from '../game/controls';
-import type { BossView, BuffView, SkillSlotView, Vitals } from '../game/ports';
+import type { BossView, BuffView, FlaskView, SkillSlotView, Vitals } from '../game/ports';
 import { HUB_WAKE } from '../game/touch';
 import { formatTime } from '../game/progress';
 import { lang, t } from '../lang';
@@ -46,6 +47,8 @@ export interface HudModel {
   xp: number;
   skills: readonly SkillSlotView[];
   buffs: readonly BuffView[];
+  /** The hero's flask, left of the skill bar (on a phone it is a button: `TouchPad`). */
+  flask?: FlaskView | null;
   boss: BossView | null;
   minimap: MinimapModel | null;
   gold: number;
@@ -110,6 +113,9 @@ export const secondsLeft = (n: number): string => (n > 60 ? formatTime(n) : t('r
 const STRIP = { w: 66, min: 46, h: 13, gap: 2 } as const;
 
 const ORB_R = 22;
+/** The orbs' on a phone held sideways (`PHONE_ROWS` art rows or fewer): both stay on the bottom row between the joystick and the buttons, where bigger ones would climb. */
+const ORB_R_PHONE = 16;
+const PHONE_ROWS = 300;
 
 /**
  * The least a corner map shrinks to (`hudGeometry`: a phone held sideways, in 52in1 or too short for
@@ -166,7 +172,8 @@ export function hudGeometry(W: number, H: number, controls: readonly Box[] = [],
   const barW = 6 * (slot + gap) + split;
   const bx = Math.floor((W - barW) / 2) + 3;
   const by = H - slot - (compact ? 5 : 7);
-  const orbR = compact ? 12 : ORB_R;
+  const sideways = touch && W > H && H <= PHONE_ROWS; // a phone held sideways
+  const orbR = compact ? 12 : sideways ? ORB_R_PHONE : ORB_R;
   const orbY = compact ? by - 12 - orbR : H - 30;
   const orbX = compact ? orbR + 4 : 30;
   /**
@@ -179,9 +186,9 @@ export function hudGeometry(W: number, H: number, controls: readonly Box[] = [],
    * beside a shrunk map (on its left, in its top rows); null: under the map.
    */
   const map: { w: number; h: number; col: number; y: number; tap: boolean; gold: { right: number; y: number } | null } = { ...(compact ? { w: 44, h: 34, col: 44 } : { w: 84, h: 64, col: 84 }), y: 2, tap: true, gold: null };
-  /** An orb and its frame, with touch controls (`lowestSpot`'s box), and how far from its side it may look: half the width on a landscape phone (its button cluster is wider than a third), else a third. */
+  /** An orb and its frame, with touch controls (`lowestSpot`'s box), and how far from its side it may look: half the width on a landscape phone (its button cluster is wider than a third; a little past the middle for the small orbs, whose buttons have the flask beside them), else a third. */
   const orbBox = orbR * 2 + 5;
-  const reach = W > H ? W / 2 : W / 3;
+  const reach = sideways ? W * 0.58 : W > H ? W / 2 : W / 3;
   /** What the orbs keep clear of with touch controls: the controls, and the corner map (`mp`) with the gold under it or beside it (`mp.gold`). */
   const around = (mp: typeof map): Box[] => [
     ...controls,
@@ -289,9 +296,11 @@ export function hudGeometry(W: number, H: number, controls: readonly Box[] = [],
     life = { x: l.x + orbR + 2, y: l.y + orbR + 2 };
     mana = { x: m.x + orbR + 2, y: m.y + orbR + 2 };
     const between = m.x - (l.x + size) - 8;
-    if (Math.abs(l.y - m.y) <= 4 && between >= 40) {
-      // one row (a wide screen): the XP bar between the orbs, near their bottom
-      xp = { x: l.x + size + 4, y: Math.max(l.y, m.y) + size - 6, w: between };
+    // one row: the XP bar between the orbs, near their bottom, or as much higher as a button under it takes
+    let row = Math.max(l.y, m.y) + size - 6;
+    while (row > l.y + 8 && controls.some((c) => overlaps({ x: l.x + size + 4, y: row - 8, w: between, h: 12 }, c, 0))) row--;
+    if (Math.abs(l.y - m.y) <= 4 && between >= 40 && row > l.y + 8) {
+      xp = { x: l.x + size + 4, y: row, w: between };
       levelAt = { x: xp.x + xp.w / 2, y: xp.y - 7, mini: true, align: 'center' };
     } else {
       // a phone in portrait: a short bar with the level over the life orb
@@ -304,7 +313,11 @@ export function hudGeometry(W: number, H: number, controls: readonly Box[] = [],
     // down, out of the hub's wake band, still beside the top-left block and the guests' strips)
     for (const c of controls) if (c.y < H / 3 && c.x < W / 3) textX = Math.max(textX, c.x + c.w + 3);
   }
-  return { compact, touch, slot, gap, split, barW, bx, by, orbR, orbY, orbX, life, mana, xp, levelAt, textX, top, buffs, map, bossW };
+  // the flask's slot: left of the skill bar, narrower where the life orb is close; on a small screen,
+  // whose orbs are over the bar, beside the life orb
+  const flaskX = Math.max(orbX + orbR + 3, bx - 32);
+  const flask = touch ? null : compact ? { x: orbX + orbR + 4, y: orbY - 9, w: 18, h: 18 } : { x: flaskX, y: by - 2, w: bx - 8 - flaskX, h: 26 };
+  return { compact, touch, slot, gap, split, barW, bx, by, orbR, orbY, orbX, life, mana, xp, levelAt, textX, top, buffs, map, bossW, flask };
 }
 
 /**
@@ -344,7 +357,7 @@ export function hudZones(W: number, H: number, m: HudModel): Box[] {
 }
 
 /** A zone of the fixed HUD and what it is (`hudBoxes`). */
-export type HudBox = Box & { readonly id: 'control' | 'bar' | 'xp' | 'life' | 'mana' | 'minimap' | 'gold' | 'where' | 'points' | 'boss' | 'time' | 'banner' | 'guests' };
+export type HudBox = Box & { readonly id: 'control' | 'bar' | 'flask' | 'xp' | 'life' | 'mana' | 'minimap' | 'gold' | 'where' | 'points' | 'boss' | 'time' | 'banner' | 'guests' };
 
 /**
  * Every zone the fixed HUD covers for this model, named (`hudZones` without the names; the phone
@@ -369,6 +382,7 @@ function fixedBoxes(W: number, H: number, m: HudModel, g: ReturnType<typeof hudG
     for (const c of m.controls ?? []) z.push({ id: 'control', ...c });
     z.push({ id: 'xp', x: g.xp.x - 2, y: g.levelAt.y - 1, w: g.xp.w + 4, h: g.xp.y + 4 - g.levelAt.y + 1 });
   } else z.push({ id: 'bar', x: g.bx - 6, y: g.by - 14, w: g.barW + 6, h: H - g.by + 14 }); // bar + XP
+  if (g.flask && m.flask) z.push({ id: 'flask', ...g.flask });
   z.push({ id: 'life', ...orbZone(g.life, g.orbR) }, { id: 'mana', ...orbZone(g.mana, g.orbR) });
   // the corner map and its frame (`minimapZone` reserves the row of gold under it as well)
   if (m.minimap) z.push({ id: 'minimap', x: W - g.map.w - 6, y: g.map.y, w: g.map.w + 4, h: g.map.h + 4 });
@@ -1104,6 +1118,7 @@ export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn
       }
     });
   }
+  if (g.flask && m.flask) drawFlask(ui, g.flask, m.flask);
   // XP bar (above the skill bar; between or over the orbs on a touch screen), flashing on a level-up
   const { x: xx, y: xy, w: xw } = g.xp;
   const flash = m.levelUpAge < 1.2 && Math.floor(m.levelUpAge * 10) % 2 === 0;
@@ -1160,34 +1175,12 @@ export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn
     const cx = boss.top ? W / 2 : x + bw / 2;
     if (!name.mini) ui.text(cx, y - 11, name.text, { align: 'center', color: 'orange' });
     else ui.mini(cx, y - 8, name.text, 'orange', 'center', 'ink');
-    ui.bar(x, y, bw, 5, m.boss.life / m.boss.maxLife, 'red', 'plum');
+    // standing fast as a phase begins: a bar of steel, which blows hardly mark
+    const fast = m.boss.steeled;
+    if (fast) ui.rect(x - 2, y - 2, bw + 4, 9, time % 0.4 < 0.2 ? 'white' : 'mist');
+    ui.bar(x, y, bw, 5, m.boss.life / m.boss.maxLife, fast ? 'mist' : 'red', fast ? 'slate' : 'plum');
     for (const p of m.boss.phases) ui.rect(x + Math.round(bw * p), y - 2, 1, 9, 'white');
     for (let i = 0; i <= m.boss.phase; i++) ui.rect(x + bw + 4 + i * 5, y, 3, 5, 'orange');
-  }
-
-  // loot feed (right, above the mana orb): newest first, at most 4 (2 on a phone), each line
-  // placed around whatever else is there (the prompt, labels) and cut to fit
-  const feedBottom = g.touch ? my - r - 10 : g.compact ? ly - r - 10 : H - 66;
-  // on a touch screen it ends over the mana orb's right edge (a landscape phone's button cluster is right of it)
-  const feedRight = g.touch ? Math.min(W - 6, mx + r) : W - 6;
-  let shown = 0;
-  for (const f of m.feed) {
-    if (f.t > 4 || shown >= (g.compact ? 2 : 4)) continue;
-    const blink = f.t < 0.15;
-    const color = blink ? 'white' : f.t > 3.4 ? 'slate' : f.color;
-    const maxW = g.compact ? W - 8 : Math.min(W / 2, 240);
-    const mini = g.compact || ui.measure(f.text) > maxW;
-    const width = (s: string) => (mini ? miniWidth(s) : ui.measure(s));
-    const text = clip(f.text, maxW, width);
-    const w = width(text);
-    const h = mini ? 6 : 8;
-    const want = { x: feedRight - w, y: feedBottom - shown * (h + 2), w, h };
-    const at = layout ? layout.place(want, { tries: 3, step: h + 2 }) : want;
-    if (!at) continue;
-    shown++;
-    feedRects.push({ x: feedRight - w - 1, y: at.y - 1, w: w + 2, h: h + 2 });
-    if (mini) ui.mini(feedRight, at.y, text, color, 'right', 'ink');
-    else ui.text(feedRight, at.y, text, { align: 'right', color });
   }
 
   // kill streak (left, half way down; right of couch guests' strips it would run into)
@@ -1197,10 +1190,41 @@ export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn
     const word = t(m.streak.count >= 10 ? 'hud.streak.rampage' : m.streak.count >= 6 ? 'hud.streak.slaughter' : 'hud.streak.streak');
     const y = Math.floor(H / 2) - 20;
     const box = { x: 8, y, w: Math.max(textWidthPx(count, 3), textWidthPx(word)) + 1, h: 8 * 3 + 9 };
-    const guests = guestsRect(W, H, m, g);
     const x = guests && overlaps(box, guests, 1) ? guests.x + guests.w + 4 : 8;
     ui.text(x, y, count, { scale: s, color: m.streak.count >= 10 ? 'orange' : 'sand' });
     ui.text(x, y + 8 * s, word, { color: m.streak.age > 2.5 ? 'slate' : 'white' });
+    layout?.reserve({ ...box, x });
+  }
+
+  // loot feed: newest first, at most 4 (2 on a small screen), each line placed around whatever else is
+  // there (the prompt, labels) and cut to fit: on the right above the mana orb; on a phone held
+  // sideways, whose right side is buttons and whose middle is the fight, on the left under the
+  // top-left block
+  const aside = g.touch && !g.compact && W > H;
+  const where = whereZone(W, m, g);
+  const feedTop = where.y + where.h + 3;
+  const feedBottom = g.touch ? my - r - 10 : g.compact ? ly - r - 10 : H - 66;
+  // (on a tall touch screen it ends over the mana orb's right edge)
+  const feedRight = g.touch ? Math.min(W - 6, mx + r) : W - 6;
+  let shown = 0;
+  for (const f of m.feed) {
+    if (f.t > 4 || shown >= (g.compact ? 2 : 4)) continue;
+    const blink = f.t < 0.15;
+    const color = blink ? 'white' : f.t > 3.4 ? 'slate' : f.color;
+    const maxW = g.compact ? W - 8 : aside ? W / 2 - g.textX - 16 : Math.min(W / 2, 240);
+    const mini = g.compact || ui.measure(f.text) > maxW;
+    const width = (s: string) => (mini ? miniWidth(s) : ui.measure(s));
+    const text = clip(f.text, maxW, width);
+    const w = width(text);
+    const h = mini ? 6 : 8;
+    const step = h + 2;
+    const want = aside ? { x: g.textX, y: feedTop + shown * step, w, h } : { x: feedRight - w, y: feedBottom - shown * step, w, h };
+    const at = layout ? layout.place(want, aside ? { tries: 6, step, dir: 1 } : { tries: 3, step }) : want;
+    if (!at) continue;
+    shown++;
+    feedRects.push({ x: want.x - 1, y: at.y - 1, w: w + 2, h: h + 2 });
+    if (mini) ui.mini(want.x, at.y, text, color, 'left', 'ink');
+    else ui.text(want.x, at.y, text, { color });
   }
 
   drawBanner(ui, m, g);

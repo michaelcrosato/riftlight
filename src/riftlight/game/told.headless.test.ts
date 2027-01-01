@@ -1,10 +1,13 @@
 // What a level tells the player, in the real game, headless: its card (the rule met for the first
 // time, the goal), the goal and the count in the corner, a shrine's blessing, the points to spend
 // (the badge opens the tree), and what stays behind on the way home.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Vector3 } from 'three/webgpu';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type HeadlessRiftlight, headlessRiftlight, hudTexts, pointAtArt } from '../headless';
 import type { Actor } from '../actors/Actor';
 import { mechanicText } from '../lang/levels';
+import { eliteName } from '../lang/monsters';
+import type { UiCanvas } from '../ui/kit';
 import type { BannerQueue, Box } from '../ui/layout';
 import type { RealLoot } from '../wire/loot';
 import { DIFFICULTY_PRESETS } from './difficulty';
@@ -67,6 +70,58 @@ describe('what a level tells the player', () => {
       h.engine.step(2);
       expect(level.progress()).toEqual({ killed: 1, total: before.total });
       rl.dev.ai = true;
+    },
+    T,
+  );
+
+  it(
+    'an elite near the hero says what it is; a plain monster, one further off, a fallen one and one behind a menu say nothing; the flask is on the HUD',
+    async () => {
+      const { rl, game, engine } = h;
+      await rl.enterDepth(3);
+      rl.dev.ai = false;
+      const ui = (game as unknown as { ui: UiCanvas }).ui;
+      /** The small words and the buttons of one frame. */
+      const drawn = () => {
+        const [mini, glyph] = [vi.spyOn(ui, 'mini'), vi.spyOn(ui, 'glyph')];
+        engine.step(1);
+        const out = { words: mini.mock.calls.map((c) => c[2]), glyphs: glyph.mock.calls.map((c) => c[2] as string) };
+        mini.mockRestore();
+        glyph.mockRestore();
+        return out;
+      };
+      const clear = () => {
+        for (const m of game.level!.monsters()) (m.actor as Actor).gone = true;
+        engine.step(2);
+      };
+      const at = game.hero.actor.position;
+      const spawn = (rank: 'normal' | 'magic' | 'rare', away: number) => {
+        clear();
+        rl.spawn({ seed: 30, x: at.x + away, z: at.z, rank });
+        engine.step(1);
+        return game.level!.monsters().find((m) => m.actor.alive)!;
+      };
+      const says = (m: { genome: { elite: readonly string[] } }) => drawn().words.some((w) => w.startsWith(eliteName(m.genome.elite[0]!)));
+      for (const rank of ['magic', 'rare'] as const) expect(says(spawn(rank, 2)), rank).toBe(true);
+      const foe = spawn('rare', 2);
+      rl.ui.open('inventory');
+      expect(says(foe), 'behind a menu').toBe(false);
+      rl.ui.close();
+      engine.step(2);
+      expect(says(foe)).toBe(true);
+      foe.actor.takeHit({ source: null, tags: ['test'], damage: { physical: 1e9 }, crit: false });
+      expect([foe.actor.alive, says(foe)], 'fallen').toEqual([false, false]);
+      expect(spawn('normal', 2).genome.elite).toEqual([]);
+      expect(drawn().glyphs).toContain('flask');
+      const far = spawn('rare', 2);
+      const from = at.clone();
+      const away = () => far.actor.position.distanceTo(game.hero.actor.position);
+      for (let k = 0; k < 16 && away() < 11.5; k++) {
+        game.hero.snap!(from.clone().add(new Vector3(Math.cos(k * 0.4) * 14, 0, Math.sin(k * 0.4) * 14)), 0);
+        engine.step(3); // (put back where there is no floor)
+      }
+      expect(away()).toBeGreaterThan(11.5);
+      expect(says(far), 'further off').toBe(false);
     },
     T,
   );

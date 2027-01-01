@@ -13,7 +13,8 @@ A game lays out and drives its own buttons (Riftlight's action cluster, `src/rif
 
 - **Placement**: a `TouchButton` with `at: { x, y, size, corner }` is placed by its centre, in CSS
   pixels from a screen corner (default bottom-right, inside the safe area), instead of in the
-  grid; tap targets keep their size whatever the art scale is. The first button is the accent one.
+  grid (`sideways: { x, y }`: its centre on a phone held sideways; `touchButtonAt` says which holds);
+  tap targets keep their size whatever the art scale is. The first button is the accent one.
 - **State** each frame: `engine.touch?.set(code, { icon, label, hint, cooldown, timer, badge,
   disabled, hidden })` (`touch` is null headless and on a page without touch controls): an icon
   canvas (drawn pixelated) instead of the label, a cooldown shutter (0..1) with its seconds, a

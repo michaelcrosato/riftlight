@@ -14,7 +14,7 @@ import type { SkillSlotView } from '../game/ports';
 import { buffIcon } from './buffs';
 import { drawHud, type GuestStrip, type HudBox, hudBoxes, hudGeometry, type HudModel, hudZones, mapView, secondsLeft } from './hud';
 import { type Align, miniCovers, miniWidth, UiCanvas } from './kit';
-import { type Box, overlaps } from './layout';
+import { type Box, HudLayout, overlaps } from './layout';
 
 /**
  * The touch controls of a phone screen in art pixels, from the button data and the engine's
@@ -32,15 +32,7 @@ function controlsFor(vw: number, vh: number, dpr: number, aspect: AspectMode = '
     const ay = Math.floor((y - f.offsetY) * k);
     return { x: ax, y: ay, w: Math.floor((x + w - f.offsetX) * k) - ax + 1, h: Math.floor((y + h - f.offsetY) * k) - ay + 1 };
   };
-  const boxes = [toArt(16, vh - 16 - 132, 132, 132)];
-  for (const b of buttons) {
-    const at = b.at!;
-    const size = at.size ?? 58;
-    const corner = at.corner ?? 'bottom-right';
-    const left = corner.endsWith('left') ? 8 + at.x - size / 2 : vw - 8 - at.x - size / 2;
-    const top = corner.startsWith('top') ? 8 + at.y - size / 2 : vh - 8 - at.y - size / 2;
-    boxes.push(toArt(left, top, size, size));
-  }
+  const boxes = touchLayout(vw, vh, buttons).map((b) => toArt(b.x, b.y, b.w, b.h));
   return { W: f.artWidth, H: f.artHeight, boxes, wake: Math.max(0, Math.ceil(((HUB_WAKE - f.offsetY) / f.cssHeight) * f.artHeight)), css: f.cssWidth / f.artWidth };
 }
 
@@ -98,6 +90,81 @@ describe('hudGeometry with touch controls', () => {
       for (const a of [...of('life'), ...of('mana'), ...of('xp')]) for (const b of [...of('minimap'), ...of('gold'), ...of('control')]) expect(overlaps(a, b, 0), `${a.id} ${JSON.stringify(a)} over ${b.id} ${JSON.stringify(b)}`).toBe(false);
     });
 
+  it('held sideways every phone has both orbs on the bottom row, off the buttons and the joystick, the XP bar off them too; in 52in1 as well', () => {
+    for (const [vw, vh, dpr] of [[932, 430, 3], [915, 412, 2.625], [852, 393, 3], [844, 390, 3], [844, 346, 2], [812, 375, 3], [800, 360, 3], [750, 340, 2], [740, 360, 3], [734, 343, 3], [712, 325, 3], [667, 375, 2], [640, 360, 3], [568, 320, 2]] as const) {
+      for (const hub of [false, true]) {
+        const { W, H, boxes, wake } = controlsFor(vw, vh, dpr, 'fill', RIFTLIGHT_OPTIONS.touchDensity ?? 0, hub ? RIFTLIGHT_HUB_TOUCH_BUTTONS : RIFTLIGHT_TOUCH_BUTTONS);
+        const z = hudBoxes(W, H, { ...hudModel(boxes), wake: hub ? wake : 0 });
+        const of = (id: HudBox['id']) => z.find((b) => b.id === id)!;
+        const where = `${vw}×${vh}${hub ? ' in 52in1' : ''} (${W}×${H})`;
+        for (const id of ['life', 'mana'] as const) expect(of(id).y + of(id).h, `${where}: the ${id} orb ${JSON.stringify(of(id))} on the bottom row`).toBeGreaterThan(H - 8);
+        expect(overlaps(of('life'), of('mana'), 0), `${where}: the orbs apart`).toBe(false);
+        for (const id of ['life', 'mana', 'xp'] as const) for (const c of boxes) expect(overlaps(of(id), c, 0), `${where}: the ${id} ${JSON.stringify(of(id))} over the control ${JSON.stringify(c)}`).toBe(false);
+      }
+    }
+  });
+
+  it('in 52in1 a window with room for a corner map below the band but not for the mana orb beside one has the map at the top, no tap target, and the orb clear of it and the buttons', () => {
+    const { W, H, boxes, wake } = controlsFor(500, 400, 3, 'fill', RIFTLIGHT_OPTIONS.touchDensity ?? 0, RIFTLIGHT_HUB_TOUCH_BUTTONS);
+    const g = hudGeometry(W, H, boxes, wake);
+    expect([g.map.y, g.map.tap]).toEqual([2, false]);
+    const z = hudBoxes(W, H, { ...hudModel(boxes), wake });
+    for (const orb of z.filter((b) => b.id === 'life' || b.id === 'mana')) for (const o of z.filter((b) => ['control', 'minimap', 'gold'].includes(b.id))) expect(overlaps(orb, o, 0), `the ${orb.id} orb ${JSON.stringify(orb)} over the ${o.id} ${JSON.stringify(o)}`).toBe(false);
+  });
+
+  it('held sideways a phone’s message lines are on the left under the top-left block: off the middle, where the fight is, the controls, a streak and the guests’ strips', () => {
+    for (const [vw, vh, dpr] of [[932, 430, 3], [844, 390, 3], [812, 375, 3], [740, 360, 3], [640, 360, 3], [568, 320, 2]] as const) {
+      const { W, H, boxes } = controlsFor(vw, vh, dpr);
+      for (const guests of [0, 2]) {
+        for (const streak of [null, { count: 7, age: 1 }]) {
+          const m: HudModel = {
+            ...hudModel(boxes),
+            goal: { text: 'Slay Volthorn', done: false }, // three rows in the block: the lines reach down to the streak
+            guests: Array.from({ length: guests }, (_, k) => ({ seat: k + 2, color: 0x3f7fff, life: 0.6, skills: [1, 1, 1, 1], rise: null })),
+            streak,
+            feed: ['Frost Nova reached level 5', 'Dash reached level 5', 'Codex: Stormspire', 'Ember Bead'].map((text) => ({ text, color: 'cyan', t: 1 })),
+          };
+          const zones = hudBoxes(W, H, m);
+          const layout = new HudLayout();
+          layout.clear(W, H);
+          for (const z of zones) layout.reserve(z);
+          const hud = { width: W, height: H, rect() {}, sprite() {}, text() {}, measure: (s: string, scale = 1) => ({ width: textWidthPx(s, scale), height: 7 * scale }) };
+          const { feed } = drawHud(new UiCanvas(hud as never), m, layout);
+          const where = `${vw}×${vh} (${W}×${H}), ${guests} guest(s)${streak ? ', a streak' : ''}`;
+          // (with both the strips and a streak there they wait the streak's moment)
+          expect(feed.length, `${where}: lines on screen`).toBeGreaterThanOrEqual(guests && streak ? 0 : 2);
+          const block = zones.find((z) => z.id === 'where')!;
+          const word = { x: 8, y: Math.floor(H / 2) - 20, w: 50, h: 33 }; // the streak's
+          for (const line of feed) {
+            expect(line.x + line.w, `${where}: ${JSON.stringify(line)} short of the middle`).toBeLessThan(W / 2 - 8);
+            expect(line.y, `${where}: under the top-left block`).toBeGreaterThanOrEqual(block.y + block.h);
+            for (const z of zones) expect(overlaps(line, z, 0), `${where}: ${JSON.stringify(line)} over the ${z.id} ${JSON.stringify(z)}`).toBe(false);
+            if (streak && !guests) expect(overlaps(line, word, 0), `${where}: ${JSON.stringify(line)} over the streak`).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it('a boss that stands fast as a phase begins has a bar of steel', () => {
+    const bar = (steeled: boolean) => {
+      const fills: unknown[] = [];
+      class Recording extends UiCanvas {
+        override bar(x: number, y: number, w: number, h: number, frac: number, fill: HudColor, back: HudColor): void {
+          fills.push(fill);
+          super.bar(x, y, w, h, frac, fill, back);
+        }
+      }
+      const hud = { width: 480, height: 270, rect() {}, sprite() {}, text() {}, measure: (s: string, scale = 1) => ({ width: textWidthPx(s, scale), height: 7 * scale }) };
+      const m = hudModel([], { boss: 'Nyx' });
+      drawHud(new Recording(hud as never), { ...m, boss: { ...m.boss!, steeled } });
+      return fills;
+    };
+    expect(bar(false)).toContain('red');
+    expect(bar(true)).not.toContain('red');
+    expect(bar(true)).toContain('mist');
+  });
+
   it('an orb pushed up its side by the controls stops short of the minimap and the gold: it moves in along its row instead', () => {
     // a landscape phone's 422×195 whose right half is taken from row 60 down (a cluster of
     // buttons that tall): the mana orb's lowest spot is at the top, where the corner map is
@@ -154,9 +221,8 @@ describe('hudGeometry with touch controls', () => {
       // (iPhones in Safari: 844×346, 734×343, 750×340 and 750×342, a mini's 712×325, an 11 Pro's
       // 724×325; a Pixel 5's 802×294), a Galaxy Z Fold's cover screen (882×344: 441×172 art at DPR 3,
       // 464×181 at its own 2.625) and an iPhone SE (1st, 568×320; on 844×346 16 rows would fit: 40 CSS
-      // px, under a thumb). 600×428 to 620×454 at DPR 3 (300 to 310 art px wide) have room for a map
-      // below the band, but the skills' arc leaves the mana orb no spot beside one (it would fall back
-      // over the buttons and the map): at the top there too, the orb where it is on the game's own page
+      // px, under a thumb). 600×428 to 620×454 at DPR 3 (300 to 310 art px wide) have room for both the
+      // map below the band and the small orbs of a phone held sideways
       const SCREENS = [
         [844, 390, 2, 'beside'],
         [844, 390, 3, 'beside'],
@@ -179,9 +245,9 @@ describe('hudGeometry with touch controls', () => {
         [882, 344, 3, 'top'],
         [882, 344, 2.625, 'top'],
         [568, 320, 2, 'top'],
-        [600, 428, 3, 'top'],
-        [610, 440, 3, 'top'],
-        [620, 454, 3, 'top'],
+        [600, 428, 3, 'beside'],
+        [610, 440, 3, 'beside'],
+        [620, 454, 3, 'beside'],
       ] as const;
       for (const [vw, vh, dpr, spot] of SCREENS) {
         const below = spot === 'beside';

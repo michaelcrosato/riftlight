@@ -35,6 +35,7 @@ export const SHAPES: Readonly<Record<string, readonly string[]>> = {
   buff: ['..hhhh..', '.h....h.', 'h.cccc.h', 'h.c..c.h', '.h.cc.h.', '..hhhh..'],
   leap: ['....hh..', '...h..h.', '..h....h', '.c......', 'ccc.....', 'dddd....'],
   dodge: ['..hh....', '.h..h...', 'h....h..', '......h.', '.cc.cc.c', '...c....'],
+  flask: ['...dd...', '..hhhh..', '...hh...', '..h..h..', '.hcccch.', 'hcccccch', '.hhhhhh.'],
 };
 
 /** Hand-picked shapes for gems whose delivery says too little. */

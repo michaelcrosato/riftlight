@@ -34,6 +34,7 @@ import type { Menu } from '../ui/menu';
 import { type LookHost, lookStudio } from '../ui/lookStudio';
 import { ControlsPage } from '../ui/controlsPage';
 import { endingMenu } from '../ui/ending';
+import { drawElites, type EliteView } from '../ui/elites';
 import { drawGuideLine, guideTouch } from '../ui/guideLine';
 import { devMenu, type MenuHost, pauseMenu, riftMenu, settingsMenu, slotsMenu, titleMenu, tuningMenu } from '../ui/menus';
 import { CharacterSheet, Codex, DeathRecap, dialogue, LootWindow, talkPlace, type TalkPlace, talkSeconds } from '../ui/panels';
@@ -83,6 +84,8 @@ import { gemName, itemLabel } from '../loot/names';
 
 export type Screen = 'title' | 'town' | 'level' | 'loading';
 
+/** Metres from the hero within which an elite says what it is. */
+const ELITES_WITHIN = 11;
 /** What a save-state's shape is called: raised when one from before could not be restored whole. */
 const SNAPSHOT_FORMAT = 2;
 /** Seconds a hero who arrives in a level and does nothing yet can't be hurt: long enough to read its name. */
@@ -2577,7 +2580,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const round = !!this.round && !this.round.local; // a trial from the board has its ≡ (`pauseTrial`)
     const points = this.pointsTarget();
     const giveWay = playing && !this.showcase.active ? [...this.touchable.loot.map((l) => l.rect), ...(points ? [points] : [])] : [];
-    return { playing, round, map: playing && round && this.mapUntapped(), showcase: this.showcase.active && this.showcase.touch(), skills: playing ? this.hero.skills() : [], interact: playing ? this.interactOffer() : null, giveWay };
+    return { playing, round, map: playing && round && this.mapUntapped(), showcase: this.showcase.active && this.showcase.touch(), skills: playing ? this.hero.skills() : [], flask: playing ? (this.hero.flask?.() ?? null) : null, interact: playing ? this.interactOffer() : null, giveWay };
   }
 
   /** What F (the touch interact button) would do now: the verb and its target, or null. */
@@ -3037,6 +3040,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
         for (const a of this.level.actors()) if (a.alive) hitbox(ui, cam, a.position, a.radius, 'red');
         for (const t of this.level.telegraphs()) hitbox(ui, cam, t.at, t.radius, 'orange');
       }
+      if (!this.layer.top && !this.dead) drawElites(ui, cam, this.elitesNear(), layout, heroes);
       this.floaters.draw(ui, cam, layout);
       this.round?.draw(ui, cam);
     }
@@ -3159,6 +3163,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const lw = g.levelAt.mini ? miniWidth(lv) : ui.measure(lv);
     zones.push({ id: 'level', x: Math.round(g.levelAt.align === 'center' ? g.levelAt.x - lw / 2 : g.levelAt.x - lw), y: g.levelAt.y, w: lw, h: g.levelAt.mini ? 5 : 7 });
     if (!g.touch) zones.push({ id: 'skillbar', x: g.bx - 5, y: g.by - 4, w: g.barW + 4, h: g.slot + 10 });
+    if (g.flask) zones.push({ id: 'flask', ...g.flask });
     // the rest as the HUD lays it out this frame: the minimap (and the gold under it), the gold,
     // the top-left block, a boss's name and bar, a moment's seconds left, the centre banner
     const model = this.hudModel();
@@ -3228,6 +3233,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       xp: xpFraction(this.save.hero),
       skills: this.hero.skills(),
       buffs: this.hero.buffs(),
+      flask: this.hero.flask?.() ?? null,
       boss: boss && boss.life > 0 ? boss : null,
       minimap,
       gold: this.save.hero.gold,
@@ -3255,9 +3261,12 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   /** What the guide sees this frame. */
   private guideView(): GuideView {
     const gear = this.ports.loot.gear?.();
+    const v = this.hero.vitals();
+    const hurt = (v.life + v.es) / Math.max(1, v.maxLife + v.maxEs);
     return {
       town: this.screen === 'town',
       foe: this.nearestFoe(),
+      hurt: !!this.level && hurt < 0.55 && (this.hero.flask?.().draughts ?? 0) > 0,
       loot: !!this.level && !!this.nearestLoot(6),
       wearable: gear?.spare ?? false,
       worn: gear?.worn ?? false,
@@ -3265,6 +3274,15 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       spent: this.save.hero.allocated.length > 0,
       open: !!this.level && this.cleared && !this.end.beat,
     };
+  }
+
+  /** The elites the hero has to deal with: those that fight or stand close, nearest first. */
+  private elitesNear(): EliteView[] {
+    const p = this.hero.actor.position;
+    return (this.level?.monsters() ?? [])
+      .filter((m) => (m.rank === 'magic' || m.rank === 'rare') && m.genome.elite.length > 0 && m.actor.position.distanceTo(p) < ELITES_WITHIN)
+      .sort((a, b) => Number(b.rank === 'rare') - Number(a.rank === 'rare') || a.actor.position.distanceTo(p) - b.actor.position.distanceTo(p))
+      .map((m) => ({ at: m.actor.position, rank: m.rank, mods: m.genome.elite, life: m.actor.life / Math.max(1, m.actor.stats.get('life')), height: m.height ?? 1.4 }));
   }
 
   /** The guide's line, and Vex marked while it is about them; `badge`: the points to spend, on the HUD. */
@@ -3278,7 +3296,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const r = g.orbR + 4;
     drawGuideLine(ui, this.hudLayout, step, {
       bottom: ui.h - (g.touch || g.compact ? 2 : 56),
-      between: g.touch && g.mana.x - g.life.x - 2 * r >= 80 ? [g.life.x + r, g.mana.x - r] : null, // held sideways
+      between: g.touch && g.mana.x - g.life.x - 2 * r >= 72 ? [g.life.x + r, g.mana.x - r] : null, // held sideways
       prompt,
       avoid: this.heroBoxes(cam) ?? [],
       ...(g.touch ? { button: button() } : {}),
