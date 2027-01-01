@@ -21,6 +21,7 @@ import { mapView } from '../ui/hud';
 import type { RealLoot } from '../wire/loot';
 import { HEADER } from '../ui/items/ItemsUi';
 import type { HeroIntent } from './ports';
+import { TOUCH_CODES } from './touch';
 
 const T = 60_000;
 const VIEW = { width: 844, height: 390, dpr: 2 };
@@ -414,6 +415,32 @@ describe("a finger's taps", () => {
         expect(at.mapOpen, `${dir} from the map: closed`).toBe(false);
       }
       expect(engine.errors).toEqual([]);
+    },
+    T,
+  );
+});
+
+describe('the flask by touch', () => {
+  it(
+    'its button drinks: a draught less, life back; nothing at full life',
+    () => {
+      const { engine, game, rl } = h;
+      const hero = game.hero.actor as unknown as { life: number; maxLife: number };
+      const press = () => {
+        engine.input.setKey(TOUCH_CODES.flask, true);
+        engine.step(2);
+        engine.input.setKey(TOUCH_CODES.flask, false);
+        engine.step(2);
+      };
+      expect(rl.state().ui).toEqual([]);
+      const before = game.hero.flask!()!;
+      expect(game.touchFrame().flask, 'the button shows the hero’s flask').toEqual(before);
+      hero.life = hero.maxLife * 0.3;
+      const was = hero.life;
+      press();
+      engine.step(60);
+      expect(game.hero.flask!()!.draughts).toBe(before.draughts - 1);
+      expect(hero.life).toBeGreaterThan(was + hero.maxLife * 0.1);
     },
     T,
   );

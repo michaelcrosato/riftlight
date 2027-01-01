@@ -38,6 +38,7 @@ const KEYS: LineArea = {
     'key.drag_or_q_e': 'Drag or Q / E',
     'key.touch.interact': 'Action',
     'key.touch.dodge': 'Dodge button',
+    'key.touch.flask': 'Flask button',
     'key.touch.stick': 'Stick',
     'key.touch.stick_down': 'Stick down',
     'key.touch.tap': 'Tap',
@@ -98,6 +99,7 @@ const KEYS: LineArea = {
     'key.drag_or_q_e': 'Dragging with the mouse, or the Q and E keys, inside lines ("Drag or Q / E orbit").',
     'key.touch.interact': 'On a phone: the touch button that talks, opens and picks up (it shows what it does), inside lines.',
     'key.touch.dodge': 'On a phone: the on-screen button that dodges (it shows an icon, no letter), inside lines ("dodge the slams (Dodge button)").',
+    'key.touch.flask': 'On a phone: the on-screen button that drinks from the flask (it shows a bottle, no letter), inside lines.',
     'key.touch.stick': 'On a phone: the on-screen joystick, inside lines ("Stick move").',
     'key.touch.stick_down': 'On a phone: pushing the on-screen joystick down, inside lines.',
     'key.touch.tap': 'On a phone: a tap on the screen, inside lines ("Tap change").',
@@ -195,6 +197,7 @@ const MENUS: LineArea = {
     'controls.attack': 'Attack',
     'controls.dodge': 'Dodge',
     'controls.skills': 'Skills',
+    'controls.flask': 'Drink from the flask',
     'controls.interact': 'Talk, take, go through',
     'controls.map': 'Map',
     'controls.labels': 'Name every item',
@@ -332,6 +335,7 @@ const MENUS: LineArea = {
     'controls.attack': 'On the controls page, after the attack button (a click also walks to what it is on: a person, an item).',
     'controls.dodge': 'On the controls page, after the dodge button: roll out of the way.',
     'controls.skills': 'On the controls page, after the four skill buttons.',
+    'controls.flask': 'On the controls page, after its button: a draught from the hero’s healing flask.',
     'controls.interact': 'On the controls page, after the action button: what it does beside a townsperson, an item, a portal.',
     'controls.map': 'On the controls page, after the map button (on a touch screen a tap on the corner map).',
     'controls.labels': 'On the controls page, after the Alt key: every item on the ground shows its name.',
@@ -488,6 +492,7 @@ const PLAY: LineArea = {
     // ---- the first steps (game/guide.ts), after the control that does it
     'guide.move': 'Move',
     'guide.vex': 'Talk to Vex',
+    'guide.flask': 'Drink to heal',
     'guide.attack': 'Attack',
     'guide.skill': 'Use a skill',
     'guide.dodge': 'Roll out of the way',
@@ -538,6 +543,7 @@ const PLAY: LineArea = {
     'touch.hint.attack': 'Attack',
     'touch.hint.skill': 'Skill',
     'touch.hint.dodge': 'Dodge',
+    'touch.hint.flask': 'Flask',
     'touch.hint.jump': 'Jump',
     'touch.verb.look': 'Look',
 
@@ -585,6 +591,7 @@ const PLAY: LineArea = {
     'ending.on': 'The ending’s only button: close the window and play on.',
     'guide.move': 'The first steps a new player is shown, one short line at a time after the button that does it: walk.',
     'guide.vex': 'The first steps: Vex (a name) opens the rifts; an arrow on screen marks where they stand.',
+    'guide.flask': 'The first steps, the first time the hero is badly hurt: drink from the flask.',
     'guide.attack': 'The first steps, as the first monsters come: hit them.',
     'guide.skill': 'The first steps, in a fight: one of the four skills on the bar.',
     'guide.dodge': 'The first steps, in a fight: the dodge roll.',
@@ -623,6 +630,7 @@ const PLAY: LineArea = {
     'touch.hint.attack': 'Small text under the attack touch button.',
     'touch.hint.skill': 'Small text under each skill touch button.',
     'touch.hint.dodge': 'Small text under the dodge touch button.',
+    'touch.hint.flask': 'Small text under the touch button that drinks from the healing flask.',
     'touch.hint.jump': 'Small text under the jump touch button (the arcade and the Hall of Beasts).',
     'touch.verb.look': 'Touch button (one short word) in the Hall of Beasts: look closely at the monster nearby.',
     'loading.opening': 'The loading screen while a level is built.',
@@ -639,7 +647,7 @@ const PLAY: LineArea = {
     'loot_window.rares': 'How many of them are rare or better (the rarity "Rare", item.rarity.rare).',
     'character.subtitle': 'Under the character sheet’s title: the hero’s level and the deepest level reached.',
   },
-  max: { 'hud.level': 7, 'hud.coop.seat': 3, 'touch.verb.take': 5, 'touch.verb.go': 5, 'touch.use': 9, 'touch.portal': 9, 'touch.hint.attack': 8, 'touch.hint.skill': 8, 'touch.hint.dodge': 8, 'touch.hint.jump': 8, 'touch.verb.look': 5 },
+  max: { 'hud.level': 7, 'hud.coop.seat': 3, 'touch.verb.take': 5, 'touch.verb.go': 5, 'touch.use': 9, 'touch.portal': 9, 'touch.hint.attack': 8, 'touch.hint.skill': 8, 'touch.hint.dodge': 8, 'touch.hint.flask': 8, 'touch.hint.jump': 8, 'touch.verb.look': 5 },
 };
 
 /** The pause menu's Tuning (difficulty presets and sliders: players use them) and the developer screens (`dev.` ids, never translated: the dev tools, the Loot Lab). */

@@ -10,7 +10,7 @@ import { Hud } from './hud/Hud';
 import { Input, type InputDevice } from './input';
 import type { Recording } from './replay';
 import type { PlayerSettings } from './settings';
-import { type TouchControls, TouchFollow, zonePath } from './TouchControls';
+import { touchButtonAt, type TouchControls, TouchFollow, zonePath } from './TouchControls';
 
 describe('touch controls follow the device in use (TouchFollow)', () => {
   it('step aside when a pad or the keyboard is picked up, and come back on the next touch; a device that only stays moves nothing', () => {
@@ -38,7 +38,7 @@ describe('touch controls follow the device in use (TouchFollow)', () => {
     const engine = await Engine.headless(game, { touch: true });
     // headless has no controls on a page: a stand-in hears what the engine tells them
     const follow = vi.fn<(device: InputDevice) => void>();
-    engine.touch = { follow, root: { remove() {} } } as unknown as TouchControls;
+    engine.touch = { follow, dispose() {} } as unknown as TouchControls;
     engine.input.noteDevice('touch');
     await engine.loadGame(game);
     follow.mockClear();
@@ -210,5 +210,14 @@ describe('hud.legend', () => {
     // touch words; Reset has no gesture: its words alone (a button the game puts a tap on)
     expect(items(hud).filter((i) => i.kind === 'text').map((i) => i.text)).toEqual(['Tap', 'SELECT', 'Swipe', 'BACK', 'RESET']);
     expect(hud.legend(0, 0, [])).toBe(0);
+  });
+});
+
+describe('a button’s place (touchButtonAt)', () => {
+  it('is its `at`; on a screen wider than tall its `sideways`, where it has one', () => {
+    const at = { x: 258, y: 172, sideways: { x: 236, y: 62 } };
+    expect(touchButtonAt(at, 390, 844)).toMatchObject({ x: 258, y: 172 });
+    expect(touchButtonAt(at, 844, 390)).toEqual({ x: 236, y: 62 });
+    expect(touchButtonAt({ x: 64, y: 66 }, 844, 390)).toEqual({ x: 64, y: 66 });
   });
 });

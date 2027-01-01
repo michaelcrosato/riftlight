@@ -23,7 +23,10 @@ row it draws: where you are, the goal (`HudModel.goal`: slay the boss, then the 
 clock with the kills (the level's own: what a boss calls in is not counted), one word for a difficulty
 that is not Normal. Passive points to spend are a badge by the level number (`pointsPlace`): a click
 or a tap on it opens the tree. The row over the life orb is what is on the hero, an icon each
-(`ui/buffs.ts`), named under the mouse. A boss's name and bar go at the top centre between the
+(`ui/buffs.ts`), named under the mouse. The flask (`ui/flask.ts`: a bottle as full as it is, its draughts,
+its button) is left of the bar, on a compact HUD beside the life orb. A magic or rare monster within
+11 m says what it is over its head (`ui/elites.ts`: its modifiers, a rare one's life; three at most). A
+boss that stands fast as a phase begins has a bar of steel (`BossView.steeled`). A boss's name and bar go at the top centre between the
 minimap and its mirror on the left (`bossPlace`), and where the bar would be shorter than 100 there
 (a phone in portrait, a window narrower than about 330) across the screen under the minimap, the
 gold and the top-left block; the banner then goes under it. Couch guests' strips (`guestsRect`)

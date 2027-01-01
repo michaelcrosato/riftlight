@@ -12,6 +12,7 @@ has been done.
 | --- | --- | --- |
 | `move` | at once | two metres walked |
 | `vex` | in town; Vex is marked (`ui/world.ts` `beacon`, an arrow at the screen's edge) | a rift entered |
+| `flask` | under 55% of life and energy shield, with a draught to drink | drunk from |
 | `attack`, `skill`, `dodge` | a monster within 8 to 10 m | used |
 | `pickup`, `wear`, `point` | an item near, gear in the bag to wear, a point to spend; no monster within 9 m | picked up, worn, spent |
 | `portal` | the way home is open | taken |

@@ -338,8 +338,10 @@ describe('a monster’s attack', () => {
       expect(boss.phase).toBe(1);
       const { less, seconds } = WIRE_TUNING.monster.steeled;
       expect(strike()).toBeCloseTo(plain * (1 - less), 4);
+      expect(stage.boss()!.steeled, 'its bar says so').toBe(true);
       wait(seconds + 0.2);
       expect(strike()).toBeGreaterThan(plain * 0.9);
+      expect(stage.boss()!.steeled).toBe(false);
       expect(boss.phase).toBe(1);
     },
     T,

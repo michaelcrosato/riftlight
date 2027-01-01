@@ -15,6 +15,7 @@ const BUTTONS: Readonly<Partial<Record<ControlAction, string>>> = {
   attack: TOUCH_CODES.attack,
   skill1: TOUCH_CODES.skills[0],
   dodge: TOUCH_CODES.dodge,
+  flask: TOUCH_CODES.flask,
   interact: TOUCH_CODES.interact,
   inventory: TOUCH_CODES.menu,
   tree: TOUCH_CODES.menu,

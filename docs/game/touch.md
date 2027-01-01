@@ -27,14 +27,16 @@ finger's gestures on a coarse pointer before the first touch) and the item windo
 by `engine.controls.device`; on a page with touch controls the vendor window keeps the size of
 the taller of a finger's and the mouse's hint, so a tap lands where it was aimed whichever device
 the hint names, while a desktop's holds the taller of the mouse's and the keys'). The Arena
-(`?game=arena`) gets the same cluster (`ARENA_TOUCH_BUTTONS` in `combat/arena.ts`: no ≡ and no F).
+(`?game=arena`) gets the same cluster (`ARENA_TOUCH_BUTTONS` in `combat/arena.ts`: no ≡, no F, no flask).
 
 The engine's touch buttons are the skill bar, laid out as
 an action cluster: a floating joystick (`touchStick: 'floating'`: its base comes under the thumb
 anywhere in the lower left; the HUD lays out around where it rests, keeps the corner map out of its
 zone, which gives way to loot labels: `TouchFrame.giveWay`); a big attack button in the bottom-right corner,
 skills 1-4 on an arc around it, the dodge outside the arc and a contextual interact button
-next to it (TALK, OPEN, TAKE, GO: only when F would do something); ≡ (the pause menu, where the
+next to it (TALK, OPEN, TAKE, GO: only when F would do something); the flask left of the first skill, or
+over the joystick on a phone held upright (`TOUCH_LAYOUT.flask`, its `sideways`), as full as it is, its
+draughts in the corner; ≡ (the pause menu, where the
 inventory, skills, tree and settings are) top-left. In 52in1 (the page's `window.AIHubSettings`,
 which the hub's companion script sets before the game's first script: `RIFTLIGHT_OPTIONS` reads it,
 and `TouchPad.buttons` by `TouchPad.hub`, from `engine.hubSettings.present`, recorded) ≡ sits lower, its top on the hub's wake band
@@ -57,7 +59,7 @@ in the band may take a tap, while drawing there is fine. Two cases:
    (`map.gold`), or left of the interact button where that is in the way.
 2. **No map fits below the band.** A phone held sideways under about 350 CSS px tall:
    an iPhone in Safari (734×343, 750×340, 712×325, 724×325), a Pixel 5 (802×294), a Galaxy Z Fold's
-   cover (882×344), 568×320; also 600-620 × 428-454 at DPR 3, where the skills' arc would leave the
+   cover (882×344), 568×320; also a window under 510 wide, where the skills' arc would leave the
    mana orb no spot. The corner map stays at the top (y 2), drawn in the band with the gold
    under it, as on the game's own page. It shrinks to clear the controls (no smaller than
    `MAP_LEAST`) and takes no tap (`map.tap` false): a tap on it is the hub's. The full map opens from ≡'s pause menu, which gets Map (`MenuHost.levelMap`), or from
@@ -72,10 +74,11 @@ place off the heroes is over it.
 `TouchPad` drives the buttons each frame from `hero.skills()`: the gem's icon (`skills/icons.ts`), the cooldown shutter and seconds, the
 mana cost, dimmed when it can't be paid. The HUD then draws no bar of its own and lays the
 rest out around the controls' rects (`TouchPad.zones` → `hudGeometry(W, H, controls)`): each
-orb takes the lowest free spot in its corner third, half the width on a landscape phone, never
+orb takes the lowest free spot in its corner third, past half the width on a landscape phone, never
 under the minimap and the gold (beside the joystick and the cluster on the bottom row in landscape,
-above them in portrait), the XP bar runs between the orbs or sits over the life
-orb, the top-left text starts right of ≡ (any control in the top-left third: ≡ lower down in
+where they are smaller so that both fit; above them in portrait), the XP bar runs between the orbs or
+sits over the life orb, the loot feed goes on the left under the top-left block in landscape (the
+middle is the fight, the right the buttons), the top-left text starts right of ≡ (any control in the top-left third: ≡ lower down in
 52in1 too), the prompt drops its key glyph. The controls hide on
 the title, under every panel and when the hero is dead, and their rects are world-overlay
 zones too. Without a page (headless, a replay of a phone's recording) `TouchPad.zones` gives

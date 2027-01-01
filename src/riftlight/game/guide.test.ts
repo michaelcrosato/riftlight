@@ -4,7 +4,7 @@ import { ENOUGH, Guide, GUIDE, type GuideId, type GuideView, TAUGHT } from './gu
 import { keepForGood, migrate, newProfile, newSave, withProfile } from './save';
 
 const DT = 1 / 60;
-const QUIET: GuideView = { town: false, foe: Infinity, loot: false, wearable: false, worn: false, points: 0, spent: false, open: false };
+const QUIET: GuideView = { town: false, foe: Infinity, hurt: false, loot: false, wearable: false, worn: false, points: 0, spent: false, open: false };
 const IDLE = { attack: false, skill: -1, dodge: false };
 
 function guide(taught: string[] = []) {
@@ -41,6 +41,8 @@ describe('the guide', () => {
     g.step(new Vector3(), { ...IDLE, dodge: true });
     expect(see(1, { worn: true, spent: true, points: 1, open: true }), 'a point spent before its line came up again').toBe('portal');
     g.did('portal');
+    expect(see(1, { foe: 3, hurt: true }), 'hurt, whatever else there is').toBe('flask');
+    g.step(new Vector3(), { ...IDLE, flask: true });
     expect(see(1, { open: true, points: 3, loot: true, foe: 3, town: true })).toBeNull();
     expect([...taught].sort()).toEqual([...TAUGHT].sort());
   });
