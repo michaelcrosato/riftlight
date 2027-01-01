@@ -30,6 +30,11 @@
 //                                    MouseMiddle) moves there and holds the button; MouseLeft alone,
 //                                    where it is. Anything else is refused (exit 2). report.json's
 //                                    `device` is the device in use at the end
+//   --at 60,240                      a picture after those frames of the --keys too (0: before the first)
+//   --at lost='game.lives === 0'     a picture, <page>-lost.png, at the first frame that JavaScript holds,
+//                                    read after every frame: `game` is the running game object, `engine` the
+//                                    engine. Repeat --at for more; one that never comes fails the check.
+//                                    With --headless it says the frame and the status instead
 //   --cameras                        also shoot the iso, topdown, side and third camera presets
 //   --looks pixel_heroes,noir        also shoot these looks (names from engine.lookPresets)
 //   --out check                      folder for the PNGs and report.json (default: ./check)
@@ -51,11 +56,15 @@
 //                                    run that ends somewhere else
 //   --help                           this text
 //
+// Frames are a player's: a pause holds the game, Options or Esc opens the settings panel (said in the
+// report, and the picture is then of the page, which shows it). report.json's `sounds`, and the line of
+// them: each sound that was played, how often, and its loudest peak, 0..1 of full scale.
+//
 // It needs Node 20.15+ (or 22.2+) and, except for --headless, Playwright (`npm i -D playwright` then
-// `npx playwright install chromium`; a global install, `npm i -g playwright`, works too), or
-// `playwright-core` with CHROMIUM_PATH set to a Chromium (its headless shell,
-// `chrome-linux/headless_shell`, is the lightest): it plays WebGPU on SwiftShader with no
-// display. Exit code 0 means the game started, ran the frames with no errors (page, console,
+// `npx playwright install chromium`; a global install works too, or one anywhere else, its
+// node_modules folder in NODE_PATH), or `playwright-core` with CHROMIUM_PATH set to a Chromium (its
+// headless shell, `chrome-linux/headless_shell`, is the lightest): it plays WebGPU on SwiftShader with
+// no display. Exit code 0 means the game started, ran the frames with no errors (page, console,
 // engine or GPU) and drew a picture (with --sheets: every sheet was drawn and no
 // def has a problem; warnings are fine); 1 means it didn't; 2 means the tool couldn't run (bad
 // arguments, no page, no browser, or a browser without WebGPU, which no game can start in).
@@ -69,7 +78,7 @@ import * as zlib from 'node:zlib';
 
 const usage = () => readFileSync(new URL(import.meta.url), 'utf8').split('\nimport ')[0].replace(/^#!.*\n/, '').replace(/^\/\/ ?/gm, '');
 const fail = (message) => {
-  console.error(`check.mjs: ${message}\n\n${usage()}`);
+  console.error(`check.mjs: ${message} (--help lists the options)`);
   process.exit(2);
 };
 if (typeof zlib.crc32 !== 'function') fail(`needs Node 20.15+ or 22.2+ (this is ${process.version})`);
@@ -78,11 +87,14 @@ if (typeof zlib.crc32 !== 'function') fail(`needs Node 20.15+ or 22.2+ (this is 
 const VALUE = new Set(['keys', 'looks', 'out', 'size', 'sheets']);
 const FLAG = new Set(['cameras', 'help', 'headless']);
 const opts = {};
+/** Every --at's text, in order. */
+const ats = [];
 const positional = [];
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   const name = a.slice(2);
   if (!a.startsWith('--')) positional.push(a);
+  else if (name === 'at') ats.push(process.argv[++i] ?? '');
   else if (VALUE.has(name)) {
     const v = process.argv[++i];
     if (v === undefined || v.startsWith('--')) fail(`${a} needs a value`);
@@ -171,6 +183,20 @@ function parseKeys(text) {
   return steps.length ? steps : [{ holds: [], frames: 90, said: '' }];
 }
 const keys = parseKeys(String(opts.keys ?? '*90'));
+/** --at as moments: `{ name, frame }` or `{ name, test }` (JavaScript on `game` and `engine`). Exits 2 on one it can't read. */
+const moments = ats.flatMap((text) => {
+  if (/^\d+(,\d+)*$/.test(text)) return text.split(',').map((n) => ({ name: n, frame: Number(n) }));
+  const [, name, test] = /^([\w-]+)=(?!=)\s*(\S[\s\S]*)$/.exec(text) ?? fail(`--at "${text}": frames (--at 60,240) or a name and JavaScript (--at won='game.won')`);
+  if (/^\d+$/.test(test)) return [{ name, frame: Number(test) }];
+  try {
+    new Function('game', 'engine', `return (${test}\n)`);
+  } catch (e) {
+    fail(`--at ${name}: ${e.message} in "${test}"`);
+  }
+  return [{ name, test }];
+});
+for (const m of moments) if (m.name === 'page' || moments.some((o) => o !== m && o.name === m.name)) fail(`--at ${m.name}: another picture has that name`);
+if (moments.length && sheets) fail('--at is for a game being played, not --sheets');
 const padPlays = keys.some((k) => k.holds.some((h) => h.kind === 'pad' || h.kind === 'stick'));
 
 const MIME = {
@@ -257,11 +283,12 @@ function png({ width, height, pixels }) {
 }
 
 async function loadPlaywright() {
-  // beside the game first (npm i -D), then a global install (npm i -g; Claude Code cloud sessions
-  // come with one), which an import from here never finds
+  // beside the game first (npm i -D) or where NODE_PATH says (a require reads it, an import does not),
+  // then a global install (npm i -g; Claude Code cloud sessions come with one)
+  const require = createRequire(import.meta.url);
   for (const name of ['playwright', 'playwright-core']) {
     try {
-      return (await import(name)).chromium;
+      return require(name).chromium;
     } catch {
       /* try the next */
     }
@@ -272,7 +299,6 @@ async function loadPlaywright() {
   } catch {
     /* no npm, or it failed or hung */
   }
-  const require = createRequire(import.meta.url);
   for (const name of globalRoot ? ['playwright', 'playwright-core'] : []) {
     try {
       return require(join(globalRoot, name)).chromium;
@@ -280,7 +306,7 @@ async function loadPlaywright() {
       /* try the next */
     }
   }
-  console.error('check.mjs needs Playwright: npm i -D playwright && npx playwright install chromium (or a global install, npm i -g playwright)');
+  console.error('check.mjs needs Playwright: npm i -D playwright && npx playwright install chromium (or npm i -g playwright). Installed somewhere else? Name its folder: NODE_PATH=/path/to/node_modules node check.mjs');
   process.exit(2);
 }
 
@@ -342,30 +368,55 @@ function holdKeys(e, holds, down) {
 }
 
 /**
- * `n` frames on the engine `e`, as a page runs them: what a frame leaves to do (a promise's callback, a
- * level to load, long work in `engine.hold`) is done before the next. `step` runs none meanwhile, so
- * the frames that ran are what counts. In the page too (passed to it as source, as `holdKeys` is).
+ * `n` frames on the engine `e`, as a player's page runs them: a pause holds the game (`playerStep`), and
+ * what a frame leaves to do (a promise's callback, a level to load, long work in `engine.hold`) is done
+ * before the next. None runs meanwhile, so the frames that ran are what counts. `watch`, if any, looks
+ * after each (the --at moments). In the page too (passed to it as source, as `holdKeys` is).
  */
-async function playFrames(e, n) {
+async function playFrames(e, n, watch) {
   for (let ran = 0; ran < n; ) {
     const before = e.frame;
-    e.step(1);
+    (e.playerStep ?? e.step).call(e);
     const waits = e.waiting;
     const t0 = Date.now();
     do await new Promise((done) => setTimeout(done));
     while (e.waiting && Date.now() - t0 < 120000);
     if (e.waiting) throw new Error(`${e.waiting === 'load' ? 'a level did not finish loading' : 'the work given to engine.hold() did not finish'} within 120 s`);
-    if (e.frame > before) ran++;
-    else if (!waits) throw new Error('no level is running any more, so no frame ran (one that failed to load, or the engine disposed)');
+    if (e.frame > before) {
+      ran++;
+      await watch?.();
+    } else if (!waits) throw new Error('no level is running any more, so no frame ran (one that failed to load, or the engine disposed)');
   }
 }
+
+/**
+ * The --at moments that have come on the engine `e`, `frame` frames into the run, taken off `pending`: by
+ * their frame, or the first time their JavaScript holds. One that throws has not come (`threw` says why:
+ * a game still loading has no hero yet, a name misspelt never comes). In the page too, as source.
+ */
+function due(e, pending, frame) {
+  const now = pending.filter((m) => {
+    if (m.test === undefined) return frame >= m.frame;
+    try {
+      m.threw = null;
+      return !!(m.run ??= new Function('game', 'engine', `return (${m.test}\n)`))(e.game, e);
+    } catch (err) {
+      m.threw = String(err);
+      return false;
+    }
+  });
+  for (const m of now) pending.splice(pending.indexOf(m), 1);
+  return now.map((m) => m.name);
+}
+/** The moments that never came in a run of `frames`, as errors. */
+const neverCame = (pending, frames) => pending.map((m) => `check: --at ${m.name} never came in ${frames} frames${m.test === undefined ? '' : ` (${m.test}${m.threw ? `: ${m.threw}` : ''})`}`);
 
 /**
  * What the engine `e` says of the run, each part on its own: a `status()` or a `cameraTarget()` that
  * throws (`broken`) hides nothing else. In the page too, as source.
  */
 function described(e) {
-  const said = { frame: e.frame, device: e.input.device, state: null, status: null, errors: [...e.errors], gpuErrors: e.renderer.gpuErrors.map((g) => `${g.type} ${g.message}`), broken: null };
+  const said = { frame: e.frame, device: e.input.device, settings: e.settings.isOpen, sounds: e.audio.heard?.() ?? [], state: null, status: null, errors: [...e.errors], gpuErrors: e.renderer.gpuErrors.map((g) => `${g.type} ${g.message}`), broken: null };
   try {
     said.state = e.state();
     said.status = said.state.status || null;
@@ -375,6 +426,16 @@ function described(e) {
   return said;
 }
 
+/** Full scale is 1. Under a fiftieth of it a sound is lost under any other (the engine's own footstep leaves at 0.08). */
+const INAUDIBLE = 0.02;
+const level = (s) => (s.peak === null ? '(a file, not measured)' : s.peak.toFixed(s.peak < 0.1 ? 3 : 2));
+/** The sounds of a run nobody would hear, as warnings (not a loop: it may be far away). */
+const faint = (sounds) => sounds.filter((s) => s.kind !== 'loop' && s.peak !== null && s.peak < INAUDIBLE).map((s) => `nobody hears "${s.name}": its loudest peak is ${level(s)} of full scale (the engine's footstep is 0.08): raise its volume`);
+/** The sounds of a run in a line, loudest first. */
+const saySounds = (sounds) => {
+  if (sounds.length) console.log(`  sounds, loudest peak: ${[...sounds].sort((a, b) => (b.peak ?? 0) - (a.peak ?? 0)).map((s) => `${s.name}${s.kind === 'sound' ? '' : ` (${s.kind})`} ${level(s)}${s.times > 1 ? ` ×${s.times}` : ''}`).join(', ')}`);
+};
+
 /** Where art pixel `at` ([x, y]) is on the page, in CSS pixels (in the page: on the canvas the engine's pointer reads). */
 function artToPage(at) {
   const e = window.__PIXEL_ENGINE__;
@@ -383,6 +444,15 @@ function artToPage(at) {
   if (x < 0 || y < 0 || x >= width || y >= height) return { off: `${x},${y} is off the art (${width}×${height} pixels)` };
   const r = (e.renderer.renderer?.domElement ?? document.querySelector('canvas')).getBoundingClientRect();
   return { x: r.left + ((x + 0.5) / width) * r.width, y: r.top + ((y + 0.5) / height) * r.height };
+}
+
+/** The package.json that has Node read `file` as CommonJS (`npm init` writes such ones), or null. */
+function commonjsFor(file) {
+  for (let d = dirname(file); ; d = dirname(d)) {
+    const at = join(d, 'package.json');
+    if (existsSync(at)) return !file.endsWith('.mjs') && /"type"\s*:\s*"commonjs"/.test(readFileSync(at, 'utf8')) ? at : null;
+    if (dirname(d) === d) return null;
+  }
 }
 
 /**
@@ -396,15 +466,21 @@ async function runHeadless(file) {
   if (!existsSync(path)) fail(`no module ${file}`);
   const dir = engineDir(dirname(path));
   if (!dir) fail(`no pixel-engine.js in ${dirname(path)} or a folder above it`);
-  const report = { ok: false, mode: 'headless', module: relative(process.cwd(), path) || file, keys: opts.keys ?? '*90', frames: 0, stopped: null, fingerprint: null, replayed: null, status: null, device: null, state: null, errors: [] };
+  const commonjs = commonjsFor(path);
+  if (commonjs) fail(`Node reads ${target} as CommonJS: ${commonjs} says so. Put a package.json with { "type": "module" } beside it`);
+  const report = { ok: false, mode: 'headless', module: relative(process.cwd(), path) || file, keys: opts.keys ?? '*90', frames: 0, stopped: null, fingerprint: null, replayed: null, status: null, device: null, settings: false, moments: [], sounds: [], state: null, errors: [], warnings: [] };
   const finish = () => {
     report.ok = report.errors.length === 0 && report.fingerprint !== null && report.replayed === report.fingerprint;
+    report.warnings.push(...faint(report.sounds));
     mkdirSync(out, { recursive: true });
     writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 2));
     console.log(`check.mjs --headless ${report.module}: ${report.frames} frames in Node${report.status ? `, ${report.status}` : ''}${report.device ? `, the device in use ${report.device}` : ''}`);
     if (report.stopped) console.log(`  stopped in ${report.stopped}`);
+    for (const m of report.moments) console.log(`  at ${m.name}: frame ${m.frame}${m.status ? `, ${m.status}` : ''}`);
+    saySounds(report.sounds);
     if (report.fingerprint === null) console.log('  not replayed: the run did not finish');
     else console.log(`  fingerprint ${report.fingerprint}; replayed ${report.replayed === report.fingerprint ? 'to the same' : `to ${report.replayed ?? '-'} (not the same)`}`);
+    for (const w of report.warnings) console.log(`  warning: ${w}`);
     for (const e of report.errors) console.log(`  error: ${e.split('\n')[0]}`);
     console.log(`${report.ok ? 'ok' : 'FAILED'}: ${join(out, 'report.json')}`);
     process.exit(report.ok ? 0 : 1);
@@ -458,13 +534,19 @@ async function runHeadless(file) {
   }
   const make = typeof mod.createGame === 'function' ? mod.createGame : null;
   if (!make) fail(`${file} exports no createGame(): --headless makes the game with it, a fresh one for the replay (GUIDE.md section 8)`);
-  if (!options) console.log(`  warning: ${file} gives Engine.start no options check.mjs can see: played with the engine's own, not its page's (camera, touchDensity...)`);
-  /** The game and the --keys from the start, on an engine of its own; where they end. */
-  const play = async () => {
+  if (!options) report.warnings.push(`${file} gives Engine.start no options check.mjs can see: played with the engine's own, not its page's (camera, touchDensity...)`);
+  const pending = moments.map((m) => ({ ...m }));
+  /** The --at moments, in the first run: where each came. */
+  const watch = () => {
+    for (const name of due(engine, pending, engine.frame)) report.moments.push({ name, frame: engine.frame, status: described(engine).status });
+  };
+  /** The game and the --keys from the start, on an engine of its own (`look` after each frame); where they end. */
+  const play = async (look) => {
     engine = await boot(make());
+    look?.();
     if (padPlays) {
       holdKeys(engine, null, true); // the pad plugged in a frame before it is used
-      await playFrames(engine, 1);
+      await playFrames(engine, 1, look);
     }
     for (const k of keys) {
       report.stopped = k.said || 'no keys';
@@ -476,26 +558,27 @@ async function runHeadless(file) {
         const from = p.over ? [((p.x + 1) / 2) * width - 0.5, ((1 - p.y) / 2) * height - 0.5] : [0, 0];
         for (let i = 1; i <= TRAVEL; i++) {
           holdKeys(engine, [{ kind: 'pointer', code: 'Mouse', at: from.map((v, j) => Math.max(0, v + ((to[j] - v) * i) / TRAVEL)) }], true);
-          await playFrames(engine, 1);
+          await playFrames(engine, 1, look);
         }
       }
       holdKeys(engine, k.holds, true);
-      await playFrames(engine, k.frames);
+      await playFrames(engine, k.frames, look);
       holdKeys(engine, k.holds, false);
-      await playFrames(engine, 1); // let go for a frame, as in the page: a press made twice running is two
+      await playFrames(engine, 1, look); // let go for a frame, as in the page: a press made twice running is two
     }
     report.stopped = null;
     return engine.fingerprint();
   };
   /** Where the run stands, for the report: the first run's, whatever becomes of the second. */
   const describe = () => {
-    const { frame, device, state, status, errors, broken } = described(engine);
-    Object.assign(report, { frames: frame, device, state, status });
+    const { frame, device, settings, sounds, state, status, errors, broken } = described(engine);
+    Object.assign(report, { frames: frame, device, settings, sounds, state, status });
     for (const e of [...errors, ...(broken ? [broken] : [])]) error(e);
   };
   try {
-    report.fingerprint = await play();
+    report.fingerprint = await play(watch);
     describe();
+    for (const e of neverCame(pending, report.frames)) error(e);
     engine.dispose();
     report.replayed = await play();
   } catch (e) {
@@ -667,7 +750,7 @@ const browser = await launch(server);
 
 /** `?touch=1`: a phone's touch screen (a coarse pointer, so the page has its touch controls). */
 const touch = new URL(url, 'http://localhost/').searchParams.get('touch') === '1';
-const report = { page: target, url, ok: false, frames: 0, stopped: null, errors: [], warnings: [], shots: [], status: null, device: null, state: null, ...(touch ? { touch: null } : {}) };
+const report = { page: target, url, ok: false, frames: 0, stopped: null, errors: [], warnings: [], shots: [], status: null, device: null, settings: false, sounds: [], state: null, ...(touch ? { touch: null } : {}) };
 /** The browser had no WebGPU (the engine's "WebGPU unavailable"): the environment's fault, not the game's. */
 let noWebGPU = false;
 let page = null;
@@ -704,66 +787,7 @@ try {
   // here, as a tap would): its prompts and controls show.
   if (touch) await page.evaluate(() => window.__PIXEL_ENGINE__.input.noteDevice('touch'));
 
-  // Play: hold each step for its frames (frame-exact manual time). A hook that throws during
-  // step() throws here: report it as the game's error, stop playing, still take the shots. The
-  // fake pad is plugged in a frame before it is first used (a pad seen for the first time with its
-  // stick over is resting there, as a player's would be); the mouse is the browser's own (real
-  // pointer events on what is at that spot: the canvas, the ⚙, the settings panel).
-  const run = (holds, frames) =>
-    page.evaluate(async ({ holds, frames, hold, play }) => {
-      const e = window.__PIXEL_ENGINE__;
-      const [holdKeys, playFrames] = [hold, play].map((source) => new Function(`return ${source}`)());
-      try {
-        holdKeys(e, holds, true);
-        await playFrames(e, frames);
-        holdKeys(e, holds, false);
-        await playFrames(e, 1);
-        return null;
-      } catch (err) {
-        try {
-          holdKeys(e, holds, false);
-        } catch {
-          /* a step the game can't take: nothing was held */
-        }
-        return err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-      }
-    }, { holds, frames, hold: holdKeys.toString(), play: playFrames.toString() });
-  began = await page.evaluate(() => ((window.__PIXEL_ENGINE__.manual = true), window.__PIXEL_ENGINE__.frame));
-  const plugged = padPlays ? await run(null, 0) : null;
-  if (plugged) throw new Error(plugged);
-  const mouseButton = { MouseLeft: 'left', MouseRight: 'right', MouseMiddle: 'middle' };
-  let mouse = { x: 0, y: 0 }; // Playwright's mouse starts in the top left corner
-  for (const k of keys) {
-    let thrown;
-    report.stopped = k.said || 'no keys';
-    const pointer = k.holds.find((h) => h.kind === 'pointer');
-    if (pointer) {
-      const spot = pointer.at ? await page.evaluate(artToPage, pointer.at) : null;
-      if (spot?.off) {
-        report.errors.push(`check: ${pointer.code}@${spot.off}`);
-        break;
-      }
-      // the mouse travels there over TRAVEL frames, as a hand moves it: hover follows a pointer
-      // that moves (a menu opened under a resting one keeps its focus)
-      for (let i = 1; spot && i <= TRAVEL && !thrown; i++) {
-        await page.mouse.move(mouse.x + ((spot.x - mouse.x) * i) / TRAVEL, mouse.y + ((spot.y - mouse.y) * i) / TRAVEL, { steps: 2 });
-        thrown = await run([], 0);
-      }
-      if (spot) mouse = spot;
-      const button = mouseButton[pointer.code];
-      if (button && !thrown) await page.mouse.down({ button });
-      thrown ??= await run(k.holds.filter((h) => h !== pointer), k.frames);
-      if (button) await page.mouse.up({ button });
-      thrown ??= await run([], 0);
-    } else thrown = await run(k.holds, k.frames);
-    if (thrown) {
-      report.errors.push(thrown.startsWith('Error: check.mjs: ') ? `check: ${thrown.slice('Error: check.mjs: '.length)}` : `game: ${thrown} (while holding ${k.holds.length ? k.said.replace(/\*\d+$/, '') : 'nothing'})`);
-      break;
-    }
-    report.stopped = null;
-  }
-  report.frames = (await page.evaluate(() => window.__PIXEL_ENGINE__.frame)) - began; // (the other cameras and looks run some more)
-
+  const shotName = basename(target.split('?')[0]).replace(/\.html?$/, '') || 'page';
   const shoot = async (name) => {
     const f = await page.evaluate(async () => {
       const e = window.__PIXEL_ENGINE__;
@@ -803,19 +827,99 @@ try {
     return { colors: counts.size, top };
   };
 
-  const shotName = basename(target.split('?')[0]).replace(/\.html?$/, '') || 'page';
-  const first = await shoot(shotName);
-  if (touch) {
-    // the page as the player sees it: the frame drawn to the canvas (manual time draws nothing by
-    // itself), the HUD, and the touch controls and the ⚙ (page elements over it)
+  /** Page elements lie over the frame: the touch controls and the ⚙, the settings panel. */
+  const overPage = async () => touch || (await page.evaluate(() => window.__PIXEL_ENGINE__.settings.isOpen));
+  /** The page as the player sees it: the frame drawn to the canvas (manual time draws nothing by itself), the HUD and what lies over them. */
+  const shootPage = async (name) => {
     await page.evaluate(() => new Promise((done) => {
       window.__PIXEL_ENGINE__.renderer.render();
       requestAnimationFrame(() => requestAnimationFrame(done));
     }));
-    const file = join(out, `${shotName}-page.png`);
+    const file = join(out, `${name}.png`);
     mkdirSync(out, { recursive: true });
     await page.screenshot({ path: file });
-    report.shots.push({ name: `${shotName}-page`, file, colors: null, topColorShare: null });
+    report.shots.push({ name, file, colors: null, topColorShare: null });
+  };
+  // An --at moment has come: the run waits while its picture is taken
+  await page.exposeFunction('__checkMoment', async (name, frame, status) => {
+    await ((await overPage()) ? shootPage : shoot)(`${shotName}-${name}`);
+    Object.assign(report.shots.at(-1), { at: name, frame, status });
+  });
+
+  // Play: hold each step for its frames (frame-exact manual time). A hook that throws during
+  // step() throws here: report it as the game's error, stop playing, still take the shots. The
+  // fake pad is plugged in a frame before it is first used (a pad seen for the first time with its
+  // stick over is resting there, as a player's would be); the mouse is the browser's own (real
+  // pointer events on what is at that spot: the canvas, the ⚙, the settings panel).
+  const run = (holds, frames) =>
+    page.evaluate(async ({ holds, frames, sources }) => {
+      const e = window.__PIXEL_ENGINE__;
+      const [holdKeys, playFrames, due, describe] = sources.map((source) => new Function(`return ${source}`)());
+      const { pending, began } = window.__checkMoments;
+      const watch = async () => {
+        for (const name of due(e, pending, e.frame - began)) await window.__checkMoment(name, e.frame - began, describe(e).status);
+      };
+      try {
+        if (e.frame === began) await watch();
+        holdKeys(e, holds, true);
+        await playFrames(e, frames, watch);
+        holdKeys(e, holds, false);
+        await playFrames(e, 1, watch);
+        return null;
+      } catch (err) {
+        try {
+          holdKeys(e, holds, false);
+        } catch {
+          /* a step the game can't take: nothing was held */
+        }
+        return err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+      }
+    }, { holds, frames, sources: [holdKeys, playFrames, due, described].map(String) });
+  began = await page.evaluate((pending) => {
+    const e = window.__PIXEL_ENGINE__;
+    e.manual = true;
+    window.__checkMoments = { pending, began: e.frame };
+    return e.frame;
+  }, moments);
+  const plugged = padPlays ? await run(null, 0) : null;
+  if (plugged) throw new Error(plugged);
+  const mouseButton = { MouseLeft: 'left', MouseRight: 'right', MouseMiddle: 'middle' };
+  let mouse = { x: 0, y: 0 }; // Playwright's mouse starts in the top left corner
+  for (const k of keys) {
+    let thrown;
+    report.stopped = k.said || 'no keys';
+    const pointer = k.holds.find((h) => h.kind === 'pointer');
+    if (pointer) {
+      const spot = pointer.at ? await page.evaluate(artToPage, pointer.at) : null;
+      if (spot?.off) {
+        report.errors.push(`check: ${pointer.code}@${spot.off}`);
+        break;
+      }
+      // the mouse travels there over TRAVEL frames, as a hand moves it: hover follows a pointer
+      // that moves (a menu opened under a resting one keeps its focus)
+      for (let i = 1; spot && i <= TRAVEL && !thrown; i++) {
+        await page.mouse.move(mouse.x + ((spot.x - mouse.x) * i) / TRAVEL, mouse.y + ((spot.y - mouse.y) * i) / TRAVEL, { steps: 2 });
+        thrown = await run([], 0);
+      }
+      if (spot) mouse = spot;
+      const button = mouseButton[pointer.code];
+      if (button && !thrown) await page.mouse.down({ button });
+      thrown ??= await run(k.holds.filter((h) => h !== pointer), k.frames);
+      if (button) await page.mouse.up({ button });
+      thrown ??= await run([], 0);
+    } else thrown = await run(k.holds, k.frames);
+    if (thrown) {
+      report.errors.push(thrown.startsWith('Error: check.mjs: ') ? `check: ${thrown.slice('Error: check.mjs: '.length)}` : `game: ${thrown} (while holding ${k.holds.length ? k.said.replace(/\*\d+$/, '') : 'nothing'})`);
+      break;
+    }
+    report.stopped = null;
+  }
+  report.frames = (await page.evaluate(() => window.__PIXEL_ENGINE__.frame)) - began; // (the other cameras and looks run some more)
+  if (report.stopped === null) report.errors.push(...neverCame(await page.evaluate(() => window.__checkMoments.pending.map(({ name, frame, test, threw }) => ({ name, frame, test, threw }))), report.frames));
+
+  const first = await shoot(shotName);
+  if (await overPage()) await shootPage(`${shotName}-page`);
+  if (touch) {
     report.touch = await page.evaluate(() => {
       const e = window.__PIXEL_ENGINE__;
       const box = (r) => r && { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
@@ -851,7 +955,7 @@ try {
 try {
   const said = await page?.evaluate((source) => (window.__PIXEL_ENGINE__ ? new Function(`return ${source}`)()(window.__PIXEL_ENGINE__) : null), described.toString());
   if (said) {
-    Object.assign(report, { frames: report.frames || said.frame - began, status: said.status, device: said.device, state: said.state });
+    Object.assign(report, { frames: report.frames || said.frame - began, status: said.status, device: said.device, settings: said.settings, sounds: said.sounds, state: said.state });
     for (const e of said.errors) if (!report.errors.some((r) => r.startsWith(`game: ${e}`))) report.errors.push(`game: ${e}`);
     if (said.broken) report.errors.push(`game: ${said.broken}`);
     for (const e of said.gpuErrors) report.errors.push(`gpu: ${e}`);
@@ -863,13 +967,16 @@ try {
   server?.close();
 }
 report.ok = report.errors.length === 0 && report.stopped === null;
+report.warnings.unshift(...faint(report.sounds));
 
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 2));
 const s = report.state;
 console.log(`${report.ok ? 'OK' : 'FAILED'}  ${report.page}${s ? `  (${s.backend}, engine ${s.version}, ${report.frames} frames, "${s.status}", the device in use ${report.device})` : ''}`);
 if (report.stopped) console.log(`  stopped in ${report.stopped}`);
-for (const shot of report.shots) console.log(`  shot ${shot.file}  (${shot.colors === null ? 'the page, with the touch controls' : `${shot.colors} colours`})`);
+for (const shot of report.shots) console.log(`  shot ${shot.file}  (${shot.at ? `frame ${shot.frame}, "${shot.status}"` : shot.colors === null ? `the page, with ${touch ? 'the touch controls' : 'the settings panel'}` : `${shot.colors} colours`})`);
+if (report.settings) console.log(`  the settings panel is open and the game ${s?.paused ? 'paused' : 'plays on'}`);
+saySounds(report.sounds);
 if (report.touch) console.log(`  touch: ${report.touch.controls ? `${report.touch.visible ? 'shown' : 'hidden'}, the device in use ${report.touch.device}, buttons ${report.touch.buttons.map((b) => `${b.label} (${b.code}${b.hidden ? ', hidden' : ''})`).join(', ') || 'none'}` : 'no touch controls'}`);
 for (const w of report.warnings.slice(0, 10)) console.log(`  warning: ${w}`);
 for (const e of report.errors) console.log(`  error: ${e}`);

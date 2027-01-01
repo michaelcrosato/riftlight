@@ -363,6 +363,27 @@ void Engine.start(game, { camera: { preset: 'sideways' } });
       onTouch.code === 0 && touchReport.state?.status === 'beacons 0/4, touch' && JSON.stringify(touchButtons) === '["LIGHT KeyE hidden","≡ Escape"]' && !!touchReport.touch?.stick && !!pageShot && existsSync(pageShot.file),
       `"beacon-yard.html?touch=1" --size 390x844 plays as on a phone: touch in use ("${touchReport.state?.status}"), its controls in report.json (${JSON.stringify(touchButtons)}), the page shot (${pageShot?.file})${onTouch.code ? ':\n    ' + tail(onTouch.out) : ''}`,
     );
+    // --at: pictures at moments of the run, by frame and by JavaScript on the game; sounds; Esc opens the
+    // settings panel, which pauses the game: the report says so, and the picture is of the page that shows it
+    const yard = join(kitPath, 'examples/beacon-yard.html');
+    const at = await checkTool(yard, ['--keys', 'KeyA+KeyW*66,KeyA*24,KeyE*2,KeyD*30', '--at', '30', '--at', 'lit=game.lit() === 1', '--out', fileURLToPath(new URL('flags-at', out))]);
+    const ar = await report('flags-at');
+    const [early, lit, last] = ar.shots;
+    check(
+      at.code === 0 && ar.shots.length === 3 && early.at === '30' && early.frame === 30 && /^beacons 0/.test(early.status) && lit.at === 'lit' && lit.frame > 90 && lit.frame < 97 && /^beacons 1/.test(lit.status) && ar.shots.every((s) => s.colors >= 4) && last.at === undefined &&
+        ar.sounds.some((s) => s.name === 'coin' && s.times === 1 && s.peak > 0.1) && /sounds, loudest peak: coin 0\.\d+\n/.test(at.out) && ar.settings === false,
+      `--at 30 and --at lit='game.lit() === 1' take a picture each on the way (${ar.shots.map((s) => `${s.name}${s.at ? ` at frame ${s.frame}` : ''}`).join(', ')}), and the coin sound is said with its peak${at.code ? ':\n    ' + tail(at.out) : ''}`,
+    );
+    const never = await checkTool(yard, ['--at', 'won=game.lit() === 4', '--out', fileURLToPath(new URL('flags-never', out))]);
+    check(never.code === 1 && /--at won never came in 91 frames \(game\.lit\(\) === 4\)/.test(never.out), `a moment that never comes fails the check, saying so (exit ${never.code})${never.code === 1 ? '' : ':\n    ' + tail(never.out)}`);
+    const panel = await checkTool(join(kitPath, 'index.html'), ['--keys', 'KeyD*10,Escape*2,KeyD*30', '--at', 'panel=engine.settings.isOpen', '--out', fileURLToPath(new URL('flags-panel', out))]);
+    const shut = await checkTool(join(kitPath, 'index.html'), ['--keys', 'KeyD*10,Escape*2,KeyD*30,Escape*2', '--out', fileURLToPath(new URL('flags-shut', out))]);
+    const [pr, sr] = [await report('flags-panel'), await report('flags-shut')];
+    const dim = pr.shots.find((s) => s.at === 'panel');
+    check(
+      panel.code === 0 && pr.settings === true && pr.state.paused === true && pr.shots.map((s) => s.name).join() === 'index-panel,index,index-page' && dim.colors === null && /the settings panel is open and the game paused/.test(panel.out) && shut.code === 0 && sr.settings === false && sr.state.paused === false && sr.shots.length === 1,
+      `Esc opens the starter's settings panel, which pauses the game, and the page is in the picture (${pr.shots.map((s) => s.name).join(', ')}); Esc again plays on${panel.code || shut.code ? ':\n    ' + tail(panel.out + shut.out) : ''}`,
+    );
     const bad = await checkTool(join(kitPath, 'index.html'), ['--looks', 'nope', '--out', fileURLToPath(new URL('flags-bad', out))]);
     check(bad.code === 1 && /unknown look "nope"/.test(bad.out), 'an unknown look fails the check');
     // URL flags on a local page; withUrlOptions keeps the game's own camera preset under ?zoom=
@@ -399,12 +420,13 @@ void Engine.start(game, { camera: { preset: 'sideways' } });
     if (!globalRoot.startsWith(away + sep)) throw new Error(`npm root -g gave ${globalRoot}, outside ${away}`);
     await mkdir(globalRoot, { recursive: true });
     await symlink(fileURLToPath(new URL('node_modules/playwright-core', root)), join(globalRoot, 'playwright-core'), 'dir');
-    const play = (prefix) => run('node', [join(away, 'engine/check.mjs'), join(away, 'engine/index.html'), '--out', fileURLToPath(new URL(`playwright-${prefix}`, out))], { env: env(prefix) });
+    const play = (prefix, more = {}) => run('node', [join(away, 'engine/check.mjs'), join(away, 'engine/index.html'), '--out', fileURLToPath(new URL(`playwright-${prefix}`, out))], { env: { ...env(prefix), NODE_PATH: '', ...more } });
     const found = await play('global');
     const none = await play('empty');
+    const named = await play('empty', { NODE_PATH: globalRoot }); // the way the message names
     check(
-      found.code === 0 && none.code === 2 && /needs Playwright/.test(none.out),
-      `a kit away from any node_modules plays with a global Playwright (npm root -g; exit ${found.code}) and says when there is none (exit ${none.code})${found.code ? ':\n    ' + tail(found.out) : ''}`,
+      found.code === 0 && none.code === 2 && /needs Playwright.*NODE_PATH=\S+ node check\.mjs/.test(none.out) && named.code === 0,
+      `a kit away from any node_modules plays with a global Playwright (npm root -g; exit ${found.code}), or one NODE_PATH names (exit ${named.code}), and says so when there is none (exit ${none.code})${found.code || named.code ? ':\n    ' + tail(found.out + named.out) : ''}`,
     );
   } catch (e) {
     check(false, `check.mjs with a global Playwright: ${e.message}`);

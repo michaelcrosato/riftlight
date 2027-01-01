@@ -332,6 +332,24 @@ describe("a game's own pause menu (Game.paused)", () => {
     expect(engine.recording()!.frames.filter((f) => f.commands).map((f) => f.commands)).toEqual([['resumed']]);
   });
 
+  it('a tool can play a player’s frames (`playerStep`): a pause holds the game while its menu runs, where `step()` plays on', async () => {
+    const ran: string[] = [];
+    const { engine } = await live(game({ update: () => void ran.push('game'), paused: () => void ran.push('menu') }));
+    engine.playerStep();
+    engine.paused = true;
+    engine.playerStep();
+    engine.playerStep();
+    expect([ran.splice(0), engine.frame, engine.manual]).toEqual([['game', 'menu', 'menu'], 3, true]);
+    engine.step(1);
+    expect(ran.splice(0)).toEqual(['game']);
+    engine.paused = false;
+    engine.playerStep();
+    expect(ran.splice(0)).toEqual(['game']);
+    await engine.loadGame(game({ update: () => { throw new Error('boom'); } }));
+    expect(() => engine.playerStep()).toThrow('boom');
+    expect(engine.frame, 'the frame ended all the same').toBe(6);
+  });
+
   it('is not asked of a game with a flag by that name, nor while a level loads; what it throws is reported', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { engine, frames } = await live({ ...game(), paused: true as never });

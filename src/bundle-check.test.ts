@@ -37,19 +37,20 @@ ${start}
 const START = `await Engine.start(createGame(), withUrlOptions({ container: document.getElementById('app'), camera: { preset: 'side' } }));`;
 
 /** check.mjs run on game.js, `keys` held. */
-const check = (keys: string) =>
-  spawnSync(process.execPath, ['--import', installed('tsx'), '--import', here('../scripts/trace/register.ts').href, fileURLToPath(here('../scripts/bundle/check.mjs')), '--headless', 'game.js', '--keys', keys], { cwd: kit, encoding: 'utf8' });
+const check = (keys: string, ...more: string[]) =>
+  spawnSync(process.execPath, ['--import', installed('tsx'), '--import', here('../scripts/trace/register.ts').href, fileURLToPath(here('../scripts/bundle/check.mjs')), '--headless', 'game.js', '--keys', keys, ...more], { cwd: kit, encoding: 'utf8' });
 
-/** What check.mjs reports of the game module `code`, played with `keys`. */
-function checked(code: string, keys: string) {
+/** What check.mjs reports of the game module `code`, played with `keys` (and the options `more`). */
+function checked(code: string, keys: string, ...more: string[]) {
   writeFileSync(join(kit, 'package.json'), '{ "type": "module" }');
   writeFileSync(join(kit, 'pixel-engine.js'), `export * from '${here('./engine/index.ts').href}';\nexport * as THREE from '${installed('three/webgpu')}';\n`);
   writeFileSync(join(kit, 'game.js'), code);
-  const run = check(keys);
+  const run = check(keys, ...more);
   const report = join(kit, 'check/report.json');
-  const { ok, frames, stopped, status, device, fingerprint, replayed, errors, state } = JSON.parse(readFileSync(report, 'utf8'));
+  const { ok, frames, stopped, status, device, fingerprint, replayed, errors, state, moments, warnings } = JSON.parse(readFileSync(report, 'utf8'));
   rmSync(report); // the next run's is its own
-  return { exit: run.status, warned: /warning/.test(run.stdout), ok, frames, stopped, status, device, same: fingerprint !== null && replayed === fingerprint, errors: errors.map((e: string) => e.split('\n')[0]), camera: state?.cameraRig.preset };
+  const said = { moments: moments.map((m: { name: string; frame: number; status: string }) => `${m.name}: ${m.frame}, ${m.status}`), warnings, sounds: /sounds, loudest peak: (.*)/.exec(run.stdout)?.[1] ?? null };
+  return { said, exit: run.status, warned: /warning/.test(run.stdout), ok, frames, stopped, status, device, same: fingerprint !== null && replayed === fingerprint, errors: errors.map((e: string) => e.split('\n')[0]), camera: state?.cameraRig.preset };
 }
 
 describe('check.mjs --headless', () => {
@@ -57,11 +58,11 @@ describe('check.mjs --headless', () => {
   const PLAYED = { exit: 0, warned: false, ok: true, frames: 1 + 4 + 4 + 4 + 3, stopped: null, status: 'floor 2, presses 1', device: 'keyboard', same: true, errors: [], camera: 'side' };
 
   it('plays a game as its page does: its options, every press, the device in use, the level it goes on to', () => {
-    expect(checked(floors(`if (typeof document !== 'undefined') ${START}`), KEYS)).toEqual(PLAYED);
+    expect(checked(floors(`if (typeof document !== 'undefined') ${START}`), KEYS)).toMatchObject(PLAYED);
   }, 60_000);
 
   it('a module that does more with its page, where there is one, plays all the same: with the engine’s own options, and says so', () => {
-    expect(checked(floors(`if (typeof document !== 'undefined') { document.body.append('hello'); ${START} }`), KEYS)).toEqual({ ...PLAYED, warned: true, camera: 'iso' });
+    expect(checked(floors(`if (typeof document !== 'undefined') { document.body.append('hello'); ${START} }`), KEYS)).toMatchObject({ ...PLAYED, warned: true, camera: 'iso' });
   }, 60_000);
 
   it('codes joined by + are held together: two keys, a stick and a button of one pad, a key and the mouse', () => {
@@ -127,5 +128,56 @@ if (typeof document !== 'undefined') await Engine.start(createGame(), {});
     const lost = checked(plain("if (n === 3) { at.copy(this.gone.position); }"), 'Space*1,KeyD*4');
     expect(lost).toMatchObject({ exit: 1, ok: false, frames: 3, stopped: 'KeyD*4', status: '3 frames, D true' });
     expect(lost.errors).toEqual([expect.stringMatching(/^TypeError: .*position/)]);
+  }, 60_000);
+
+  /** A game that counts to its end, pausing for its own menu on Escape, and the sounds it makes. */
+  const counting = `import { Engine, THREE } from './pixel-engine.js';
+const at = new THREE.Vector3();
+export const createGame = () => ({
+  name: 'Counting',
+  n: 0,
+  menu: 0,
+  setup({ audio }) { audio.register('paws', { wave: 'noise', freq: 900, volume: 0.01 }); },
+  update({ engine, input, audio }) {
+    this.n++;
+    if (input.wasPressed('Escape')) engine.paused = true;
+    audio.play('paws');
+    if (this.n % 5 === 0) audio.play('coin', { volume: this.n / 20 });
+  },
+  paused({ engine, input }) { this.menu++; if (input.wasPressed('Escape')) engine.paused = false; },
+  cameraTarget: () => at,
+  status() { return this.n + ' played, ' + this.menu + ' in the menu'; },
+  fingerprint() { return this.status(); },
+});
+if (typeof document !== 'undefined') await Engine.start(createGame(), {});
+`;
+
+  it('a pause holds the game while its menu runs, as on the page', () => {
+    // 3 frames, Esc's (played) and its release (in the menu), 4 in the menu, Esc's in it and its release (played)
+    expect(checked(counting, '*3,Escape*1,*4,Escape*1')).toMatchObject({ exit: 0, same: true, frames: 13, status: '6 played, 7 in the menu' });
+  }, 60_000);
+
+  it('--at: each moment is said once, by its frame or the first time its JavaScript holds; one that never comes fails the check and says why', () => {
+    const came = checked(counting, '*19', '--at', '0,12', '--at', 'five=game.n >= 5', '--at', 'end=20');
+    expect(came).toMatchObject({ exit: 0, ok: true, same: true, errors: [], said: { moments: ['0: 0, 0 played, 0 in the menu', 'five: 5, 5 played, 0 in the menu', '12: 12, 12 played, 0 in the menu', 'end: 20, 20 played, 0 in the menu'] } });
+    const not = checked(counting, '*3', '--at', 'far=game.n > 99', '--at', 'typo=gane.n > 1', '--at', '5');
+    expect(not).toMatchObject({ exit: 1, ok: false, stopped: null, said: { moments: [] } });
+    expect(not.errors).toEqual(['check: --at far never came in 4 frames (game.n > 99)', 'check: --at typo never came in 4 frames (gane.n > 1: ReferenceError: gane is not defined)', 'check: --at 5 never came in 4 frames']);
+    for (const [more, why] of [[['--at', 'game.won'], 'frames (--at 60,240) or a name and JavaScript'], [['--at', 'won=game.'], '--at won: '], [['--at', 'a=1', '--at', 'a=2'], 'another picture has that name'], [['--at'], '--at ""']] as const) {
+      const { status, stderr } = check('*3', ...more);
+      expect([status, stderr.includes(why), stderr.split('\n').length], `${more.join(' ')}: ${stderr}`).toEqual([2, true, 2]);
+    }
+  }, 60_000);
+
+  it('says each sound that played and its loudest peak, and warns of one nobody would hear', () => {
+    const { said, exit } = checked(counting, '*19');
+    expect([exit, said.sounds]).toEqual([0, expect.stringMatching(/^coin 0\.1\d ×4, paws 0\.00\d ×20$/)]);
+    expect(said.warnings).toEqual([expect.stringMatching(/^nobody hears "paws": its loudest peak is 0\.00\d of full scale/)]);
+  }, 60_000);
+
+  it('a game Node would read as CommonJS is refused in a line that says what to do', () => {
+    writeFileSync(join(kit, 'package.json'), '{ "name": "site", "type": "commonjs" }');
+    const { status, stderr } = check('*3');
+    expect([status, stderr]).toEqual([2, expect.stringMatching(/reads game\.js as CommonJS: .*package\.json says so\. Put a package\.json with \{ "type": "module" \} beside it/)]);
   }, 60_000);
 });

@@ -2049,6 +2049,42 @@ export class Engine {
   private liveFrame(timeMs: number, dt: number, since: number): void {
     const running = this.ready && !this.paused && !this.holds.size;
     this.measure(timeMs, since, running); // (a menu's frames, or a loading screen's, say nothing of the game's)
+    const thrown = this.playFrame(dt, running);
+    if (thrown) this.reportError(thrown.error);
+    if (this.disposed) return; // a game hook disposed the engine during this frame
+    this.renderer.screen.update(dt, this.camera.camera); // transitions run on real time, loads included
+    this.fitView();
+    this.renderer.render();
+    this.hud.sync(this.renderer.resolution, this.renderer.framing);
+    // The status line is only built while the panel is on screen.
+    if (running && this.debug?.visible) this.debug.update(this.game.status?.(this.context) ?? '');
+    const drawn = this.onDrawn;
+    if (drawn.length) {
+      this.onDrawn = [];
+      setTimeout(() => drawn.forEach((f) => f())); // once the browser has put this frame on screen
+    }
+  }
+
+  /**
+   * @internal Tooling (the kit's check.mjs): one frame of 1/60 s as a player's page has it, in manual
+   * time and with nothing drawn. Unlike `step()`, a pause holds the game while its menu or the settings
+   * panel runs, and Options (Esc) opens the panel. A hook's exception is thrown.
+   */
+  playerStep(): void {
+    this.manual = true;
+    if (!this.ready || this.holds.size) return;
+    const dt = 1 / 60;
+    const thrown = this.playFrame(dt, !this.paused);
+    if (!this.disposed) {
+      this.renderer.screen.update(dt, this.camera.camera);
+      this.endFrame();
+      this.hud.sync(this.renderer.resolution, this.renderer.framing);
+    }
+    if (thrown) throw thrown.error;
+  }
+
+  /** What a player's frame plays (`running`: the game, else a pause menu, the settings or a load), nothing drawn; what a game hook threw. */
+  private playFrame(dt: number, running: boolean): { error: unknown } | null {
     let gameDt = 0; // game time stops while paused, loading or held
     if (running) gameDt = this.startFrame(dt);
     else {
@@ -2064,30 +2100,21 @@ export class Engine {
     this.input.wantsPointerLock = this.camera.preset === 'first' || (this.camera instanceof FreeRig && !this.camera.fixed);
     this.audio.update();
 
+    let thrown: { error: unknown } | null = null;
     try {
       if (running) this.advance(gameDt, dt);
       else if (this.holds.size) for (const hold of this.holds) hold.draw?.(dt);
       else if (this.ready && !settingsOpen && !this.settings.isOpen) this.pauseMenu(dt); // not on the frame the settings close (the Esc that closed them)
     } catch (e) {
-      this.reportError(e);
+      thrown = { error: e };
     }
     if (!running) this.input.dropQueued(); // presses made during a pause, its menu's too, never fire later
-    if (this.disposed) return; // a game hook disposed the engine during this frame
+    if (this.disposed) return thrown;
     // Options (Esc) opens the panel once this frame has run as it was recorded (Esc still held;
     // Options presses as it is let go, `HOST_CHORD`): a replay never opens it, so the frame must not
     // run with them let go. Not on the frame the panel closed (the Esc that closed it).
     if (this.ready && !settingsOpen) this.openSettingsOnKey();
-    this.renderer.screen.update(dt, this.camera.camera); // transitions run on real time, loads included
-    this.fitView();
-    this.renderer.render();
-    this.hud.sync(this.renderer.resolution, this.renderer.framing);
-    // The status line is only built while the panel is on screen.
-    if (running && this.debug?.visible) this.debug.update(this.game.status?.(this.context) ?? '');
-    const drawn = this.onDrawn;
-    if (drawn.length) {
-      this.onDrawn = [];
-      setTimeout(() => drawn.forEach((f) => f())); // once the browser has put this frame on screen
-    }
+    return thrown;
   }
 
   /**
