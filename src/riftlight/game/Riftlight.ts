@@ -706,7 +706,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       if (m.data) viewSaved(this.saves, m.slot, m.data);
       this.saves.lastError = m.error ?? '';
       this.sound(m.data ? 'open' : 'error');
-    } else if (m?.rl === 'touch' && typeof m.hub === 'boolean') {
+    } else if (m?.rl === 'away') this.pauseLeft();
+    else if (m?.rl === 'touch' && typeof m.hub === 'boolean') {
       this.touchPad.hub = m.hub; // a replay lays the touch controls out as the recorded page had them
     } else if (m?.rl === 'storage' && typeof m.error === 'string') {
       this.saves.lastError = m.error; // a save that failed to load or to write
@@ -1495,8 +1496,17 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   private unsaved = false;
 
   private readonly onHide = (): void => {
-    if (document.hidden) this.saveNow();
+    if (!document.hidden) return;
+    this.saveNow();
+    if (!this.ctx.engine.paused) this.ctx.input.send({ rl: 'away' }); // (no frame runs until they are back)
   };
+
+  /** The player left the page (another tab, another app) in a level: the pause menu waits for them, not the fight. Other players' rounds play on. */
+  private pauseLeft(): void {
+    if (this.screen !== 'level' || this.layer.top || this.showcase.active || this.dead) return;
+    if (this.round) this.pauseTrial();
+    else this.openPanel('pause');
+  }
 
   autosave(why: string): boolean {
     if (this.screen === 'title' && why !== 'quit') return false;
@@ -3836,6 +3846,8 @@ type RiftCommand =
   | { readonly rl: 'deleted'; readonly slot: number }
   | { readonly rl: 'imported'; readonly slot: number; readonly data?: SaveData; readonly error?: string }
   | { readonly rl: 'storage'; readonly error: string }
+  /** The page was hidden (`onHide`). */
+  | { readonly rl: 'away' }
   /** The page's touch controls (sent at setup): in 52in1 ≡ is below the hub's wake band (`TouchPad.hub`). */
   | { readonly rl: 'touch'; readonly hub: boolean }
   | { readonly rl: 'intent'; readonly intent: SavedIntent }

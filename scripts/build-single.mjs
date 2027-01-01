@@ -121,7 +121,12 @@ const jsFiles = files.filter((f) => f.endsWith('.js'));
 if (jsFiles.length !== 1) throw new Error(`expected one JS chunk, got ${jsFiles.join(', ')}`);
 const js = (await readFile(`${tmp}/assets/${jsFiles[0]}`, 'utf8')).replaceAll('</script', '<\\/script');
 const assetScript = `<script>window.__PIXEL_ASSETS__=${JSON.stringify(assets)};</script>`;
-html = html.replace(new RegExp(`<script type="module"[^>]*${jsFiles[0]}[^>]*></script>`), () => `${assetScript}\n<script type="module">${js}</script>`);
+// the big scripts last: the page's style and its LOADING sign are up while they arrive
+const entry = new RegExp(`\\s*<script type="module"[^>]*${jsFiles[0]}[^>]*></script>`);
+if (!entry.test(html)) throw new Error('no entry script in the page');
+html = html.replace(entry, '');
+const end = html.lastIndexOf('</body>');
+html = `${html.slice(0, end)}${assetScript}\n<script type="module">${js}</script>\n  ${html.slice(end)}`;
 
 if (/(src|href)="\/(assets|favicon)/.test(html)) throw new Error('unresolved external reference left in HTML');
 const out = opt('out');

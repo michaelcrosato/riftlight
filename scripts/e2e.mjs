@@ -382,9 +382,19 @@ async function runCore(browserExe, s) {
   console.log(`\n▶ ${s.name}`);
   let ctx;
   try {
-    ctx = await openPage(browserExe, s);
+    ctx = await launch(browserExe, s);
+    // how many frames had been drawn as the LOADING cover went (the first still builds shaders, under it)
+    await ctx.page.addInitScript(() => {
+      new MutationObserver((list) => {
+        for (const m of list) for (const n of m.removedNodes) if (n.classList?.contains('pixel-loading')) window.__coverGone = window.__PIXEL_ENGINE__?.renderer.drawn ?? 0;
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await ctx.page.goto(urlFor(s));
+    await ready(ctx.page);
     const { page, logs } = ctx;
     let st = await state(page);
+    const drawn = await page.waitForFunction(() => window.__coverGone !== undefined && { at: window.__coverGone }, null, { timeout: 30000 }).then((h) => h.jsonValue(), () => null);
+    check(drawn?.at >= 1, `the LOADING cover goes once a frame is drawn (${drawn ? `${drawn.at} drawn` : 'it never went'})`);
 
     check(st.backend === s.backend, `backend is "${st.backend}" (expected "${s.backend}")`);
     const uiBackend = await page.locator('[data-f="backend"]').textContent();

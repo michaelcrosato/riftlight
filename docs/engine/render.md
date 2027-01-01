@@ -84,9 +84,10 @@ everything but the final copy.
   size, `low` 256² · `medium` 512² · `high` 1024², and the dynamic light pool, `low` 4 ·
   `medium` 8 · `high` 16 point lights. At the iso art scale 512² is about one
   shadow texel per art pixel. `auto` (default) starts `low` on touch devices and `medium`
-  elsewhere, then lowers once if the first ~3 s of play run below 75% of the frame-rate
-  target (straight to `low` below 40%); play that `engine.hold` interrupts is judged afresh after
-  it, so a loading screen's few frames lower nothing. `engine.quality` is the level in use.
+  elsewhere, and judges itself by the frames of play (`judgeQuality`): after the first seconds, and as
+  a later load or `engine.hold` begins. It goes a level down where three frames in four aren't within
+  75% of the frame-rate target's rate (straight to `low` below 40%) and it is the graphics chip they
+  wait for; back up, once, to no more than the device's own level. `engine.quality` is the level in use.
 - **Frame cap** (`EngineOptions.maxFps`, default 60, `?fps=`, 0 = display rate). The render
   loop skips whole display frames (`FrameLimiter`), so a 120 Hz phone runs the pipeline 60
   times a second, not 120. Physics keeps its fixed 60 Hz step; the next frame sees the full
@@ -107,7 +108,8 @@ everything but the final copy.
 - **Start-up.** `Game.assets` lists the models `setup` loads; `Engine.start` begins those
   downloads, the renderer (adapter/device) and Rapier's wasm in parallel, behind a
   pixel-styled loading bar (`LoadingScreen`; `index.html` ships its first frame). The scene
-  passes are precompiled (`compileAsync`) before the first frame. Evicted filter graphs
+  passes are precompiled (`compileAsync`) before the first frame, and the bar stays until that frame
+  is drawn: it builds the rest (shadows, particles, the output). Evicted filter graphs
   dispose their render targets. Filter graphs themselves still compile on first use.
 - **Pixel alignment is presentation only.** Orthographic camera presets snap their own
   position to whole art pixels in the view plane (both modes, so toggling never moves the

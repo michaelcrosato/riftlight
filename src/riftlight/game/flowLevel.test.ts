@@ -4,7 +4,8 @@
 // spawned after the tuning → the boss kills the hero → the recap → town with the penalty → save →
 // a reload (a new engine on the same saves) → Continue. Tests in order; one engine at a time.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { type HeadlessRiftlight, headlessRiftlight } from '../headless';
+import { type HeadlessRiftlight, headlessRiftlight, headlessTrial } from '../headless';
+import { TRIALS } from '../trials/table';
 import type { Menu } from '../ui/menu';
 import { SaveStore } from './save';
 import type { LevelStage } from '../wire/levels';
@@ -204,6 +205,42 @@ describe('Riftlight flow: menus in a level, death, reload and Continue', () => {
       expect(rs.hero.gold, `the death penalty took gold (${gold} → ${rs.hero.gold})`).toBeLessThan(gold);
       rl.setDifficulty({ enemyDamage: 1 });
       expect(engine.errors).toEqual([]);
+    },
+    T,
+  );
+
+  it(
+    'a page left in a level waits with the pause menu up (a trial with its own); left in town, over an open menu or in the hub’s round, nothing opens',
+    async () => {
+      const { rl, engine } = h;
+      // what the page's `visibilitychange` sends; no frame runs until it is back
+      const left = (e = engine) => {
+        e.input.send({ rl: 'away' });
+        e.step(1);
+      };
+      expect(rl.state()).toMatchObject({ screen: 'town', ui: [] });
+      left();
+      expect(rl.state().ui, 'in town').toEqual([]);
+      await rl.enterDepth(1);
+      engine.step(5);
+      left();
+      expect(rl.state()).toMatchObject({ ui: ['pause'], paused: true });
+      left();
+      expect(rl.state().ui, 'already paused').toEqual(['pause']);
+      rl.press('Escape');
+      rl.ui.open('inventory');
+      left();
+      expect(rl.state().ui, 'a window open').toEqual(['inventory']);
+      rl.ui.close();
+      const r = await headlessTrial(TRIALS.get('gale-escape'), { seed: 1 });
+      try {
+        r.hub.start();
+        for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
+        left(r.engine);
+        expect(r.game.layer.stack.map((o) => o.panel.id), 'in the hub’s round').toEqual([]);
+      } finally {
+        r.engine.dispose();
+      }
     },
     T,
   );

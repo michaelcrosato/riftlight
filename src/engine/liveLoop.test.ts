@@ -45,6 +45,39 @@ describe('auto quality', () => {
     expect(await after((f) => f(200, 25)), '40 fps').toEqual(['low', true]);
     expect(await after((f) => f(200)), 'not enough yet').toEqual(['medium', false]);
   });
+
+  it('is judged again as a later load begins: lower after slow play, back up once after play that keeps up, and never while a menu is open', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    const { engine: e, frames } = await live(game(), { quality: 'auto' });
+    const load = () => e.hold(async () => {});
+    frames(300);
+    expect(e.quality).toBe('medium');
+    e.paused = true;
+    frames(400, 90);
+    e.paused = false;
+    await load();
+    expect(e.quality, 'a menu’s frames').toBe('medium');
+    frames(300, 40);
+    expect(e.quality, 'not in the middle of play').toBe('medium');
+    await load();
+    expect(e.quality, 'a slow level').toBe('low');
+    frames(100);
+    await load();
+    expect(e.quality, 'too little play to judge by').toBe('low');
+    frames(400);
+    await load();
+    expect(e.quality, 'it keeps up now').toBe('medium');
+    frames(300, 40);
+    await e.loadGame(game());
+    expect(e.quality, 'slow again').toBe('low');
+    frames(600);
+    await load();
+    expect(e.quality, 'up once, no more').toBe('low');
+    e.useQuality('high');
+    frames(400, 40);
+    await load();
+    expect(e.quality, 'a level the player chose').toBe('high');
+  });
 });
 
 describe('a pause', () => {

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { Euler, type Object3D, Vector3 } from 'three/webgpu';
+import { AnimationMixer, Euler, MathUtils, type Object3D, Quaternion, Vector3 } from 'three/webgpu';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { HERO_CLIPS } from '../../game/hero/animations';
 import { HERO_RIG } from '../../game/hero/rig';
@@ -147,6 +147,40 @@ describe('hero clips (compiled against hero.glb)', () => {
     let blue = 0; // overalls
     for (let i = 0; i < img.data.length; i += 4) if (img.data[i + 2]! > 150 && img.data[i]! < 90) blue++;
     expect(blue).toBeGreaterThan(200);
+  });
+
+  it('a channel that never changes is one key, and every clip plays as it is written at any moment, looped or held', () => {
+    const rest = restPoseOf(model, HERO_RIG);
+    const mixer = new AnimationMixer(model);
+    const e = new Euler();
+    const q = new Quaternion();
+    let [single, many] = [0, 0];
+    for (const name of ['Idle', 'Run', 'Jump', 'Slash1']) {
+      const def = HERO_CLIPS.find((c) => c.name === name)!;
+      const clip = compileClip(def, HERO_RIG, rest);
+      const alone = clip.tracks.filter((t) => t.times.length === 1).length;
+      single += alone;
+      many += clip.tracks.length - alone;
+      expect(clip.duration).toBeCloseTo(def.frames / HERO_RIG.fps, 6);
+      const action = mixer.clipAction(clip).play();
+      // on the keys, where nothing is interpolated: the start, in between, the last; and the next time round
+      for (const frame of [0, 1, Math.floor(def.frames / 2), def.frames - 1, def.frames + 2]) {
+        action.reset().play();
+        mixer.update(frame / HERO_RIG.fps);
+        const pose = sampleClip(def, frame % def.frames, HERO_RIG);
+        for (const j of HERO_RIG.joints) {
+          const o = model.getObjectByName(j)!;
+          const p = pose[j]!;
+          q.setFromEuler(e.set(...(p.r.map((d) => MathUtils.degToRad(d)) as [number, number, number]), 'XYZ')).premultiply(rest.quaternion[j]!);
+          expect(Math.abs(q.dot(o.quaternion)), `${name} frame ${frame}: ${j} turned`).toBeCloseTo(1, 4);
+          o.position.toArray().forEach((v, i) => expect(v, `${name} frame ${frame}: ${j} moved`).toBeCloseTo(rest.position[j]![i]! + p.p[i]!, 4));
+          o.scale.toArray().forEach((v, i) => expect(v, `${name} frame ${frame}: ${j} scaled`).toBeCloseTo(rest.scale[j]![i]! * p.s[i]!, 4));
+        }
+      }
+      action.stop();
+    }
+    expect(single, `${single} tracks of one key, ${many} of a key a frame`).toBeGreaterThan(many);
+    mixer.stopAllAction();
   });
 
   it('renders motion curves: a panel per moving joint, the previous version on request', () => {

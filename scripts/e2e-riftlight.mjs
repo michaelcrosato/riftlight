@@ -207,7 +207,19 @@ export async function runRiftlight(h) {
     await capture(page, `riftlight-${tag}-cleared.png`);
 
     // ---------------------------------------------------------------- pause → Difficulty
-    await R(() => window.__RIFTLIGHT__.press('Escape'));
+    // (the page hidden and back: it waits paused)
+    const back = await R(() => {
+      const hide = (hidden) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      hide(true);
+      hide(false);
+      delete document.hidden;
+      window.__PIXEL_ENGINE__.step(1);
+      return window.__RIFTLIGHT__.state();
+    });
+    need(back.ui.join() === 'pause', `a tab left in a level and come back to waits with the pause menu up (ui ${back.ui.join(',') || 'none'})`);
     await R(() => {
       const rl = window.__RIFTLIGHT__;
       const focused = () => rl.ui.widgets().find((w) => w.focus)?.id;

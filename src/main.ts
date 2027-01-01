@@ -34,6 +34,7 @@ const own = gameById(pick)!.options;
 // each game keeps its own player settings (Engine World's rooms share the world's)
 const options: EngineOptions = { container, ...own, ...fromUrl, camera: { ...own.camera, ...fromUrl.camera }, settings: { ...own.settings, key: pick } };
 if (session) options.seed = session.info.seed; // every copy builds the same round
+if (!import.meta.env.DEV) options.record ??= 10 * 60 * 60; // ten minutes of input to report a bug with; an hour's is memory a phone needs
 
 Engine.start(session ? new Riftlight({}, { session }) : fromPage(pick), options)
   .then((engine) => {
