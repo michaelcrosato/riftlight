@@ -229,6 +229,19 @@ describe('a role is as strong as player 1', () => {
       expect(share, `the ${role} beside a copy: ${JSON.stringify(out)}`).toBeLessThan(2);
     }
   });
+  it('turned in a level: Riftwalker’s bonus is a keystone’s, and goes and comes with it', { timeout: T }, async () => {
+    const { rl, game, couch } = await party();
+    seasoned(game, 'k:riftwalker');
+    await rl.enterDepth(9);
+    const walks = () => [game.hero, game.coop.guests[0]!.hero!].map((x) => (x.actor as Actor).stats.hasSource('keystone:riftwalker'));
+    expect(walks()).toEqual([true, true]);
+    rl.press('Escape');
+    rl.ui.click('coop');
+    couch.tap(1, 'ArrowRight');
+    expect([game.coop.guests[0]!.role, walks()]).toEqual(['warden', [true, false]]);
+    couch.tap(1, 'ArrowLeft');
+    expect([game.coop.guests[0]!.role, walks()]).toEqual([null, [true, true]]);
+  });
 });
 
 describe('a role is the guest’s, and costs player 1 nothing', () => {

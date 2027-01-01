@@ -1,6 +1,7 @@
 import { type Mesh, Vector3 } from 'three/webgpu';
 import { createTelegraph, type Telegraph, wallCut } from '../../combat/telegraph';
 import { inc } from '../../core/mods';
+import type { ActorLike } from '../../core/types';
 import { buildProp, fireMeshes } from '../themes/props';
 import { asMechanicLevel, heroHas, heroScale, inBlast, mechanicDamage, monsterScaleDamage, perRoom, PropTarget, sameCount, slotOrFree } from './common';
 import type { LevelMechanicDef } from './types';
@@ -16,7 +17,7 @@ const CHAIN_RADIUS = 4.6;
 const RELIGHT = 18;
 /** Seconds between a brazier catching and its blast, shown on the floor. */
 const FUSE = 0.55;
-/** Seconds the hero burns harmlessly after a blast with `brazier.selfIgnite` (the `ignited` condition). */
+/** Seconds a hero burns harmlessly after a blast with `brazier.selfIgnite` (the `ignited` condition). */
 const SELF_IGNITE = 6;
 
 /**
@@ -107,8 +108,8 @@ export const EMBERS: LevelMechanicDef = {
       braziers.push(b);
     }
 
-    /** Seconds the hero still burns harmlessly (`brazier.selfIgnite`). */
-    const st = { ignitedFor: 0 };
+    /** Who burns harmlessly (`brazier.selfIgnite`), and the seconds they still do. */
+    const burning = new Map<ActorLike, number>();
     const explode = (b: Brazier) => {
       b.lit = false;
       b.relight = RELIGHT;
@@ -119,11 +120,11 @@ export const EMBERS: LevelMechanicDef = {
       const hero = level.hero();
       const area = Math.sqrt(heroScale(hero, 'brazier.area'));
       const mult = (1 + 0.25 * b.chain) * heroScale(hero, 'brazier.damage') * heroScale(hero, 'explosion.damage');
-      const selfIgnite = heroHas(hero, 'brazier.selfIgnite');
+      const party = level.heroes();
       for (const a of level.actors()) {
         if (!a.alive || !inBlast(level, b.at, b.reach, a)) continue;
-        if (a === hero && selfIgnite) {
-          st.ignitedFor = SELF_IGNITE;
+        if (party.includes(a) && heroHas(a, 'brazier.selfIgnite')) {
+          burning.set(a, SELF_IGNITE);
           level.condition(a, 'ignited', true, SELF_IGNITE);
           level.burst('ember-blast', [a.position.x, 1, a.position.z], { count: 8 });
           level.emit('embers', 'selfIgnite', a.position);
@@ -147,9 +148,11 @@ export const EMBERS: LevelMechanicDef = {
     return {
       update(dt) {
         const hero = level.hero();
-        if (st.ignitedFor > 0) {
-          st.ignitedFor -= dt;
-          if (st.ignitedFor > 0 && hero && Math.floor((st.ignitedFor + dt) * 6) !== Math.floor(st.ignitedFor * 6)) level.burst('ember', [hero.position.x, 1.2, hero.position.z]);
+        for (const [a, was] of burning) {
+          const left = was - dt;
+          if (left <= 0 || !a.alive) burning.delete(a);
+          else burning.set(a, left);
+          if (left > 0 && a.alive && Math.floor(was * 6) !== Math.floor(left * 6)) level.burst('ember', [a.position.x, 1.2, a.position.z]);
         }
         for (const b of braziers) {
           if (b.fuse >= 0) {
@@ -174,12 +177,16 @@ export const EMBERS: LevelMechanicDef = {
         }
       },
       save() {
-        return { ignitedFor: st.ignitedFor, braziers: braziers.map((b) => ({ lit: b.lit, fuse: b.fuse, reach: b.reach, chain: b.chain, relight: b.relight, puff: b.puff })) };
+        return { burning: [...burning].map(([a, left]) => [a.id, left]), braziers: braziers.map((b) => ({ lit: b.lit, fuse: b.fuse, reach: b.reach, chain: b.chain, relight: b.relight, puff: b.puff })) };
       },
-      load(raw) {
-        const s = raw as { ignitedFor: number; braziers: Pick<Brazier, 'lit' | 'fuse' | 'reach' | 'chain' | 'relight' | 'puff'>[] };
+      load(raw, actors) {
+        const s = raw as { burning: [number, number][]; braziers: Pick<Brazier, 'lit' | 'fuse' | 'reach' | 'chain' | 'relight' | 'puff'>[] };
         sameCount('embers: braziers', s.braziers, braziers);
-        st.ignitedFor = s.ignitedFor;
+        burning.clear();
+        for (const [id, left] of s.burning) {
+          const a = actors(id);
+          if (a) burning.set(a, left);
+        }
         s.braziers.forEach((x, i) => {
           const b = braziers[i]!;
           Object.assign(b, x);

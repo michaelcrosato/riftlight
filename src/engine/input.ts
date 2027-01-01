@@ -821,6 +821,12 @@ export class Input {
    * (timed by the frames' `dt`: as long at 120 fps as at 60).
    */
   joinWith: readonly string[] | null = null;
+  /**
+   * While true (with `joinWith`), a pad that has not joined drives nothing whatever player 1 is on, the keys
+   * and a touch screen too: a menu asks for the pad, or a seat waits for its player's. False, and the first
+   * pad used while nobody plays on one is player 1's, joined or not.
+   */
+  joinOnly = false;
   /** Pads that joined this frame (`joinWith`; recorded, replayed). */
   get joinedNow(): readonly number[] {
     return this._joinedNow;
@@ -1241,6 +1247,7 @@ export class Input {
   reset(): void {
     this.voice = this.touchpad = false;
     this.joinWith = null;
+    this.joinOnly = false;
     this.motion.lean = true;
     this.held.clear();
     this.queued.clear();
@@ -1985,7 +1992,7 @@ export class Input {
       seenNow.set(index, now);
       // a player of its own, or one who may become one (player 1 has their pad: a newcomer's stick
       // neither moves player 1 nor makes the newcomer's pad player 1's): it never drives the merged input
-      if (this.joined.has(index) || this.joinHold.has(index) || (twins && index !== this._padIndex)) continue;
+      if (this.joined.has(index) || this.joinHold.has(index) || (joining && (onPad ? index !== this._padIndex : this.joinOnly))) continue;
       for (const c of padDown) down.add(c);
       for (const c of padFresh) fresh.add(c);
       for (const c of padChord) chordHeld.add(c);

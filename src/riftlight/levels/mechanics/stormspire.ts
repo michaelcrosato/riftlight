@@ -24,7 +24,7 @@ const OVERCHARGE = 8;
 /** `pylon.chain` (Stormspire Conductor, the Conductor suffix): each monster an arc hits jumps it to this many more within reach (m), at this share of the damage. */
 const CHAIN_REACH = 5;
 const CHAIN_SHARE = 0.7;
-/** The hero counts as `nearPylon` (the Pylonbound prefix) within this many metres of a pylon. */
+/** A hero counts as `nearPylon` (the Pylonbound prefix) within this many metres of a pylon. */
 const NEAR_PYLON = 4;
 const tipGeo = new OctahedronGeometry(0.5, 0);
 tipGeo.userData.shared = true;
@@ -230,11 +230,7 @@ export const STORMSPIRE: LevelMechanicDef = {
       update(dt) {
         const t = level.time();
         const hero = level.hero();
-        if (hero) {
-          let near = false;
-          for (const p of pylons.values()) if (Math.hypot(hero.position.x - p.at.x, hero.position.z - p.at.z) < NEAR_PYLON) near = true;
-          level.condition(hero, 'nearPylon', near);
-        }
+        for (const h of level.heroes()) level.condition(h, 'nearPylon', [...pylons.values()].some((p) => Math.hypot(h.position.x - p.at.x, h.position.z - p.at.z) < NEAR_PYLON));
         for (let i = leaps.length - 1; i >= 0; i--)
           if (leaps[i]!.until <= t) {
             leaps[i]!.g.removeFromParent();

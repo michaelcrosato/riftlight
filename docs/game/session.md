@@ -138,7 +138,10 @@ after three seconds without a step; a player who leaves takes their ghost along.
   host's). They land here, on this copy's hero alone: what a player sees is what hits them, and a dodge
   that worked on their screen worked. Its hero's hits show at once (a puppet returns the damage it
   would take, flashes, and shows the number) and take life when the host says so. An add the host makes
-  joins by its genome (`LevelStage.spawnPuppet`); a puppet makes none itself.
+  joins by its genome (`LevelStage.spawnPuppet`); a puppet makes none itself. An attack
+  told while the copy's last one is still ending starts all the same (`replaySkill`). On the host a boss's
+  patterns and its brood go for the hero it is after (`MonsterUnit.quarry`), another copy's too; on the
+  other copies what a boss drops falls by that copy's own hero.
 - **A server** (the hub's copy with no player of its own) is a host whose own hero sits the round
   out (hidden, out of the fight); its camera follows the first player.
 - In a shared world nobody gains experience (the host's hero would outgrow the others'), and

@@ -136,14 +136,64 @@ describe('what a level gives is the party’s, whoever finds it', () => {
   it.each([
     [2, 'gloom', 'lantern', /^mechanic:gloom:lanterns/],
     [7, 'mire', 'haste', /^mechanic:mire:haste/],
+    [10, 'bloodmoon', 'altar', /^mechanic:bloodmoon:pact/],
   ] as const)('depth %i, %s: a guest sets off the %s, and all are the better for it', { timeout: T }, async (depth, mechanic, kind, source) => {
     const { engine, heroes, level } = await party(depth);
     const el = level.level.plan.elements.find((e) => e.mechanic === mechanic && e.kind === kind)!;
-    send(heroes, heroes[1]!, { x: el.x, z: el.z + (kind === 'lantern' ? 1.2 : 0) });
+    send(heroes, heroes[1]!, { x: el.x, z: el.z + (kind === 'haste' ? 0 : 1.2) });
     for (const x of [heroes[0]!, heroes[2]!]) x.snap(new Vector3(level.start.x, 0, level.start.z), 0);
     level.level.update(1 / 60);
     engine.step(1);
     expect(heroes.map((x) => buffed(x, source))).toEqual([true, true, true]);
+  });
+
+  it('depth 6: a guest by a pylon counts as near one, wherever player 1 is', { timeout: T }, async () => {
+    const { engine, heroes, level } = await party(6);
+    const pylon = level.level.plan.elements.find((e) => e.mechanic === 'stormspire' && e.kind === 'pylon')!;
+    send(heroes, heroes[1]!, { x: pylon.x, z: pylon.z + 1.5 });
+    heroes[0]!.snap(new Vector3(level.start.x, 0, level.start.z), 0);
+    level.level.update(1 / 60);
+    expect(heroes.slice(0, 2).map((x) => x.actor.stats.hasCondition('nearPylon'))).toEqual([false, true]);
+    heroes[1]!.snap(new Vector3(level.start.x, 0, level.start.z), 0);
+    level.level.update(1 / 60);
+    expect(heroes[1]!.actor.stats.hasCondition('nearPylon')).toBe(false);
+    expect(engine.errors).toEqual([]);
+  });
+
+  it('depth 1: whom a brazier lights harmlessly, by their gear, it lights so, guest or not; and a save-state knows who burns', { timeout: T }, async () => {
+    const { engine, heroes, level } = await party(1);
+    const brazier = level.level.plan.elements.find((e) => e.mechanic === 'embers' && e.kind === 'brazier')!;
+    for (const x of heroes) {
+      x.shelter(0);
+      x.setMods('item:test', [{ stat: 'brazier.selfIgnite', kind: 'flag', value: 1 }]);
+      x.actor.stats.set('test', [{ stat: 'evasion', kind: 'flat', value: -1e9 }]);
+    }
+    heroes[2]!.setMods('item:test', []);
+    send(heroes, heroes[1]!, { x: brazier.x, z: brazier.z + 1.4 }, 0.8);
+    engine.step(5); // the shelter of their arrival has gone
+    const life = heroes.map((x) => x.actor.life);
+    const target = level.level.targets().find((t) => Math.hypot(t.position.x - brazier.x, t.position.z - brazier.z) < 0.1)!;
+    target.takeHit({ source: heroes[0]!.actor, tags: ['test'], damage: { physical: 1 }, crit: false });
+    for (let f = 0; f < 45; f++) level.level.update(1 / 60); // its fuse, and the blast
+    expect(heroes.map((x, i) => x.actor.life < life[i]!), 'hurt').toEqual([false, false, true]);
+    expect(heroes.map((x) => x.actor.stats.hasCondition('ignited')).slice(0, 2), 'alight').toEqual([true, true]);
+    const burning = (snap: unknown) => [...JSON.stringify(snap).matchAll(/"burning":(\[\[.*?\]\])/g)].map((m) => JSON.parse(m[1]!) as [number, number][])[0];
+    const snap = await engine.snapshot();
+    expect(burning(snap)?.map(([id]) => id)).toEqual(heroes.slice(0, 2).map((x) => x.actor.id));
+    await engine.restore(snap);
+    expect(burning(await engine.snapshot())).toEqual(burning(snap));
+    expect(engine.errors).toEqual([]);
+  });
+
+  it('a boss’s darkness falls on all of them, in a bright level too, and lifts', { timeout: T }, async () => {
+    const { engine, heroes, level } = await party(3);
+    const dark = () => heroes.map((x) => x.actor.stats.hasCondition('inDark'));
+    expect(dark()).toEqual([false, false, false]);
+    level.hazards.darkness(1);
+    engine.step(10);
+    expect(dark()).toEqual([true, true, true]);
+    engine.step(60);
+    expect(dark()).toEqual([false, false, false]);
   });
 
   it('depth 12: a guest opens a cache', { timeout: T }, async () => {

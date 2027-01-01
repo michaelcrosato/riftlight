@@ -4,7 +4,7 @@
 // own hero, wherever they play. All of it recorded: a session with pads that come and go replays.
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Recording } from '../../engine';
-import { type HeadlessRiftlight, headlessRiftlight, hudTexts, makeRiftlight } from '../headless';
+import { type HeadlessRiftlight, headlessRiftlight, hudTexts, makeRiftlight, stepUntil } from '../headless';
 import { t } from '../lang';
 import { COOP } from './coop';
 import { Couch } from './testCouch';
@@ -83,6 +83,38 @@ describe('player 1’s controller goes', () => {
     expect(h.rl.ui.stack()).toEqual([]);
   });
 
+  it.each(['inventory', 'skills', 'character'] as const)('with the %s open, under which the fight goes on: it shuts, and the fight waits', { timeout: T }, async (panel) => {
+    const c = await couch();
+    await h.rl.enterDepth(1);
+    h.engine.step(5);
+    h.rl.ui.open(panel);
+    h.engine.step(2);
+    expect([h.rl.ui.stack(), h.game.worldPaused]).toEqual([[panel], false]);
+    c.unplug(0);
+    h.engine.step(3);
+    expect([h.rl.ui.stack(), h.game.worldPaused]).toEqual([['pause'], true]);
+    expect(h.engine.errors).toEqual([]);
+  });
+
+  it('as a trial counts down: it waits from its first moment, and its clock with it', { timeout: T }, async () => {
+    const c = await couch();
+    h.game.chooseTrial('hollow-star');
+    await stepUntil(h.engine, () => h.game.round?.phase === 'countdown', { what: 'the countdown' });
+    c.unplug(0);
+    await stepUntil(h.engine, () => !!h.game.round?.playing, { what: 'Go' });
+    h.engine.step(3);
+    expect(h.rl.ui.stack()).toEqual(['trial.pause']);
+    const left = h.game.round!.timeLeft();
+    h.engine.step(120);
+    expect([h.game.round!.timeLeft(), h.game.round!.playing]).toEqual([left, true]);
+    c.plug(1);
+    c.tap(1, 'PadStart'); // any pad is player 1's now, and plays on
+    h.engine.step(60);
+    expect(h.rl.ui.stack()).toEqual([]);
+    expect(h.game.round!.timeLeft()!).toBeLessThan(left!);
+    expect(h.engine.errors).toEqual([]);
+  });
+
   it('a guest plays on as themselves; their Options hands their pad to player 1 (nobody else could open a menu)', { timeout: T }, async () => {
     const c = await couch(1);
     await h.rl.enterDepth(1);
@@ -132,6 +164,50 @@ describe('a guest’s controller goes', () => {
     h.engine.step(20);
     expect([guestAt(0).distanceTo(p2) > 0.5, +at().distanceTo(p1).toFixed(1)], 'their own hero again').toEqual([true, 0]);
     expect(h.engine.errors).toEqual([]);
+  });
+
+  it('with player 1 on the keys too: the stick first, and it moves nobody; Cross, and they are back', { timeout: T }, async () => {
+    const c = await couch(1);
+    await h.rl.enterDepth(1);
+    h.game.dev.ai = false;
+    h.engine.input.noteDevice('keyboard');
+    h.engine.step(30);
+    const hero = h.game.coop.guests[0]!.hero;
+    c.unplug(1);
+    h.engine.step(10);
+    c.plug(3);
+    h.engine.step(5);
+    const from = at();
+    c.hold(3, { move: [1, 0] });
+    h.engine.step(20);
+    c.hold(3);
+    expect([h.engine.input.device, +at().distanceTo(from).toFixed(1)]).toEqual(['keyboard', 0]);
+    await c.join(3);
+    expect(h.game.coop.guests.map((g) => [g.seat, g.slot, g.hero])).toEqual([[2, 3, hero]]);
+    // nobody's seat waits: a pad player 1 picks up is theirs, as ever
+    c.plug(2);
+    h.engine.step(5);
+    c.hold(2, { move: [1, 0] });
+    h.engine.step(20);
+    c.hold(2);
+    expect([h.engine.input.padIndex, at().distanceTo(from) > 1]).toEqual([2, true]);
+    expect(h.engine.errors).toEqual([]);
+  });
+
+  it('in the Couch co-op menu a newcomer’s stick moves no focus: their Cross joins them, and presses no Leave', { timeout: T }, async () => {
+    const c = await couch(1);
+    h.engine.input.noteDevice('keyboard');
+    h.engine.step(2);
+    h.rl.press('Escape');
+    h.rl.ui.click('coop');
+    c.plug(2);
+    h.engine.step(5);
+    c.hold(2, { move: [0, -1] });
+    h.engine.step(4);
+    c.hold(2);
+    h.engine.step(3);
+    await c.join(2);
+    expect(h.game.coop.guests.map((g) => [g.seat, g.slot])).toEqual([[2, 1], [3, 2]]);
   });
 
   it('their own pad back where it was plays on by itself; one gone a minute of play leaves', { timeout: T }, async () => {

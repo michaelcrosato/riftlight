@@ -86,6 +86,27 @@ describe('the end of a level', () => {
       const store = loot().store;
       const full = { ...store.state.inventory, items: Array.from({ length: 58 }, (_, i) => ({ item: thing(`ring${i}`, { base: 'ruby-ring', rarity: 'normal' }), x: i % 12, y: Math.floor(i / 12) })) };
       store.set({ ...store.state, inventory: full });
+      // one of them lies by the open portal: F goes home all the same, and says so; one the bag has room for it picks up
+      const window = rl.state().ui;
+      rl.press('Escape');
+      const exit = h.game.level!.exit;
+      const [one] = loot().ground().filter((l) => l.drop.kind === 'item');
+      const lay = one!.position.clone();
+      one!.position.copy(off(exit, 1.2));
+      stand(off(exit, 0.6));
+      expect(texts().join(' ')).toContain('Return to town');
+      expect(rl.press('KeyF').ui).toEqual(['loot']);
+      rl.press('Escape');
+      drop(thing('small', { base: 'ruby-ring', rarity: 'normal' }), off(exit, 0.9));
+      h.engine.step(40);
+      rl.press('KeyF');
+      expect([rl.state().ui, loot().store.state.inventory.items.some((p) => p.item.uid === 'small')]).toEqual([[], true]);
+      store.set({ ...store.state, inventory: full });
+      one!.position.copy(lay);
+      stand(off(exit, 3));
+      stand(exit);
+      h.engine.step(1);
+      expect(rl.state().ui).toEqual(window);
       rl.press('Enter');
       expect(loot().ground().filter((l) => l.drop.kind === 'item')).toHaveLength(2);
       expect(texts()).toContain('Your bag is full: these stay behind');

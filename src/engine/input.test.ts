@@ -1456,6 +1456,24 @@ describe('couch co-op: each pad on its own (input.player)', () => {
     expect([input.isDown('PadA'), input.player(0).isDown('PadA'), input.player(0).connected]).toEqual([true, false, false]);
   });
 
+  it('joinOnly: with player 1 on the keys too, a pad that has not joined drives nothing; else the first one used is player 1’s', () => {
+    for (const only of [false, true]) {
+      const { input, frame } = couch();
+      input.joinWith = ['PadA'];
+      input.joinOnly = only;
+      frame([pad()]);
+      const f = frame([pad([0.9, 0, 0, 0])]);
+      expect([f.p1.device, f.p1.move.x > 0.5, f.joined], `joinOnly ${only}`).toEqual(only ? ['keyboard', false, []] : ['pad', true, []]);
+      input.dispose();
+    }
+    const { input, frame } = couch();
+    input.joinWith = ['PadA'];
+    input.joinOnly = true;
+    frame([pad()]);
+    frame([pad([0.9, 0, 0, 0])]);
+    expect(frame([pad([0, 0, 0, 0], [0])]).joined, 'and Cross joins it').toEqual([0]);
+  });
+
   it('joinWith: another pad pressing Cross joins before the press reaches anything; player 1’s pad in use never does', () => {
     const { input, frame } = couch();
     input.joinWith = ['PadA'];

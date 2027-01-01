@@ -641,7 +641,7 @@ class Pull implements Effect {
 }
 
 /**
- * The level goes dark for a while (lanterns gutter, the hero is `inDark`). Starting it dims the
+ * The level goes dark for a while (lanterns gutter, every hero is `inDark`). Starting it dims the
  * level's light environment (`Hazards.darkness`); its end brightens it back. A load does neither:
  * the environment it finds is the saved one, darkness included (the level's state).
  */
@@ -655,9 +655,8 @@ class Darkness implements Effect {
 
   step(dt: number): boolean {
     this.t += dt;
-    const { level } = this.hz.host;
-    const hero = this.hz.host.heroActor();
-    if (hero) level.condition(hero, 'inDark', true);
+    const { level, world } = this.hz.host;
+    for (const h of world.heroActors) level.condition(h, 'inDark', true);
     return this.t < this.duration;
   }
 
@@ -666,8 +665,7 @@ class Darkness implements Effect {
     const env = host.level.env;
     env.ambient /= DARK;
     env.sun /= DARK;
-    const hero = host.heroActor();
-    if (hero && !host.level.spec.mechanics.includes('gloom')) host.level.condition(hero, 'inDark', false);
+    if (!host.level.spec.mechanics.includes('gloom')) for (const h of host.world.heroActors) host.level.condition(h, 'inDark', false);
   }
 
   drop(): void {}
@@ -1001,7 +999,7 @@ export class Hazards {
     const src = unit.actor;
     const wait = num(d.wait, 0);
     const type = asType(d.damage);
-    const hero = this.host.heroActor();
+    const hero = unit.quarry();
     const pattern = id as BossPattern;
     switch (pattern) {
       case 'slamWave':
@@ -1062,7 +1060,7 @@ export class Hazards {
   /** Arena hazards built on the level's mechanic. */
   private mechanicHazard(unit: MonsterUnit, kind: string, d: Readonly<Record<string, number | string>>, wait: number): void {
     const src = unit.actor;
-    const hero = this.host.heroActor();
+    const hero = unit.quarry();
     const props = (k: string) => this.host.world.actors.actors.filter((a): a is PropActor => isProp(a) && (a as PropActor).name === k && a.position.distanceTo(src.position) < 22);
     switch (kind) {
       case 'braziers': {
@@ -1234,7 +1232,7 @@ export class Hazards {
     this.effects.push(new Pull(this, src, center, radius, force, duration, collapse));
   }
 
-  /** The level goes dark for a while (lanterns gutter, the hero is `inDark`). */
+  /** The level goes dark for a while (lanterns gutter, every hero is `inDark`). */
   darkness(duration: number): void {
     const env = this.host.level.env;
     env.ambient *= DARK;

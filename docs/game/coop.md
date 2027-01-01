@@ -20,13 +20,15 @@ other player has a pad of their own (`input.player(slot)`, which never drives pl
   the HUD below, a landscape phone's; out of the heroes' rows where the HUD leaves room: docs/game/ui.md *HUD layout*). While guests play, player 1 has seat 1's ring and a P1 tag too. **Leave** in the same
   menu sends it home; its pad plays player 1 again. The title sends every guest home.
 - **Controllers come and go.** Player 1's gone (unplugged, its battery flat): a level waits in the
-  pause menu, the screen says so (`notice`, `padLine`), and the next pad used is player 1's; with only
+  pause menu from the first frame it can (the bag and the sheet shut, a trial's countdown ends first:
+  `pauseLeft`, each frame meanwhile), the screen says so (`notice`, `padLine`), and the next pad used is player 1's; with only
   guests' left, one who presses Options hands theirs over and leaves (`frameInput`). Nothing of it
   while player 1 is on the keys or a touch screen. A recording can't say which pad isn't there, so
   the page sends it as a command (`watchPad`, `{ rl: 'pad', gone }`). A guest's gone
   (`LocalCoop.away`): their strip blinks a controller, and Cross on any pad that has not joined has
-  them back in their own hero, in town, a level or a trial; after `COOP.missing` (60) s of play they
-  leave. `game/coop.pads.test.ts`.
+  them back in their own hero, in town, a level or a trial, whatever it does first and whatever
+  player 1 is on (`input.joinOnly`); after `COOP.missing` (60) s of play they leave.
+  `game/coop.pads.test.ts`.
 - **A guest is a teammate**, as a shared world's host makes one (`teammate`): player 1's level,
   skills, tree, gear (and difficulty), or a role of its own (below); a fighter in the
   level's combat world (monsters chase the nearest hero), with no save, inventory or loot of its
@@ -36,8 +38,8 @@ other player has a pad of their own (`input.player(slot)`, which never drives pl
   `AIM.assist`, else `autoAim` along the move), and enters each stage with player 1 and as they do
   (`enterAll`: up, whole, sheltered till they act, the camera there at once; a trial's start and its next
   stages too), beside them (`besideSpot`: seat 2 to the right, 3 to the left, 4 `COOP.below` (3.2 m) below:
-  no hero hides another; on floor one can walk to and where no one else stands, so a corridor has them
-  round player 1). It rises beside player 1 `COOP.rise` (5) s after it falls. Player 1's death is the
+  no hero hides another; on floor one can walk to, clear of walls and pits (`COOP.body`), where no one
+  else stands, so a corridor has them round player 1). It rises beside player 1 `COOP.rise` (5) s after it falls. Player 1's death is the
   run's, as always (the recap, then town with everyone). Monsters stay as for one player.
 - **Roles** (`game/roles.ts`): a guest plays a copy of player 1's build, or one of three of the trials'
   ready-made heroes (docs/game/trials.md), a job each beside whatever player 1 does: the **warden** (club,
@@ -61,7 +63,8 @@ other player has a pad of their own (`input.player(slot)`, which never drives pl
 - **Whatever player 1 gets, every guest gets** (`party`): a level's refill and its burst, the cheer at a
   clear; and what a level gives is the party's, whoever finds it (`MechanicLevel.heroes`, `buff`):
   a shrine, a haste pad, a lantern or what a mechanic pays for kills goes to every hero played here, a
-  cache opens for any of them, everyone's skills echo, the map shows what each has seen, a health globe
+  cache opens for any of them, an altar's pact, a pylon's nearness, a brazier's harmless flame and a boss's
+  darkness are everyone's, everyone's skills echo, the map shows what each has seen, a health globe
   heals the one who touches it, and gold flies to the nearest, into the one purse.
   `game/coop.party.test.ts`.
 - **One owner** (`Guest`): the seat and the pad are a guest's while they stay; the hero is one run's.
