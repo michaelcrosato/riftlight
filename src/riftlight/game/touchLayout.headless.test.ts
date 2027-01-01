@@ -19,7 +19,7 @@
 //   recorded one.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Lang } from '../../engine';
-import { type HeadlessTrial, type HeadlessRiftlight, headlessTrial, headlessRiftlight, makeRiftlight } from '../headless';
+import { type HeadlessTrial, type HeadlessRiftlight, headlessTrial, headlessRiftlight, hudOverlap, hudTexts, makeRiftlight } from '../headless';
 import { Riftlight } from '../index';
 import { TRIALS } from '../trials/table';
 import { installLanguage, riftlightLines, t } from '../lang';
@@ -139,7 +139,7 @@ describe('the item windows on every screen', () => {
       rl.newRun({ slot: 1, seed: 6 });
       await rl.enterDepth(1);
       rl.dev.ai = false;
-      engine.step(330); // the level's card has gone: the fixed HUD alone
+      engine.step(420); // the level's card has gone: the fixed HUD alone
       engine.input.noteDevice('keyboard');
       expect(rl.ui.open('inventory')).toBe(true);
       engine.step(3);
@@ -302,6 +302,29 @@ describe('the menus on a desktop', () => {
         engine.dispose();
         h = null;
       }
+    },
+    T,
+  );
+});
+
+describe('the level’s map on a phone held sideways', () => {
+  it(
+    'the loot feed goes around what closes it, or waits',
+    async () => {
+      h = await headlessRiftlight({ seed: 909, viewport: { width: 882, height: 344, dpr: 3 }, options: { touch: true } }); // short: the feed's rows reach the map's
+      const { engine, rl, game } = h;
+      engine.input.noteTouch();
+      rl.newRun({ slot: 0, seed: 909 });
+      await rl.enterDepth(1);
+      rl.dev.ai = false;
+      engine.step(480); // the level's card gone
+      const at = game as unknown as { mapOpen: boolean; feed: { text: string; color: string; t: number }[] };
+      at.feed = ['Codex: Embers', 'Dash reached level 6'].map((text) => ({ text, color: 'cyan', t: 0 }));
+      at.mapOpen = true;
+      const texts = hudTexts(engine, 2).filter((x) => x.x >= 0);
+      const close = texts.find((x) => x.text === t('hud.map.close'))!;
+      expect(close, 'the map is open').toBeDefined();
+      for (const x of texts.filter((x) => x.text === 'Codex: Embers')) expect(hudOverlap(x, close), JSON.stringify([x, close])).toBe(false);
     },
     T,
   );
@@ -646,7 +669,7 @@ describe('a phone in 52in1: a finger in the hub’s wake band', () => {
         h.engine.step(30);
         await h.rl.enterDepth(1);
         h.rl.dev.ai = false;
-        h.engine.step(240); // the level's banner gone (a finger on it is no swing either)
+        h.engine.step(420); // the level's banner gone (a finger on it is no swing either)
         h.game.settings.touchAutoAttack = false;
         return h;
       };

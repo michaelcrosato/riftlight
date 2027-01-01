@@ -68,6 +68,8 @@ const STICK_NAV = 0.6;
 /** A direction the stick holds stays held until it leans back under this (a thumb resting near `STICK_NAV` never steps again and again). */
 const STICK_LET_GO = 0.45;
 const DIRECTIONS = ['up', 'down', 'left', 'right'] as const;
+/** In a menu input's held directions: none counts until all are let go (`MenuInput.mute`). */
+const MUTED = 'muted';
 const SWIPES = Object.keys(SWIPE_KEYS) as SwipeDirection[];
 
 /**
@@ -95,12 +97,21 @@ export class MenuInput {
     this.held = new Map(held);
   }
 
+  /**
+   * Directions say nothing until every one is let go: for a window that opens by itself, under a
+   * thumb still steering (a portal walked into).
+   */
+  mute(): void {
+    this.held.set(MUTED, 0);
+  }
+
   /** This frame's events (`dt`: the frame's seconds, for the repeat). */
   events(input: Input, dt: number): MenuEvent[] {
     const out: MenuEvent[] = [];
     const k = this.keys;
     const pressed = (codes: readonly string[]) => codes.length > 0 && input.wasPressed(...codes);
-    for (const dir of DIRECTIONS) {
+    if (this.held.has(MUTED) && !DIRECTIONS.some((dir) => pressed(k[dir]) || input.anyDown(k[dir]) || stickHeld(input, dir, STICK_LET_GO))) this.held.delete(MUTED);
+    for (const dir of this.held.has(MUTED) ? [] : DIRECTIONS) {
       const codes = k[dir];
       const held = this.held.has(dir);
       // a press, or the stick leaning into the direction (a stick still leaning from play reads

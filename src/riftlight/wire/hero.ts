@@ -6,6 +6,7 @@ import { HERO_CLIPS, HERO_MODEL } from '../../game/hero';
 import { Actor } from '../actors/Actor';
 import { HERO_KEYS } from '../actors/controls';
 import { Flask } from '../actors/flask';
+import { Silhouette } from '../actors/silhouette';
 import { HeroController, type HeroControllerState, type InputLike, type SlotSpec } from '../actors/HeroController';
 import { AILMENTS } from '../combat/ailments';
 import { CHARGE_TYPES, CHARGES } from '../combat/charges';
@@ -100,6 +101,7 @@ class IntentInput implements InputLike {
     const i = this.intent;
     if (!i) return false;
     if (codes === HERO_KEYS.attack) return i.attack;
+    if (codes === HERO_KEYS.dodge) return i.dodge && !this.dodgeUsed;
     const slot = HERO_KEYS.slots.indexOf(codes as never);
     if (slot >= 0) return i.skill === slot || ((i.held ?? 0) & (1 << slot)) !== 0;
     return false;
@@ -140,6 +142,8 @@ export class RealHero implements HeroPort {
   private readonly input = new IntentInput();
   private readonly ctrl: Parameters<HeroController['fixedUpdate']>[0];
   private readonly shadow = new ContactShadow(0.42);
+  /** The hero seen through what covers them (none for a phantom). */
+  private readonly silhouette: Silhouette | null;
   private world: CombatWorld | null = null;
   /** The town's world, owned by the hero (levels own theirs). */
   private owned: CombatWorld | null = null;
@@ -173,6 +177,7 @@ export class RealHero implements HeroPort {
     // A placeholder world until the first stage: the controller needs a combat runtime.
     const boot = new CombatWorld({ services, root: this.object, depth: 0 });
     this.mover = new StageMover(null, [0, 0, 0], 0.35, () => this.actor.impulse.lengthSq() > 16);
+    this.silhouette = this.phantom ? null : new Silhouette(model); // of the body alone: the controller puts the weapons in its hands
     this.hc = new HeroController({ combat: boot.combat, mover: this.mover, model, clips: HERO_CLIPS, at: [0, 0, 0], base: T.base, slots: [null, null, null, null] });
     this.actor = this.hc.actor;
     this.actor.flask = new Flask(this.actor);
@@ -183,6 +188,7 @@ export class RealHero implements HeroPort {
     this.object.name = 'Hero';
     setLookLayer(this.object, 'actors');
     this.object.add(model, this.shadow);
+    if (this.silhouette) this.object.add(this.silhouette.over(model).object);
     this.ctrl = { input: this.input, camera: { camera: ctx.engine.camera.camera, groundBasis: () => ({ right: X, forward: Z }) } };
     this.stats(save);
     this.setSkills(save.skills);
@@ -535,6 +541,7 @@ export class RealHero implements HeroPort {
     this.world?.removeHero(this.actor);
     this.owned?.dispose();
     this.hc.dispose();
+    this.silhouette?.dispose();
     this.object.removeFromParent();
   }
 }

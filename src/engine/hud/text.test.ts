@@ -56,6 +56,7 @@ describe('the pixel font in other languages', () => {
 
   it('a surface is painted at art size while all its text is pixel text; device text paints at the screen’s scale', () => {
     expect(pixelCovers('NEW RUN · LOAD / IMPORT · SETTINGS')).toBe(true);
+    expect(pixelCovers('+1 PASSIVE POINT · ≡'), 'a touch page names its menu button in lines').toBe(true);
     expect(surfaceScale(3, false)).toBe(1);
     expect(surfaceScale(3, true)).toBe(3);
     expect(surfaceScale(9, true)).toBe(6);
@@ -100,6 +101,7 @@ describe('wrapText', () => {
       ['1/2', 'WAVE 1/2 DONE'],
       ['12:30', 'TIME 12:30 LEFT'],
       ['4-11', 'DEALS 4-11 FIRE'],
+      ['3–5', 'FOR 3–5 SECONDS'],
       ['×2', 'DAMAGE ×2 FOR 3 S'],
       ['(-5)', 'ARMOUR (-5) LEFT'],
       ['LEVEL-5', 'A LEVEL-5 FOE'],

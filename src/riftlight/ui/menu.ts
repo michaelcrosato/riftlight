@@ -3,7 +3,8 @@
  * works the same with a mouse, touch, keyboard and a gamepad:
  *   pointer: hover focuses, click / tap activates, drag a slider's track;
  *   keys / d-pad: up/down move focus, left/right change sliders and choices, confirm activates.
- * Every Riftlight menu (title, pause, tuning, settings, slots, dev) is one of these.
+ * Every Riftlight menu (title, pause, difficulty, settings, slots, dev) is one of these. One row is
+ * lit, the focused one: a resting mouse lights nothing of its own.
  */
 import { type HudColor, textWidthPx, wrapText } from '../../engine';
 import type { Panel } from '../game/ports';
@@ -11,7 +12,17 @@ import { t } from '../lang';
 import { BUTTON_TWO_ROWS, clip, inside, miniCovers, miniWidth, type Rect, UI, type UiCanvas, type UiEvent, wrapTo } from './kit';
 
 export type Widget =
-  | { kind: 'button'; id: string; label: string; onClick: () => void; disabled?: boolean; hint?: string; accent?: HudColor }
+  | {
+      kind: 'button';
+      id: string;
+      label: string;
+      /** A second word in a column of its own at the right (a level's best time). */
+      value?: string;
+      onClick: () => void;
+      disabled?: boolean;
+      hint?: string;
+      accent?: HudColor;
+    }
   | {
       kind: 'slider';
       id: string;
@@ -76,9 +87,8 @@ export interface MenuOptions {
   onSound?: (s: 'click' | 'move') => void;
   /**
    * A menu of buttons only (the pause menu, the title menu) may lay them out as tiles in two
-   * columns on a page with touch controls (`fit`'s `tap`) where one column of rows that tall would
-   * scroll or shrink more than the tiles: a landscape phone, whose screen is wide and short.
-   * Elsewhere one column (`plan`).
+   * columns where one column would scroll or, on a page with touch controls (`fit`'s `tap`), shrink
+   * more than the tiles: a landscape phone, whose screen is wide and short. Else one column (`plan`).
    */
   grid?: boolean;
 }
@@ -144,14 +154,28 @@ export class Menu implements Panel {
 
   /**
    * A widget's row, art pixels: a button or a control at least `tap` + 2 tall (a thumb's), the
-   * control's label over it when narrow, and a narrow button's label too wide for it on two rows.
+   * control's label over it when narrow, and a narrow button's label too wide for it on more rows
+   * (two; beside a value as many as four: a rift's three names).
    */
   private rowH(w: Widget, width: number, tap: number): number {
     const base = rowHeight(w, width);
-    if (w.kind === 'button') return Math.max(this.narrow && textWidthPx(w.label) > width - 6 ? BUTTON_TWO_ROWS + 3 : base, tap + 2);
+    if (w.kind === 'button') {
+      const rows = this.narrow ? this.labelRows(w.label, width - 6 - (w.value ? textWidthPx(w.value) + 8 : 0), w.value ? 4 : 2) : 1;
+      return Math.max(rows > 1 ? BUTTON_TWO_ROWS + 3 + (rows - 2) * LABEL_LINE : base, tap + 2);
+    }
     if (isControl(w)) return Math.max(base, tap + 2) + (this.narrow ? NARROW_EXTRA : 0);
     return base;
   }
+
+  /** How many rows a button's label takes in `room`, at most `most`: remembered, as the layout asks for every row many times a frame. */
+  private labelRows(label: string, room: number, most: number): number {
+    const key = `${room} ${label}`;
+    let rows = this.wrapped.get(key);
+    if (rows === undefined) this.wrapped.set(key, (rows = textWidthPx(label) > room ? wrapText(label, room).length : 1));
+    return Math.min(most, rows);
+  }
+
+  private readonly wrapped = new Map<string, number>();
 
   /** One column's width. */
   private get colW(): number {
@@ -212,15 +236,22 @@ export class Menu implements Panel {
   private foot: { key: string; h: number } | null = null;
 
   /**
-   * How the menu lays out in its room (`fit`), on a page with touch controls (`tap` > 0; elsewhere
-   * one column, as it always was): one column of rows a thumb tall where they fit; else whichever
+   * How the menu lays out in its room (`fit`). A mouse's or a pad's screen: one column, or a grid's
+   * two (`MenuOptions.grid`) where one would scroll or cut its hints and two don't (the pause menu on
+   * a TV: its way home stays in view). A page with touch controls (`tap` > 0): one column of rows a thumb tall where they fit; else whichever
    * of one column or a grid's two (`MenuOptions.grid`) keeps its rows tallest without scrolling, its
    * rows shrunk to the room (never under a mouse's); and when nothing fits, one column of
    * thumb-tall rows that scrolls (a phone's settings), its scroll bar showing there is more.
    */
   private plan(): { cols: 1 | 2; tap: number } {
     const tap = this.tap;
-    if (tap <= 0 || this.columnH(tap) <= this.roomH) return { cols: 1, tap };
+    if (tap <= 0) {
+      // (its hints whole under it: `footH` cuts them to what the rows leave)
+      const rows = this.widgets.reduce((s, x) => s + this.rowH(x, this.colW, 0), 0);
+      const whole = rows + this.footH(this.footW(this.colW), Infinity) <= this.roomH;
+      return { cols: !whole && this.gridable && this.gridH(0) <= this.roomH ? 2 : 1, tap };
+    }
+    if (this.columnH(tap) <= this.roomH) return { cols: 1, tap };
     // the tallest rows that fit (-1: none do)
     const tallest = (height: (t: number) => number) => {
       for (let t = tap; t >= 0; t--) if (height(t) <= this.roomH) return t;
@@ -371,15 +402,17 @@ export class Menu implements Panel {
       }
       const row: Rect = { x: r.x, y, w: r.w, h: h - 2 };
       if (w.kind === 'button') {
-        this.rects.set(w.id, ui.button(row, w.label, { focus, disabled: w.disabled, accent: w.accent }));
+        this.rects.set(w.id, ui.button(row, w.label, { focus, disabled: w.disabled, accent: w.accent, value: w.value }));
       } else if (w.kind === 'label') {
         labelLines(w.label, r.w).forEach((line, k) => ui.text(r.x + r.w / 2, y + 2 + k * LABEL_LINE, clip(line, r.w - 4, (s) => ui.measure(s)), { align: 'center', color: w.color ?? UI.accent }));
       } else if (w.kind === 'gap') {
         /* spacing */
       } else {
         this.rects.set(w.id, row);
-        if (focus || ui.hover(row)) ui.rect(row.x, row.y, row.w, row.h, 'night');
-        if (focus) ui.rect(row.x, row.y, 2, row.h, UI.focus);
+        if (focus) {
+          ui.rect(row.x, row.y, row.w, row.h, 'night');
+          ui.rect(row.x, row.y, 2, row.h, UI.focus);
+        }
         const off = (w.kind === 'toggle' || w.kind === 'slider') && w.disabled === true;
         const color = off ? 'slate' : focus ? 'white' : 'mist';
         const cx = r.x + labelW;

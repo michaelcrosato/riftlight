@@ -15,7 +15,8 @@
  * engine's input (`ctx.input`: the pad in use through its remaps, never a couch guest's;
  * recorded), handed to the view each frame (`draw`): its sticks, triggers, d-pad and ✕ □ △. Opened
  * with the pad in use, the pad's cursor starts on the node hovered last as a tree closed (the
- * port keeps it), else on the start the allocation grows from (`TreeCursor.padStart`). The
+ * port keeps it), else on the start the allocation grows from (`TreeCursor.padStart`). The view opens
+ * where it was left, else on what the hero has taken, names in view (`TreeCursor.openAt`). The
  * shell's `back` (pad B, the agent API) closes it through the panel stack. Q / E are the
  * shell's (`pages`: the game hears them and pages round the character screens, as L1 / R1 do,
  * which the view never reads); its bottom bar names them. What the
@@ -32,12 +33,20 @@ import { KEYS, pagePad, touchpadSwipes } from '../game/controls';
 import type { Panel, PanelHost, TreePort } from '../game/ports';
 import type { UiCanvas, UiEvent } from '../ui/kit';
 import { activateNode, refundNode, registerTreeSounds, type TreeAction, type TreeRules } from '../ui/tree/actions';
+import type { TreeCam } from '../ui/tree/camera';
 import { TreeCursor, type TreePadInput } from '../ui/tree/cursor';
 import { type TreeHint, type TreeHintMode, type TreePages, treeHints, TreeView } from '../ui/tree/TreeView';
 
 /** The point budget of a save right now. */
 export function treePoints(host: PanelHost): number {
   return pointBudget(host.level(), host.save().deepest).total;
+}
+
+/** What the port keeps from one opening of the tree to the next (`TreePanel.memory`). */
+interface TreeMemory {
+  hover: string | null;
+  cam: TreeCam | null;
+  run: number | null;
 }
 
 /** The passive tree as a shell Panel (an overlay: the TreeView paints its own canvas). */
@@ -67,8 +76,8 @@ export class TreePanel implements Panel {
   constructor(
     readonly host: PanelHost,
     readonly respec: boolean,
-    /** The node hovered last as a tree closed (the port's, kept from one opening to the next): the pad's cursor starts there (`open`). */
-    private readonly memory: { hover: string | null } = { hover: null },
+    /** The node hovered last and the camera as a tree closed (the port's, kept from one opening to the next), and whose tree it was (the run's seed): the pad's cursor starts there, the view opens there (`open`). */
+    private readonly memory: TreeMemory = { hover: null, cam: null, run: null },
   ) {
     this.title = respec ? 'Passive tree · respec' : 'Passive tree';
     if (respec) this.ring = false;
@@ -116,9 +125,12 @@ export class TreePanel implements Panel {
     // its cursor on the node hovered last, else the start, so the cross and the tooltip show at
     // once and Cross takes that node (the device is the engine's: recorded, so a replay agrees)
     const pad = ctx.engine.controls.device === 'pad';
+    const m = this.memory;
+    if (m.run !== save.seed) Object.assign(m, { hover: null, cam: null, run: save.seed }); // another hero's tree
     if (!container) {
       const res = ctx.engine.renderer.resolution;
       this.nav = new TreeCursor(tree, res.width, res.height);
+      this.nav.openAt(m.cam, state.allocated);
       if (pad) this.nav.padStart(this.memory.hover, state.allocated);
       return;
     }
@@ -146,7 +158,7 @@ export class TreePanel implements Panel {
       },
       defer: (action) => this.send(action),
     });
-    this.view.open();
+    this.view.open(m.cam);
     if (pad) this.view.padStart(this.memory.hover);
   }
 
@@ -173,6 +185,7 @@ export class TreePanel implements Panel {
   close(): void {
     this.closing = true;
     this.memory.hover = this.view?.hovered ?? this.nav?.hover ?? this.memory.hover;
+    this.memory.cam = this.view?.camera ?? (this.nav && { ...this.nav.cam }) ?? this.memory.cam;
     this.view?.dispose();
     this.view = null;
     this.nav = null;
@@ -231,8 +244,7 @@ export class TreePanel implements Panel {
 }
 
 export function realTreePort(): TreePort {
-  /** The node hovered last as a tree closed (`TreePanel.memory`). */
-  const memory = { hover: null as string | null };
+  const memory: TreeMemory = { hover: null, cam: null, run: null };
   return {
     mods(allocated: readonly string[]): readonly Mod[] {
       return treeMods(allocated);
@@ -240,6 +252,8 @@ export function realTreePort(): TreePort {
     points(level: number, deepest = 0): number {
       return pointBudget(level, deepest).total;
     },
+    // (a mastery's choice is an entry of its own, `id=choice`)
+    spent: (allocated) => allocated.filter((id) => !id.includes('=')).length,
     view(host: PanelHost, options: { respec: boolean }): Panel {
       return new TreePanel(host, options.respec, memory);
     },

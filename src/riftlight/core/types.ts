@@ -492,6 +492,8 @@ export interface SaveData {
   positions?: Record<string, { tab?: number; x: number; y: number }>;
   /** Highest depth cleared; designed levels unlock in order, rifts after 12. */
   deepest: number;
+  /** The run has had its ending (game/ending.ts: home from the twelfth level). Optional: older saves lack it. */
+  ended?: boolean;
   difficulty: DifficultyTuning;
   seed: number;
   settings: Record<string, unknown>;
@@ -499,6 +501,8 @@ export interface SaveData {
   codex?: string[];
   /** What was bought on this visit to town (its vendors' key), by uid: gone from their stock however often the save is opened. */
   bought?: { visit: string; uids: string[] };
+  /** Steps of the first rift's guide the player has done (game/guide.ts). Optional: older saves lack it. */
+  taught?: string[];
   /** Lifetime counters for the save slot (game shell). Optional: older saves lack it. */
   stats?: SaveStats;
   /** The best result of each trial played from the board (trials/record.ts), by its id. Optional: older saves lack it. */

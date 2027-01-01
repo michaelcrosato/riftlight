@@ -265,10 +265,10 @@ export class Showcase {
    * buttons are tapped there), and where the floating stick's zone gives way (photo mode's open
    * panel: its rows take taps there).
    */
-  touch(): { readonly interact: { verb: string; name: string } | null; readonly controls: boolean; readonly giveWay: readonly Rect[] } {
+  touch(): { readonly interact: { verb: string; name: string } | null; readonly controls: boolean; readonly buttons: boolean; readonly giveWay: readonly Rect[] } {
     const mode = this.mode && !this.pause && !this.photo.active ? this.mode : null;
     const panel = this.photo.openPanel();
-    return { interact: mode?.touchOffer?.() ?? null, controls: mode?.touchControls?.() ?? true, giveWay: panel ? [panel] : [] };
+    return { interact: mode?.touchOffer?.() ?? null, controls: mode?.touchControls?.() ?? true, buttons: !this.photo.active, giveWay: panel ? [panel] : [] };
   }
 
   /** Pause the mode on screen (its stage stands still behind the menu). */

@@ -50,7 +50,7 @@
 // asset-lab-models-<k>  every library model renders over the empty floor, a slice of the list
 //                 each (MODEL_SHARDS), so the drawing runs in parallel CI groups.
 // riftlight       the Riftlight game shell in the browser (scripts/e2e-riftlight.mjs): one run of the
-//                 flow for its pictures and the page (title, town, level, Tuning, the look studio,
+//                 flow for its pictures and the page (title, town, level, Difficulty, the look studio,
 //                 death, a real reload → Continue; the HUD canvas, localStorage, no ⚙ button). Then
 //                 the item windows' frames (scripts/e2e-riftlight-items.mjs), a click on the tree's
 //                 canvas, its own Escape, a label click after a lost device, a phone; couch co-op on a

@@ -89,6 +89,22 @@ describe('the Map button in 52in1', () => {
   });
 });
 
+describe('photo mode', () => {
+  it('has the stick and ≡ alone: no attack or jump button that does nothing; they come back after it', () => {
+    vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, getContext: () => null }) });
+    const { engine, set } = fakeEngine(false);
+    const pad = new TouchPad(engine);
+    const hidden = () => [TOUCH_CODES.attack, TOUCH_CODES.dodge, TOUCH_CODES.menu].map((c) => !!set.get(c)?.hidden);
+    pad.sync({ playing: true, showcase: { interact: null, buttons: false }, skills: [], interact: null });
+    expect(hidden()).toEqual([true, true, false]);
+    pad.sync({ playing: true, showcase: { interact: null, buttons: true }, skills: [], interact: null }); // the arcade: B jumps
+    expect(hidden()).toEqual([false, false, false]);
+    pad.sync({ playing: true, skills: [], interact: null });
+    expect(hidden()).toEqual([false, false, false]);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("the floating stick's zone", () => {
   it('gives way to what a finger taps while you play (the loot labels, in client CSS px), to a showcase panel in a showcase, and to nothing else', () => {
     const { engine, ways } = fakeEngine(false);

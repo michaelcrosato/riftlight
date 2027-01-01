@@ -35,6 +35,21 @@ describe('HudLayout', () => {
   });
 });
 
+describe('what a placed box keeps off for itself', () => {
+  it('steps past it in one go, whichever way it is going, and reserves nothing there', () => {
+    const l = new HudLayout();
+    l.clear(480, 270);
+    const hero = { x: 200, y: 100, w: 30, h: 60 };
+    const up = l.place({ x: 190, y: 150, w: 50, h: 10 }, { step: 11, tries: 1, avoid: [hero] })!;
+    expect(up.y + up.h).toBeLessThan(hero.y);
+    const next = l.place({ x: 190, y: 150, w: 50, h: 10 }, { step: 11, tries: 1, avoid: [hero] })!;
+    expect(next.y + next.h, 'the next one over the first').toBeLessThan(up.y);
+    const down = l.place({ x: 190, y: 110, w: 50, h: 10 }, { dir: 1, step: 11, tries: 1, avoid: [hero] })!;
+    expect(down.y).toBeGreaterThan(hero.y + hero.h);
+    expect(l.place({ x: 205, y: 120, w: 10, h: 8 }), 'something else may go there').toEqual({ x: 205, y: 120, w: 10, h: 8 });
+  });
+});
+
 describe('BannerQueue', () => {
   it('shows one banner at a time and queues the rest', () => {
     const q = new BannerQueue();

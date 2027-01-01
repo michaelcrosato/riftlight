@@ -156,6 +156,41 @@ describe('riftlight items: loot, inventory, skills, vendor, crafting, stash', ()
   );
 
   it(
+    'an empty equipment slot says what goes there, drawn as a dark shape; the weapon slot has the sword the hero set out with until a weapon takes its place',
+    () => {
+      const { rl, engine } = h;
+      const at = (slot: 'helm' | 'weapon') => {
+        const c = ui().slotCenter(slot);
+        pointAtArt(engine, c.x, c.y);
+        engine.step(1);
+        return ui().tipText();
+      };
+      expect(rl.state().ui).toEqual(['inventory']);
+      expect(at('helm')).toEqual(['Helm', 'Nothing worn']);
+      expect(at('weapon')).toEqual(['Starter weapon', 'physical damage: 5-9', 'Any weapon you equip takes its place']);
+      const colours = (slot: 'helm' | 'weapon') => {
+        const r = ui().slotRect(slot);
+        const seen = new Set<number>();
+        ui().drawOn({ rect: (x, y, w, h, c) => void (x > r.x && y > r.y && x + w < r.x + r.w && y + h < r.y + r.h && seen.add(c)), text: () => 0 });
+        return seen.size;
+      };
+      pointAtArt(engine, 1, 1);
+      engine.step(1);
+      expect(colours('helm'), 'one dark colour: a shape, not gear').toBe(1);
+      expect(colours('weapon'), 'the starter sword in its own').toBeGreaterThan(2);
+      loot().add(item({ uid: 'e2e-blade', base: 'rusted-blade', name: 'Rusted Blade' }));
+      engine.step(1);
+      const blade = ui().itemCenter('e2e-blade')!;
+      pointAtArt(engine, blade.x, blade.y);
+      engine.step(1);
+      expect(ui().tipText()!.some((l) => /^\+\d+% damage$/.test(l)), 'the first blade found is a step up, and says so').toBe(true);
+      expect(loot().discard('e2e-blade')).toBe(true);
+      engine.step(1);
+    },
+    T,
+  );
+
+  it(
     "a click on a bag item under another panel is that panel's",
     () => {
       const { rl, game } = h;
@@ -249,6 +284,28 @@ describe('riftlight items: loot, inventory, skills, vendor, crafting, stash', ()
       click(ui().itemCenter('e2e-fireball') ?? ui().itemCenter(bag()[0]!.item.uid), 1, { ctrl: true });
       expect(rl.state().hero.gold, 'Ctrl-click sells').toBeGreaterThan(gold1);
       expect(loot().counts().inventory).toBe(n - 1);
+      // what was sold is on a tab of its own now, for what it brought
+      const got = rl.state().hero.gold - gold1;
+      const sold = loot().store.stocks.sold![0]!;
+      click(ui().tabCenter(3));
+      expect(loot().store.vendor.kind, 'the Sold tab').toBe('sold');
+      const spot = ui().itemCenter(sold.uid)!;
+      pointAtArt(engine, spot.x, spot.y);
+      engine.step(1);
+      expect(ui().tipText()).toContain(`Buy: ${got} gold`);
+      click(spot);
+      expect(inBag(sold.uid), 'and bought back').toBe(true);
+      expect(rl.state().hero.gold).toBe(gold1);
+      expect(loot().store.vendor.stock.some((x) => x.uid === sold.uid)).toBe(false);
+      // too dear: the refusal is said over the windows, not over the skill bar
+      rl.game.save.hero.gold = 0;
+      engine.step(1);
+      click(ui().tabCenter(0));
+      const drawn: { text: string; y: number }[] = [];
+      click(ui().itemCenter(loot().store.vendor.stock[0]!.uid));
+      ui().drawOn({ rect: () => {}, text: (_x, y, text) => (drawn.push({ text, y }), 0) });
+      const said = drawn.find((d) => d.text === 'Not enough gold')!;
+      expect(said.y).toBeLessThan(Math.min(...ui().rects().map((r) => r.y)));
       rl.press('Escape');
       expect(engine.errors).toEqual([]);
     },
@@ -261,16 +318,17 @@ describe('riftlight items: loot, inventory, skills, vendor, crafting, stash', ()
       const { rl, engine } = h;
       loot().add(item({ uid: 'e2e-boots', base: 'rawhide-boots', level: 8, name: 'Rawhide Boots' }));
       loot().add(item({ uid: 'e2e-orb', base: 'kindling-shard', name: 'Kindling Shard', quantity: 3 } as Partial<Item> & Pick<Item, 'uid' | 'base'>));
+      const shards = () => bag().reduce((n, p) => n + (p.item.base === 'kindling-shard' ? (p.item.quantity ?? 1) : 0), 0); // (they join a stack that is there)
+      const had = shards();
       expect(talkTo('brann')).toContain('crafting');
       engine.step(1);
       click(ui().itemCenter('e2e-boots'));
       click(ui().orbCenter('kindling-shard'));
       const boots = bag().find((p) => p.item.uid === 'e2e-boots')?.item;
-      const orb = bag().find((p) => p.item.uid === 'e2e-orb')?.item;
       expect(ui().benchItem).toBe('e2e-boots');
       expect(boots?.rarity).toBe('magic');
       expect(boots?.affixes.length).toBeGreaterThan(0);
-      expect(orb?.quantity, 'one shard used').toBe(2);
+      expect(shards(), 'one shard used').toBe(had - 1);
       rl.press('Escape');
       expect(engine.errors).toEqual([]);
     },

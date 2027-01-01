@@ -690,7 +690,7 @@ export async function runRiftlightPhone(h, orientation) {
         rl.dev.ai = false;
         rl.save(0);
         e.input.noteTouch();
-        e.step(10);
+        e.step(420); // the level's card gone, with the sentence of its rule
         /** The texts the next frame draws. */
         const frame = () => {
           window.__PIXEL_TEXT_LOG__ = new Set();
@@ -953,7 +953,14 @@ export async function runRiftlightPhone(h, orientation) {
       const inBand = await tapMap(45);
       const opened = await tapMap((map.top + map.bottom) / 2);
       await pageH.screenshot({ path: new URL(`${shotTag}-hub-map.png`, OUT).pathname });
-      const shut = !(await tapMap(vp.height / 2, vp.width / 2)); // a tap on the big map (the screen's middle) closes it
+      const big = await pageH.evaluate(() => {
+        const g = window.__RIFTLIGHT__.game;
+        const room = g.mapRoom(); // the big map is in its middle
+        const c = window.__PIXEL_ENGINE__.renderer.renderer.domElement.getBoundingClientRect();
+        const k = c.width / g.ui.w;
+        return { x: c.left + (room.x + room.w / 2) * k, y: c.top + (room.y + room.h / 2) * k };
+      });
+      const shut = !(await tapMap(big.y, big.x)); // a tap on the big map closes it
       check(!inBand && opened && shut, `${at}: a tap on the corner map opens the level's map, one in the band above it nothing, one on the big map closes it (a tap in the band opened ${inBand ? 'the map' : 'nothing'}, on the map ${opened ? 'the map' : 'nothing'}; ${shut ? 'closed' : 'still open'}; the gold ${Math.round(gold.left)}-${Math.round(gold.right)} CSS px)`);
       await pageH.evaluate(() => (window.__PIXEL_ENGINE__.manual = false));
       await pageH.waitForTimeout(1000);

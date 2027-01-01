@@ -51,7 +51,7 @@ unit's state, packs, brains, hazards), the runtime and props (`loadRuntime`), th
 through the full index, the combat world last (it re-links motions in progress). An actor is
 always made again with its own id (`setActorIds(id)` right before), never by replaying who was
 made in what order, and the counters go back to the snapshot's after. The shell's level fields
-(time, cleared, the recap, combat heat and music, the loot under the pointer) come back with
+(time, cleared, the recap, the guide's line, the ending, combat heat and music, the loot under the pointer) come back with
 it. `Riftlight.fingerprint` includes the town (townsfolk, the cat, the time of day, its random
 stream) as well as the hero, every living monster and the loot, so a level or a town that went
 on differently shows. A monster's target or attack that has left the world (a minion that died)

@@ -4,10 +4,10 @@
  * The look studio's words are mostly the engine's registries (its filters, their parameters and
  * presets, the named looks: engine/render/filters.ts, look.ts), so a filter added there brings its
  * lines along (`look.filter.<id>`, `.full`, `.param.<key>`, `.preset.<name>`). The difficulty
- * sliders' come from game/difficulty.ts (`DIFFICULTY_LABELS`, `DIFFICULTY_SHORT`).
+ * sliders' come from game/difficulty.ts (`DIFFICULTY_LABELS`).
  */
 import { FILTERS, LOOK_PRESETS, LOOK_TARGET_LABELS, lookPresetLabel, PIXEL_PARAMS, PIXEL_PRESETS } from '../../engine';
-import { DIFFICULTY_KEYS, DIFFICULTY_LABELS, DIFFICULTY_SHORT, difficultyLineId } from '../game/difficulty';
+import { DIFFICULTY_KEYS, DIFFICULTY_LABELS, difficultyLineId } from '../game/difficulty';
 import { type LineArea, lineKey } from './area';
 
 /** Key, mouse and pad button names: what `{key:action}` puts in a line, and the key caps. */
@@ -22,6 +22,7 @@ const KEYS: LineArea = {
     'key.shift': 'Shift',
     'key.shift_tab': 'Shift+Tab',
     'key.ctrl': 'Ctrl',
+    'key.alt': 'Alt',
     'key.up': 'Up',
     'key.down': 'Down',
     'key.left': 'Left',
@@ -142,7 +143,10 @@ const MENUS: LineArea = {
     'title.tagline': 'A hack-and-slash of endless rifts',
     'menu.title.continue': 'Continue',
     'menu.title.new_run': 'New run',
-    'menu.title.load': 'Load / import',
+    'menu.title.load': 'Load',
+    'menu.title.load_import': 'Load / import',
+    'menu.title.extras': 'Extras',
+    'menu.title.extras.hint': 'The engine’s own pages',
     'menu.title.settings': 'Settings',
     'menu.title.language': 'Language',
     'menu.title.world': 'Engine World',
@@ -179,7 +183,23 @@ const MENUS: LineArea = {
     'menu.pause.photo.hint': 'Free camera, filters, save a PNG ({key:photo})',
     'menu.pause.map': 'Map',
     'menu.pause.map.hint': 'Where you have been, and the way out',
+    'menu.pause.controls': 'Controls',
+    'menu.pause.controls.hint': 'What each button does',
+    'menu.pause.town': 'Return to town',
+    'menu.pause.town.hint': 'Leave the level, keep what you found',
     'menu.pause.quit': 'Save & quit',
+    // ---- pause → Controls
+    'menu.controls.title': 'Controls',
+    'controls.move': 'Move',
+    'controls.aim': 'Aim',
+    'controls.attack': 'Attack',
+    'controls.dodge': 'Dodge',
+    'controls.skills': 'Skills',
+    'controls.interact': 'Talk, take, go through',
+    'controls.map': 'Map',
+    'controls.labels': 'Name every item',
+    'controls.menu': 'Menu',
+    'controls.screens': 'Skills, the passive tree, the character and the codex are in the menu.',
 
     'menu.settings.title': 'Settings',
     'menu.settings.volume.master': 'Master volume',
@@ -252,6 +272,8 @@ const MENUS: LineArea = {
     'menu.slots.hint.load': 'Load slot {slot}',
     'menu.ask.loses': 'This will be lost: {save}',
     'menu.ask.keep': 'Keep it',
+    'menu.ask.town': 'You keep what you found. The level starts over next time.',
+    'menu.ask.town.no': 'Stay',
     'menu.ask.new': 'Start over in this slot?',
     'menu.ask.new.yes': 'Start a new run',
     'menu.ask.import.yes': 'Replace it',
@@ -269,10 +291,10 @@ const MENUS: LineArea = {
 
     'menu.rift.title': 'The Rift Obelisk',
     'menu.rift.next.hint': 'Deeper: new territory',
+    'menu.rift.new': 'New',
     'menu.rift.cleared': 'Cleared',
     'menu.rift.trials': 'Trials',
     'menu.rift.trials.hint': 'Short challenges with a goal, a clock and a hero made for them',
-    'menu.rift.best': '{level}  {time}',
     'menu.rift.done.hint': 'Replay for loot and xp',
 
     'menu.on': 'On',
@@ -290,7 +312,10 @@ const MENUS: LineArea = {
     'title.tagline': 'Under the game’s logo on the title screen: what kind of game this is.',
     'menu.title.continue': 'Title screen button: carry on with the last run played.',
     'menu.title.new_run': 'Title screen button: start a new run (a new hero) in a save slot.',
-    'menu.title.load': 'Title screen button: the save slots, to load one or import a save file.',
+    'menu.title.load': 'Title screen button: the save slots, to load one.',
+    'menu.title.load_import': 'The same where a save file can be imported too.',
+    'menu.title.extras': 'Title screen button: a menu of things beside the game (Engine World, the Asset Gallery), and its title.',
+    'menu.title.extras.hint': 'Under it: they belong to the engine the game is made with.',
     'menu.title.language': 'Title screen button: opens the list of languages the game can be played in.',
     'menu.title.world': 'Title screen button: Engine World, a separate tech demo of the game engine (a name). Also the name of the glowing ring at the Engine Workshop in town.',
     'menu.title.gallery': 'Title screen button: a gallery of every 3D model and texture the game has (a name). Also the name of the easel at the Engine Workshop in town.',
@@ -298,7 +323,20 @@ const MENUS: LineArea = {
     'menu.title.gallery.hint': 'Under the Asset Gallery button on the title screen, and under the prompt at the Engine Workshop’s easel in town: what the Asset Gallery is.',
     'menu.language.title': 'Title of the list of languages (each listed in its own language).',
     'menu.pause.title': 'Title of the pause menu.',
+    'menu.pause.controls': 'Pause menu button: a page listing the game’s controls.',
+    'menu.pause.town': 'Pause menu button in a level: go back to the town now, without losing anything but the way so far. Also the title of the question it asks and the answer that goes.',
     'menu.pause.quit': 'Pause menu button: save the run and go back to the title screen.',
+    'menu.controls.title': 'Title of the page that lists the game’s controls.',
+    'controls.move': 'On the controls page, after the stick or the WASD keys: walk.',
+    'controls.aim': 'On the controls page, after the right stick: turn to aim.',
+    'controls.attack': 'On the controls page, after the attack button (a click also walks to what it is on: a person, an item).',
+    'controls.dodge': 'On the controls page, after the dodge button: roll out of the way.',
+    'controls.skills': 'On the controls page, after the four skill buttons.',
+    'controls.interact': 'On the controls page, after the action button: what it does beside a townsperson, an item, a portal.',
+    'controls.map': 'On the controls page, after the map button (on a touch screen a tap on the corner map).',
+    'controls.labels': 'On the controls page, after the Alt key: every item on the ground shows its name.',
+    'controls.menu': 'On the controls page, after the pause button.',
+    'controls.screens': 'Under the controls of a pad or a touch screen: these screens have no button of their own.',
     'menu.pause.look': 'Pause menu button: the look studio, where the player picks visual filters.',
     'menu.pause.photo': 'Pause menu button: photo mode (a free camera to take screenshots).',
     'menu.pause.codex': 'Pause menu button: the codex, the game’s encyclopedia of the levels’ special rules (mechanics).',
@@ -343,6 +381,8 @@ const MENUS: LineArea = {
     'menu.slots.hint.overwrite': 'Under a used save slot when starting a new run there: a question comes before anything is replaced.',
     'menu.ask.loses': 'A question before a save is replaced or deleted: {save} is the slot’s row ("Slot 2: lv 14 deepest 6").',
     'menu.ask.keep': 'The safe answer: leave the save as it is.',
+    'menu.ask.town': 'The question before leaving a level for the town: what happens then.',
+    'menu.ask.town.no': 'The answer that stays in the level.',
     'menu.ask.new': 'Title of the question before a new run replaces the save in a slot.',
     'menu.ask.new.yes': 'The answer that replaces the save with a new run.',
     'menu.ask.import.yes': 'The answer that replaces the save with the one from a file.',
@@ -355,9 +395,9 @@ const MENUS: LineArea = {
     'menu.slots.error.elsewhere': 'After "Save error:": the same run is open in another browser tab, which has saved since; this one does not write over it.',
     'menu.rift.title': 'Title of the list of levels the rift keeper (Vex) can send the hero to. The Rift Obelisk is a stone in town.',
     'menu.rift.next.hint': 'Under the next, never-played level in the list.',
+    'menu.rift.new': 'At the right of the next, never-played level in the list, where a cleared one has its best time. One short word.',
     'menu.rift.cleared': 'Heading over the levels already cleared.',
     'menu.rift.trials': 'A button in the list of levels: opens the list of trials, short challenges with a goal.',
-    'menu.rift.best': 'A cleared level in the list: its title and the best time it was cleared in (as 1:23).',
     'menu.rift.done.hint': 'Under a cleared level: playing it again still gives items and experience.',
     'menu.on': 'Beside an on/off switch in a menu: on.',
     'menu.off': 'Beside an on/off switch in a menu: off.',
@@ -384,6 +424,8 @@ const MENUS: LineArea = {
     'menu.title.continue': 20,
     'menu.title.new_run': 20,
     'menu.title.load': 20,
+    'menu.title.load_import': 20,
+    'menu.title.extras': 20,
     'menu.title.settings': 20,
     'menu.title.language': 20,
     'menu.title.world': 20,
@@ -400,6 +442,8 @@ const MENUS: LineArea = {
     'menu.pause.photo': 21,
     'menu.pause.map': 21,
     'menu.pause.quit': 21,
+    'menu.pause.controls': 21,
+    'menu.pause.town': 21,
     // the Settings menu's label column and its hint line (240 art pixels wide, the menu's width: a
     // hint in the mini font, which has A-Z, digits and a few signs; one with any other letter, as
     // the labels, in the normal font, 39 letters: ui/menus.test.ts measures them in every language)
@@ -438,7 +482,30 @@ const PLAY: LineArea = {
     'feed.coop.joined': 'Player {seat} joined',
     'feed.coop.left': 'Player {seat} left',
     'hud.slain': '{killed}/{total} slain',
-    'hud.tuned': 'Tuned',
+    'hud.goal.slay': 'Slay {boss}',
+    'hud.goal.portal': 'The portal is open',
+    'hud.buff.rampage': 'Rampage',
+    // ---- the first steps (game/guide.ts), after the control that does it
+    'guide.move': 'Move',
+    'guide.vex': 'Talk to Vex',
+    'guide.attack': 'Attack',
+    'guide.skill': 'Use a skill',
+    'guide.dodge': 'Roll out of the way',
+    'guide.pickup': 'Pick up what they drop',
+    'guide.wear': 'Wear what you found',
+    'guide.point': 'Spend your passive point',
+    'guide.portal': 'Through the portal, home',
+    // ---- the ending: home from the twelfth level (ui/ending.ts)
+    'ending.title': 'Emberfall is safe',
+    'ending.done': 'Twelve rifts, and home from every one.',
+    'ending.played': '{time} played',
+    'ending.slain': { one: '{count} monster slain', other: '{count} monsters slain' },
+    'ending.deaths': { one: '{count} death', other: '{count} deaths' },
+    'ending.deathless': 'Not one death',
+    'ending.best': 'The twelve at your quickest: {time}',
+    'ending.rifts': 'Below them the rifts go on, deeper every time, never twice the same.',
+    'ending.on': 'Go on',
+    'hud.buff.slowed': 'Slowed',
     'hud.streak.streak': 'Streak',
     'hud.streak.slaughter': 'Slaughter',
     'hud.streak.rampage': 'Rampage',
@@ -446,10 +513,13 @@ const PLAY: LineArea = {
     'hud.map.close': 'Close',
 
     'banner.town': 'The town',
-    'banner.level.rift': 'A rift',
-    'banner.level.depth': 'Depth {depth}',
     'banner.clear': 'Level clear',
-    'banner.clear.unlocked': '{time} · new depth unlocked',
+    'banner.clear.new_best': '{time} · a new best',
+    'banner.clear.best': '{time} · best {best}',
+    'banner.clear.opens': '{level} is open',
+    'banner.clear.twelfth': 'The last of the twelve',
+    'banner.home': '{finds} · {gold}',
+    'banner.home.rares': '{finds} · {rares} · {gold}',
     'banner.levelup': 'Level {level}',
     'banner.levelup.point': '+1 passive point · {key:tree}',
 
@@ -477,7 +547,7 @@ const PLAY: LineArea = {
     'death.source.level': 'The level',
     'death.source.self': 'Yourself',
     'death.tip.physical': 'Physical hits hurt most: dodge the telegraphed slams ({key:dodge}) and stack armour or life.',
-    'death.tip.fire': 'Fire hurt most: fire resistance on gear, and step out of burning ground fast.',
+    'death.tip.fire': 'Fire hurt most: fire resistance on gear, sidestep the bolts, and never stand in what burns.',
     'death.tip.cold': 'Cold hurt most: cold resistance stops chills from slowing your escape.',
     'death.tip.lightning': 'Lightning hurt most: lightning resistance, and keep out of chained lines.',
     'death.tip.chaos': 'Chaos hurt most: it ignores energy shield. Kill casters first.',
@@ -489,6 +559,8 @@ const PLAY: LineArea = {
     'loot_window.kills': { one: '{count} kill', other: '{count} kills' },
     'loot_window.xp': { one: '+{count} xp', other: '+{count} xp' },
     'loot_window.gold': { one: '+{count} gold', other: '+{count} gold' },
+    'loot_window.finds': { one: '{count} find', other: '{count} finds' },
+    'loot_window.rares': { one: '{count} rare', other: '{count} rare' },
     'character.subtitle': 'Level {level} · deepest {depth}',
   },
   notes: {
@@ -500,17 +572,41 @@ const PLAY: LineArea = {
     'feed.coop.joined': 'In the loot feed when another player joins couch co-op with their own controller ({seat} is 2, 3 or 4).',
     'feed.coop.left': 'In the loot feed when a couch co-op player stops playing.',
     'hud.slain': 'In the corner during a level: monsters killed out of all the monsters there.',
-    'hud.tuned': 'In the corner when the difficulty sliders are changed: a heading over them.',
+    'hud.goal.slay': 'The goal of a level, in the corner under its name and on the card as it opens: kill its boss. {boss} is a name ("Vorgath").',
+    'hud.goal.portal': 'The same once the boss is dead: the way home is open.',
+    'ending.title': 'The game’s ending, a window over the town at night with fireworks: the title. Emberfall is the town.',
+    'ending.done': 'The ending: the twelve levels made by hand are all cleared.',
+    'ending.played': 'The ending: how long this run has been played; {time} as hours and minutes ("4h 12m").',
+    'ending.slain': 'The ending: how many monsters this hero has killed.',
+    'ending.deaths': 'The ending: how often this hero has died.',
+    'ending.deathless': 'The ending, in place of ending.deaths: the hero never died.',
+    'ending.best': 'The ending: the player’s best times for the twelve levels added up, as 41:30 (minutes and seconds).',
+    'ending.rifts': 'The ending: the game goes on with endless rifts, each made anew.',
+    'ending.on': 'The ending’s only button: close the window and play on.',
+    'guide.move': 'The first steps a new player is shown, one short line at a time after the button that does it: walk.',
+    'guide.vex': 'The first steps: Vex (a name) opens the rifts; an arrow on screen marks where they stand.',
+    'guide.attack': 'The first steps, as the first monsters come: hit them.',
+    'guide.skill': 'The first steps, in a fight: one of the four skills on the bar.',
+    'guide.dodge': 'The first steps, in a fight: the dodge roll.',
+    'guide.pickup': 'The first steps: items the monsters left lie on the ground.',
+    'guide.wear': 'The first steps: open the bag and put on gear found there.',
+    'guide.point': 'The first steps: a point to spend in the passive tree.',
+    'guide.portal': 'The first steps, the boss dead: go into the open portal to go home.',
+    'hud.buff.rampage': 'An effect on the hero (its icon’s name, under the mouse): more damage for each kill in a row.',
+    'hud.buff.slowed': 'An effect on the hero (its icon’s name, under the mouse): mud slows the hero down.',
     'hud.streak.streak': 'Under a kill-streak count (3+ quick kills).',
     'hud.streak.slaughter': 'Under a kill-streak count (6+ quick kills): a bigger word.',
     'hud.streak.rampage': 'Under a kill-streak count (10+ quick kills): the biggest word.',
     'hud.map.title': 'Over the level’s map, shown over the play (the fight goes on behind it).',
     'hud.map.close': 'Under the level’s map, after the button that closes it.',
     'banner.town': 'Under the town’s name on the banner when arriving in town.',
-    'banner.level.rift': 'Under a rift’s name on the banner when entering it (rifts are the endless levels after the twelfth).',
-    'banner.level.depth': 'Under a level’s title on the banner when entering it: how deep it is.',
-    'banner.clear': 'Banner when every monster in a level is dead (its boss too).',
-    'banner.clear.unlocked': 'Under "Level clear": the time it took (as 1:23), and that a deeper level can now be entered.',
+    'banner.clear': 'Banner when a level’s boss is dead: the way home is open.',
+    'banner.clear.new_best': 'Under "Level clear": the time it took (as 1:23), the quickest the player has cleared this level.',
+    'banner.clear.best': 'Under "Level clear": the time it took, and the player’s quickest time for this level (both as 1:23).',
+    'banner.clear.twelfth': 'In place of banner.clear.opens on the twelfth level, the last one made by hand: every boss has fallen (endless rifts follow).',
+    'banner.clear.opens': 'Under the time: the next level can be entered from now on. {level} is its title ("II · Gloom").',
+    'banner.home': 'Under the town’s name on the banner when coming home from a level: what was found there. {finds} is "14 finds", {gold} is "+230 gold".',
+    'banner.home.rares': 'The same with the rare items among the finds: {rares} is "2 rare".',
     'banner.levelup': 'Banner when the hero gains a level.',
     'banner.levelup.point': 'Under the level-up banner: a point to spend on the passive tree, and the key that opens it.',
     'feed.gem_level': 'A line in the loot feed (right side) when a skill gem gains a level: the gem’s name.',
@@ -539,19 +635,21 @@ const PLAY: LineArea = {
     'loot_window.cleared': 'Header of the window of items left behind, at the portal: the level’s title and its clear time (as 1:23).',
     'loot_window.summary': 'Under it: the kills, experience and gold of the level (each its own line below), separated by dots.',
     'loot_window.xp': 'Experience points earned in the level ("xp").',
+    'loot_window.finds': 'How many items the hero picked up in the level.',
+    'loot_window.rares': 'How many of them are rare or better (the rarity "Rare", item.rarity.rare).',
     'character.subtitle': 'Under the character sheet’s title: the hero’s level and the deepest level reached.',
   },
-  max: { 'hud.level': 7, 'hud.coop.seat': 3, 'hud.tuned': 8, 'touch.verb.take': 5, 'touch.verb.go': 5, 'touch.use': 9, 'touch.portal': 9, 'touch.hint.attack': 8, 'touch.hint.skill': 8, 'touch.hint.dodge': 8, 'touch.hint.jump': 8, 'touch.verb.look': 5 },
+  max: { 'hud.level': 7, 'hud.coop.seat': 3, 'touch.verb.take': 5, 'touch.verb.go': 5, 'touch.use': 9, 'touch.portal': 9, 'touch.hint.attack': 8, 'touch.hint.skill': 8, 'touch.hint.dodge': 8, 'touch.hint.jump': 8, 'touch.verb.look': 5 },
 };
 
 /** The pause menu's Tuning (difficulty presets and sliders: players use them) and the developer screens (`dev.` ids, never translated: the dev tools, the Loot Lab). */
 const DEV: LineArea = {
   lines: {
-    'menu.pause.tuning': 'Tuning',
-    'menu.pause.tuning.hint': 'Difficulty sliders',
+    'menu.pause.tuning': 'Difficulty',
+    'menu.pause.tuning.hint': 'Easier or harder, any time',
     'dev.pause.dev': 'Dev',
     'dev.pause.dev.hint': 'Debug and agent tools',
-    'menu.tuning.title': 'Tuning',
+    'menu.tuning.title': 'Difficulty',
     'menu.tuning.preset': 'Preset',
     'menu.tuning.preset.hint': 'Story / normal / hard / nightmare',
     'menu.tuning.preset.story': 'Story',
@@ -579,13 +677,6 @@ const DEV: LineArea = {
     'dev.menu.footer': 'window.__RIFTLIGHT__ for agents',
     ...Object.fromEntries(DIFFICULTY_KEYS.map((k) => [`menu.tuning.${difficultyLineId(k)}`, DIFFICULTY_LABELS[k]])),
   },
-};
-
-/** The difficulty sliders in the HUD's corner, short, with their value. */
-const TUNED: LineArea = {
-  lines: Object.fromEntries(DIFFICULTY_KEYS.map((k) => [`hud.tuned.${difficultyLineId(k)}`, `${DIFFICULTY_SHORT[k]} {value}x`])),
-  notes: Object.fromEntries(DIFFICULTY_KEYS.map((k) => [`hud.tuned.${difficultyLineId(k)}`, `In the corner when the "${DIFFICULTY_LABELS[k]}" difficulty slider is changed: very short ("H." hero, "E." enemy), with its multiplier ({value} like 1.50).`])),
-  max: Object.fromEntries(DIFFICULTY_KEYS.map((k) => [`hud.tuned.${difficultyLineId(k)}`, 8])),
 };
 
 /** Filter names that fit a menu row (the registry's `label` is the full name, the row's hint). */
@@ -765,7 +856,7 @@ function look(): LineArea {
 
 /** Every shell line (a function: the look studio's and the sliders' come from registries). */
 export function SHELL(): LineArea {
-  const areas = [KEYS, MENUS, PLAY, DEV, TUNED, look()];
+  const areas = [KEYS, MENUS, PLAY, DEV, look()];
   return {
     lines: Object.assign({}, ...areas.map((a) => a.lines)),
     notes: Object.assign({}, ...areas.map((a) => a.notes ?? {})),

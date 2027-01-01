@@ -141,10 +141,11 @@ export interface TouchFrame {
   /**
    * A showcase mode (arcade, hall, photo) owns the game: stick, attack, jump, ≡ and its own interact
    * (`Showcase.touch`: the Hall's exhibit near, none in the arcade), no skills and no skill icons;
-   * none of them while `controls` is false (the Hall's card takes the screen). `giveWay`: a panel
+   * none of them while `controls` is false (the Hall's card takes the screen), and only the stick
+   * and ≡ while `buttons` is (photo mode has nothing to attack or jump). `giveWay`: a panel
    * open over the floating stick's zone (photo mode's, art pixels), whose rows a finger taps there.
    */
-  showcase?: boolean | { readonly interact: { verb: string; name: string } | null; readonly controls?: boolean; readonly giveWay?: readonly Box[] };
+  showcase?: boolean | { readonly interact: { verb: string; name: string } | null; readonly controls?: boolean; readonly buttons?: boolean; readonly giveWay?: readonly Box[] };
   skills: readonly SkillSlotView[];
   /** The interaction on offer (`Riftlight.interactOffer`: a short verb, Talk, Open, Take, Go, and its target, in the player's language), or null. */
   interact: { verb: string; name: string } | null;
@@ -221,6 +222,12 @@ export class TouchPad {
     for (const b of r.buttons) if (!shows || shows(b.code)) add(b.rect);
     if (!shows) this.last = out;
     return out;
+  }
+
+  /** Where the button that presses `code` is on screen, or the joystick (null), in art pixels; null when it is not there. */
+  zone(toArt: (x: number, y: number) => { x: number; y: number }, code: string | null): Box | null {
+    const [stick, ...rest] = this.zones(toArt, (c) => c === code);
+    return (code === null ? stick : rest[0]) ?? null;
   }
 
   private last: Box[] = [];
@@ -302,8 +309,11 @@ export class TouchPad {
     if (!touch.visible) return;
     // in the showcase the buttons are the stage's (B jumps), not the skill bar's
     const find = (slot: SkillSlotView['slot']) => (f.showcase ? undefined : f.skills.find((s) => s.slot === slot));
-    this.slot(TOUCH_CODES.attack, find('attack'), 'A', t('touch.hint.attack'));
-    this.slot(TOUCH_CODES.dodge, find('dodge'), 'B', t(f.showcase ? 'touch.hint.jump' : 'touch.hint.dodge'));
+    if (typeof f.showcase === 'object' && f.showcase.buttons === false) for (const code of [TOUCH_CODES.attack, TOUCH_CODES.dodge]) touch.set(code, { hidden: true });
+    else {
+      this.slot(TOUCH_CODES.attack, find('attack'), 'A', t('touch.hint.attack'));
+      this.slot(TOUCH_CODES.dodge, find('dodge'), 'B', t(f.showcase ? 'touch.hint.jump' : 'touch.hint.dodge'));
+    }
     TOUCH_CODES.skills.forEach((code, i) => {
       if (f.showcase) touch.set(code, { hidden: true });
       else this.slot(code, find(i), String(i + 1), t('touch.hint.skill'));

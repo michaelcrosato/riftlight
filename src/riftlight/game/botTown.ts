@@ -16,25 +16,22 @@
  *      is worn, then gamble surplus gold on the weakest slots (`GAMBLING`), wearing what is better;
  *   5. passive points: the greedy tree planner (`tree/planner.ts`) toward the bot's score.
  *
- * The score is the bot's idea of a good character: log(DPS) of the bar (weighted by slot,
- * pack reach by area / projectiles, mana sustain against the free basic attack) plus
- * log(effective life) against a reference monster hit at the depth.
+ * The score is what a hero is worth (loot/worth.ts `evaluate`): the damage of its bar and its
+ * effective life against a hit at the depth.
  */
 import type { Mod, StatSheet } from '../core/mods';
 import { Rng } from '../core/rng';
-import { SCALING } from '../core/scaling';
 import type { Item, Rarity, SaveData } from '../core/types';
-import { armourReduction, hitChance, resistance } from '../combat/damage';
 import { addItem, compatibleHands, equip, type LootState, lootFromSave, lootToSave, slotsFor } from '../loot/inventory';
-import { applyEquipment, baseOf, EQUIP_SLOTS, type EquipSlot, type Equipment, equipmentMods, requiredLevel } from '../loot/itemMods';
-import { gemItem, normalizeSockets, type SkillSocket, skillNumbers } from '../loot/sockets';
+import { baseOf, EQUIP_SLOTS, type EquipSlot, type Equipment, requiredLevel } from '../loot/itemMods';
+import { gemItem, normalizeSockets, type SkillSocket } from '../loot/sockets';
 import { buy, buyPrice, sell, vendorStock } from '../loot/vendor';
+import { evaluate, rig, type Worth } from '../loot/worth';
 import { SKILLS } from '../skills/actives';
 import { MAX_GEM_LEVEL, supportFits } from '../skills/build';
 import { SUPPORTS } from '../skills/supports';
 import { TreePlanner } from '../tree/planner';
 import { defaultTree, treeMods } from '../tree/tree';
-import { starterWeapon } from '../wire/progression';
 
 /** How the bot reads a skill from its tags (shared with the fighting bot). */
 export type SkillRole = 'area' | 'nova' | 'ranged' | 'gap' | 'buff' | 'minion' | 'none';
@@ -49,12 +46,6 @@ export function roleOfTags(t: readonly string[]): SkillRole {
   return 'none';
 }
 
-/** How much each bar slot's DPS counts (the bot's main attack is slot 0). */
-const SLOT_WEIGHT = [1, 0.45, 0.15, 0.15] as const;
-/** Seconds of fighting the mana pool is spread over (sustain = regen + pool / this). */
-const MANA_WINDOW = 25;
-/** Weight of log(DPS) against log(effective life). */
-const DPS_WEIGHT = 0.6;
 /** A swap has to beat the current score by this much (no churn over rounding). */
 const MARGIN = 0.004;
 /**
@@ -62,12 +53,6 @@ const MARGIN = 0.004;
  * spending below `reserve` gambles' worth of gold (the smith and the gem vendor come first).
  */
 export const GAMBLING = { perVisit: 6, reserve: 2 } as const;
-
-export interface BotScore {
-  readonly dps: number;
-  readonly ehp: number;
-  readonly score: number;
-}
 
 export interface TownVisitOptions {
   /** The hero's live StatSheet (cloned, never modified). */
@@ -97,54 +82,9 @@ export interface TownReport {
   /** Unrevealed items bought from the gamble tab (also in `bought` and `spent`). */
   readonly gambled: number;
   readonly allocated: number;
-  readonly before: BotScore;
-  readonly after: BotScore;
+  readonly before: Worth;
+  readonly after: Worth;
   readonly gearScore: number;
-}
-
-/** A socket for the basic attack (what the bot swings when the bar is out of mana). */
-const SLASH: SkillSocket = { slot: 0, gem: { uid: 'slash', base: 'skill-gem', rarity: 'normal', level: 1, name: 'Slash', affixes: [], gem: { id: 'slash', level: 1, support: false } }, supports: [] };
-
-/** A clone of `base` wearing `equipment` (and the starter sword when it holds no weapon), with tree mods. */
-export function rig(base: StatSheet, equipment: Equipment, tree?: readonly Mod[]): StatSheet {
-  const s = base.clone();
-  applyEquipment(s, equipment);
-  const armed = Object.values(equipmentMods(equipment)).some((mods) => mods.some((m) => m.stat.startsWith('weapon.') && m.stat.endsWith('.max')));
-  if (armed) s.remove('starter');
-  else s.set('starter', starterWeapon());
-  if (tree) s.set('tree', tree);
-  return s;
-}
-
-/** The bot's score of a character: its bar's DPS and effective life at `depth`. */
-export function evaluate(sheet: StatSheet, sockets: readonly SkillSocket[], depth: number): BotScore {
-  const slash = skillNumbers(SLASH, sheet)?.dps ?? 0;
-  const sustain = Math.max(0, sheet.get('mana.regen')) + sheet.get('mana') / MANA_WINDOW;
-  let dps = 0;
-  sockets.forEach((sock, i) => {
-    const n = skillNumbers(sock, sheet);
-    if (!n || !(n.dps > 0)) return;
-    const rate = n.channel ? n.cost : n.cost / Math.max(0.1, n.period);
-    const uptime = rate > 0 ? Math.min(1, sustain / rate) : 1;
-    // packs: an area hits more of them (about two at 100% area, more as it grows), each
-    // projectile finds another
-    const reach = (n.tags.includes('area') ? 1 + Math.sqrt(Math.max(0.25, n.area)) : 1) * (n.projectiles > 1 ? 1 + 0.35 * (n.projectiles - 1) : 1);
-    const own = uptime * n.dps * reach + (1 - uptime) * (i === 0 ? slash : 0);
-    dps += (SLOT_WEIGHT[i] ?? 0.1) * own;
-  });
-  dps = Math.max(dps, slash);
-  const life = Math.max(1, sheet.get('life') + sheet.get('es'));
-  const hit = 14 * SCALING.monsterDamage(depth);
-  const accuracy = 320 + 22 * SCALING.monsterLevel(depth);
-  const phys = 1 - armourReduction(sheet.get('armour'), hit);
-  const elem = (['fire', 'cold', 'lightning'] as const).reduce((a, t) => a + (1 - resistance(sheet, t)), 0) / 3;
-  const chaos = 1 - resistance(sheet, 'chaos');
-  const block = Math.min(0.75, Math.max(0, sheet.get('block.chance')));
-  const evade = 1 - hitChance(accuracy, sheet.get('evasion'));
-  const taken = Math.max(0.02, (0.55 * phys * (1 - evade) + 0.38 * elem + 0.07 * chaos) * (1 - 0.6 * block));
-  const recovery = Math.max(0, sheet.get('life.regen')) * 4 + Math.max(0, sheet.get('leech.life')) * dps * 2;
-  const ehp = (life + Math.min(life, recovery)) / taken;
-  return { dps, ehp, score: DPS_WEIGHT * Math.log(Math.max(1e-3, dps)) + Math.log(ehp) };
 }
 
 const RARITY_POWER: Readonly<Record<Rarity, number>> = { normal: 1, magic: 1.3, rare: 1.7, unique: 2 };

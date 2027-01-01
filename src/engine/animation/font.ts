@@ -79,8 +79,8 @@ const GLYPHS: Record<string, number[]> = {
 };
 
 /**
- * Letters and punctuation the languages Riftlight is translated into need, that don't decompose
- * into a letter and marks (accented capitals are composed: `glyphFor`).
+ * Letters, punctuation and signs that lines and the languages Riftlight is translated into need,
+ * that don't decompose into a letter and marks (accented capitals are composed: `glyphFor`).
  */
 const EXTRA: Record<string, number[]> = {
   '¡': [0x04, 0, 0x04, 0x04, 0x04, 0x04, 0x04],
@@ -99,6 +99,7 @@ const EXTRA: Record<string, number[]> = {
   '×': [0, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0],
   '÷': [0, 0x04, 0, 0x1f, 0, 0x04, 0],
   '•': [0, 0, 0x0e, 0x0e, 0x0e, 0, 0],
+  '≡': [0, 0x1f, 0, 0x1f, 0, 0x1f, 0], // a touch page's menu button, as prompts name it
   'Æ': [0x0f, 0x14, 0x14, 0x1f, 0x14, 0x14, 0x17],
   'Œ': [0x0f, 0x14, 0x14, 0x17, 0x14, 0x14, 0x0f],
   'Ø': [0x0e, 0x13, 0x13, 0x15, 0x19, 0x19, 0x0e],

@@ -1,5 +1,5 @@
 // The Riftlight shell in a level, headless (part 3 of the flow e2e `riftlight` keeps one browser
-// run of; it keeps the pictures and what is stored in the page): pause → Tuning → the enemy life
+// run of; it keeps the pictures and what is stored in the page): pause → Difficulty → the enemy life
 // slider by keys, applied to live monsters → Settings → Engine → the look studio (L) → a monster
 // spawned after the tuning → the boss kills the hero → the recap → town with the penalty → save →
 // a reload (a new engine on the same saves) → Continue. Tests in order; one engine at a time.
@@ -27,7 +27,7 @@ const widgetIds = () => h.rl.ui.widgets().map((w) => w.id);
 
 describe('Riftlight flow: menus in a level, death, reload and Continue', () => {
   it(
-    'Esc pauses; Tuning by keys sets enemy life to 1.5×, live monsters follow as the "difficulty" Mod source and a hurt one keeps its life fraction',
+    'Esc pauses; Difficulty by keys sets enemy life to 1.5×, live monsters follow as the "difficulty" Mod source and a hurt one keeps its life fraction',
     () => {
       const { rl } = h;
       const before = rl.actors().map((a) => ({ id: a.id, life: a.life, max: a.maxLife }));
@@ -37,9 +37,10 @@ describe('Riftlight flow: menus in a level, death, reload and Continue', () => {
       let rs = rl.press('Escape');
       expect(rs.ui, 'Esc opens the pause menu').toContain('pause');
       expect(rs.paused, 'and freezes the world').toBe(true);
-      rl.press('ArrowDown');
+      const focused = () => rl.ui.widgets().find((w) => w.focus)?.id;
+      for (const key of ['ArrowRight', 'ArrowDown']) if (focused() === 'resume') rl.press(key); // beside Resume in two columns, else under it
       rs = rl.press('Enter');
-      expect(rs.ui.at(-1), 'Resume ↓ Tuning ⏎ opens the tuning panel').toBe('tuning');
+      expect(rs.ui.at(-1), 'Resume → Difficulty ⏎ opens the difficulty menu').toBe('tuning');
       expect(widgetIds(), 'tuning has the presets, six sliders and reset').toEqual(
         expect.arrayContaining(['preset', 'playerDamage', 'playerLife', 'playerSpeed', 'enemyDamage', 'enemyLife', 'enemySpeed', 'reset']),
       );

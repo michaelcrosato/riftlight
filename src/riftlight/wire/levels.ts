@@ -299,6 +299,10 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     return { killed: this.killed, total: this.total };
   }
 
+  bossDef(): BossDef | null {
+    return this.bossUnit?.boss ?? null;
+  }
+
   boss(): BossView | null {
     const b = this.bossUnit;
     if (!b || !b.boss) return null;
@@ -838,9 +842,9 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
       ev.on('kill', ({ target, rank }) => {
         const u = this.byActor.get(target);
         if (!u) return;
-        this.killed++;
         for (const h of this.world.heroActors) h.flask?.fill(rank); // everyone's, whoever struck the blow
-        if (u.add) return;
+        if (u.add) return; // what a boss calls in is not counted
+        this.killed++;
         if (this.noDrops) return;
         this.globes.drop(rank, target.position);
         this.drop({ depth: this.depth, rank, level: target.level, at: target.position.clone(), ...(u.boss ? { boss: u.boss.id } : {}) }, `kill:${target.id}`);
@@ -883,7 +887,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
 
   private spawnFromPlan(s: MonsterSpawn): ActorLike | null {
     if (s.rank === 'boss') {
-      const def = this.bossDef();
+      const def = this.makeBoss();
       const u = this.build(registerBoss(def), s.position, { boss: def, add: false });
       this.bossUnit = u;
       return u.actor;
@@ -893,7 +897,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     return u.actor;
   }
 
-  private bossDef(): BossDef {
+  private makeBoss(): BossDef {
     return this.depth <= 12 ? designedBoss(this.depth) : generateBoss(this.rng.fork('boss'), this.depth, this.spec.mechanics);
   }
 
@@ -921,7 +925,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     if (!(handle instanceof MonsterUnit)) throw new Error('Riftlight: real levels need the real MonsterPort (src/riftlight/wire)');
     this.list.push(handle);
     this.byActor.set(handle.actor, handle);
-    this.total++;
+    if (!o.add) this.total++;
     if (!this.loading) {
       handle.cull(); // (the level's own are culled once their shaders are warm: `load`)
       this.observer?.spawn?.(handle, genome, at);

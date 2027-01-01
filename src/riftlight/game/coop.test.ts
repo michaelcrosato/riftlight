@@ -93,7 +93,7 @@ describe('couch co-op', () => {
       await engine.restore(await engine.snapshot()); // the recording starts here: player 1 alone
       tap(0, 9); // Options: the pause menu
       expect(rl.ui.stack()).toEqual(['pause']);
-      for (let n = 0; n < 12 && focused() !== 'coop'; n++) tap(0, 13); // the d-pad down to Couch co-op
+      for (let n = 0; n < 18 && focused() !== 'coop'; n++) tap(0, n % 9 === 8 ? 15 : 13); // the d-pad down to Couch co-op (or in the other column)
       tap(0, 0); // Cross
       expect(rl.ui.stack()).toEqual(['pause', 'coop']);
       expect(rl.ui.widgets().map((w) => w.id)).toEqual(['seat1', 'seat2', 'seat3', 'seat4', 'g', 'join']);

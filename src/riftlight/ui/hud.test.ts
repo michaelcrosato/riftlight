@@ -11,7 +11,8 @@ import { designedBoss } from '../monsters/bosses';
 import { TRIALS } from '../trials/table';
 import { trialGoal } from '../trials/words';
 import type { SkillSlotView } from '../game/ports';
-import { drawHud, type GuestStrip, type HudBox, hudBoxes, hudGeometry, type HudModel, hudZones, secondsLeft } from './hud';
+import { buffIcon } from './buffs';
+import { drawHud, type GuestStrip, type HudBox, hudBoxes, hudGeometry, type HudModel, hudZones, mapView, secondsLeft } from './hud';
 import { type Align, miniCovers, miniWidth, UiCanvas } from './kit';
 import { type Box, overlaps } from './layout';
 
@@ -273,14 +274,14 @@ describe('hudGeometry with touch controls', () => {
         for (const w of [0, wake]) {
           const z = hudBoxes(W, H, { ...hudModel([]), wake: w });
           expect(one(z, 'minimap'), `${vw}×${vh}, a pad${w ? ' in 52in1' : ''}: the corner map`).toEqual({ id: 'minimap', x: W - full.w - 6, y: 2, w: full.w + 4, h: full.h + 4 });
-          expect(one(z, 'gold')!.y, `${vw}×${vh}, a pad${w ? ' in 52in1' : ''}: the gold under it`).toBe(full.h + 9);
+          expect(one(z, 'gold')!.y, `${vw}×${vh}, a pad${w ? ' in 52in1' : ''}: the gold under it`).toBe(full.h + 8);
         }
         // on its own page (≡ in the corner: no band): at the top, a tap target, the gold under it, its
         // full size where it and a big purse clear the controls, else shrunk to (the next test)
         const own = hudBoxes(W, H, { ...hudModel(alone.boxes), gold: 9_876_543, goldShown: 9_876_543 });
         const ownMap = one(own, 'minimap')!;
         expect([ownMap.y, ownMap.x + ownMap.w, hudGeometry(W, H, alone.boxes).map.tap], `${vw}×${vh} on its own page: the corner map ${JSON.stringify(ownMap)} at the top, a tap target`).toEqual([2, W - 2, true]);
-        expect(one(own, 'gold')!.y, `${vw}×${vh} on its own page: the gold under it`).toBe(ownMap.h + 5);
+        expect(one(own, 'gold')!.y, `${vw}×${vh} on its own page: the gold under it`).toBe(ownMap.h + 4);
         for (const b of [ownMap, one(own, 'gold')!]) for (const c of alone.boxes) expect(overlaps(b, c, 0), `${vw}×${vh} on its own page: the ${b.id} ${JSON.stringify(b)} under a control ${JSON.stringify(c)}`).toBe(false);
       }
       expect(checked).toBe(SCREENS.length * 3 * 4 * 4 * 4 * 2);
@@ -377,6 +378,108 @@ function hudModel(controls: Box[], o: { boss?: string | null; label?: string; di
   };
 }
 
+describe('what the HUD draws: rects, sprites and texts in order', () => {
+  type Op = Box & { op: 'rect' | 'sprite' | 'text'; color?: HudColor; s?: string };
+  /** The HUD drawn on a stand-in Hud, the mouse at `at`. */
+  function draw(W: number, H: number, m: HudModel, at: { x: number; y: number } | null = null): { ops: Op[]; points: Box | null } {
+    const ops: Op[] = [];
+    const hud = {
+      width: W,
+      height: H,
+      rect: (x: number, y: number, w: number, h: number, color: HudColor) => void ops.push({ op: 'rect', x, y, w, h, color }),
+      sprite: (x: number, y: number, rows: readonly string[]) => void ops.push({ op: 'sprite', x, y, w: rows[0]!.length, h: rows.length, s: rows.join('/') }),
+      text: (x: number, y: number, s: string, o: { color?: HudColor } = {}) => void ops.push({ op: 'text', x, y, w: textWidthPx(s), h: 7, s, color: o.color }),
+      measure: (s: string, scale = 1) => ({ width: textWidthPx(s, scale), height: 7 * scale }),
+    };
+    const ui = new UiCanvas(hud as never);
+    if (at) Object.assign(ui.pointer, at, { used: true });
+    const { points } = drawHud(ui, m);
+    return { ops, points };
+  }
+  const holds = (a: Box, b: Box) => b.x >= a.x && b.y >= a.y && b.x + b.w <= a.x + a.w && b.y + b.h <= a.y + a.h;
+
+  it('the top-left block and the gold are on ink plates, drawn under their words: they read against a bright sky', () => {
+    const { ops } = draw(534, 300, { ...hudModel([]), goal: { text: 'Slay Vorgath', done: false } });
+    for (const s of ['II · Gloom', 'Slay Vorgath', '12:34 · 12/57 slain', '1,234']) {
+      const i = ops.findIndex((o) => o.s === s);
+      expect(i, s).toBeGreaterThan(-1);
+      expect(ops.slice(0, i).some((o) => o.op === 'rect' && o.color === 'ink' && holds(o, ops[i]!)), `${s} on a plate`).toBe(true);
+    }
+  });
+
+  it('the goal leads, white; the way home once the boss is dead, cyan', () => {
+    const goal = (done: boolean) => draw(534, 300, { ...hudModel([]), goal: { text: 'The goal', done } }).ops.find((o) => o.s === 'The goal')!;
+    expect([goal(false).color, goal(true).color]).toEqual(['white', 'cyan']);
+    const rows = draw(534, 300, { ...hudModel([]), goal: { text: 'The goal', done: false } }).ops.filter((o) => o.op === 'text' && o.x < 20 && o.y < 60);
+    expect(rows.map((o) => o.s)).toEqual(['II · Gloom', 'The goal', '12:34 · 12/57 slain']);
+  });
+
+  it('a buff is its icon, and its name over the row under the mouse', () => {
+    const m = { ...hudModel([]), buffs: [{ id: 'shrine:haste', name: '', remaining: 3, duration: 6, color: 'cyan' as const }, { id: 'ailment:bleed', name: '', remaining: 3, duration: 6, color: 'red' as const, debuff: true }] };
+    const icon = (id: string) => buffIcon({ id, color: 'red' })!.rows.join('/');
+    const { ops } = draw(534, 300, m);
+    const [haste, bleed] = ['shrine:haste', 'ailment:bleed'].map((id) => ops.find((o) => o.s === icon(id)));
+    expect(haste && bleed).toBeTruthy();
+    expect(ops.some((o) => o.s === 'Bleed')).toBe(false);
+    const over = draw(534, 300, m, { x: bleed!.x + 2, y: bleed!.y + 2 }).ops.map((o) => o.s);
+    expect(over).toContain('Bleed');
+    expect(over).not.toContain('Shrine of Haste');
+  });
+
+  it('points to spend: a badge clear of the rest of the HUD on every screen, its place given for a click; none with none', () => {
+    for (const [vw, vh, dpr, touch] of [[1600, 900, 1, false], [1920, 1080, 1, false], [1024, 768, 1, false], [390, 844, 3, true], [844, 390, 3, true], [667, 375, 2, true], [568, 320, 2, true]] as const) {
+      const { W, H, boxes } = controlsFor(vw, vh, dpr);
+      const m: HudModel = { ...hudModel(touch ? boxes : []), points: 14, ...(touch ? {} : { device: 'pad' as const }) }; // a pad's Options is the widest button
+      const { points } = draw(W, H, m);
+      const where = `${vw}×${vh} (${W}×${H}) ${JSON.stringify(points)}`;
+      expect(points, where).not.toBeNull();
+      expect(points!.x >= 0 && points!.x + points!.w <= W, where).toBe(true);
+      for (const z of hudBoxes(W, H, m)) if (z.id !== 'points' && z.id !== 'xp') expect(overlaps(points!, z, 0), `${where} over the ${z.id} ${JSON.stringify(z)}`).toBe(false);
+      expect(draw(W, H, { ...m, points: 0 }).points).toBeNull();
+    }
+  });
+
+  it('the top-left block keeps to its room: off the gold in town, off the corner map whatever the difficulty is called', () => {
+    for (const [vw, vh, dpr] of [[390, 844, 3], [360, 640, 2], [844, 390, 3], [1600, 900, 1]] as const) {
+      const { W, H, boxes } = controlsFor(vw, vh, dpr);
+      for (const gold of [98, 9_876_543]) {
+        for (const o of [{ label: '[Émbérfáll ····]' }, { label: 'Emberfall' }]) {
+          const m: HudModel = { ...hudModel(W < 500 ? boxes : [], o), gold, goldShown: gold, minimap: null, timer: null, progress: null, goal: null };
+          const [where, purse] = ['where', 'gold'].map((id) => hudBoxes(W, H, m).find((b) => b.id === id)!);
+          expect(overlaps(where!, purse!, 0), `${vw}×${vh}, ${o.label}, ${gold} gold: ${JSON.stringify([where, purse])}`).toBe(false);
+        }
+      }
+      const m: HudModel = { ...hudModel(W < 500 ? boxes : [], { difficulty: ['[Persónnálisé ····]'] }) };
+      const [where, map] = ['where', 'minimap'].map((id) => hudBoxes(W, H, m).find((b) => b.id === id));
+      if (map) expect(overlaps(where!, map, 0), `${vw}×${vh}: ${JSON.stringify([where, map])}`).toBe(false);
+    }
+  });
+
+  it('the map is turned as the camera sees the level: a way that leads up and to the left on screen does on the map', () => {
+    // an L: from the corner (8, 8) one way along −x, one along −z
+    const width = 16;
+    const explored = new Uint8Array(width * width);
+    for (let i = 0; i <= 8; i++) explored[8 * width + i] = explored[i * width + 8] = 1;
+    const mm = { width, height: width, cell: () => 1, explored, hero: { x: 8.5, z: 8.5 }, exit: null, boss: null, origin: { x: 0, z: 0 } };
+    const { ops } = draw(534, 300, { ...hudModel([]), minimap: mm });
+    const map = { x: 534 - 88, y: 4, w: 84, h: 64 };
+    const floor = ops.filter((o) => o.op === 'rect' && o.color === 'night' && holds(map, o));
+    const mid = { x: map.x + map.w / 2, y: map.y + map.h / 2 };
+    const at = (x: number, y: number) => floor.some((o) => x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h);
+    // −x goes up and to the left, −z up and to the right, two across for one up; nothing below or beside
+    for (let k = 2; k <= 7; k++) expect([at(mid.x - 2 * k, mid.y - k), at(mid.x + 2 * k, mid.y - k), at(mid.x, mid.y + 2 * k), at(mid.x, mid.y - 2 * k - 2)], `${k} cells out`).toEqual([true, true, false, false]);
+    // the big map: the box holds all of it, twice as wide as tall, its middle the middle of what is known
+    const v = mapView({ x: 0, y: 0, w: 500, h: 260 }, mm);
+    expect(v.w).toBeGreaterThan(v.h);
+    expect(v.S).toBeGreaterThan(2);
+    expect(v.at.x - v.at.z).toBeCloseTo(0, 6);
+    // one that can't hold it all goes around the hero
+    explored.fill(1);
+    const far = mapView({ x: 0, y: 0, w: 20, h: 24 }, { ...mm, hero: { x: 2, z: 13 } });
+    expect(far.at.x - far.at.z).toBeCloseTo(-11, 0);
+  });
+});
+
 describe('the skill bar names its buttons', () => {
   /** Attack, dodge and the four skills, a skill cooling down (its seconds over the slot's middle). */
   const SKILLS: SkillSlotView[] = (['attack', 'dodge', 0, 1, 2, 3] as const).map((slot, i) => ({ slot, id: `s${i}`, name: `Skill ${i}`, icon: ['xxxxxxx', 'x.....x', 'x.....x', 'x.....x', 'x.....x', 'x.....x', 'xxxxxxx'], colors: { x: 'white' }, cost: i, cooldown: 4, remaining: i === 3 ? 2.5 : 0, usable: true }));
@@ -460,17 +563,19 @@ describe('a boss\'s name and bar', () => {
 describe('the top-left block', () => {
   afterAll(() => void installLanguage(new Lang(riftlightLines())));
 
-  it('reserves every row it draws, the clock, the kills and the tuning too, as wide as the widest (a longer language)', () => {
+  it('reserves every row it draws, the goal, the clock, the kills and the difficulty too, as wide as the widest (a longer language)', () => {
     const translations = riftlightTranslations();
     for (const code of ['en', 'tr', 'de', 'ru']) {
       installLanguage(new Lang(riftlightLines(), translations, { code }));
-      const tuned = [t('hud.tuned.enemy_damage', { value: '1.50' }), t('hud.tuned.enemy_life', { value: '2.00' })];
+      const story = t('menu.tuning.preset.story');
+      const goal = t('hud.goal.slay', { boss: 'Vorgath' });
       for (const [W, H] of [
+        [534, 300],
         [480, 270],
         [422, 195],
         [130, 282],
       ] as const) {
-        const m = hudModel([], { difficulty: tuned, label: 'II · Gloom' });
+        const m = { ...hudModel([], { difficulty: [story], label: 'II · Gloom' }), goal: { text: goal, done: false } };
         const texts: { x: number; y: number; w: number; s: string }[] = [];
         const hud = {
           width: W,
@@ -491,7 +596,11 @@ describe('the top-left block', () => {
         drawHud(new Minis(hud as never), m);
         const where = hudBoxes(W, H, m).find((b) => b.id === 'where')!;
         const left = texts.filter((x) => x.x <= where.x + 4 && x.y < 80);
-        expect(left.map((x) => x.s), `${code} ${W}: the clock and the tuning drawn`).toEqual(expect.arrayContaining(['12:34', t('hud.tuned'), ...tuned]));
+        const rows = left.map((x) => x.s);
+        expect(rows[0], `${code} ${W}`).toBe('II · Gloom');
+        for (const part of [goal, '12:34 ·', '57', story]) expect(rows.join(' '), `${code} ${W}: the goal, the clock with the kills, the difficulty`).toContain(part);
+        // the kills in words where the row leaves the top of the screen its room
+        if (code === 'en') expect(rows.includes('12:34 · 12/57 slain'), `${W}`).toBe(W >= 480);
         for (const x of left) expect(x.x + x.w <= where.x + where.w && x.y + 7 <= where.y + where.h, `${code} ${W}: "${x.s}" ${JSON.stringify(x)} inside ${JSON.stringify(where)}`).toBe(true);
       }
     }
@@ -655,7 +764,7 @@ describe('a 52in1 moment: its seconds left and its goal, on a phone and a wide s
           for (const o of texts) if (o !== left) expect(overlaps(left!, o, 0), `${where}: the seconds left over "${o.s}"`).toBe(false);
           const map = { x: W - g.map.w - 6, y: 2, w: g.map.w + 4, h: g.map.h + 4 };
           expect(overlaps(left!, map, 0), `${where}: the seconds left under the minimap`).toBe(false);
-          if (boss) expect(overlaps(left!, { x: Math.floor((W - g.bossW) / 2) - 1, y: 16, w: g.bossW + 12, h: 10 }, 0), `${where}: the seconds left over the boss's bar`).toBe(false);
+          if (boss) expect(overlaps(left!, hudBoxes(W, H, m).find((z) => z.id === 'boss')!, 0), `${where}: the seconds left over the boss's bar`).toBe(false);
           for (const c of controls) expect(overlaps(left!, c, 0), `${where}: the seconds left under a control`).toBe(false);
           // the goal: every word of it, in rows inside the banner's plate, which is under the seconds left
           const title = texts.find((x) => x.s === '3')!;
@@ -695,7 +804,9 @@ describe('couch co-op: the guests’ strips (players 2 to 4) on phones held both
     ['the hub’s frame, 1000×850', 1000, 850, 1],
   ] as const;
   /** The HUD around the guests' strips: a boss and its bar, and the tuning's rows (sliders off 1.0) in the top-left block. */
-  const CASES = [[false, 0, true], [true, 2, true], [true, 4, true], [false, 4, true], [false, 0, false]] as const;
+  /** Rows under the clock that make the top-left block as tall as it gets: a rift's name on three rows, a goal on two, the kills on their own, the difficulty (`difficulty` stands for them). */
+  const LONG = 6;
+  const CASES = [[false, 0, true], [true, 4, true], [true, LONG, true], [false, LONG, true], [false, 0, false]] as const;
   const minimap: HudModel['minimap'] = { width: 8, height: 8, cell: () => 1, explored: new Uint8Array(64), hero: { x: 4, z: 4 }, exit: null, boss: null, origin: { x: 0, z: 0 } };
   /**
    * A page with touch controls (and Riftlight's touch density), the same page on a pad (the controls
@@ -738,8 +849,8 @@ describe('couch co-op: the guests’ strips (players 2 to 4) on phones held both
     };
   }
   /** The texts the HUD draws (normal and mini font) and the guests' strips' frames (their ink rects). */
-  function drawn(W: number, H: number, m: HudModel): Box[] {
-    const texts: Box[] = [];
+  function drawn(W: number, H: number, m: HudModel): (Box & { s: string })[] {
+    const texts: (Box & { s: string })[] = [];
     const hud = {
       width: W,
       height: H,
@@ -747,7 +858,7 @@ describe('couch co-op: the guests’ strips (players 2 to 4) on phones held both
       sprite() {},
       text(x: number, y: number, s: string, o: { scale?: number } = {}) {
         const k = o.scale ?? 1;
-        texts.push({ x, y, w: textWidthPx(s, k) + k, h: 7 * k + k });
+        texts.push({ s, x, y, w: textWidthPx(s, k) + k, h: 7 * k + k });
       },
       measure: (s: string, scale = 1) => ({ width: textWidthPx(s, scale), height: 7 * scale }),
     };
@@ -755,7 +866,7 @@ describe('couch co-op: the guests’ strips (players 2 to 4) on phones held both
       override mini(x: number, y: number, s: string, color?: HudColor, align: Align = 'left', shadow?: HudColor | false): number {
         if (s && miniCovers(s) && color !== 'ink') {
           const w = miniWidth(s);
-          texts.push({ x: Math.round(align === 'center' ? x - Math.floor(w / 2) : align === 'right' ? x - w : x), y: Math.round(y), w: w + 1, h: 6 });
+          texts.push({ s, x: Math.round(align === 'center' ? x - Math.floor(w / 2) : align === 'right' ? x - w : x), y: Math.round(y), w: w + 1, h: 6 });
         }
         return super.mini(x, y, s, color, align, shadow);
       }
@@ -843,9 +954,9 @@ describe('couch co-op: the guests’ strips (players 2 to 4) on phones held both
         for (const guests of [1, 2, 3]) {
           for (const boss of [false, true]) {
             const heroes = heroesOn(W, H, guests);
-            const m: HudModel = { ...model(touch ? f.boxes : [], { guests, boss, tuned: 4, map: true, wake: hub ? f.wake : 0 }), heroes };
+            const m: HudModel = { ...model(touch ? f.boxes : [], { guests, boss, tuned: LONG, map: true, wake: hub ? f.wake : 0 }), heroes };
             const box = hudBoxes(W, H, m).find((b) => b.id === 'guests')!;
-            const where = `${vw}×${vh} at DPR ${dpr}${touch ? ', touch' : ''}${density ? '' : ', no touch density'}, ${guests} guest(s)${boss ? ', a boss' : ''}, 4 tuned`;
+            const where = `${vw}×${vh} at DPR ${dpr}${touch ? ', touch' : ''}${density ? '' : ', no touch density'}, ${guests} guest(s)${boss ? ', a boss' : ''}, ${LONG} tuned`;
             for (const hero of heroes) expect(overlaps(box, hero, 0), `${where}: the strips ${JSON.stringify(box)} over a hero ${JSON.stringify(hero)}`).toBe(false);
             // (the gap above: three guests at 568×320 with touch controls, off the heroes in their rows)
             if (!(touch && vw === 568 && guests === 3)) expect(overlaps(box, rowsOf(W, heroes), 0), `${where}: the strips ${JSON.stringify(box)} in the heroes' rows ${JSON.stringify(rowsOf(W, heroes))}`).toBe(false);
@@ -862,7 +973,7 @@ describe('couch co-op: the guests’ strips (players 2 to 4) on phones held both
     for (const [vw, vh, dpr, beside] of [[640, 360, 3, true], [568, 320, 2, false]] as const) {
       const { W, H, boxes } = controlsFor(vw, vh, dpr);
       const heroes = [{ x: W - 3, y: 0, w: 2, h: H }];
-      const m: HudModel = { ...model(boxes, { guests: 2, boss: false, tuned: 4, map: true }), heroes };
+      const m: HudModel = { ...model(boxes, { guests: 2, boss: false, tuned: LONG, map: true }), heroes };
       const z = hudBoxes(W, H, m);
       const box = z.find((b) => b.id === 'guests')!;
       const where = z.find((b) => b.id === 'where')!;
@@ -958,7 +1069,7 @@ describe('couch co-op: the guests’ strips (players 2 to 4) on phones held both
     expect(checked).toBe(SCREENS.length * PAGES.length * 4 * CASES.length * 3);
     expect(heroFree / checked, 'off the heroes nearly everywhere').toBeGreaterThan(0.98);
     // the short landscape phones the verifier saw it over the heroes on (y 84-118 of 180 at 640×360): above them now
-    for (const [vw, vh, dpr, tuned] of [[640, 360, 3, 4], [568, 320, 2, 4], [568, 320, 2, 0]] as const) {
+    for (const [vw, vh, dpr, tuned] of [[640, 360, 3, LONG], [568, 320, 2, LONG], [568, 320, 2, 0]] as const) {
       const { W, H, boxes } = controlsFor(vw, vh, dpr);
       const heroes = heroesOn(W, H, 3);
       const m: HudModel = { ...model(boxes, { guests: 3, boss: false, tuned, map: true }), card: { title: 'I · Embers', subtitle: 'Depth 1', age: 1, kind: 'card', heroes } };
@@ -966,6 +1077,30 @@ describe('couch co-op: the guests’ strips (players 2 to 4) on phones held both
       expect(banner.y + banner.h, `${vw}×${vh} at DPR ${dpr}, three guests, ${tuned} tuned: the banner ${JSON.stringify(banner)} above the heroes ${JSON.stringify(heroes)}`).toBeLessThanOrEqual(Math.min(...heroes.map((b) => b.y)));
     }
   }, 30_000);
+
+  it('a level card always says the goal whole, and the rule over it whole or not at all', () => {
+    const rule = 'Explosive braziers: hit one to blast everything near it; blasts ignite nearby braziers.';
+    const goal = 'Slay Nyx-Hollow';
+    for (const [name, vw, vh, dpr] of SCREENS) {
+      for (const [touch, density, hub] of PAGES) {
+        const f = controlsFor(vw, vh, dpr, 'fill', density, hub ? RIFTLIGHT_HUB_TOUCH_BUTTONS : RIFTLIGHT_TOUCH_BUTTONS);
+        const { W, H } = f;
+        for (const guests of [0, 3]) {
+          for (const boss of [false, true]) {
+            const heroes = heroesOn(W, H, guests);
+            const m: HudModel = { ...model(touch ? f.boxes : [], { guests, boss, tuned: 0, map: true, wake: hub ? f.wake : 0 }), card: { title: 'I · Embers', subtitle: `${rule}\n${goal}`, age: 1, kind: 'card', heroes }, ...(guests ? { heroes } : {}) };
+            const plate = hudBoxes(W, H, m).find((b) => b.id === 'banner')!;
+            const words = (s: string) => s.replace(/\s/g, ''); // (a row may break at a hyphen)
+            const said = words(drawn(W, H, m).filter((x) => overlaps(x, plate, 0)).map((x) => x.s).join(''));
+            const where = `${name} (${W}×${H}), ${touch ? 'touch' : 'pad'}${hub ? ' in 52in1' : ''}, ${guests} guest(s)${boss ? ', a boss' : ''}: “${said}”`;
+            expect(said, where).toContain(words(goal));
+            // a player alone as a level opens reads both on a usual phone, on a pad and at a desk; a smaller phone, 52in1's band or a boss's bar may leave the goal alone room
+            if (said.includes('Explosive') || (!guests && !boss && !hub && /^(390×844|844×390|1280×720)/.test(name))) expect(said, where).toContain(words(rule));
+          }
+        }
+      }
+    }
+  });
 
   it('a kill streak goes right of the strips where it would run into them, never over them', () => {
     let checked = 0;

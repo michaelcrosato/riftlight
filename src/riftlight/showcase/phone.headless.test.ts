@@ -85,14 +85,15 @@ function texts(): Drawn[] {
   return seen;
 }
 
-/** The phone's controls a showcase screen shows, in art pixels, where their data puts them on this viewport: the stick, A, B, ≡ and the interact button while there is something to look at. */
+/** The phone's controls a showcase screen shows, in art pixels, where their data puts them on this viewport: the stick, A and B (none in photo mode), ≡ and the interact button while there is something to look at. */
 function controls(): Drawn[] {
   const { engine, game } = h;
   const { width, height } = engine.renderer.viewport;
   const f = engine.renderer.framing;
   const ax = (x: number) => Math.floor(((x - f.offsetX) / f.cssWidth) * f.artWidth);
   const ay = (y: number) => Math.floor(((y - f.offsetY) / f.cssHeight) * f.artHeight);
-  const shown = new Set(['KeyJ', 'Space', 'Escape', ...(game.showcase.touch().interact ? ['KeyF'] : [])]);
+  const { interact, buttons } = game.showcase.touch();
+  const shown = new Set([...(buttons ? ['KeyJ', 'Space'] : []), 'Escape', ...(interact ? ['KeyF'] : [])]);
   const what = ['the joystick', ...RIFTLIGHT_TOUCH_BUTTONS.map((b) => b.label)];
   return touchLayout(width, height)
     .map((c, i) => ({ what: what[i]!, x: ax(c.x), y: ay(c.y), w: ax(c.x + c.w) - ax(c.x) + 1, h: ay(c.y + c.h) - ay(c.y) + 1 }))
@@ -320,6 +321,7 @@ describe('the Hall of Beasts and photo mode on a phone held either way', () => {
           engine.input.noteTouch();
           engine.step(2);
           const drawn = texts();
+          expect(controls().map((c) => c.what), 'no button that does nothing').toEqual(['the joystick', '≡']);
           out.push(...amiss('photo mode', drawn, controls()));
           const panel = (game.showcase.photo as unknown as { panelRect: Box }).panelRect;
           expect(panel.x + panel.w, 'the panel inside the HUD').toBeLessThanOrEqual(engine.hud.width);

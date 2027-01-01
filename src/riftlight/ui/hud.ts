@@ -11,7 +11,9 @@ import type { BossView, BuffView, SkillSlotView, Vitals } from '../game/ports';
 import { HUB_WAKE } from '../game/touch';
 import { formatTime } from '../game/progress';
 import { lang, t } from '../lang';
-import { clip, miniCovers, miniWidth, UI, type UiCanvas } from './kit';
+import { bossShortName } from '../lang/monsters';
+import { buffIcon, buffName } from './buffs';
+import { clip, controlGlyphWidth, miniCovers, miniWidth, UI, type UiCanvas, wrapTo } from './kit';
 import { BANNER_OPENS, type BannerKind, type Box, type HudLayout, overlaps } from './layout';
 
 export interface FeedLine {
@@ -53,16 +55,20 @@ export interface HudModel {
   /** The centre banner (level card, LEVEL CLEAR, level-up: `BannerQueue.current`), and the heroes on screen as it opened (`Banner.heroes`), which it keeps off. */
   card: { title: string; subtitle: string; age: number; kind?: BannerKind; duration?: number; heroes?: readonly Box[] } | null;
   streak: { count: number; age: number } | null;
-  /** HUD-corner difficulty labels (only non-1.0 sliders). */
+  /** What the corner says of the difficulty, a row each: nothing at Normal, else the preset's name (or Custom). */
   difficulty: readonly string[];
   /** Hurt flash 0..1 (red screen edge). */
   hurt: number;
   levelLabel: string;
+  /** What to do in the level ("Slay Vorgath"), under where you are; `done`: the way home is open. Null in town and in a trial (its card says it). */
+  goal?: { readonly text: string; readonly done: boolean } | null;
   timer: string | null;
   /** The device prompts are for (the input used last) and the pad's buttons they show. */
   device: InputDevice;
   padStyle: PadGlyphs;
   progress: { killed: number; total: number } | null;
+  /** Passive points to spend: a "+4" by the level number, which opens the tree (`pointsPlace`). */
+  points?: number;
   /** Touch controls on screen, in art pixels: the HUD drops its skill bar and lays out around them. */
   controls?: readonly Box[];
   /**
@@ -338,13 +344,13 @@ export function hudZones(W: number, H: number, m: HudModel): Box[] {
 }
 
 /** A zone of the fixed HUD and what it is (`hudBoxes`). */
-export type HudBox = Box & { readonly id: 'control' | 'bar' | 'xp' | 'life' | 'mana' | 'minimap' | 'gold' | 'where' | 'boss' | 'time' | 'banner' | 'guests' };
+export type HudBox = Box & { readonly id: 'control' | 'bar' | 'xp' | 'life' | 'mana' | 'minimap' | 'gold' | 'where' | 'points' | 'boss' | 'time' | 'banner' | 'guests' };
 
 /**
  * Every zone the fixed HUD covers for this model, named (`hudZones` without the names; the phone
  * checks read them): the touch controls or the skill bar, the XP bar and level, the orbs, the
- * minimap, the gold, the top-left block, a boss's name and bar, a moment's seconds left, the
- * centre banner and the couch guests' strips.
+ * minimap, the gold, the top-left block, the points to spend, a boss's name and bar, a moment's
+ * seconds left, the centre banner and the couch guests' strips.
  */
 export function hudBoxes(W: number, H: number, m: HudModel): HudBox[] {
   const g = hudGeometry(W, H, m.controls, m.wake);
@@ -368,11 +374,56 @@ function fixedBoxes(W: number, H: number, m: HudModel, g: ReturnType<typeof hudG
   if (m.minimap) z.push({ id: 'minimap', x: W - g.map.w - 6, y: g.map.y, w: g.map.w + 4, h: g.map.h + 4 });
   z.push({ id: 'gold', ...goldZone(W, m, g) });
   z.push({ id: 'where', ...whereZone(W, m, g) });
+  const points = pointsPlace(m, g);
+  if (points) z.push({ id: 'points', x: points.x, y: points.y, w: points.w, h: points.h });
   const boss = bossZone(W, m, g);
   if (boss) z.push({ id: 'boss', ...boss });
   const left = timeLeftRect(W, m, g);
   if (left) z.push({ id: 'time', ...left });
   return z;
+}
+
+/** What the points badge says ("+4"). */
+const pointsText = (m: HudModel): string => `+${num(m.points ?? 0)}`;
+
+/**
+ * The points badge (`HudModel.points`), or null with none to spend: left of the level number, over
+ * the row beside the skill bar, with the button that opens the tree (`key`; without it where that
+ * would reach the life orb); on a phone's layout right of the level number (left of it, or over it,
+ * where an orb is there), where it is a button itself.
+ */
+function pointsPlace(m: HudModel, g: ReturnType<typeof hudGeometry>): (Box & { readonly key: boolean }) | null {
+  if (!m.points) return null;
+  const clear = (b: Box) => ![g.life, g.mana].some((o) => overlaps(b, orbZone(o, g.orbR), 0));
+  if (!g.levelAt.mini) {
+    const right = g.levelAt.x - textWidthPx(lang().formatNumber(m.level)) - 4;
+    const text = textWidthPx(pointsText(m)) + 5;
+    const at = (w: number, key: boolean) => ({ x: right - w, y: g.by - 15, w, h: 11, key });
+    const whole = at(text + controlGlyphWidth('tree', m.device, m.padStyle) + 3, true);
+    return clear(whole) ? whole : at(text, false);
+  }
+  const half = Math.ceil(miniWidth(t('hud.level', { level: m.level })) / 2);
+  const w = miniWidth(pointsText(m)) + 6;
+  const at = (x: number, y = g.levelAt.y - 2) => ({ x, y, w, h: 9, key: false });
+  // beside the level number: past its text, and past a short XP bar under it (a phone held upright)
+  const right = at(Math.max(g.levelAt.x + half, g.xp.w < 60 ? g.xp.x + g.xp.w : 0) + 4);
+  const left = at(g.levelAt.x - half - 4 - w);
+  const over = at(Math.round(g.levelAt.x - w / 2), g.levelAt.y - 12);
+  return [right, left, over].find((b) => b.x >= 1 && clear(b)) ?? right;
+}
+
+/** The points badge on its plate, its rim breathing between lime and white. */
+function drawPoints(ui: UiCanvas, m: HudModel, g: ReturnType<typeof hudGeometry>): Box | null {
+  const p = pointsPlace(m, g);
+  if (!p) return null;
+  ui.rect(p.x, p.y, p.w, p.h, 'ink');
+  ui.outline(p.x, p.y, p.w, p.h, ui.hover(p) || m.time % 1.6 < 0.25 ? 'white' : 'lime');
+  if (g.levelAt.mini) ui.mini(p.x + 3, p.y + 2, pointsText(m), 'lime');
+  else {
+    ui.text(p.x + 3, p.y + 2, pointsText(m), { color: 'lime', shadow: false });
+    if (p.key) ui.glyph(p.x + 3 + textWidthPx(pointsText(m)) + 2, p.y + 2, 'tree');
+  }
+  return { x: p.x, y: p.y, w: p.w, h: p.h };
 }
 
 /** An orb and its frame. */
@@ -392,11 +443,11 @@ interface GuestsPlace extends Box {
  * guests come and go. Where a column of them would run into the rest of the HUD (a landscape
  * phone's 195 rows, the stick and the life orb under them) they sit side by side, two or three a
  * row. Where none of that is clear (a short landscape phone with a long top-left block: the
- * tuning's rows) they go beside the top-left block, under a boss's bar at the top, else under the
+ * goal and the difficulty) they go beside the top-left block, under a boss's bar at the top, else under the
  * minimap and gold on the right; and with no clear spot at all, the one covering the least of the
  * fixed HUD, never an orb. Of the clear spots, they take the first out of the rows the heroes stood
  * in as they were placed (`m.heroes`: a short landscape phone's two or three side by side under the
- * tuning's rows run across the middle of the screen, over the heroes, for the whole level), else
+ * long block run across the middle of the screen, over the heroes, for the whole level), else
  * the one over the least of the heroes (`offHeroes`).
  */
 function guestsRect(W: number, H: number, m: HudModel, g: ReturnType<typeof hudGeometry>): GuestsPlace | null {
@@ -460,7 +511,7 @@ function guestsRect(W: number, H: number, m: HudModel, g: ReturnType<typeof hudG
  * else) rather than in a row of strips across the screen's middle, where the camera keeps them.
  * Where that one is still over a hero, its strips narrow (to `STRIP.min`, kept to the side of the
  * screen it is on) as far as takes them off the heroes (a short landscape phone at 1.5 CSS px an
- * art pixel, 379×214: three guests under the tuning's rows, beside the stick, the mana orb climbed
+ * art pixel, 379×214: three guests under a long top-left block, beside the stick, the mana orb climbed
  * beside the top-left block), or the least of them.
  */
 function offHeroes(spots: readonly GuestsPlace[], W: number, heroes: readonly Box[]): GuestsPlace {
@@ -535,14 +586,14 @@ const goldRight = (W: number, m: HudModel, g: ReturnType<typeof hudGeometry>): n
 /** The gold counter's words: the number, rolling up to what the hero has. */
 const goldText = (m: HudModel): string => lang().formatNumber(Math.round(m.goldShown));
 
-/** The gold counter and its coin (`drawHud`): right-aligned under the minimap or beside it, or in the top-right corner without one. */
+/** The gold counter and its coin on their ink plate (`drawHud`): right-aligned under the minimap or beside it, or in the top-right corner without one. */
 function goldZone(W: number, m: HudModel, g: ReturnType<typeof hudGeometry>): Box {
   const gy = goldY(m, g);
   const gw = textWidthPx(goldText(m)) + 8;
-  return { x: goldRight(W, m, g) - gw, y: gy - 1, w: gw + 1, h: 8 };
+  return { x: goldRight(W, m, g) - gw - 1, y: gy - 2, w: gw + 2, h: 9 };
 }
 
-/** One row of the top-left block: where you are, the clock, the kills, the tuning. */
+/** One row of the top-left block: where you are, the goal, the clock and the kills, the difficulty. */
 interface LeftRow {
   readonly text: string;
   readonly y: number;
@@ -550,39 +601,45 @@ interface LeftRow {
 }
 
 /**
- * The top-left block's rows as `drawHud` draws them: where you are (wrapped, `whereRows`), then
- * the clock, the kills and the tuning, in the normal font read from the couch (a phone's compact
- * HUD: the mini font). `right`: where the label's room ends (`whereRight`).
+ * The top-left block's rows as `drawHud` draws them: where you are (wrapped, `whereRows`) and the
+ * goal (two rows at most), then the clock and the kills (on one row where it holds both) and the
+ * difficulty, in the normal font read from the couch (a phone's compact HUD: the mini font).
+ * `right`: where the label's room ends (`whereRight`).
  */
 function leftRows(W: number, m: HudModel, g: ReturnType<typeof hudGeometry>, right = whereRight(W, m, g)): LeftRow[] {
   const rows = whereRows(W, m, g, right);
   const out: LeftRow[] = g.compact ? [{ text: rows[0]!, y: 5, color: 'sand' }] : rows.map((text, i) => ({ text, y: 6 + i * WHERE_ROW, color: 'sand' }));
   let ty = (g.compact ? 12 : 17) + (rows.length - 1) * WHERE_ROW;
   const step = g.compact ? 7 : 9;
-  if (m.timer) {
-    out.push({ text: m.timer, y: ty, color: 'mist' });
+  const measure = g.compact ? miniWidth : (s: string) => textWidthPx(s);
+  const room = Math.max(24, right - g.textX);
+  const row = (text: string, color: HudColor) => {
+    out.push({ text, y: ty, color });
     ty += step;
-  }
-  if (m.progress && m.progress.total > 0) {
-    const { killed, total } = m.progress;
-    out.push({ text: g.compact ? `${lang().formatNumber(killed)}/${lang().formatNumber(total)}` : t('hud.slain', { killed, total }), y: ty, color: killed >= total ? 'lime' : 'mist' });
-    ty += step;
-  }
-  if (m.difficulty.length) {
-    ty += 2;
-    out.push({ text: t('hud.tuned'), y: ty, color: 'orange' });
-    ty += step;
-    for (const d of m.difficulty) {
-      out.push({ text: d, y: ty, color: 'orange' });
-      ty += g.compact ? 6 : 9;
-    }
-  }
+  };
+  if (m.goal) for (const l of wrapTo(m.goal.text, room, 2, measure)) row(l, m.goal.done ? 'cyan' : 'white');
+  // the clock and the kills on one row: in words where that leaves the top of the screen its room
+  // (the banner, a panel's legend), else the bare count, else a row each
+  const { killed, total } = m.progress ?? { killed: 0, total: 0 };
+  const count = !total ? '' : `${lang().formatNumber(killed)}/${lang().formatNumber(total)}`;
+  const words = !total || g.compact ? count : t('hud.slain', { killed, total });
+  const both = (s: string) => (m.timer ? `${m.timer} · ${s}` : s);
+  if (words && measure(both(words)) <= Math.min(room, g.compact ? room : W / 4)) row(both(words), 'mist');
+  else if (count && measure(both(count)) <= room) row(both(count), 'mist');
+  else for (const s of [m.timer, count]) if (s) row(s, 'mist');
+  for (const d of m.difficulty) row(clip(d, room, measure), 'orange');
   return out;
 }
 
+/** The ink plate behind the top-left block's rows: the clock and the goal read against a bright sky. */
+function wherePlate(rows: readonly LeftRow[], g: ReturnType<typeof hudGeometry>): Box {
+  const width = (s: string) => (g.compact ? miniWidth(s) : textWidthPx(s));
+  return { x: g.textX - 3, y: 3, w: Math.max(...rows.map((r) => width(r.text))) + 6, h: leftBottom(rows, g) - 2 };
+}
+
 /**
- * The top-left block (where you are, the clock, the kills, the tuning): every row as drawn, as
- * wide as its widest row (a longer language's) and at least a little room for the overlays.
+ * The top-left block (where you are, the goal, the clock, the kills, the difficulty): every row as
+ * drawn, as wide as its widest row (a longer language's) and at least a little room for the overlays.
  */
 function whereZone(W: number, m: HudModel, g: ReturnType<typeof hudGeometry>): Box {
   const rows = leftRows(W, m, g);
@@ -677,15 +734,15 @@ const WHERE_ROW = 9;
 /** The boss bar's name in `room` (the screen, or between the minimap and its mirror): the normal font when it fits, else its mini font form. */
 function bossName(room: number, name: string): { text: string; mini: boolean } {
   if (textWidthPx(name) <= room - 8) return { text: name, mini: false };
-  return { text: clip(name.split(/[,،，、]/)[0]!, room - 8, miniWidth), mini: true };
+  return { text: clip(bossShortName(name), room - 8, miniWidth), mini: true };
 }
 
 /**
  * Where the top-left label's room ends: before the minimap's column (`map.col`, as at the top: it
  * stays put when the map shrinks) and before a boss's name and bar at the top; before the gold
- * beside a shrunk minimap (`map.gold`), or under one drawn in 52in1's wake band (no `map.tap`),
- * only where the block's rows reach the gold's row (the tuning's rows on a short screen), so a long
- * level name wraps as it does on the game's own page.
+ * in the corner with no minimap (the town), beside a shrunk one (`map.gold`), or under one drawn in
+ * 52in1's wake band (no `map.tap`), only where the block's rows reach the gold's row (a long block
+ * on a short screen), so a long level name wraps as it does on the game's own page.
  */
 function whereRight(W: number, m: HudModel, g: ReturnType<typeof hudGeometry>): number {
   let right = W - (m.minimap ? g.map.col + 10 : 6);
@@ -695,7 +752,7 @@ function whereRight(W: number, m: HudModel, g: ReturnType<typeof hudGeometry>): 
     const nameW = name.mini ? miniWidth(name.text) : textWidthPx(name.text);
     right = Math.min(right, Math.floor(Math.min((W - top.w) / 2, (W - nameW) / 2)) - 4);
   }
-  const gold = m.minimap && (g.map.gold || !g.map.tap) ? goldZone(W, m, g) : null;
+  const gold = !m.minimap || g.map.gold || !g.map.tap ? goldZone(W, m, g) : null;
   if (gold && gold.x - 4 < right && leftBottom(leftRows(W, m, g, right), g) > gold.y) right = gold.x - 4;
   return right;
 }
@@ -717,29 +774,40 @@ function whereRows(W: number, m: HudModel, g: ReturnType<typeof hudGeometry>, ri
 interface BannerSub {
   readonly rows: readonly string[];
   readonly mini: boolean;
+  /** Rows at the end that stand out: the last of several lines (a level's goal under its rule, what a clear opens). */
+  readonly key: number;
+  /** There was no room for all the words. */
+  readonly cut: boolean;
 }
 
 /** Most rows a banner's line under its title takes (the last one cut to fit). */
 const BANNER_SUB_ROWS = 5;
 
 /**
- * The line under a banner's title in `room` art pixels: one row in the normal font, else one in the
- * mini font, else two in the normal font, else wrapped in the mini font (when it can draw the
- * words) or the normal font, at most `BANNER_SUB_ROWS` (a moment's goal on the narrowest phone
- * takes up to four in a language with accents, which the mini font can't draw).
+ * The words under a banner's title (`\n` starts another line) in `room` art pixels: each line on a
+ * row in the normal font, else in the mini font, else wrapped in the normal font on at most `most`
+ * rows, else wrapped in the mini font (when it can draw the words) or the normal font, at most
+ * `BANNER_SUB_ROWS` (a moment's goal on the narrowest phone takes up to four in a language with
+ * accents, which the mini font can't draw).
  */
-function bannerSub(sub: string, room: number): BannerSub {
+function bannerSub(sub: string, room: number, most: number): BannerSub {
   const normal = (s: string) => textWidthPx(s);
-  if (!sub) return { rows: [], mini: false };
-  if (normal(sub) <= room) return { rows: [sub], mini: false };
-  const mini = miniCovers(sub);
-  if (mini && miniWidth(sub) <= room) return { rows: [sub], mini: true };
-  const big = wrapText(sub, room, normal);
-  const small = mini ? wrapText(sub, room, miniWidth) : big;
-  const pick = big.length <= 2 || !mini ? { rows: big, measure: normal, mini: false } : { rows: small, measure: miniWidth, mini: true };
+  if (!sub) return { rows: [], mini: false, key: 0, cut: false };
+  const lines = sub.split('\n');
+  const key = lines.length > 1 ? 1 : 0;
+  if (lines.every((l) => normal(l) <= room)) return { rows: lines, mini: false, key, cut: false };
+  const mini = lines.every(miniCovers);
+  if (mini && most <= 2 && lines.every((l) => miniWidth(l) <= room)) return { rows: lines, mini: true, key, cut: false };
+  const wrapped = (measure: (s: string) => number) => lines.flatMap((l) => wrapText(l, room, measure));
+  const big = wrapped(normal);
+  const small = mini ? wrapped(miniWidth) : big;
+  const pick = big.length <= most || !mini ? { rows: big, measure: normal, mini: false } : { rows: small, measure: miniWidth, mini: true };
   const rows = pick.rows.length <= BANNER_SUB_ROWS ? pick.rows : [...pick.rows.slice(0, BANNER_SUB_ROWS - 1), clip(pick.rows.slice(BANNER_SUB_ROWS - 1).join(' '), room, pick.measure)];
-  return { rows: rows.map((r) => clip(r, room, pick.measure)), mini: pick.mini };
+  return { rows: rows.map((r) => clip(r, room, pick.measure)), mini: pick.mini, key: key && wrapText(lines.at(-1)!, room, pick.measure).length, cut: pick.rows.length > BANNER_SUB_ROWS };
 }
+
+/** Banners on the smaller plate: a level gained, a shrine's blessing. */
+const SMALL_BANNERS: ReadonlySet<BannerKind> = new Set(['levelup', 'boon']);
 
 /** Rows of a banner's line under its title, apart: the mini font's, and the normal font's (room for accents). */
 const SUB_ROW = { mini: 7, normal: 9 } as const;
@@ -762,13 +830,23 @@ type BannerPlace = Box & { readonly big: boolean; readonly sub: BannerSub; reado
  * (`card.heroes`) weigh more than the HUD it may cover: a hero most (`HERO_COVER`), the rows
  * they stand in across the screen next (`BAND_COVER`: the fight goes on there), so where its place
  * would be over them it moves aside of them in its row, the row under the strips first (on a short
- * landscape phone with three guests and the tuning's rows, over the top-left block's last rows
- * rather than over the heroes for its four seconds).
+ * landscape phone with three guests and a long top-left block, over that block's last rows
+ * rather than over the heroes for its four seconds). With no place for all its lines off the
+ * heroes there, or no room for all their words, the last alone (a level's goal, without its rule:
+ * the codex has it).
  */
 function bannerRect(W: number, H: number, m: HudModel, g: ReturnType<typeof hudGeometry>): BannerPlace | null {
   const c = m.card;
   if (!c || c.age < 0 || c.age >= (c.duration ?? 4)) return null;
-  const big = (c.kind ?? 'card') !== 'levelup' && W >= 300;
+  const over = (p: Box) => (c.heroes ?? []).some((z) => overlaps(p, z, 0));
+  const all = bannerSpot(W, H, m, g, c, c.subtitle);
+  const last = c.subtitle.split('\n').at(-1)!;
+  return last === c.subtitle || (!over(all) && !all.sub.cut) ? all : bannerSpot(W, H, m, g, c, last);
+}
+
+/** `bannerRect`'s place for the banner `c` with `subtitle` under its title. */
+function bannerSpot(W: number, H: number, m: HudModel, g: ReturnType<typeof hudGeometry>, c: NonNullable<HudModel['card']>, subtitle: string): BannerPlace {
+  const big = !SMALL_BANNERS.has(c.kind ?? 'card') && W >= 300;
   // a phone held upright: under the minimap and the level label; under a boss's bar
   const boss = bossPlace(W, m, g);
   const upright = W < 300 && H > W;
@@ -778,7 +856,7 @@ function bannerRect(W: number, H: number, m: HudModel, g: ReturnType<typeof hudG
   // beside the minimap on a wide screen (one held upright has it under the minimap)
   const wide = Math.min(W - 8, big ? 280 : 200, !upright && m.minimap ? W - 2 * (g.map.col + 10) : Infinity);
   const plate = (x: number, top: number, w: number, cx = x + w / 2): BannerPlace => {
-    const sub = bannerSub(c.subtitle, w - 6);
+    const sub = bannerSub(subtitle, w - 6, W >= 300 ? 4 : 2); // at ten feet the normal font: a level's rule and its goal
     const h = (big ? 34 : 22) + Math.max(0, sub.rows.length - 1) * (sub.mini ? SUB_ROW.mini : SUB_ROW.normal);
     return { x, y: top, w, h, big, sub, cx };
   };
@@ -853,13 +931,18 @@ function bannerRect(W: number, H: number, m: HudModel, g: ReturnType<typeof hudG
     if (places.every(overHero)) places.push(...besideHeroes(band.y + band.h + 2));
     return cheapest(places, (p) => covered(p) + onPlay(p));
   };
-  // a phone held sideways keeps off the gold under the minimap as well, wherever that leaves it a
-  // clear place (with the strips beside the top-left block, its row at the top is theirs) off the
-  // heroes: a hero weighs more than the gold (in town, with no corner map, there may be room for it
-  // over the gold, in that corner); nowhere clear: under the strips, as it always went
-  const strict = W > H ? settle((z) => BANNER_NEVER.has(z.id) || z.id === 'gold') : null;
-  const loose = strict && !overHero(strict) ? null : settle((z) => BANNER_NEVER.has(z.id));
-  return (strict && (!loose || overHero(loose)) ? strict : loose) ?? (guests && overlaps(nominal, guests) ? plate(x, guests.y + guests.h + 2, wide, W / 2) : nominal);
+  // a wide screen keeps off the top-left block and the gold under the minimap as well, else off the
+  // gold, wherever that leaves it a clear place (with the strips beside the top-left block, its row
+  // at the top is theirs) off the heroes: a hero weighs more than either (in town, with no corner
+  // map, there may be room for it over the gold, in that corner); nowhere clear: under the strips
+  let first: BannerPlace | null = null;
+  for (const more of [...(W > H ? [['where', 'gold'], ['gold']] : []), []]) {
+    const p = settle((z) => BANNER_NEVER.has(z.id) || more.includes(z.id));
+    // (over the top-left block rather than down under the heroes to spare it)
+    if (p && !overHero(p) && !(more.includes('where') && band && p.y >= band.y + band.h)) return p;
+    first ??= p;
+  }
+  return first ?? (guests && overlaps(nominal, guests) ? plate(x, guests.y + guests.h + 2, wide, W / 2) : nominal);
 }
 
 /** What an art pixel of a hero (`card.heroes`) weighs where the banner would cover it, against one of the HUD it may cover (the top-left block, the gold). */
@@ -957,9 +1040,11 @@ function skillSlot(ui: UiCanvas, x: number, y: number, s: SkillSlotView, action:
   if (action) ui.glyph(x + 1, y + SLOT - (SLOT < 20 ? 2 : 4), action);
 }
 
-/** What `drawHud` drew that a finger may swipe away: the loot feed's lines (art pixels). */
+/** What `drawHud` drew that a pointer can use, in art pixels: the loot feed's lines (a finger may swipe them away), the points badge. */
 export interface HudDrawn {
   readonly feed: Box[];
+  /** The points badge: a click or a tap on it opens the tree. */
+  readonly points: Box | null;
 }
 
 export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn {
@@ -1025,19 +1110,16 @@ export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn
   ui.bar(xx, xy, xw, 3, m.xp, flash ? 'white' : UI.xp, 'night');
   for (let i = 1; i < 10; i++) ui.rect(xx + Math.round((xw * i) / 10), xy, 1, 3, 'ink');
   const lv = g.levelAt;
-  if (lv.mini) ui.mini(lv.x, lv.y, t('hud.level', { level: m.level }), flash ? 'white' : 'sand', lv.align, 'ink');
+  if (lv.mini) {
+    const level = t('hud.level', { level: m.level });
+    const w = miniWidth(level) + 4;
+    ui.rect(lv.x - Math.floor(w / 2), lv.y - 1, w, 7, 'ink');
+    ui.mini(lv.x, lv.y, level, flash ? 'white' : 'sand', lv.align);
+  }
   else ui.text(lv.x, lv.y, lang().formatNumber(m.level), { align: lv.align, color: flash ? 'white' : 'sand' });
 
-  // buffs above the life orb
-  m.buffs.forEach((b, i) => {
-    const x = g.buffs.x + i * 13;
-    const y = g.buffs.y;
-    ui.rect(x, y, 11, 11, 'ink');
-    ui.rect(x + 1, y + 1, 9, 9, b.debuff ? 'plum' : 'night');
-    ui.rect(x + 3, y + 3, 5, 5, b.color);
-    ui.rect(x + 1, y + 10, Math.round(9 * Math.max(0, b.remaining / b.duration)), 1, 'white');
-    if (b.stacks && b.stacks > 1) ui.mini(x + 11, y - 2, num(b.stacks), 'white', 'right', 'ink');
-  });
+  drawBuffs(ui, m.buffs, g.buffs);
+  const points = drawPoints(ui, m, g);
 
   // minimap, gold under it (top-right; or beside it: `goldY`); the counter glows while it rolls up
   const mw = g.map.w;
@@ -1046,13 +1128,21 @@ export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn
   const gr = goldRight(W, m, g);
   const gold = goldText(m);
   const gw = ui.measure(gold) + 8;
+  const purse = goldZone(W, m, g);
+  ui.rect(purse.x, purse.y, purse.w, purse.h, 'ink');
   ui.sprite(gr - gw, gy, ['.ooo.', 'oyyyo', 'oywyo', 'oyyyo', '.ooo.'], { o: 'orange', y: 'sand', w: 'white' });
-  ui.text(gr, gy - 1, gold, { color: m.goldShown < m.gold - 0.5 ? 'white' : 'sand', align: 'right' });
+  ui.text(gr, gy - 1, gold, { color: m.goldShown < m.gold - 0.5 ? 'white' : 'sand', align: 'right', shadow: false });
 
-  // top-left: where you are, the clock, progress, difficulty (`leftRows`: right of the touch menu
-  // button, clear of the minimap and a boss's name and bar; a long name wraps under itself), in
-  // the normal font read from the couch (a phone's compact HUD: the mini font)
-  leftRows(W, m, g).forEach((row, i) => (g.compact ? ui.mini(g.textX, row.y, row.text, row.color, 'left', i === 0 ? 'ink' : undefined) : ui.text(g.textX, row.y, row.text, { color: row.color })));
+  // top-left: where you are, the goal, the clock, progress, difficulty (`leftRows`: right of the
+  // touch menu button, clear of the minimap and a boss's name and bar; a long name wraps under
+  // itself), in the normal font read from the couch (a phone's compact HUD: the mini font), on a plate
+  const left0 = leftRows(W, m, g);
+  const plate = wherePlate(left0, g);
+  ui.rect(plate.x, plate.y, plate.w, plate.h, 'ink');
+  for (const row of left0) {
+    if (g.compact) ui.mini(g.textX, row.y, row.text, row.color);
+    else ui.text(g.textX, row.y, row.text, { color: row.color, shadow: false });
+  }
 
   // couch guests' strips under the top-left block
   const guests = guestsRect(W, H, m, g);
@@ -1114,7 +1204,30 @@ export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn
   }
 
   drawBanner(ui, m, g);
-  return { feed: feedRects };
+  return { feed: feedRects, points };
+}
+
+/** What is on the hero, a square each from (`at`): its icon, a debuff's on plum, the time it has left under it, its stacks; its name over the row under the mouse. */
+function drawBuffs(ui: UiCanvas, buffs: readonly BuffView[], at: { readonly x: number; readonly y: number }): void {
+  let under: { x: number; name: string } | null = null;
+  buffs.forEach((b, i) => {
+    const x = at.x + i * 13;
+    const y = at.y;
+    ui.rect(x, y, 11, 11, 'ink');
+    ui.rect(x + 1, y + 1, 9, 9, b.debuff ? 'plum' : 'night');
+    const icon = buffIcon(b);
+    if (icon) ui.sprite(x + Math.floor((11 - icon.rows[0]!.length) / 2), y + 1 + Math.floor((9 - icon.rows.length) / 2), icon.rows, icon.colors as Record<string, HudColor>);
+    else ui.rect(x + 3, y + 3, 5, 5, b.color);
+    ui.rect(x + 1, y + 10, Math.round(9 * Math.max(0, b.remaining / b.duration)), 1, 'white');
+    if (b.stacks && b.stacks > 1) ui.mini(x + 11, y - 2, num(b.stacks), 'white', 'right', 'ink');
+    if (ui.hover({ x: x - 1, y: y - 1, w: 13, h: 13 })) under = { x, name: buffName(b) };
+  });
+  const said = under as { x: number; name: string } | null;
+  if (!said) return;
+  const w = ui.measure(said.name) + 6;
+  const x = Math.max(1, Math.min(ui.w - w - 1, said.x));
+  ui.rect(x, at.y - 14, w, 11, 'ink');
+  ui.text(x + 3, at.y - 12, said.name, { color: 'white', shadow: false });
 }
 
 /** How far a banner's plate is open (0 shut, 1 open): it opens over `BANNER_OPENS` s and closes over its last 0.3 s. */
@@ -1140,7 +1253,7 @@ function drawBanner(ui: UiCanvas, m: HudModel, g: ReturnType<typeof hudGeometry>
   const ww = Math.max(2, Math.round(rect.w * open));
   const cx = rect.cx; // the middle of the screen, or of the plate where it moved aside (`bannerRect`)
   const x = Math.round(cx - ww / 2);
-  const accent: PaletteColor = kind === 'levelup' ? 'lime' : kind === 'clear' ? 'cyan' : 'sand';
+  const accent: PaletteColor = kind === 'levelup' ? 'lime' : kind === 'clear' || kind === 'boon' ? 'cyan' : 'sand';
   ui.rect(x, rect.y, ww, rect.h, 'ink');
   ui.rect(x, rect.y, ww, 1, accent);
   ui.rect(x, rect.y + rect.h - 1, ww, 1, accent);
@@ -1148,74 +1261,72 @@ function drawBanner(ui: UiCanvas, m: HudModel, g: ReturnType<typeof hudGeometry>
   const big = rect.big;
   const scale = big && ui.measure(c.title, 2) <= rect.w - 8 ? 2 : 1;
   const flash = kind === 'levelup' && a < 0.6 && a % 0.2 < 0.1;
-  const titleColor: PaletteColor = flash ? 'white' : kind === 'levelup' ? 'lime' : kind === 'clear' ? 'cyan' : 'sand';
+  const titleColor: PaletteColor = flash ? 'white' : accent;
   const ty = rect.y + (big ? 6 : 4) + (scale === 1 && big ? 3 : 0);
   ui.text(cx, ty, c.title, { align: 'center', scale, color: titleColor, shadow: kind === 'levelup' ? 'green' : 'plum' });
   // the line under the title, its last row where a one-row line goes
-  const { rows, mini } = rect.sub;
+  const { rows, mini, key } = rect.sub;
   const gap = mini ? SUB_ROW.mini : SUB_ROW.normal;
   const sy = rect.y + rect.h - (big ? 11 : 9) - (rows.length - 1) * gap;
-  rows.forEach((row, i) => (mini ? ui.mini(cx, sy + 1 + i * gap, row, 'mist', 'center') : ui.text(cx, sy + i * gap, row, { align: 'center', color: 'mist' })));
+  rows.forEach((row, i) => {
+    const color = i >= rows.length - key ? 'white' : 'mist';
+    if (mini) ui.mini(cx, sy + 1 + i * gap, row, color, 'center');
+    else ui.text(cx, sy + i * gap, row, { align: 'center', color });
+  });
 }
 
 function drawMinimap(ui: UiCanvas, mm: MinimapModel, x: number, y: number, w: number, h: number, time: number): void {
   ui.rect(x - 2, y - 2, w + 4, h + 4, 'ink');
   ui.rect(x - 1, y - 1, w + 2, h + 2, 'slate');
   ui.rect(x, y, w, h, 'ink');
-  const S = 2; // art pixels per cell
-  const cols = Math.floor(w / S);
-  const rows = Math.floor(h / S);
-  const x0 = Math.floor(mm.hero.x - mm.origin.x - cols / 2);
-  const z0 = Math.floor(mm.hero.z - mm.origin.z - rows / 2);
-  mapCells(ui, mm, { x, y, cols, rows, x0, z0, S }, time, 'night');
+  mapCells(ui, mm, { x, y, w, h, S: 2, at: { x: mm.hero.x - mm.origin.x, z: mm.hero.z - mm.origin.z } }, time, 'night');
 }
 
-/** A window onto the level's cells: `cols` × `rows` cells from cell (`x0`, `z0`), `S` art pixels each, drawn at (`x`, `y`). */
-export interface MapView {
-  readonly x: number;
-  readonly y: number;
-  readonly cols: number;
-  readonly rows: number;
-  readonly x0: number;
-  readonly z0: number;
+/**
+ * A window onto the level's cells as the camera shows them, turned with it (it looks along the
+ * grid's diagonal): what is up and to the left on the map is up and to the left on screen. A cell
+ * is a diamond `2S` wide and `S` tall; the box's middle shows `at` (cells, from the grid's corner).
+ */
+export interface MapView extends Box {
   readonly S: number;
+  readonly at: { readonly x: number; readonly z: number };
 }
+
+/** The middle of the map's window in whole art pixels of the turned grid, so the map scrolls without shimmering. */
+const mapMiddle = (v: MapView) => ({ u: Math.round((v.at.x - v.at.z) * v.S), v: Math.round(((v.at.x + v.at.z) * v.S) / 2) });
 
 /** The explored floor (in `floor`) and walls in view, then the exit, the boss and the hero (those two pinned to the edge when outside). */
 function mapCells(ui: UiCanvas, mm: MinimapModel, v: MapView, time: number, floor: HudColor, seeThrough = false): void {
-  const { x, y, cols, rows, x0, z0, S } = v;
-  const w = cols * S;
-  const h = rows * S;
-  // run-length rows: one rect per run of the same colour (a see-through floor: two pixel rows of
-  // every three, the world in the third: `PLATE_GAP`)
-  for (let r = 0; r < rows; r++) {
-    const cz = z0 + r;
+  const { x, y, w, h, S } = v;
+  const mid = mapMiddle(v);
+  // a pixel row at a time, one rect per run of the same colour: which cell each pixel's middle is in
+  // (a see-through floor: two pixel rows of every three, the world in the third: `PLATE_GAP`)
+  for (let py = 0; py < h; py++) {
+    const sum = (2 * (py + 0.5 - h / 2 + mid.v)) / S; // the cell's x + z
+    const shut = seeThrough && !plateRow(y + py);
     let run: HudColor | null = null;
     let start = 0;
-    const flush = (end: number) => {
-      if (!run) return;
-      const top = y + r * S;
-      if (!seeThrough || run !== floor) ui.rect(x + start * S, top, (end - start) * S, S, run);
-      else for (let k = 0; k < S; k++) if (plateRow(top + k)) ui.rect(x + start * S, top + k, (end - start) * S, 1, run);
-    };
-    for (let c = 0; c <= cols; c++) {
-      const cx = x0 + c;
+    for (let px = 0; px <= w; px++) {
       let color: HudColor | null = null;
-      if (c < cols && cx >= 0 && cz >= 0 && cx < mm.width && cz < mm.height && mm.explored[cz * mm.width + cx]) {
-        const value = mm.cell(cx, cz);
-        color = value === 1 ? floor : value === 2 ? 'mist' : null;
+      if (px < w) {
+        const diff = (px + 0.5 - w / 2 + mid.u) / S; // its x − z
+        const cx = Math.floor((sum + diff) / 2);
+        const cz = Math.floor((sum - diff) / 2);
+        if (cx >= 0 && cz >= 0 && cx < mm.width && cz < mm.height && mm.explored[cz * mm.width + cx]) {
+          const value = mm.cell(cx, cz);
+          color = value === 2 ? 'mist' : value === 1 && !shut ? floor : null;
+        }
       }
-      if (color !== run) {
-        flush(c);
-        run = color;
-        start = c;
-      }
+      if (color === run) continue;
+      if (run) ui.rect(x + start, y + py, px - start, 1, run);
+      run = color;
+      start = px;
     }
   }
   const mark = Math.max(3, S + 1); // the hero's dot; the exit and the boss a pixel bigger
   const dot = (wx: number, wz: number, color: HudColor, size: number, always = false) => {
-    const px = x + Math.round((wx - mm.origin.x - x0) * S);
-    const pz = y + Math.round((wz - mm.origin.z - z0) * S);
+    const px = x + Math.round(w / 2 + (wx - mm.origin.x - (wz - mm.origin.z)) * S - mid.u);
+    const pz = y + Math.round(h / 2 + ((wx - mm.origin.x + wz - mm.origin.z) * S) / 2 - mid.v);
     const inside = px >= x && pz >= y && px < x + w - 1 && pz < y + h - 1;
     if (!inside && !always) return;
     const cx = Math.max(x, Math.min(x + w - size, px - (size >> 1)));
@@ -1241,58 +1352,44 @@ export const PLATE_GAP = 3;
 /** A pixel row of the big map's plate (and its floor) that is drawn: all but every `PLATE_GAP`th. */
 const plateRow = (y: number): boolean => y % PLATE_GAP !== PLATE_GAP - 1;
 
-/** Where the level's map goes in `room` (art pixels, `drawMap`): the window onto its cells and the box they fill. */
-export function mapView(room: Box, mm: Pick<MinimapModel, 'width' | 'height' | 'hero' | 'origin' | 'explored' | 'exit'>): MapView & { readonly w: number; readonly h: number } {
-  // what the player knows: the explored cells, the hero and an open exit, two cells around them
-  const hx = Math.floor(mm.hero.x - mm.origin.x);
-  const hz = Math.floor(mm.hero.z - mm.origin.z);
-  let x0 = hx;
-  let z0 = hz;
-  let x1 = hx;
-  let z1 = hz;
-  for (let z = 0; z < mm.height; z++) {
-    const row = z * mm.width;
-    for (let x = 0; x < mm.width; x++) {
-      if (!mm.explored[row + x]) continue;
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
-      if (z < z0) z0 = z;
-      if (z > z1) z1 = z;
-    }
-  }
-  if (mm.exit?.open) {
-    const ex = Math.floor(mm.exit.x - mm.origin.x);
-    const ez = Math.floor(mm.exit.z - mm.origin.z);
-    x0 = Math.min(x0, ex);
-    x1 = Math.max(x1, ex);
-    z0 = Math.min(z0, ez);
-    z1 = Math.max(z1, ez);
-  }
-  x0 = Math.max(0, x0 - 2);
-  z0 = Math.max(0, z0 - 2);
-  x1 = Math.min(mm.width - 1, x1 + 2);
-  z1 = Math.min(mm.height - 1, z1 + 2);
-  const bw = x1 - x0 + 1;
-  const bh = z1 - z0 + 1;
+/** Where the level's map goes in `room` (art pixels, `drawMap`): the window onto its cells, all of what the hero explored when it fits, else the part around them. */
+export function mapView(room: Box, mm: Pick<MinimapModel, 'width' | 'height' | 'hero' | 'origin' | 'explored' | 'exit'>): MapView {
+  const hero = { x: mm.hero.x - mm.origin.x, z: mm.hero.z - mm.origin.z };
+  // what the player knows (the explored cells, the hero, an open exit) across the turned grid: x − z to the right, x + z down
+  let u0 = Infinity;
+  let u1 = -Infinity;
+  let v0 = Infinity;
+  let v1 = -Infinity;
+  const cell = (x: number, z: number) => {
+    u0 = Math.min(u0, x - z - 1);
+    u1 = Math.max(u1, x - z + 1);
+    v0 = Math.min(v0, x + z);
+    v1 = Math.max(v1, x + z + 2);
+  };
+  cell(Math.floor(hero.x), Math.floor(hero.z));
+  for (let z = 0; z < mm.height; z++) for (let x = 0; x < mm.width; x++) if (mm.explored[z * mm.width + x]) cell(x, z);
+  if (mm.exit?.open) cell(Math.floor(mm.exit.x - mm.origin.x), Math.floor(mm.exit.z - mm.origin.z));
+  const pad = 2; // cells around it
+  const bw = u1 - u0 + 2 * pad;
+  const bh = (v1 - v0) / 2 + pad;
   const inner = { w: Math.max(8, room.w - 6), h: Math.max(8, room.h - 14) }; // the frame, its title and the close control on its edges
   const S = Math.max(1, Math.min(5, Math.floor(Math.min(inner.w / bw, inner.h / bh))));
-  const cols = Math.min(bw, Math.floor(inner.w / S));
-  const rows = Math.min(bh, Math.floor(inner.h / S));
+  const w = Math.min(bw * S, inner.w);
+  const h = Math.min(Math.ceil(bh * S), inner.h);
   // all of it when it fits; else the part of it around the hero
-  const cx = cols < bw ? Math.max(x0, Math.min(x1 + 1 - cols, hx - Math.floor(cols / 2))) : x0;
-  const cz = rows < bh ? Math.max(z0, Math.min(z1 + 1 - rows, hz - Math.floor(rows / 2))) : z0;
-  const w = cols * S;
-  const h = rows * S;
-  return { x: room.x + Math.floor((room.w - w) / 2), y: room.y + Math.floor((room.h - h) / 2), cols, rows, x0: cx, z0: cz, S, w, h };
+  const around = (lo: number, hi: number, at: number, span: number) => (hi - lo <= span ? (lo + hi) / 2 : Math.max(lo + span / 2, Math.min(hi - span / 2, at)));
+  const u = around(u0 - pad, u1 + pad, hero.x - hero.z, w / S);
+  const v = around(v0 - pad, v1 + pad, hero.x + hero.z, (2 * h) / S);
+  return { x: room.x + Math.floor((room.w - w) / 2), y: room.y + Math.floor((room.h - h) / 2), w, h, S, at: { x: (v + u) / 2, z: (v - u) / 2 } };
 }
 
 /**
  * The level's map over the play (Tab / M, R3 or the touchpad's press): what the player has explored,
  * as big as `room` takes it (around the hero when it can't take all of it), on a dimmed plate the
  * fight shows through (the world runs on: one pixel row in three, `PLATE_GAP`), its title and the control that closes it on its frame.
- * Drawn under the HUD, so the orbs, the skill bar and a boss's bar stay in view.
+ * Drawn under the HUD, so the orbs, the skill bar and a boss's bar stay in view. Returns that control's box.
  */
-export function drawMap(ui: UiCanvas, mm: MinimapModel, room: Box, time: number): void {
+export function drawMap(ui: UiCanvas, mm: MinimapModel, room: Box, time: number): Box {
   const v = mapView(room, mm);
   const f = { x: v.x - 3, y: v.y - 3, w: v.w + 6, h: v.h + 6 };
   for (let y = f.y; y < f.y + f.h; y++) if (plateRow(y)) ui.rect(f.x, y, f.w, 1, 'ink');
@@ -1304,6 +1401,8 @@ export function drawMap(ui: UiCanvas, mm: MinimapModel, room: Box, time: number)
   ui.text(f.x + 7, f.y - 3, title, { color: 'sand' });
   const close = t('hud.map.close');
   const pw = ui.glyphWidth('map') + 3 + ui.measure(close);
-  ui.rect(f.x + f.w - pw - 10, f.y + f.h - 5, pw + 6, 10, 'ink');
+  const control = { x: f.x + f.w - pw - 10, y: f.y + f.h - 5, w: pw + 6, h: 10 };
+  ui.rect(control.x, control.y, control.w, control.h, 'ink');
   ui.prompt(f.x + f.w - 7, f.y + f.h - 4, 'map', close, 'mist', 'right');
+  return control;
 }

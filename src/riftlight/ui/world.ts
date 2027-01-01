@@ -191,8 +191,9 @@ export function bubble(ui: UiCanvas, camera: Camera, at: Vector3, text: string, 
 /**
  * A loot label on the ground (rarity colour). The loot filter's tier frames `loud` drops
  * (uniques, valuable orbs) and greys `dim` ones. With a `HudLayout` it is placed around the
- * HUD, the banner and the labels already placed this frame (stepping up a row at a time), and
- * skipped when there is no room; the focused label should be placed first.
+ * HUD, the banner and the labels already placed this frame (stepping up a row at a time), off
+ * `avoid` too (the heroes on screen), and skipped when there is no room; the focused label should be
+ * placed first.
  */
 export function lootLabel(
   ui: UiCanvas,
@@ -203,6 +204,7 @@ export function lootLabel(
   focus: boolean,
   tier: 'loud' | 'show' | 'dim' = 'show',
   layout?: HudLayout,
+  avoid?: readonly Box[],
 ): { x: number; y: number; w: number; h: number } | null {
   const p = project(at, camera, ui);
   if (!p) return null;
@@ -210,7 +212,7 @@ export function lootLabel(
   const label = clip(text, ui.w - 10, (s) => ui.measure(s));
   const w = ui.measure(label) + 6;
   const want = { x: Math.max(1, Math.min(ui.w - w - 1, Math.round(p.x - w / 2))), y: p.y - 14, w, h: 10 };
-  const r = layout ? layout.place(want, { tries: focus ? 10 : 6, step: 11 }) : want;
+  const r = layout ? layout.place(want, { tries: focus ? 10 : 6, step: 11, avoid }) : want;
   if (!r) return null;
   const { x, y } = r;
   ui.rect(x, y, w, 10, focus ? 'night' : 'ink');
@@ -263,25 +265,30 @@ function arrowBox(tx: number, ty: number, dx: number, dy: number): Box {
  * at the screen's edge toward the spot (or beside the HUD over it), stepped in toward the centre
  * until it is clear of the HUD's zones (`layout`). The chevron or the arrow takes its place in the
  * layout, so labels and damage numbers keep off it: place it before them. Drawn in art pixels with
- * an ink edge, big enough to read from across a room.
+ * an ink edge, big enough to read from across a room. `height`: what stands there is this tall
+ * (metres: a townsperson, the portal), and the chevron bobs over its head.
  */
-export function beacon(ui: UiCanvas, camera: Camera, at: Vector3, radius: number, color: PaletteColor, time: number, layout?: HudLayout): void {
+export function beacon(ui: UiCanvas, camera: Camera, at: Vector3, radius: number, color: PaletteColor, time: number, layout?: HudLayout, height = 0): void {
   const p = project(at, camera, ui, { x: 0, y: 0 });
   if (!p) return;
+  // the chevron's tip: over the ring, or over the head of what stands there
+  const tip = height > 0 ? (project(head.copy(at).setY(at.y + height), camera, ui, { x: 0, y: 0 })?.y ?? p.y) - 4 : p.y - 17;
   const m = BEACON_MARGIN;
   if (p.x >= m && p.x <= ui.w - m && p.y >= m && p.y <= ui.h - m) {
     for (const r of [radius, radius * (0.6 + 0.15 * Math.sin(time * 4))]) {
       for (let i = 0; i < 32; i++) {
         const a = (i / 32) * Math.PI * 2;
         const q = project(v.set(at.x + Math.cos(a) * r, at.y + 0.05, at.z + Math.sin(a) * r), camera, ui);
-        if (q) ui.rect(q.x, q.y, 2, 1, color);
+        if (!q) continue;
+        ui.rect(q.x, q.y + 1, 2, 1, 'ink'); // it shows on a bright path too
+        ui.rect(q.x, q.y, 2, 1, color);
       }
     }
     // the chevron (its bob and ink edge in its box), when the HUD leaves it room
-    const chevron = { x: p.x - 6, y: p.y - 25, w: 13, h: 11 };
+    const chevron = { x: p.x - 6, y: tip - 8, w: 13, h: 11 };
     if (chevron.y >= 1 && (!layout || layout.free(chevron))) {
       layout?.reserve(chevron);
-      const y = p.y - 22 + Math.round(Math.sin(time * 5) * 2);
+      const y = tip - 5 + Math.round(Math.sin(time * 5) * 2);
       for (let i = 0; i < 5; i++) ui.rect(p.x - 6 + i, y + i - 1, 13 - i * 2, 2, 'ink');
       ui.rect(p.x - 1, y + 5, 3, 1, 'ink');
       for (let i = 0; i < 5; i++) ui.rect(p.x - 5 + i, y + i, 11 - i * 2, 1, color);

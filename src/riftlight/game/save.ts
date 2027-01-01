@@ -12,7 +12,8 @@
  */
 import type { SaveData } from '../core/types';
 import { NORMAL, sanitizeTuning } from './difficulty';
-import { emptyStats } from './progress';
+import { TAUGHT } from './guide';
+import { DESIGNED_LEVELS, emptyStats } from './progress';
 import { sanitizeTrials, type TrialRecord } from '../trials/record';
 import { mergeShowcase, sanitizeShowcase } from '../showcase/save';
 
@@ -61,6 +62,8 @@ export interface SlotSummary {
 export interface Profile {
   /** Mechanics met (the codex). */
   codex: string[];
+  /** Steps of the guide done (game/guide.ts): never taught twice. */
+  taught: string[];
   /** The best result of each trial. */
   trials: Record<string, TrialRecord>;
   /** The quickest clear of each depth, in seconds. */
@@ -69,16 +72,18 @@ export interface Profile {
   showcase?: SaveData['showcase'];
 }
 
-export const newProfile = (): Profile => ({ codex: [], trials: {}, best: {} });
+export const newProfile = (): Profile => ({ codex: [], taught: [], trials: {}, best: {} });
 
 /** What run `save` adds to the profile. */
 export function keepForGood(p: Profile, save: SaveData): void {
-  mergeProfile(p, { codex: save.codex ?? [], trials: save.trials ?? {}, best: save.stats?.best ?? {}, ...(save.showcase ? { showcase: save.showcase } : {}) });
+  mergeProfile(p, { codex: save.codex ?? [], taught: save.taught ?? [], trials: save.trials ?? {}, best: save.stats?.best ?? {}, ...(save.showcase ? { showcase: save.showcase } : {}) });
 }
 
-/** The better of both, into `p`: every page met, each trial's best result, each depth's quickest clear. */
+/** The better of both, into `p`: every page met, every step learnt, each trial's best result, each depth's quickest clear. */
 export function mergeProfile(p: Profile, from: Profile): void {
   for (const id of from.codex) if (!p.codex.includes(id)) p.codex.push(id);
+  p.taught ??= []; // (a recording's from before the guide)
+  for (const id of from.taught ?? []) if (!p.taught.includes(id)) p.taught.push(id);
   for (const [id, r] of Object.entries(from.trials)) {
     const was = p.trials[id];
     if (!was || r.medal > was.medal || (r.medal === was.medal && (r.medal > 0 ? r.seconds < was.seconds : r.score > was.score))) p.trials[id] = { ...r };
@@ -91,6 +96,7 @@ export function mergeProfile(p: Profile, from: Profile): void {
 export function withProfile(save: SaveData, p: Profile): SaveData {
   const kept = structuredClone(p);
   save.codex = kept.codex;
+  save.taught = kept.taught ?? [];
   save.trials = kept.trials;
   (save.stats ??= emptyStats()).best = kept.best;
   if (kept.showcase) save.showcase = kept.showcase;
@@ -160,9 +166,13 @@ export function newSave(seed: number): SaveData {
     seed: seed >>> 0,
     settings: {},
     codex: [],
+    taught: [],
     stats: emptyStats(),
   };
 }
+
+/** The guide's steps a save or a profile holds; one from before the guide with a level cleared has done them all. */
+const taughtIn = (raw: unknown, cleared: boolean): string[] => (Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : cleared ? [...TAUGHT] : []);
 
 /** Upgrade any older (or partial) save to the current shape. Throws on newer or garbage. */
 export function migrate(raw: unknown): SaveData {
@@ -195,9 +205,11 @@ export function migrate(raw: unknown): SaveData {
     hero,
     stash: arr(r.stash),
     deepest: Math.floor(num(r.deepest, 0)),
+    ...(r.ended === true || (r.taught === undefined && num(r.deepest, 0) > DESIGNED_LEVELS) ? { ended: true } : {}), // a save from before the ending, past the twelfth: it is no news
     difficulty: sanitizeTuning(r.difficulty),
     settings: r.settings && typeof r.settings === 'object' ? (r.settings as Record<string, unknown>) : {},
     codex: arr<string>(r.codex).filter((s) => typeof s === 'string'),
+    taught: taughtIn(r.taught, num(r.deepest, 0) > 0),
     stats,
     // grid cells of the inventory and stash (loot keeps items where the player put them)
     ...(r.positions && typeof r.positions === 'object' && !Array.isArray(r.positions) ? { positions: r.positions as NonNullable<SaveData['positions']> } : {}),
@@ -362,6 +374,7 @@ export class SaveStore {
       if (Array.isArray(d.codex)) out.codex = d.codex.filter((x): x is string => typeof x === 'string');
       out.trials = sanitizeTrials(d.trials);
       if (d.best && typeof d.best === 'object') for (const [k, v] of Object.entries(d.best)) if (typeof v === 'number' && Number.isFinite(v)) out.best[k] = v;
+      out.taught = taughtIn(d.taught, Object.keys(out.best).length > 0);
       if (d.showcase) out.showcase = sanitizeShowcase(d.showcase);
     } catch {
       /* broken: nothing kept that can be read */

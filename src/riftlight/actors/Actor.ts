@@ -55,7 +55,7 @@ export interface ActorState {
   readonly curses: ReturnType<Curses['save']>;
   readonly reserved: readonly (readonly [string, number])[];
   readonly leech: { life: number; mana: number };
-  readonly since: { hit: number; kill: number; es: number; dotShown: number; dotTimer: number };
+  readonly since: { hit: number; kill: number; es: number; dotShown: number; dotTimer: number; dotTypes?: HitResult['byType'] };
   /** Until when it can't be stopped again or pricked by thorns, and the hit-stop of the last half second. */
   readonly spared: { stops: number; thorns: number; held: number };
   readonly stats: StatSheetState;
@@ -257,6 +257,8 @@ export class Actor implements ActorLike {
   private sinceKill = 99;
   private esTimer = 0;
   private dotShown = 0;
+  /** The same by type: what the next damage-over-time number and the death recap say it was. */
+  private dotTypes: HitResult['byType'] = {};
   private dotTimer = 0;
   private readonly tmp = new Vector3();
 
@@ -631,8 +633,10 @@ export class Actor implements ActorLike {
       const a = this.ailments[i]!;
       const def = AILMENTS.get(a.id);
       if (def.kind === 'dot' && acting.includes(a)) {
-        const d = mitigateDot(this, def.dotType as DamageType, a.magnitude * Math.min(dt, a.remaining));
+        const type = def.dotType as DamageType;
+        const d = mitigateDot(this, type, a.magnitude * Math.min(dt, a.remaining));
         dot += d;
+        this.dotTypes[type] = (this.dotTypes[type] ?? 0) + d;
         dotSource = a.source;
       }
       a.remaining -= dt;
@@ -648,12 +652,13 @@ export class Actor implements ActorLike {
       this.dotShown += dot;
       this.counters.damageTaken += dot;
     }
-    // damage-over-time numbers: one event every 0.5 s, not every step
+    // damage-over-time numbers: one event every 0.5 s, not every step, and the last one as it kills
     this.dotTimer += dt;
-    if (this.dotTimer >= 0.5 && this.dotShown > 0) {
-      const result: HitResult = { total: this.dotShown, byType: {}, crit: false, killed: this.life <= 0, ailments: [] };
+    if ((this.dotTimer >= 0.5 || this.life <= 0) && this.dotShown > 0) {
+      const result: HitResult = { total: this.dotShown, byType: this.dotTypes, crit: false, killed: this.life <= 0, ailments: [] };
       this.events?.emit('hit', { target: this, result, hit: { source: dotSource, tags: ['dot'], damage: {}, crit: false } });
       this.dotShown = 0;
+      this.dotTypes = {};
       this.dotTimer = 0;
     } else if (this.dotTimer >= 0.5) this.dotTimer = 0;
     if (this.life <= 0) {
@@ -735,7 +740,7 @@ export class Actor implements ActorLike {
       curses: this.curses.save(),
       reserved: [...this.reserved],
       leech: { ...this.leechPool },
-      since: { hit: this.sinceHit, kill: this.sinceKill, es: this.esTimer, dotShown: this.dotShown, dotTimer: this.dotTimer },
+      since: { hit: this.sinceHit, kill: this.sinceKill, es: this.esTimer, dotShown: this.dotShown, dotTimer: this.dotTimer, dotTypes: { ...this.dotTypes } },
       spared: { ...this.spared, held: this.held },
       stats: this.stats.save(),
       rng: this.rng.state,
@@ -789,6 +794,7 @@ export class Actor implements ActorLike {
     this.spared.stops = s.spared.stops;
     this.spared.thorns = s.spared.thorns;
     this.held = s.spared.held;
+    this.dotTypes = { ...s.since.dotTypes };
     this.rng.state = s.rng;
     this.rampage = s.rampage;
     if (s.flask) this.flask?.load(s.flask);

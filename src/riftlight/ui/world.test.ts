@@ -38,7 +38,7 @@ function draw(spot: Vector3, time: number) {
   layout.clear(W, H);
   for (const z of ZONES) layout.reserve(z);
   beacon(ui as unknown as UiCanvas, camera(), spot, 1.5, 'cyan', time, layout);
-  return { rects, layout, mark: rects.filter((r) => !(r.color === 'cyan' && r.w === 2 && r.h === 1)) }; // the ring's dots lie on the ground, under the HUD
+  return { rects, layout, mark: rects.filter((r) => !(r.w === 2 && r.h === 1)) }; // the ring's dots and their shade lie on the ground, under the HUD
 }
 
 const TIMES = [0, 0.13, 0.26, 0.4, 0.55, 0.7, 0.9];

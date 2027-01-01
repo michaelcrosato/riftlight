@@ -12,6 +12,7 @@ import type { ReasonId } from '../lang/items';
 import { skillDescription, skillName, supportDescription, supportName } from '../lang/skills';
 import { AFFIXES, BASES, CORRUPTIONS, CURRENCY, UNIQUES } from './content';
 import { FIRST, SECOND } from './data/names';
+import { LOOT_FILTERS } from './filter';
 
 /** Why a loot action can't be done: an `item.reason.<id>` line and its blanks (gameplay returns it, the windows show it). */
 export interface Reason {
@@ -109,5 +110,5 @@ export const goldLabel = (amount: number): string => t('item.label.gold', { coun
 /** An affix's or a corruption's definition by id (null when neither has it). */
 export const affixDef = (id: string) => (AFFIXES.has(id) ? AFFIXES.get(id) : CORRUPTIONS.has(id) ? CORRUPTIONS.get(id) : null);
 
-/** The settings' loot filter choices, in order (`settings.lootFilter`: 0 show all, 1 hide normal, 2 rares only). */
-export const lootFilterOptions = (): string[] => [t('item.filter.show_all'), t('item.filter.hide_normal'), t('item.filter.rares_only')];
+/** The settings' loot filter choices, in order (`settings.lootFilter`: `LOOT_FILTERS`). */
+export const lootFilterOptions = (): string[] => LOOT_FILTERS.map((f) => t(`item.filter.${f}`));

@@ -63,7 +63,7 @@ never imports the line list), and areas stay function declarations.
 - **Notes** say who speaks, to whom, where it shows; **max** the width of a tight spot (a button).
 - **Not lines**: debug text, numbers on their own, what players type, ids, a generated boss's
   invented name. Developer-only screens (the dev menu, the Loot Lab) use ids starting `dev.`: never
-  translated. The pause menu's Tuning is the players' (difficulty presets): `menu.tuning.*`.
+  translated. The pause menu's Difficulty is the players' (presets and sliders): `menu.tuning.*`.
 - **Saves keep ids and values, never finished sentences**, so a save shows in today's language: a
   rare item keeps its two `words`, a speech bubble its line id, the death recap what rebuilds a
   killer's name (a genome, a boss's id) and its tip as line ids (`recapTip` tells it when drawn, so
@@ -78,7 +78,7 @@ never imports the line list), and areas stay function declarations.
   The title's **Language** entry lists the languages the page has, each in its own name, and
   restarts in the one chosen; it shows only when the address has no `?lang=` (then the hub's menu
   is in charge) and the page has more than English (a development build has no translations).
-  Engine World and the Asset Gallery are on the title (and at the town's Engine Workshop) in every
+  Engine World and the Asset Gallery are under the title's Extras (and at the town's Engine Workshop) in every
   build: their entries are lines, the pages themselves are the engine's tech demo, in English.
 - **Room that grows**: text is measured (`textWidthPx`, `ui.measure`) and wrapped (`wrapText`, the
   kit's `wrap`), never counted in characters; boxes, columns and buttons grow to fit. A cut

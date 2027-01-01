@@ -65,7 +65,7 @@ const MINI: Record<string, string> = {
   '=': '000111000111000', '[': '110100100100110', ']': '011001001001011', '<': '001010100010001', '>': '100010001010100', '{': '011010110010011',
   '}': '110010011010110', ';': '000010000010100', '&': '010101010101011', '|': '010010010010010', '_': '000000000000111', '*': '000101010101000',
   '"': '101101000000000', '$': '011110010011110', '~': '000011110000000', '^': '010101000000000', '\\': '100100010001001', '`': '100010000000000',
-  '@': '111101111100011', '’': '010010000000000',
+  '@': '111101111100011', '’': '010010000000000', '≡': '111000111000111',
 };
 
 /**
@@ -111,6 +111,12 @@ export function wrapTo(text: string, width: number, rows: number, measure: (s: s
   const lines = wrapText(text, width, measure);
   if (lines.length <= rows) return lines;
   return [...lines.slice(0, rows - 1), clip(lines.slice(rows - 1).join(' '), width, measure)];
+}
+
+/** How wide `UiCanvas.glyph` draws `action`'s control on a device. */
+export function controlGlyphWidth(action: ControlAction, device: InputDevice, style: PadGlyphs): number {
+  const g = controlGlyph(CONTROLS[action], device, style, lang());
+  return g.kind === 'sprite' ? 7 : miniWidth(g.text) + 4;
 }
 
 /** A button's height, art pixels, that holds its label on two rows (`UiCanvas.button` wraps a long label there). */
@@ -205,13 +211,15 @@ export class UiCanvas {
   }
 
   /**
-   * A button; focus/hover draws it highlighted. With `glyph`, the focused button shows the glyph of
-   * what presses it before its label while a pad is in use (✕ Return to town). A label wider than
-   * the button wraps onto a second row where the button is tall enough for two (`BUTTON_TWO_ROWS`:
-   * a phone's thumb-tall rows), else it is cut. Returns its rect.
+   * A button, highlighted while `focus` (one that says no focus: under the mouse; one that has a
+   * focus elsewhere never is, so the lit one is what Enter presses). With `glyph`, the focused button
+   * shows the glyph of what presses it before its label while a pad is in use (✕ Return to town).
+   * `value`: a second word at its right end, its label then from the left. A label wider than the
+   * button wraps where the button is tall enough for more rows (`BUTTON_TWO_ROWS`: a phone's
+   * thumb-tall rows), else it is cut. Returns its rect.
    */
-  button(r: Rect, label: string, state: { focus?: boolean; disabled?: boolean; accent?: HudColor; glyph?: ControlAction } = {}): Rect {
-    const hot = state.focus || this.hover(r);
+  button(r: Rect, label: string, state: { focus?: boolean; disabled?: boolean; accent?: HudColor; glyph?: ControlAction; value?: string } = {}): Rect {
+    const hot = state.focus ?? this.hover(r);
     const fill: HudColor = state.disabled ? 'ink' : hot ? (state.accent ?? 'slate') : 'night';
     this.rect(r.x + 1, r.y, r.w - 2, r.h, 'ink');
     this.rect(r.x, r.y + 1, r.w, r.h - 2, 'ink');
@@ -220,10 +228,15 @@ export class UiCanvas {
     const color = state.disabled ? 'slate' : hot ? 'white' : 'mist';
     const glyph = state.glyph && state.focus && !state.disabled && this.pad ? state.glyph : null;
     const gw = glyph ? this.glyphWidth(glyph) + 3 : 0;
-    const room = r.w - 6 - gw;
     const measure = (t: string) => this.measure(t);
-    const lines = r.h >= BUTTON_TWO_ROWS && measure(label) > room ? wrapTo(label, room, 2, measure) : [clip(label, room, measure)];
+    const room = r.w - 6 - gw - (state.value ? measure(state.value) + 8 : 0);
+    const lines = r.h >= BUTTON_TWO_ROWS && measure(label) > room ? wrapTo(label, room, Math.floor((r.h - 4) / 9), measure) : [clip(label, room, measure)];
     const ty = r.y + Math.floor((r.h - 7 - (lines.length - 1) * 9) / 2);
+    if (state.value) {
+      lines.forEach((l, i) => this.text(r.x + 5, ty + i * 9, l, { color }));
+      this.text(r.x + r.w - 5, r.y + Math.floor((r.h - 7) / 2), state.value, { align: 'right', color: hot ? 'sand' : color });
+      return r;
+    }
     if (!glyph) {
       lines.forEach((l, i) => this.text(r.x + r.w / 2, ty + i * 9, l, { align: 'center', color }));
       return r;
@@ -273,8 +286,7 @@ export class UiCanvas {
 
   /** The glyph's width (`glyph` draws it). */
   glyphWidth(action: ControlAction): number {
-    const g = this.glyphOf(action);
-    return g.kind === 'sprite' ? 7 : miniWidth(g.text) + 4;
+    return controlGlyphWidth(action, this.device, this.padStyle);
   }
 
   /** "[glyph] label" prompt for `action`; returns its width. */

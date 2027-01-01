@@ -20,7 +20,7 @@
 //                `npm run replay -- <the .rec.json> --against <the .trail>` says whether the run replays
 //                the same, and else the first frame and values that differ
 //   --max n      frame budget per run (default 3 minutes of game time; campaign: 5 minutes)
-//   --difficulty the Tuning sliders: a preset (story, normal, hard, nightmare) or
+//   --difficulty the difficulty sliders: a preset (story, normal, hard, nightmare) or
 //                `enemyLife=1.5,playerDamage=0.8` (keys of DifficultyTuning), applied like the panel
 //   --film       write a filmstrip PNG (scene + HUD) per run: every --every frames (default 6); in Chromium
 //   --gif        with --film, also an animated GIF to watch
@@ -301,7 +301,7 @@ type Api = {
   bot: { start(): unknown; advance(n: number): unknown };
 };
 
-/** `--difficulty`: a preset name or `key=value,...` over the Tuning sliders (normal when absent). */
+/** `--difficulty`: a preset name or `key=value,...` over the difficulty sliders (normal when absent). */
 function parseDifficulty(raw: string | true | undefined): DifficultyTuning {
   if (raw === undefined || raw === true || raw === '') return { ...DIFFICULTY_PRESETS.normal };
   if (raw in DIFFICULTY_PRESETS) return { ...DIFFICULTY_PRESETS[raw as keyof typeof DIFFICULTY_PRESETS] };
