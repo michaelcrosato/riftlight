@@ -103,6 +103,7 @@ export {
 } from './controls';
 export { FocusList, MENU_KEYS, MenuInput, ndcToHud, type FocusListState, type FocusRect, type FocusResult, type MenuDirection, type MenuEvent, type MenuKeys } from './ui/menu';
 export { DEFAULT_DEBUG_KEYS, rebindDebugKeys, type DebugAction, type DebugKeyChanges, type DebugKeyMap, type DebugKeysOption } from './debugKeys';
+export { BestResults, type BetterResult } from './best';
 export { FPS_OPTIONS, MOTION_SENSITIVITY, PAD_GLYPHS, PIXEL_SIZES, QUALITY_OPTIONS, Settings, VOICE_SENSITIVITY, type PadGlyphs, type PlayerSettings, type SettingsHost } from './settings';
 export { SETTINGS_LINES, type SettingsFeatures } from './ui/settingsMenu';
 export { disposeObject } from './lifecycle';

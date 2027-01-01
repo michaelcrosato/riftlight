@@ -9,7 +9,7 @@ import ts from 'typescript';
 
 /** Sections in reading order: [title, matcher on the declaring file (relative to src/)]; what none matches comes last, under *More*. */
 export const SECTIONS = [
-  ['Engine and games', /^(engine\/(Engine|version|lifecycle|quality|framing|debugKeys|settings|ui\/settingsMenu)\.ts|bundle\.ts)$/],
+  ['Engine and games', /^(engine\/(Engine|version|lifecycle|quality|framing|debugKeys|settings|best|ui\/settingsMenu)\.ts|bundle\.ts)$/],
   ['Camera', /^engine\/camera\.ts$/],
   ['Rendering, looks and filters', /^engine\/render\/(PixelRenderer|view|bookkeeping|sight|look|lookLayer|filters)\.ts$/],
   ['Materials, meshes and lights', /^engine\/(render\/(toon|merge|ContactShadow|lights|shaders)|palette)\.ts$/],

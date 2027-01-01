@@ -28,6 +28,7 @@ import { type Impact, impact, type ImpactName, type ImpactOptions } from './impa
 import { LoadingScreen } from './LoadingScreen';
 import { Particles } from './particles/Particles';
 import { DEFAULT_TOUCH_BUTTONS, HUB_WAKE, hubTouchButtons, type TouchButton, TouchControls, type TouchCorner } from './TouchControls';
+import { BestResults } from './best';
 import { Settings, urlSettings } from './settings';
 import { type ControlTable, Controls, setActiveControls } from './controls';
 import { hidesPointer, PointerCursor } from './cursor';
@@ -97,6 +98,8 @@ export interface GameContext {
   readonly random: Rng;
   /** Sound effects, music, volumes (src/engine/audio). */
   readonly audio: AudioManager;
+  /** The player's best results, kept between visits: `best.offer('time', seconds, 'lowest')`, `best.get('time')` (src/engine/best.ts). */
+  readonly best: BestResults;
   /**
    * A DualSense's light bar and adaptive triggers through 52in1, only while the player allows them
    * (src/engine/hub/dualsense.ts): `dualsense.light(PALETTE.red)`. Outside 52in1, headless and
@@ -485,6 +488,8 @@ export class Engine {
   readonly ambient: AmbientLight;
   readonly context: GameContext;
   readonly audio: AudioManager;
+  /** The player's best results, kept beside the settings (`ctx.best`). */
+  readonly best: BestResults;
   /**
    * The player's 52in1 settings (`window.AIHubSettings`; defaults outside the hub): the engine
    * applies the music and effects volumes itself; a game reads the microphone's gate here.
@@ -664,6 +669,7 @@ export class Engine {
     this.syncHubAudio();
     this.hubSettings.onChange(this.syncHubAudio);
     this.settings = new Settings(this, settingsKey);
+    this.best = new BestResults(page ? settingsKey : null);
     this.settings.onChange(() => this.moods.refresh()); // a look chosen or given back under a mood
     // rumbles follow the player's vibration (a host's, such as the AI Hub's, scales on top of it)
     this.input.vibration = this.settings.values.vibration ?? 1;
@@ -726,6 +732,7 @@ export class Engine {
         return random();
       },
       audio: this.audio,
+      best: this.best,
       dualsense: this.dualsense,
       particles: this.particles,
       hud: this.hud,
@@ -1663,7 +1670,8 @@ export class Engine {
   /** What a recording that begins now says besides its frames; `from`: the save-state of this moment. */
   private head(from?: () => Snapshot): Head {
     const density = this.renderer.touchDensity;
-    return { engine: ENGINE_VERSION, game: this.game.name, ...gameArgs(this.game), seed: this._seed, time: this.time, view: this.framedFor(), ...(density > 0 ? { density } : {}), ...(this.controls.touch ? { touch: true } : {}), camera: this.camera.state(), ...this.input.begun(), ...(from ? { from } : {}) };
+    const best = this.best.values;
+    return { engine: ENGINE_VERSION, game: this.game.name, ...gameArgs(this.game), seed: this._seed, time: this.time, view: this.framedFor(), ...(density > 0 ? { density } : {}), ...(this.controls.touch ? { touch: true } : {}), camera: this.camera.state(), ...(Object.keys(best).length ? { best } : {}), ...this.input.begun(), ...(from ? { from } : {}) };
   }
 
   /** What the frames are framed for now, as a recording says it. */
@@ -1749,12 +1757,15 @@ export class Engine {
     this.settings.close(); // they pause the game and release its input: shut before the replay plays
     const volumes = { ...this.audio.volume };
     const settings = this.settings.values;
+    const best = this.best.values;
     const persist = { audio: this.audio.persist, settings: this.settings.persist }; // headless never stores them
     this.input.playing = true;
     this.syncHubAudio(); // the controller's speaker is an output: the speaker bus plays with the rest
     this.input.playFrom(rec); // what the level's setup read: the device, the pads that had joined... as the recorded level began
     this.audio.persist = false;
     this.settings.persist = false;
+    this.best.persist = false;
+    this.best.replace(rec.best ?? {});
     const live = () => {
       this.replaying = false;
       this.input.playing = false;
@@ -1764,6 +1775,8 @@ export class Engine {
       this.audio.persist = persist.audio;
       this.settings.replace(settings);
       this.settings.persist = persist.settings;
+      this.best.replace(best);
+      this.best.persist = true;
     };
     const slow = setTimeout(() => console.warn('[engine] replay: start() has not finished after 10 s; nothing advances during a replay, so it must not wait on frames (load without a transition)'), 10_000);
     try {

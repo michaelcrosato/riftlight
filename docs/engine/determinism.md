@@ -54,6 +54,13 @@ then. **`Game.fingerprint(ctx)`** adds the game's own state (what lives outside 
 or plain data, whose names then say what differs where two runs part ways (docs/engine/headless.md
 *Where two runs part ways*).
 
+**The player's best results** need none of that: `ctx.best` (`src/engine/best.ts`) keeps a number by
+name between visits, beside the settings (`pixel-engine:best:<key>`), for this visit only where storage
+is refused. `ctx.best.offer('time', seconds, 'lowest')` as a run ends says whether it is the new best
+(`'highest'`, the default, for points), `ctx.best.get('time')` the best or null. A recording's `best`
+has the ones its level began with: a replay reads those and writes nothing. Headless they start empty
+and are never stored.
+
 `replay(rec, start, { frames, each })` loads the level with `start` (without a transition: nothing
 advances during a replay, so a `start` that waits on frames never finishes, and a warning says
 so after 10 s), plays the frames in manual time (`step()`), calling `each(n)` after the n-th (return

@@ -65,6 +65,8 @@ export interface Recording extends InputStart {
    * out around them (where their data puts them) does so as on the phone.
    */
   readonly touch?: boolean;
+  /** The best results the level began with (`ctx.best`), if there were any: a replay reads these, not the player's. */
+  readonly best?: Readonly<Record<string, number>>;
 }
 
 /** Frames a recording keeps: an hour at 60 fps. */
@@ -104,6 +106,7 @@ export function recordingProblem(v: unknown): string | null {
   if (r.joined !== undefined && !slots(r.joined)) return `joined must be pad slots (0 to ${MAX_PADS - 1})`;
   if (r.density !== undefined && !(typeof r.density === 'number' && Number.isFinite(r.density) && r.density > 0)) return 'density must be a number above 0';
   if (r.touch !== undefined && typeof r.touch !== 'boolean') return 'touch must be true or false';
+  if (r.best !== undefined && !(r.best && typeof r.best === 'object' && Object.values(r.best).every(Number.isFinite))) return 'best must be numbers by name';
   if (r.from !== undefined) {
     const p = snapshotProblem(r.from);
     if (p) return `from: ${p}`;
