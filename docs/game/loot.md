@@ -22,6 +22,9 @@ T stash, U vendor, Alt filter).
   `crit`, `range`; or `armour` / `evasion` / `es`, `block`), optional `implicit` mods. Its tags
   (slot, class, `onehand`/`twohand`, `attack`/`caster`, `ar`/`ev`/`es`, `armour`, `jewellery`)
   decide which affixes roll on it. Size in the inventory comes from the class (`ITEM_SIZES`).
+  Its icon is its line's shape in its tier's material (`ui/items/itemArt.ts`: rows of letters, shaded and
+  outlined by code), so a new tier has one at once: look at `npm run loot -- icons [line]`. A test holds
+  every base to an icon of its own.
 - **Add an affix**: `prefix({...})` or `suffix({...})` in `affixes.ts`: `on` (base tags it rolls
   on), `group` (affixes sharing a group never roll together), `weight` (default 100) and tiers
   in ascending item level (`one('life', 'flat', [[level, min, max], ...])`, `adds(...)` for

@@ -1874,7 +1874,7 @@ export class ItemsUi {
     p.rect(x, y, w, h, highlight ? UI.panelEdge : 0x2a2f48);
     const gi = item.gem ? gemIcon(item.gem.id, item.gem.support) : null;
     if (gi) drawGemIcon(p, gi, x + 1, y + 1, w - 2, h - 2);
-    else drawIcon(p, baseOf(item).look ?? baseOf(item).slot, x + 1, y + 1, w - 2, h - 2, colour, CURRENCY.has(item.base) ? currencyShort(item.base) : undefined);
+    else drawIcon(p, baseOf(item), x + 1, y + 1, w - 2, h - 2, colour, CURRENCY.has(item.base) ? currencyShort(item.base) : undefined);
     outline(p, x, y, w, h, item.rarity === 'normal' && itemClass(item) === item.rarity ? UI.cellEdge : colour);
     if ((item.quantity ?? 1) > 1) shadowText(p, x + 1, y + 1, lang().formatNumber(item.quantity ?? 1), PALETTE.white);
     if (item.gem && h >= 16) shadowText(p, x + 1, y + h - 8, lang().formatNumber(item.gem.level), PALETTE.white);
@@ -1920,11 +1920,11 @@ export class ItemsUi {
         else if (this.starter(slot)) {
           // the sword the hero sets out with: in the hand, though no item
           p.rect(sr.x, sr.y, sr.w, sr.h, hot ? UI.panelEdge : 0x2a2f48);
-          drawIcon(p, SLOT_LOOK[slot], sr.x + 2, sr.y + 2, sr.w - 4, sr.h - 4, UI.panelHi);
+          drawIcon(p, SLOT_LOOK[slot], sr.x + 1, sr.y + 1, sr.w - 2, sr.h - 2, UI.panelHi);
         } else {
           // nothing worn: the piece's shape alone, dark
           const shape: Painter = { rect: (x, y, w, h) => p.rect(x, y, w, h, hot ? UI.panelEdge : EMPTY), text: () => 0 };
-          drawIcon(shape, SLOT_LOOK[slot], sr.x + 2, sr.y + 2, sr.w - 4, sr.h - 4, EMPTY);
+          drawIcon(shape, SLOT_LOOK[slot], sr.x + 1, sr.y + 1, sr.w - 2, sr.h - 2, EMPTY);
         }
         if (this.held && cur?.kind === 'slot' && cur.slot === slot) outline(p, sr.x - 1, sr.y - 1, sr.w + 2, sr.h + 2, this.dropColour(cur));
       }

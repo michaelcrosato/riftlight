@@ -184,6 +184,13 @@ const KINDS: Readonly<Record<string, number>> = { weapon: 37, armour: 34, shield
 /** In a line, how much likelier the newest tier is than the one before it. */
 const NEWER = 2.5;
 
+/** The `line` of `base` (`lineOf`) and its place there, the lowest first: 0, 1, ... of `tiers`. */
+export function itemTier(base: ItemBase): { readonly line: string; readonly tier: number; readonly tiers: number } {
+  const { line } = lineOf(base);
+  const all = equipmentBases().filter((b) => lineOf(b).line === line).sort((a, b) => a.level - b.level);
+  return { line, tier: Math.max(0, all.findIndex((b) => b.id === base.id)), tiers: all.length };
+}
+
 /** What a base's tiers share: a weapon's class and hands, a piece of armour's slot and what it protects by, a shield; any ring, amulet or belt. */
 function lineOf(b: ItemBase): { kind: string; line: string } {
   const has = (t: string) => b.tags?.includes(t) ?? false;

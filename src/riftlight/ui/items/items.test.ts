@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../../core/rng';
 import { flat } from '../../core/mods';
-import type { Item } from '../../core/types';
+import type { Item, ItemBase } from '../../core/types';
+import { equipmentBases } from '../../loot/content';
 import { currencyItem, makeUnique, rollGem, rollItem } from '../../loot/generate';
 import { RARITY_COLOURS } from '../../loot/filter';
 import { TEXTURE_LIBRARY } from '../../../engine/texture';
-import { ITEM_SIZES } from '../../loot/inventory';
+import { ITEM_SIZES, itemSize } from '../../loot/inventory';
 import { drawIcon } from './icons';
+import { ITEM_SHAPES, itemArt } from './itemArt';
 import { Lang } from '../../../engine';
 import { installLanguage, riftlightLines } from '../../lang';
 import type { Painter } from './paint';
@@ -128,22 +130,47 @@ describe('item icons (ui/items/icons.ts: the one way an item is drawn)', () => {
   // the guides' `hudSprite` example, nothing an item shows
   const DRAWN_ELSEWHERE = new Set(['gem']);
   const CELL = 10; // ItemsUi's
-  const draw = (look: string, w: number, h: number) => {
-    const rects: [number, number, number, number][] = [];
-    const p: Painter = { rect: (x, y, rw, rh) => void rects.push([x, y, rw, rh]), text: () => 0 };
-    drawIcon(p, look, 0, 0, w, h, 0xffffff);
+  const draw = (of: string | ItemBase, w: number, h: number) => {
+    const rects: [number, number, number, number, number][] = [];
+    const p: Painter = { rect: (x, y, rw, rh, c) => void rects.push([x, y, rw, rh, c]), text: () => 0 };
+    drawIcon(p, of, 0, 0, w, h, 0xffffff);
     return rects;
   };
+  /** The bag's box for so many cells, less drawItem's frame (ItemsUi: cells * CELL - 1, then 1 px a side). */
+  const box = (cw: number, ch: number) => [cw * CELL - 3, ch * CELL - 3] as const;
 
-  it('every item class draws its own icon inside its box in the bag', () => {
+  it('every item class has its own, for the place where one goes', () => {
     for (const [look, [cw, ch]] of Object.entries(ITEM_SIZES)) {
-      // the bag's box for an item, less drawItem's frame (ItemsUi: cells * CELL - 1, then 1 px a side)
-      const [w, h] = [cw * CELL - 3, ch * CELL - 3];
-      const rects = draw(look, w, h);
+      const rects = draw(look, ...box(cw, ch));
       expect(rects.length, `${look} draws`).toBeGreaterThan(0);
-      for (const [x, y, rw, rh] of rects) expect(x >= 0 && y >= 0 && x + rw <= w && y + rh <= h, `${look}: a rect ${x},${y} ${rw}×${rh} inside ${w}×${h}`).toBe(true);
-      if (look !== 'orb') expect(JSON.stringify(rects), `${look} has its own icon (not the fallback)`).not.toBe(JSON.stringify(draw('no-such-look', w, h)));
+      if (look !== 'orb' && look !== 'gem') expect(JSON.stringify(rects), `${look} has its own icon (not the fallback)`).not.toBe(JSON.stringify(draw('no-such-look', ...box(cw, ch))));
     }
+  });
+
+  it('every base fills its box in the bag and stays inside it, and looks like no other base', () => {
+    const seen = new Map<string, string>();
+    for (const b of equipmentBases()) {
+      const size = itemSize({ base: b.id } as Item);
+      const [w, h] = box(size.w, size.h);
+      const rects = draw(b, w, h);
+      for (const [x, y, rw, rh] of rects) expect(x >= 0 && y >= 0 && x + rw <= w && y + rh <= h, `${b.id}: a rect ${x},${y} ${rw}×${rh} inside ${w}×${h}`).toBe(true);
+      const art = itemArt(b)!;
+      expect([art.w, art.h], `${b.id}: drawn for its box`).toEqual([w, h]);
+      const as = JSON.stringify(rects);
+      expect(seen.get(as) ?? null, `${b.id} looks like`).toBeNull();
+      seen.set(as, b.id);
+    }
+  });
+
+  it('its shapes are as wide and as tall as they say: whole rows, or halves to mirror', () => {
+    for (const [id, s] of Object.entries(ITEM_SHAPES))
+      for (const rows of [s.rows, ...(s.ornate ? [s.ornate] : [])]) {
+        expect(rows.length, id).toBe(s.rows.length);
+        for (const [i, r] of rows.entries()) {
+          expect([s.w, (s.w + 1) / 2], `${id} row ${i}: ${r}`).toContain(r.length);
+          expect(r, `${id} row ${i}`).toMatch(/^[.mtbcsogw]+$/);
+        }
+      }
   });
 
   it('the texture library has no icon for a Riftlight item class (editing one would change nothing)', () => {
