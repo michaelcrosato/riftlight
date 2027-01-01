@@ -1875,6 +1875,18 @@ async function runFullscreen(browserExe) {
   }
 }
 
+/**
+ * CI shares the unit tests out over several machines, as the whole suite takes one longer than a job has:
+ * the check job (scripts/check.sh) runs the first part, the suites `tests-2`… the others, in the groups that
+ * have time to spare. Anywhere else `npm test` runs them all.
+ */
+const TEST_PARTS = 4;
+
+async function unitTests(part) {
+  const r = await run('npx', ['vitest', 'run', `--shard=${part}/${TEST_PARTS}`], { timeout: 720_000 });
+  check(r.code === 0, `tests-${part}: part ${part} of ${TEST_PARTS} of the unit tests (${/Tests .*/.exec(r.out)?.[0].trim() ?? 'no tests ran'})${r.code === 0 ? '' : `\n${tail(r.out, 60)}`}`);
+}
+
 const SUITES = {
   webgpu: (exe) => runCore(exe, SCENARIOS[0]),
   'no-webgpu': (exe) => runNoWebGPU(exe, SCENARIOS[1]),
@@ -1938,11 +1950,7 @@ const SUITES = {
     await runWorld({ ...helpers, scenario: SCENARIOS[0] });
   },
   hub: (exe) => runHub({ exe, root: ROOT, check, run, tail, port: PORT + 3 }),
-  // every trial played through, in Node (src/riftlight/trials/play.*.test.ts): CI's `npm test` leaves them to this
-  trials: async () => {
-    const r = await run('npx', ['vitest', 'run', 'src/riftlight/trials/play'], { env: { TRIAL_PLAYS: '1' }, timeout: 600_000 });
-    check(r.code === 0, `trials: each one played through (${/Tests .*/.exec(r.out)?.[0].trim() ?? 'no tests ran'})${r.code === 0 ? '' : `\n${tail(r.out, 60)}`}`);
-  },
+  ...Object.fromEntries(Array.from({ length: TEST_PARTS - 1 }, (_, i) => [`tests-${i + 2}`, () => unitTests(i + 2)])),
 };
 
 // CI runs one job per group, in parallel (.github/workflows/ci.yml: `test:e2e -- @core`).
@@ -1956,9 +1964,9 @@ const GROUPS = {
   // the hub's harness takes seven minutes of real time, whatever the runner: little else with it
   '@world': ['riftlight-replay', 'riftlight-snapshot', 'hub'],
   // every library model drawn, in slices: the library grows (MODEL_SHARDS)
-  '@assets': ['asset-lab', 'asset-lab-models-1'],
-  '@assets-2': ['asset-lab-models-2', 'world', 'trials'],
-  '@assets-3': ['asset-lab-models-3'],
+  '@assets': ['asset-lab', 'asset-lab-models-1', 'tests-2'],
+  '@assets-2': ['asset-lab-models-2', 'world', 'tests-4'],
+  '@assets-3': ['asset-lab-models-3', 'tests-3'],
 };
 const grouped = Object.values(GROUPS).flat();
 const misgrouped = Object.keys(SUITES).filter((n) => grouped.filter((g) => g === n).length !== 1);
