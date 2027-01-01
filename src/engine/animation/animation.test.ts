@@ -4,7 +4,7 @@ import { AnimationMixer, Euler, MathUtils, type Object3D, Quaternion, Vector3 } 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { HERO_CLIPS } from '../../game/hero/animations';
 import { HERO_RIG } from '../../game/hero/rig';
-import { analyzeClip, compileClip, gaitClip, legIK, mirror, mirrorClip, placeFeet, renderCurves, renderSheet, restPoseOf, sampleClip, twoBoneX, validateClip, type ClipDef } from '.';
+import { analyzeClip, compileClip, gaitClip, legIK, mirror, mirrorClip, placeFeet, renderCurves, renderSheet, restPoseOf, sampleClip, twoBoneX, validateClip, type ClipDef, type ViewName } from '.';
 
 const RAD = Math.PI / 180;
 const legs = HERO_RIG.legs!;
@@ -144,9 +144,13 @@ describe('hero clips (compiled against hero.glb)', () => {
     const img = renderSheet(model, HERO_RIG, def, compileClip(def, HERO_RIG, restPoseOf(model, HERO_RIG)), { views: ['side'], trails: false });
     expect(img.width).toBeGreaterThan(300);
     expect(img.data.length).toBe(img.width * img.height * 4);
-    let blue = 0; // overalls
-    for (let i = 0; i < img.data.length; i += 4) if (img.data[i + 2]! > 150 && img.data[i]! < 90) blue++;
-    expect(blue).toBeGreaterThan(200);
+    let tunic = 0; // teal: little red in it, green and blue alike
+    for (let i = 0; i < img.data.length; i += 4) {
+      const [r, g, b] = [img.data[i]!, img.data[i + 1]!, img.data[i + 2]!];
+      if (r < g * 0.5 && Math.abs(g - b) < 24 && g > 60) tunic++;
+    }
+    expect(tunic).toBeGreaterThan(200);
+    expect(() => renderSheet(model, HERO_RIG, def, compileClip(def, HERO_RIG, restPoseOf(model, HERO_RIG)), { views: ['back' as ViewName] })).toThrow("no view 'back' (");
   });
 
   it('a channel that never changes is one key, and every clip plays as it is written at any moment, looped or held', () => {

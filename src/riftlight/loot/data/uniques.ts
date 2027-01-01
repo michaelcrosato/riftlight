@@ -5,7 +5,8 @@
  *
  * `level` is the minimum item level to drop and the level requirement. `weight` is
  * relative rarity among the uniques that can drop (default 1; chase uniques lower).
- * `boss`: a trophy, dropped by that boss alone (`DROPS.trophy`), at a level it falls at.
+ * `boss`: a trophy, dropped by that boss alone (`DROPS.trophy`), at a level it falls at
+ * (`hoarder`: what only that event leaves, now and then).
  */
 import { flag, flat, inc, more } from '../../core/mods';
 import type { UniqueDef } from '../../core/types';
@@ -292,5 +293,11 @@ export const UNIQUES: readonly UniqueDef[] = [
     id: 'titans-keystone', name: "Titan's Keystone", base: 'maul', level: 25, boss: 'korrak', tags: ['attack', 'physical', 'area'],
     mods: [inc('local.physical', 2), inc('area', 0.25), inc('stun.duration', 0.4), flag('collapse.fallImmune')],
     flavour: 'Pull it out and the whole ruin comes down. He tried.',
+  },
+  // ------------------------------------------------ out of the Hoarder's sack (levels/events/hoarder.ts), and out of nothing else
+  {
+    id: 'bottomless-sack', name: 'The Bottomless Sack', base: 'leather-belt', level: 6, boss: 'hoarder', tags: ['find', 'speed'],
+    mods: [inc('item.quantity', 0.12), inc('gold.find', 0.35), inc('move.speed', 0.08), flat('life', -10)],
+    flavour: 'There is somebody’s hat in there. Somebody is still wearing it.',
   },
 ];

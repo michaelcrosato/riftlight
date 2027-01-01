@@ -52,7 +52,8 @@ around it, as around the buttons), have the zone give way to a panel open over i
 (`touch.giveWay(rects)`, client CSS px: a touch there reaches the game, the rest of the zone still
 brings the stick; `[]` gives the whole zone back; a photo mode's rows), or keep the stick
 `fixed`. `rects().stick` is where a floating stick rests, also while a thumb holds it elsewhere, so
-a HUD laid out around it stays put.
+a HUD laid out around it stays put. A turned screen lets go of the stick, and a lost focus of all
+that is held: the thumb goes down anew.
 
 `touchDensity` (default 0, `DEFAULT_TOUCH_DENSITY`: the art size the viewport gives): a game opts
 in, `touchDensity: 2`, once its HUD fits 170 rows (a landscape phone at 2 has 170 or more).

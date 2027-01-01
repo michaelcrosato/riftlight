@@ -39,7 +39,8 @@ state.points = pointBudget(newLevel, deepest).total; view.refresh();   // on lev
 - **Save format:** `save.hero.allocated` holds allocated node ids plus `<masteryId>=<optionId>`
   per mastery choice. `TreeState.load` drops ids that no longer exist, then anything cut off
   from a gate, then the furthest nodes if over budget, so a changed tree never breaks a save.
-- **Respec:** `respecCost(points, level)` is the gold for refunding that many points (pure).
+- **Respec:** `respecCost(points, level)` is the gold for refunding that many points (pure); nothing once a
+  way was taken, until the next level (`SaveData.freeRefunds`, docs/game/sets.md).
 - **Rules combat reads:** keystones are ordinary mods plus flags (`cannotCrit`,
   `skills.costLife`, `immune.chaos`, `pointBlank`, ...). Every flag and special stat is listed
   with its meaning in `KEYSTONE_FLAGS` (`tree/data/keystones.ts`), and the conditions tree

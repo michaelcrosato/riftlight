@@ -1,5 +1,5 @@
 import type { Vector3 } from 'three/webgpu';
-import { type Cell, FLOOR, findPath, type Layout, MinHeap, N8, WALL } from './layout/grid';
+import { type Cell, FLOOR, findPath, type Layout, N8, WALL } from './layout/grid';
 
 /**
  * Navigation on the level grid, for monsters and tools:
@@ -24,13 +24,18 @@ export interface NavState {
   readonly radius: number;
 }
 
+/** Half of what a body needs to get past a corner (m): a monster's own toward walls (`wallRadius`, wire/tuning.ts). */
+const WIDTH = 0.42;
+
 export class LevelNav {
   readonly width: number;
   readonly height: number;
   /** Flow-field reach (metres of path). */
   radius = 42;
   private readonly dist: Float32Array;
-  private readonly heap = new MinHeap();
+  /** `dist` unrounded, and the cells to look at next by whole metre of path (`build`). */
+  private readonly far: Float64Array;
+  private readonly rings: number[][] = [[], [], []];
   private target = -1;
   /** More targets (a couch's guests, a shared world's other heroes): the field leads to the nearest. */
   private more: number[] = [];
@@ -44,6 +49,7 @@ export class LevelNav {
     this.width = layout.width;
     this.height = layout.height;
     this.dist = new Float32Array(layout.width * layout.height).fill(Infinity);
+    this.far = new Float64Array(this.dist.length);
   }
 
   walkableCell(x: number, z: number): boolean {
@@ -230,6 +236,32 @@ export class LevelNav {
     return findPath(this.width, this.height, { x: Math.floor(from.x), z: Math.floor(from.z) }, { x: Math.floor(to.x), z: Math.floor(to.z) }, (i) => this.layout.cells[i] === FLOOR);
   }
 
+  /**
+   * The next place to walk to on the shortest way from one point to another: as far along it as a body
+   * gets straight on (`close`: the very next cell, for one that hangs on a corner), and how many
+   * metres there are in all. Null: there is no way.
+   */
+  way(from: { x: number; z: number }, to: { x: number; z: number }, close = false): { x: number; z: number; left: number } | null {
+    const d = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(b.x - a.x, b.z - a.z);
+    if (!close && this.roomy(from, to)) return { x: to.x, z: to.z, left: d(from, to) };
+    const cells = this.path(from, to);
+    if (!cells.length) return null;
+    const at = (k: number) => (k >= cells.length - 1 ? to : { x: cells[k]!.x + 0.5, z: cells[k]!.z + 0.5 });
+    let k = 1;
+    if (!close) while (k + 1 < cells.length && this.roomy(from, at(k + 1))) k++;
+    let left = d(from, at(k));
+    for (let i = k; i + 1 < cells.length; i++) left += d(at(i), at(i + 1));
+    return { x: at(k).x, z: at(k).z, left };
+  }
+
+  /** `walkableLine` for a body of some width. */
+  private roomy(a: { x: number; z: number }, b: { x: number; z: number }): boolean {
+    const d = Math.hypot(b.x - a.x, b.z - a.z);
+    if (d < 1e-6) return true;
+    const [sx, sz] = [(-(b.z - a.z) / d) * WIDTH, ((b.x - a.x) / d) * WIDTH];
+    return [0, -1, 1].every((s) => this.walkableLine({ x: a.x + sx * s, z: a.z + sz * s }, { x: b.x + sx * s, z: b.z + sz * s }));
+  }
+
   private build(): void {
     const W = this.width;
     const dist = this.dist;
@@ -240,30 +272,38 @@ export class LevelNav {
     this.rebuilds++;
     const seeds = [this.target, ...this.more].filter((c) => this.layout.cells[c] === FLOOR);
     if (!seeds.length) return;
-    const heap = this.heap;
-    heap.clear();
+    // Every step is a metre or more, so the cells within one whole metre of path are settled before any in the
+    // next are looked at: a list a metre does, where a queue would sort them. Three lists in turn, as no step
+    // is two metres long.
+    const { far, rings, radius } = this;
+    const { cells, height: H } = this.layout;
+    far.fill(Infinity);
     for (const c of seeds) {
-      dist[c] = 0;
-      heap.push(c, 0);
+      far[c] = dist[c] = 0;
+      rings[0]!.push(c);
     }
-    while (heap.size) {
-      const [i, d] = heap.pop();
-      if (d > dist[i]! + 1e-6 || d > this.radius) continue;
-      const x = i % W;
-      const z = (i - x) / W;
-      for (const [dx, dz, c] of N8) {
-        const nx = x + dx;
-        const nz = z + dz;
-        if (!this.layout.inBounds(nx, nz)) continue;
-        const j = nz * W + nx;
-        if (this.layout.cells[j] !== FLOOR) continue;
-        if (dx && dz && (this.layout.cells[z * W + nx] !== FLOOR || this.layout.cells[nz * W + x] !== FLOOR)) continue;
-        const nd = d + c;
-        if (nd < dist[j]!) {
-          dist[j] = nd;
-          heap.push(j, nd);
+    for (let metre = 0, left = seeds.length; left > 0; metre++) {
+      const ring = rings[metre % 3]!;
+      for (const i of ring) {
+        const d = far[i]!;
+        if (d > radius || Math.floor(d) !== metre) continue; // (a shorter way was found since: done with an earlier metre)
+        const x = i % W;
+        const z = (i - x) / W;
+        for (const [dx, dz, c] of N8) {
+          const nx = x + dx;
+          const nz = z + dz;
+          const j = i + dz * W + dx;
+          if (nx < 0 || nz < 0 || nx >= W || nz >= H || cells[j] !== FLOOR) continue;
+          if (dx && dz && (cells[i + dx] !== FLOOR || cells[i + dz * W] !== FLOOR)) continue;
+          const nd = d + c;
+          if (nd >= far[j]!) continue;
+          far[j] = dist[j] = nd;
+          rings[Math.floor(nd) % 3]!.push(j);
+          left++;
         }
       }
+      left -= ring.length;
+      ring.length = 0;
     }
   }
 }

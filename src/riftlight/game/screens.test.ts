@@ -10,7 +10,8 @@
 // takes the page's keyboard, so real Q / E through the tree are scripts/e2e-riftlight-items.mjs'.
 import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HEADLESS_VIEWPORT, type HeadlessView, type Snapshot } from '../../engine';
+import type { Snapshot } from '../../engine';
+import { HEADLESS_VIEWPORT, type HeadlessView } from '../../engine/render/headlessView';
 import type { Item } from '../core/types';
 import type { Interactable } from '../town/Town';
 import { type HeadlessRiftlight, headlessRiftlight, hudTexts, pointAtArt } from '../headless';

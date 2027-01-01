@@ -162,6 +162,15 @@ describe('save', () => {
     expect(up.stats?.runs).toBe(0);
   });
 
+  it('keeps which auras were on, and nothing that is no slot of the bar', () => {
+    const auras = (kept: unknown) => {
+      const save = JSON.parse(JSON.stringify(newSave(1))) as { hero: Record<string, unknown> };
+      save.hero.auras = kept;
+      return migrate(save).hero.auras;
+    };
+    expect([auras([0, 3]), auras([7, -1, 1.5, '2', null, 2]), auras([]), auras('on'), auras(undefined)]).toEqual([[0, 3], [2], undefined, undefined, undefined]);
+  });
+
   it('refuses newer versions and garbage with readable errors', () => {
     expect(() => parseSave('{oops')).toThrow('not JSON');
     expect(() => parseSave(JSON.stringify({ format: 'riftlight-save', version: 99, data: {} }))).toThrow(/newer/);

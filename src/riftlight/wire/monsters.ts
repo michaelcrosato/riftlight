@@ -30,8 +30,10 @@ import {
   ELITE_MODS,
   generateBoss,
   generateGenome,
+  HoarderBrain,
+  mindOf,
   MONSTER_SKILLS,
-  MonsterBrain,
+  type MonsterBrain,
   type MonsterBody,
   type MonsterBrainState,
   type MonsterEvent,
@@ -481,6 +483,10 @@ export class MonsterUnit implements MonsterHandle {
   /** `dispose` ran (its corpse left the level). */
   disposed = false;
 
+  get hunting(): boolean {
+    return this.brain.state === 'combat';
+  }
+
   get height(): number {
     return this.built.height;
   }
@@ -538,7 +544,7 @@ export class MonsterUnit implements MonsterHandle {
     // walls are checked with a slim footprint: every body fits through a 1-cell corridor
     this.mover = new StageMover(host.stage, o.at, Math.min(M.wallRadius, radius * 0.8), () => this.actor.impulse.lengthSq() > 25);
     const mods: Record<string, readonly Mod[]> = { genome: translateMods(this.built.stats), depth: monsterDepthMods(depth) };
-    if (this.rank === 'boss') mods.boss = bossBudget(mods.genome ?? [], depth);
+    if (this.rank === 'boss') mods.boss = bossBudget(mods.genome ?? [], depth, this.boss?.toughness);
     for (const [k, v] of Object.entries(o.mods)) if (v.length) mods[k] = v;
     this.actor = new Actor({
       faction: 'monster',
@@ -560,11 +566,12 @@ export class MonsterUnit implements MonsterHandle {
     this.actor.fx.flash(0); // its own flash materials now (the loading screen), not on the first hit
     this.body = {
       actor: this.actor,
-      moveTo: (t, s) => this.moveTo(t, s),
+      moveTo: (t, s, found) => this.moveTo(t, s, found),
       stop: () => this.stop(),
       face: (t) => this.face(t),
       useSkill: (id, t, scripted) => this.useSkill(id, t, scripted),
       busy: () => this.busy(),
+      interrupt: () => this.interrupt(),
       cooldown: (id) => this.cooldown(id),
       teleport: (to) => this.teleport(to),
       telegraph: (spec, from, to, seconds) => this.showTelegraph(spec, from, to, seconds),
@@ -574,7 +581,7 @@ export class MonsterUnit implements MonsterHandle {
     };
     const scale = genome.scale;
     const brainOpts = { body: this.body, skills: this.built.skills, home: o.at.clone(), scale: Math.max(0.6, scale), sight: new StatQuery(this.actor.stats).scale('aggro.radius'), maxLife: this.actor.maxLife };
-    this.brain = this.boss ? new BossBrain(this.boss, { ...brainOpts, stand: M.steeled.seconds }) : new MonsterBrain({ ...brainOpts, archetype: genome.archetype, elite: genome.elite });
+    this.brain = this.boss ? new BossBrain(this.boss, { ...brainOpts, stand: M.steeled.seconds }) : mindOf({ ...brainOpts, archetype: genome.archetype, elite: genome.elite });
     this.holdLine();
     this.object.position.copy(o.at);
     this.object.rotation.y = this.actor.facing;
@@ -664,7 +671,7 @@ export class MonsterUnit implements MonsterHandle {
     return [this.brain.target ?? null, this.act?.target ?? null];
   }
 
-  moveTo(target: Vector3, speed = 1): void {
+  moveTo(target: Vector3, speed = 1, found = false): void {
     const a = this.actor;
     if (this.act && !this.act.fired) return void a.velocity.set(0, 0, 0);
     const me = a.position;
@@ -677,7 +684,7 @@ export class MonsterUnit implements MonsterHandle {
     // around walls and pits: the level's flow field toward the hero (where every chase ends up anyway)
     const nav = this.host.nav;
     const hero = this.host.heroActor();
-    if (nav && hero && Math.hypot(target.x - hero.position.x, target.z - hero.position.z) < 12 && !nav.walkableLine(me, target)) {
+    if (nav && hero && !found && Math.hypot(target.x - hero.position.x, target.z - hero.position.z) < 12 && !nav.walkableLine(me, target)) {
       nav.direction(me.x, me.z, this.flow);
       if (this.flow.lengthSq() > 1e-4) {
         dx = this.flow.x;
@@ -701,6 +708,14 @@ export class MonsterUnit implements MonsterHandle {
 
   busy(): boolean {
     return !!this.act || !!this.actor.motion || this.dieAt >= 0;
+  }
+
+  /** Drop what it is at, its warning with it: nothing of it lands any more. */
+  interrupt(): void {
+    this.act = null;
+    this.glow = 0;
+    this.tele?.decal?.dispose();
+    this.tele = null;
   }
 
   cooldown(id: string): number {
@@ -860,9 +875,19 @@ export class MonsterUnit implements MonsterHandle {
     this.holdLine();
   }
 
-  /** Its life stops at its next phase's line (`Actor.floor`). */
+  /** Each fixed step of the level, whatever it is doing or suffering (frozen, it does not think): where its life stops for now. */
+  steady(dt: number): void {
+    if (this.boss) this.stand();
+    else if (this.brain instanceof HoarderBrain && this.actor.alive) {
+      this.brain.brace(dt);
+      this.holdLine();
+    }
+  }
+
+  /** Its life stops at its next phase's line, a Hoarder's where a few blows may take it (`Actor.floor`). */
   private holdLine(): void {
     if (this.brain instanceof BossBrain) this.actor.floor = this.brain.line * this.brain.maxLife;
+    else if (this.brain instanceof HoarderBrain) this.actor.floor = this.brain.line;
   }
 
   // ------------------------------------------------------------- simulation (fixed step)
@@ -954,11 +979,11 @@ export class MonsterUnit implements MonsterHandle {
     const a = this.actor;
     const def = act.def;
     if (def.role === 'summon') {
-      if (act.then?.data?.opening) return; // a phase opens with the adds its pattern names, not the skill's own on top
       const d = def.delivery;
       this.host.monsterEvent(this, { type: 'summon', at: a.position.clone(), count: d.kind === 'summon' ? d.count : 2 });
       return;
     }
+    if (def.role === 'antic') return; // (it is all in the clip)
     if (def.mend) return this.mend(def);
     if (def.role === 'support') {
       for (const b of this.host.world.actors.query(a.position, 6, [], (x) => x.alive && !x.hostileTo(a) && !isProp(x))) {

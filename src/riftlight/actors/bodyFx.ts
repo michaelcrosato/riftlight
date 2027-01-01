@@ -25,6 +25,8 @@ type Emissive = Material & { emissive?: { setRGB(r: number, g: number, b: number
  */
 export class BodyFx {
   private clones: Emissive[] | null = null;
+  /** The meshes that wear a clone, and what they wore. */
+  private cloned: [Mesh, Mesh['material']][] = [];
   private flashLeft = 0;
   private flashTime = 0;
   private lit = false;
@@ -161,6 +163,16 @@ export class BodyFx {
     }
   }
 
+  /** `change` gives meshes of the body other materials, or adds some: the clones a flash lights step aside for it, and are made of those after it. */
+  renew(change: () => void): void {
+    for (const [mesh, was] of this.cloned) mesh.material = was;
+    this.cloned = [];
+    for (const m of this.clones ?? []) m.dispose();
+    this.clones = null;
+    change();
+    if (this.flashLeft > 0 || this.tintRgb) this.ensureClones();
+  }
+
   private ensureClones(): void {
     if (this.clones) return;
     this.clones = [];
@@ -180,6 +192,7 @@ export class BodyFx {
         }
         return c;
       };
+      this.cloned.push([mesh, mesh.material]);
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(copy) : copy(mesh.material);
     });
   }

@@ -5,7 +5,18 @@ import { css, pack, PixelBuffer, textWidth } from './pixels';
 import { t } from '../../lang';
 import { tipControl, treeHints, type TreeHintMode } from './TreeView';
 import { startNode, TreeCursor } from './cursor';
+import { nameAt } from './labels';
 import { defaultTree } from '../../tree/tree';
+
+describe('a name on the tree', () => {
+  it('moves aside for the nodes beside it, as little as it must, and stays under its own', () => {
+    expect(nameAt(100, 50, 30, [])).toBe(100);
+    expect(nameAt(100, 50, 30, [[150, 53, 5], [90, 20, 5]]), 'near, not touching').toBe(100);
+    expect(nameAt(100, 50, 30, [[132, 53, 5]]), 'one at its right end').toBe(96);
+    expect(nameAt(100, 50, 30, [[98, 53, 5]]), 'one at its left end').toBe(104);
+    expect(nameAt(100, 50, 30, [[98, 53, 5], [132, 53, 5]]), 'no room between two: where it was').toBe(100);
+  });
+});
 
 describe('tree camera', () => {
   const cam = { x: 100, y: -50, zoom: 0.25 };
@@ -48,16 +59,16 @@ describe('tree camera', () => {
 describe('where the tree opens', () => {
   const tree = defaultTree();
   /** Screens in art pixels, and whether notables' names show there (the closest tier: zoom 0.3). */
-  const SCREENS = [[534, 300, true], [480, 270, true], [422, 195, true], [130, 282, false]] as const;
+  const SCREENS = [[534, 300, true], [480, 270, true], [422, 195, false], [130, 282, false]] as const;
 
-  it('with nothing taken, on the ring of starts, all of them in view and the names with them (a phone held upright has the ring)', () => {
+  it('with nothing taken, on the ring of starts, all of them in view with their names, and the notables’ names where there is room', () => {
     for (const [w, h, names] of SCREENS) {
       const nav = new TreeCursor(tree, w, h);
       nav.openAt(null, new Set());
       for (const id of tree.roots) {
         const n = tree.node(id);
         const [x, y] = toScreen(nav.cam, w, h, n.x, n.y);
-        expect(x > 0 && x < w && y > 12 && y < h - 10, `${id} at ${x},${y} on ${w}×${h}`).toBe(true);
+        expect(x > 0 && x < w && y > 12 && y + 14 < h - 10, `${id} at ${x},${y} on ${w}×${h}, its name under it`).toBe(true);
       }
       expect(nav.cam.zoom >= 0.3, `${w}×${h}: zoom ${nav.cam.zoom}`).toBe(names);
     }

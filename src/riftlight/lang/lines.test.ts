@@ -4,7 +4,8 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { HUB_LANGUAGES, Lang, LINE_ID, PLURAL_FORMS } from '../../engine';
+import { HUB_LANGUAGES, Lang, PLURAL_FORMS } from '../../engine';
+import { LINE_ID } from '../../engine/lang/lang';
 import { riftlightLines } from './index';
 import { lineHash, riftlightTranslations, translationStatus, type StoredTranslation } from './translations';
 

@@ -1,8 +1,11 @@
 // Riftlight levels, for agents: see a level before playing it.
 //
-//   npm run level -- map <depth|seed> [--seed S]   top-down map PNG → .scratch/levels/<name>.png
+//   npm run level -- map <depth|seed> [--seed S] [--event id[:seed]]
+//                                                 top-down map PNG → .scratch/levels/<name>.png;
+//                                                 --event: with something on the way (docs/game/events.md)
 //   npm run level -- validate [from..to] [--seed S] reachability, bypass guarantee, rooms,
-//                                                 budget, overlaps, build time (exit 1 on problems)
+//                                                 budget, overlaps, build time, and each level again
+//                                                 with each event in it (exit 1 on problems)
 //   npm run level -- rift <seed> <depth>           a rift's spec + its map
 //   npm run level -- themes                        theme swatch sheet (+ rift palette shifts)
 //
@@ -14,11 +17,12 @@ import { Rng } from '../../src/riftlight/core/rng';
 import type { LevelSpec } from '../../src/riftlight/core/types';
 import { FLOOR, VOID, WALL } from '../../src/riftlight/levels/layout/grid';
 import { MECHANICS } from '../../src/riftlight/levels/mechanics';
-import type { LevelPlan } from '../../src/riftlight/levels/plan';
+import { EVENTS } from '../../src/riftlight/levels/events';
+import { type LevelPlan, planLevel } from '../../src/riftlight/levels/plan';
 import { levelSpec, riftSpec } from '../../src/riftlight/levels/rift';
 import { luminance, riftShift, shiftTheme } from '../../src/riftlight/levels/themes/palette';
 import { THEMES, type LevelTheme } from '../../src/riftlight/levels/themes/themes';
-import { validateSpec } from '../../src/riftlight/levels/validate';
+import { validatePlan, validateSpec } from '../../src/riftlight/levels/validate';
 import { encodePng } from '../png.mjs';
 import { helpExit, noCommand } from '../manual.mjs';
 
@@ -41,10 +45,11 @@ function args() {
   return { cmd: pos[0], pos: pos.slice(1), flags };
 }
 
-function specFor(arg: string, runSeed: number): LevelSpec {
+function specFor(arg: string, runSeed: number, event = ''): LevelSpec {
   const n = Number(arg);
   if (!Number.isFinite(n) || n < 1) throw new Error(`not a depth or seed: ${arg}`);
-  return n >= 1000 ? riftSpec(n, 13) : levelSpec(n, runSeed);
+  const [id, seed = '1'] = event.split(':');
+  return { ...(n >= 1000 ? riftSpec(n, 13) : levelSpec(n, runSeed)), ...(id ? { events: [{ id: EVENTS.get(id).id, seed: Number(seed) }] } : {}) };
 }
 
 // ------------------------------------------------------------------ map
@@ -129,6 +134,12 @@ function drawMap(plan: LevelPlan, report: ReturnType<typeof validateSpec>['repor
     c.rect(x - 1, z - 1, S + 2, S + 2, [0, 0, 0]);
     c.rect(x, z, S, S, f.kind === 'chest' ? [255, 205, 117] : [115, 239, 247]);
   }
+  // Events: a ring in their colour round where they stand.
+  for (const e of plan.events) {
+    const col = rgb(EVENTS.get(e.id).color);
+    for (const r of [S * 1.6, S * 1.6 + 1, S * 1.6 + 2]) for (let a = 0; a < 90; a++) c.set(Math.round(e.x * S + Math.cos((a * Math.PI) / 45) * r), Math.round(e.z * S + Math.sin((a * Math.PI) / 45) * r), col);
+    c.rect(Math.floor(e.x) * S, Math.floor(e.z) * S, S, S, col);
+  }
   for (const p of plan.packs)
     for (const m of p.members) {
       const r = m.rank === 'boss' ? S : m.rank === 'rare' ? S - 1 : S - 3;
@@ -183,6 +194,7 @@ function drawMap(plan: LevelPlan, report: ReturnType<typeof validateSpec>['repor
   swatch([115, 239, 247], 'X exit portal / shrine');
   swatch([255, 205, 117], 'chest / rare');
   for (const r of ['normal', 'magic', 'boss']) swatch(RANK[r]!, `${r} monster`);
+  for (const e of plan.events) swatch(rgb(EVENTS.get(e.id).color), `event: ${e.id}`);
   swatch([255, 170, 60], 'torch / lantern');
   swatch([20, 20, 24], 'solid prop');
   // Crop the map part and put the legend beside it.
@@ -261,7 +273,7 @@ const { cmd, pos, flags } = args();
 const runSeed = Number(flags.seed ?? 1) || 1;
 switch (cmd) {
   case 'map': {
-    for (const a of pos.length ? pos : ['1']) writeMap(specFor(a, runSeed));
+    for (const a of pos.length ? pos : ['1']) writeMap(specFor(a, runSeed, flags.event));
     break;
   }
   case 'rift': {
@@ -282,6 +294,7 @@ switch (cmd) {
       process.exit(2);
     }
     let bad = 0;
+    const homeless: string[] = [];
     const t0 = Date.now();
     for (let d = from; d <= to; d++) {
       const spec = levelSpec(d, runSeed);
@@ -290,8 +303,19 @@ switch (cmd) {
       console.log(`${report.ok ? '✔' : '✘'} ${String(d).padStart(3)} ${spec.name.padEnd(40)} ${String(s.style).padEnd(8)} rooms ${s.rooms} path ${s.path} el ${s.elements} packs ${s.packs} budget ${s.budget} ${s.ms} ms`);
       for (const p of report.problems) console.log(`      ✘ ${p}`);
       for (const w of report.warnings) console.log(`      · ${w}`);
-      if (!report.ok) bad++;
+      let ok = report.ok;
+      for (const e of EVENTS.all()) {
+        if (e.from > d) continue;
+        const plan = planLevel({ ...spec, events: [{ id: e.id, seed: runSeed }] });
+        if (!plan.events.length) homeless.push(`${d} ${e.id}`);
+        for (const p of validatePlan(plan, 0).problems.filter((p) => !report.problems.includes(p))) {
+          console.log(`      ✘ with ${e.id}: ${p}`);
+          ok = false;
+        }
+      }
+      if (!ok) bad++;
     }
+    if (homeless.length) console.log(`\nno place for an event (the level goes without): ${homeless.join(', ')}`);
     console.log(`\n${bad ? `✘ ${bad} level(s) with problems` : `✔ ${to - from + 1} levels valid`} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
     process.exit(bad ? 1 : 0);
     break;

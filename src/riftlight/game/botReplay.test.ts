@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { liveLoop } from '../../engine/node';
 import { headlessRiftlight, makeRiftlight, settle } from '../headless';
+import { enterLevel, put } from '../wire/testLevel';
 
 const T = 60_000;
 
@@ -113,3 +114,22 @@ describe('a bot run', () => {
     T,
   );
 });
+
+it('a boss drawn off from its exit and left behind is where the bot goes, not the shut exit', async () => {
+  const { h, stage, actor } = await enterLevel(3);
+  try {
+    h.game.dev.god = true;
+    for (const u of stage.units()) if (!u.boss) stage.vanish(u);
+    const boss = stage.units().find((u) => u.boss)!;
+    put(boss.actor, stage.start);
+    put(actor, stage.exit);
+    h.engine.step(2);
+    const far = () => actor.position.distanceTo(boss.actor.position);
+    expect(far()).toBeGreaterThan(20);
+    h.rl.bot.start();
+    for (let i = 0; i < 60 && far() > 8; i++) h.rl.bot.advance(30);
+    expect(far()).toBeLessThan(8);
+  } finally {
+    h.engine.dispose();
+  }
+}, T);

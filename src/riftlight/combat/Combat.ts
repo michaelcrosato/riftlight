@@ -14,6 +14,7 @@ import { CHARGE_TYPES, chargeChance } from './charges';
 import { curseDuration, curseLimit, scaleCurse, type CurseOutcome } from './curses';
 import { rollHit, type DamageSpec } from './damage';
 import { DELIVERIES, RESTORE } from './deliveries';
+import { resumeAura } from './deliveries/aura';
 import { skillTrap } from './deliveries/trap';
 import { placeTotem, totemActor } from './totems';
 import { type CastContext, type CastOptions, type CastWiring, type CombatEffect, type EffectState, type SavedCastOptions, saveCastOptions, v3 } from './deliveries/types';
@@ -144,6 +145,8 @@ export interface CombatOptions {
   minionBody?: (genome: string) => MinionBody | null;
   /** Which actor is the player (red damage numbers, shake when hit). */
   hero?: () => Actor | null;
+  /** Nobody fights here (the town): an aura's reach is not drawn. */
+  peace?: boolean;
 }
 
 export interface HitOptions {
@@ -192,6 +195,7 @@ export class Combat {
   time = 0;
   /** Counters for tools and tests. */
   readonly stats = { casts: 0, hits: 0, kills: 0, damage: 0 };
+  readonly peace: boolean;
   private readonly heroOf: () => Actor | null;
   private readonly off: (() => void)[] = [];
   /** Repeats (multistrike, spell echo) waiting for their moment: data, run by `fixedUpdate`. */
@@ -220,6 +224,7 @@ export class Combat {
     this.summonFactory = o.summon ?? raiseMinion;
     this.minionBody = o.minionBody ?? null;
     this.heroOf = o.hero ?? (() => null);
+    this.peace = o.peace ?? false;
     this.root.name = 'combat';
     o.scene?.add(this.root);
     this.lights = new LightService(this.events, o.scene ? this.root : null);
@@ -228,7 +233,8 @@ export class Combat {
       this.events.on('hit', ({ target, result, hit }) => {
         const hero = this.heroOf();
         const isHero = target === hero;
-        this.numbers.spawn(target.position, result, { hero: isHero, dot: hit.tags.includes('dot') });
+        const ours = target.faction === 'hero' && !(target as Partial<Actor>).owner; // a guest's too
+        this.numbers.spawn(target.position, result, { hero: ours, dot: hit.tags.includes('dot') });
         if (result.total > 0 && !hit.tags.includes('dot')) {
           this.stats.hits++;
           this.stats.damage += result.total;
@@ -263,18 +269,20 @@ export class Combat {
     if (!caster.alive) return null;
     const impl = DELIVERIES[skill.delivery.kind];
     this.stats.casts++;
-    this.events.emit('skill', { actor: caster, skill: skill.id });
+    const placed = skill.placement && skill.inner;
+    // charges a skill gains or consumes on use (a consumed charge empowers this cast; repeats keep it)
+    const use = placed || opts.repeat ? { skill, spent: opts.spent ?? 0 } : this.castCharges(caster, skill, opts.spent);
+    skill = use.skill;
+    this.events.emit('skill', { actor: caster, skill: skill.id, ...(use.spent ? { spent: use.spent } : {}) });
     this.play(skill.def.look.sound?.cast, { pitch: opts.combo ? opts.combo * 2 : 0 });
     // a totem / trap support: plant or throw it; the totem or trap uses the skill itself later
-    if (skill.placement && skill.inner) return this.place(caster, skill, aim, opts);
-    // charges a skill gains or consumes on use (a consumed charge empowers this cast; repeats keep it)
-    if (!opts.repeat) skill = this.castCharges(caster, skill);
+    if (placed) return this.place(caster, skill, aim, opts);
     this.applyCastBuffs(caster, skill);
     const effect = impl(this.context(caster, skill, aim, opts));
     if (effect) this.effects.push(effect);
     if (skill.repeats > 1 && !skill.channel && !opts.repeat) {
       const gap = Math.max(0.08, Math.min(0.2, skill.castTime / skill.repeats));
-      for (let i = 1; i < skill.repeats; i++) this.queue.push({ at: this.time + gap * i, op: 'repeat', caster, skill, aim: aim.clone(), opts: { ...opts, repeat: i, held: undefined } });
+      for (let i = 1; i < skill.repeats; i++) this.queue.push({ at: this.time + gap * i, op: 'repeat', caster, skill, aim: aim.clone(), opts: { ...opts, repeat: i, held: undefined, ...(use.spent ? { spent: use.spent } : {}) } });
     }
     return effect;
   }
@@ -317,20 +325,22 @@ export class Combat {
     return a.owner && (a.tags.includes('proxy') || a.tags.includes('totem')) ? a.owner : a;
   }
 
-  /** `charges` effects that act on use: gains, and consumption whose `perCharge` mods empower the cast. */
-  private castCharges(caster: Actor, skill: ResolvedSkill): ResolvedSkill {
+  /** `charges` effects that act on use: gains, and consumption whose `perCharge` mods empower the cast (an echo's by the charges its first cast `spent`: it takes none). How many were consumed comes with it. */
+  private castCharges(caster: Actor, skill: ResolvedSkill, spent?: number): { skill: ResolvedSkill; spent: number } {
     let extra: Mod[] | null = null;
+    let consumed = 0;
     const holder = this.chargeHolder(caster);
     for (const e of skill.effects) {
       if (e.kind !== 'charges' || (e.on ?? 'cast') !== 'cast') continue;
       if (e.chance !== undefined && !caster.rng.chance(e.chance)) continue;
       if (e.count > 0) for (const t of e.charge === 'all' ? CHARGE_TYPES : [e.charge]) holder.charges.gain(t, e.count);
       else if (e.count < 0) {
-        const n = holder.charges.consume(e.charge, -e.count);
+        const n = spent ?? holder.charges.consume(e.charge, -e.count);
+        consumed += n;
         if (n > 0 && e.perCharge) (extra ??= []).push(...levelMods(e.perCharge, n));
       }
     }
-    return extra ? { ...skill, mods: [...skill.mods, ...extra] } : skill;
+    return { skill: extra ? { ...skill, mods: [...skill.mods, ...extra] } : skill, spent: consumed };
   }
 
   /** Charges from a landed hit: the skill's on-hit `charges` effects and `charge.onHit` / `onCrit` / `onStun`. */
@@ -536,6 +546,13 @@ export class Combat {
     return kind ? this.effects.filter((e) => e.kind === kind) : this.effects;
   }
 
+  /** An aura of `caster`'s that was on goes on here (`resumeAura`): no cast, nothing heard. False: there is no room for it. */
+  resume(caster: Actor, aura: ResolvedSkill): boolean {
+    const effect = resumeAura(this.context(caster, aura, caster.position, {}));
+    if (effect) this.effects.push(effect);
+    return !!effect;
+  }
+
   /** End a caster's effects of a skill (channel released, aura toggled off). */
   stop(caster: Actor, skillId: string): number {
     let n = 0;
@@ -663,6 +680,16 @@ export class Combat {
   keeps(id: ActorRef): boolean {
     if (id === null) return true;
     return this.find(id) !== null || [...this.refs()].some((a) => a.id === id);
+  }
+
+  /**
+   * In the middle of a restore: the stage has a body of its own for these, so the ghosts `make` made
+   * for them go and everything that points at one of them finds that body (`load`'s `actors`). One id,
+   * one body: with two, a fire on the ground and a burn on the hero would name two different dead,
+   * and the next save both.
+   */
+  giveWay(ids: Iterable<number>): void {
+    for (const id of ids) this.ghosts.delete(id);
   }
 
   /** Forget the stand-ins and ghosts nothing points at any more. */

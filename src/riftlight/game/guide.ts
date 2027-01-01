@@ -1,7 +1,8 @@
 /**
  * The first steps (`GUIDE`): one line at a time, with the control of the device in use, as each comes
  * up, gone once it is done: walk, talk to Vex (marked), drink when hurt, attack, use a skill, roll, pick up, wear,
- * spend a point, take the portal. What a player has done is kept for good (`SaveData.taught`, the
+ * spend a point, take the portal; later, that there are other ways to fight, and the other set once it
+ * holds something (docs/game/sets.md). What a player has done is kept for good (`SaveData.taught`, the
  * profile's), whether the line had shown or not, so nothing is ever taught twice; a line that has
  * been on screen for `ENOUGH` seconds has been said, but for the way on (`way`), which stays until
  * it is taken. Never in a 52in1 round or a trial. ui/guideLine.ts draws it.
@@ -27,6 +28,10 @@ export interface GuideView {
   readonly spent: boolean;
   /** The level is clear and the portal open. */
   readonly open: boolean;
+  /** In town, and Vex has a word about other ways to fight. */
+  readonly ways: boolean;
+  /** The hero's other set holds something. */
+  readonly other: boolean;
 }
 
 /** One step: the control it names (its line is `guide.<id>`), and when it comes up. */
@@ -38,6 +43,8 @@ interface GuideStep {
   readonly done?: (v: GuideView) => boolean;
   /** The way on: said until it is taken. */
   readonly way?: true;
+  /** Not one of the first steps: a player who knows those is told too. */
+  readonly later?: true;
 }
 
 /** Metres to a monster under which there is a fight, and no time to read about the bag. */
@@ -54,13 +61,15 @@ export const GUIDE = [
   { id: 'wear', action: 'inventory', when: (v) => v.wearable && v.foe > CALM, done: (v) => v.worn },
   { id: 'point', action: 'tree', when: (v) => v.points > 0 && v.foe > CALM, done: (v) => v.spent },
   { id: 'portal', action: 'interact', when: (v) => v.open, way: true },
+  { id: 'ways', action: 'interact', when: (v) => v.ways, later: true },
+  { id: 'swap', action: 'swap', when: (v) => v.other && v.foe > CALM, later: true },
 ] as const satisfies readonly GuideStep[];
 
 export type GuideId = (typeof GUIDE)[number]['id'];
 const STEPS: readonly (GuideStep & { readonly id: GuideId })[] = GUIDE;
 
-/** Everything: a player from before the guide (a level cleared), who needs none of it. */
-export const TAUGHT: readonly GuideId[] = STEPS.map((s) => s.id);
+/** All the first steps: a player from before the guide (a level cleared), who needs none of them. */
+export const TAUGHT: readonly GuideId[] = STEPS.filter((s) => !s.later).map((s) => s.id);
 
 /** Metres walked that count as having learnt to. */
 const WALKED = 2;

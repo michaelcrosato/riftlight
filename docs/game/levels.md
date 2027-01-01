@@ -32,7 +32,7 @@ around that level's mechanic.
 A level is **planned** as pure data, then **built**:
 
 ```
-LevelSpec ──planLevel──▶ LevelPlan (layout, mechanic elements, props, packs, chests, shrines)
+LevelSpec ──planLevel──▶ LevelPlan (layout, mechanic elements, props, packs, chests, shrines, events)
           ──buildLevel(spec, ctx, hooks)──▶ Level (geometry, colliders, lights, mechanic runtimes, encounters)
 ```
 
@@ -43,7 +43,8 @@ LevelSpec ──planLevel──▶ LevelPlan (layout, mechanic elements, props, 
 | `layout/geometry.ts` | floors, walls, cliffs, props → a few merged meshes; greedy-merged colliders |
 | `themes/themes.ts` · `palette.ts` · `props.ts` | 12 themes, the rift palette shifter, prop builders |
 | `mechanics/*.ts` | the 12 mechanics (`MECHANICS` registry, `compatible`, `playable`) |
-| `plan.ts` | `planLevel`: layout + mechanics + packs + chests/shrines (`SHRINES`) + props |
+| `plan.ts` | `planLevel`: layout + mechanics + packs + chests/shrines (`SHRINES`) + events + props |
+| `events/*.ts` · `flight.ts` | what happens on the way (docs/game/events.md); the way out for one who runs |
 | `Level.ts` · `nav.ts` | `buildLevel`, the runtime, walkability, wall raycasts, the flow field |
 | `marks.ts` | all a level puts on its actors' stat sheets, and takes off again |
 | `designed.ts` · `rift.ts` | the 12 designed `LevelSpec`s, `riftSpec(seed, depth)`, `levelSpec(depth)` |

@@ -73,7 +73,7 @@ export function offset(pose: Pose, deltas: Pose): Pose {
 export function sampleClip(clip: ClipDef, frame: number, rig: RigSpec | readonly string[]): Record<string, ResolvedJoint> {
   const joints = isRig(rig) ? rig.joints : rig;
   const keys = clip.keys;
-  const f = clip.loop ? ((frame % clip.frames) + clip.frames) % clip.frames : Math.min(Math.max(frame, 0), clip.frames);
+  const f = clipFrame(clip, frame);
   const [k0, k1, t] = bracket(keys, f);
   const out: Record<string, ResolvedJoint> = {};
   for (const j of joints) {
@@ -84,7 +84,7 @@ export function sampleClip(clip: ClipDef, frame: number, rig: RigSpec | readonly
   for (const l of clip.layers ?? []) {
     const j = out[l.joint];
     if (!j) continue;
-    const v = l.amplitude * Math.sin(2 * Math.PI * (f / l.period + (l.phase ?? 0)));
+    const v = layerAt(l, f);
     const r = [...j.r] as Euler;
     const p = [...j.p] as Vec3;
     let s = j.s;
@@ -99,6 +99,16 @@ export function sampleClip(clip: ClipDef, frame: number, rig: RigSpec | readonly
   }
   if (clip.feet?.length && isRig(rig)) applyFeet(clip.feet, f, out, rig);
   return out;
+}
+
+/** `frame` inside the clip: a loop's wraps round, another's stops at its ends. */
+export function clipFrame(clip: Pick<ClipDef, 'loop' | 'frames'>, frame: number): number {
+  return clip.loop ? ((frame % clip.frames) + clip.frames) % clip.frames : Math.min(Math.max(frame, 0), clip.frames);
+}
+
+/** What a layer adds to its channel at frame `f`. */
+export function layerAt(l: NonNullable<ClipDef['layers']>[number], f: number): number {
+  return l.amplitude * Math.sin(2 * Math.PI * (f / l.period + (l.phase ?? 0)));
 }
 
 function isRig(r: RigSpec | readonly string[]): r is RigSpec {

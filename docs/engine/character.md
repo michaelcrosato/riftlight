@@ -88,4 +88,5 @@ far apart the two poses hold it.
 Tag colliders with `physics.tag(collider, ...)`: `climbable`, `pushable`, `grabbable`,
 `slippery`, `noLedge`, `noCamera`. `hero.state`, `hero.anim` and `hero.stats` expose what
 the character is doing. The simpler `CharacterController` remains for games that only need
-walk + jump.
+walk + jump. Both carry `character` and `noCamera` themselves, and `dispose()` takes either out of a
+level that goes on (its body, its collider and Rapier's controller, which `physics.remove(body)` leaves).

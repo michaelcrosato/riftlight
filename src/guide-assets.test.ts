@@ -13,7 +13,7 @@ import ts from 'typescript';
 import { afterAll, describe, expect, it } from 'vitest';
 import { guideBlocks, startsEngine } from '../scripts/bundle/guide.mjs';
 import * as bundle from './bundle';
-import { PRIM_KINDS } from './engine/model';
+import { PRIM_KINDS, validateModel } from './engine/model';
 import { PATTERNS } from './engine/texture';
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -118,7 +118,7 @@ describe('docs/GUIDE-ASSETS.md', () => {
         expect(turn === undefined || Number.isFinite(turn), `${g.name}: ${id}'s turn`).toBe(true);
         expect(catalog.has(id), `${g.name}: model ${id}`).toBe(true);
         // an unknown param or slot, a value out of range, a light slot the model lacks: problems
-        expect(bundle.validateModel(id, { ...options, catalog }).problems, `${g.name}: ${id} as placed`).toEqual([]);
+        expect(validateModel(id, { ...options, catalog }).problems, `${g.name}: ${id} as placed`).toEqual([]);
         expect(() => bundle.buildModel(id, { ...options, catalog }), `${g.name}: ${id} builds`).not.toThrow();
       }
       const opts = scene.map(([, , o]) => o ?? {});

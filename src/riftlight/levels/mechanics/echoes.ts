@@ -12,7 +12,8 @@ import type { LevelMechanicDef } from './types';
  * (half damage). Resonance crystals stand in the rooms: near one, echoes hit at full damage
  * and the hero gets a damage buff, so burst windows can be double-dipped.
  *
- * Needs combat: `hooks.replaySkill(actor, skill, { at, damageScale, tags: ['echo'] })`.
+ * Needs combat: `hooks.replaySkill(actor, skill, { at, damageScale, spent, tags: ['echo'] })`. `spent`: the
+ * charges the cast consumed; its echo strikes with as many, and takes none of the hero's own.
  * Without it the echo still shows (ghost + sound) and emits its events.
  *
  * Loot that bends it (The Second Voice, Twinfang, the Resonant prefix):
@@ -75,6 +76,7 @@ export const ECHOES: LevelMechanicDef = {
       /** The hero who cast it. */
       by: ActorLike;
       skill: string;
+      spent: number;
       at: Vector3;
       due: number;
       ghost: Group;
@@ -86,14 +88,14 @@ export const ECHOES: LevelMechanicDef = {
       p.ghost.visible = Math.floor((p.due - t) * (p.due - t < 0.6 ? 20 : 6)) % 2 === 0;
     };
     const resonantAt = (p: Vector3) => resonators.some((r) => Math.hypot(r.at.x - p.x, r.at.z - p.z) < RESONANCE_RADIUS);
-    const off = level.events.on('skill', ({ actor, skill }) => {
+    const off = level.events.on('skill', ({ actor, skill, spent = 0 }) => {
       // a hero's own casts (its totems and traps cast too, but they don't echo)
       if (!level.heroes().includes(actor) || skill.startsWith('echo:')) return;
       const at = actor.position.clone();
       const resonant = resonantAt(at);
       const delay = Math.max(MIN_DELAY, DELAY * heroScale(actor, 'echo.delay'));
-      pending.push({ by: actor, skill, at, due: level.time() + delay, ghost: makeGhost(at), resonant });
-      if (heroHas(actor, 'echo.repeatsSkills')) pending.push({ by: actor, skill, at, due: level.time() + delay * 2, ghost: makeGhost(at), resonant });
+      pending.push({ by: actor, skill, spent, at, due: level.time() + delay, ghost: makeGhost(at), resonant });
+      if (heroHas(actor, 'echo.repeatsSkills')) pending.push({ by: actor, skill, spent, at, due: level.time() + delay * 2, ghost: makeGhost(at), resonant });
       level.emit('echoes', 'record', at);
       if (resonant) level.buff(actor, 'mechanic:echoes:resonance', [inc('damage', 0.15)], 4);
     });
@@ -110,15 +112,15 @@ export const ECHOES: LevelMechanicDef = {
           level.burst('echo', [p.at.x, 1, p.at.z]);
           level.sound('echo');
           level.emit('echoes', 'replay', p.at);
-          if (level.heroes().includes(p.by)) level.hooks.replaySkill?.(p.by, p.skill, { at: p.at, facing: null, damageScale: (p.resonant ? 1 : 0.5) * heroScale(p.by, 'echo.damage'), tags: ['echo'] });
+          if (level.heroes().includes(p.by)) level.hooks.replaySkill?.(p.by, p.skill, { at: p.at, facing: null, damageScale: (p.resonant ? 1 : 0.5) * heroScale(p.by, 'echo.damage'), spent: p.spent, tags: ['echo'] });
         }
       },
       save() {
-        return { pending: pending.map((p) => ({ by: p.by.id, skill: p.skill, at: p.at.toArray(), due: p.due, resonant: p.resonant, shown: p.ghost.visible })) };
+        return { pending: pending.map((p) => ({ by: p.by.id, skill: p.skill, spent: p.spent, at: p.at.toArray(), due: p.due, resonant: p.resonant, shown: p.ghost.visible })) };
       },
       load(raw, actors) {
-        // (`by` is left out by older save-states: player 1's)
-        const s = raw as { pending: { by?: number; skill: string; at: [number, number, number]; due: number; resonant: boolean; shown: boolean }[] };
+        // (`by` is left out by older save-states: player 1's; and `spent`)
+        const s = raw as { pending: { by?: number; skill: string; spent?: number; at: [number, number, number]; due: number; resonant: boolean; shown: boolean }[] };
         for (const p of pending) p.ghost.removeFromParent();
         pending.length = 0;
         for (const x of s.pending) {
@@ -127,7 +129,7 @@ export const ECHOES: LevelMechanicDef = {
           const at = new Vector3().fromArray(x.at);
           const ghost = makeGhost(at);
           ghost.visible = x.shown;
-          pending.push({ by, skill: x.skill, at, due: x.due, ghost, resonant: x.resonant });
+          pending.push({ by, skill: x.skill, spent: x.spent ?? 0, at, due: x.due, ghost, resonant: x.resonant });
         }
       },
       dispose() {

@@ -52,7 +52,7 @@ export interface CrumbleOptions {
   color: PaletteColor;
   /** Seconds standing on it before it drops (it shakes meanwhile). Default 0.6. */
   delay?: number;
-  /** Seconds until it grows back (0: never). Default 5. */
+  /** Seconds until it grows back (0: never, it leaves the level once it has fallen). Default 5. */
   regrow?: number;
 }
 
@@ -229,6 +229,12 @@ export class Breakables {
         this.ctx.physics.remove(f.body);
         f.body = null as unknown as RAPIER.RigidBody;
         f.tile.mesh.visible = false;
+        if (!(regrow > 0)) {
+          this.falling.splice(i, 1);
+          this.tiles.splice(this.tiles.indexOf(f.tile), 1);
+          f.tile.mesh.removeFromParent();
+          f.tile.mesh.geometry.dispose();
+        }
       }
       if (regrow > 0 && f.t >= regrow) {
         if (f.body) this.ctx.physics.remove(f.body);

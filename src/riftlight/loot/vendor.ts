@@ -10,10 +10,10 @@
  */
 import { Rng } from '../core/rng';
 import { SCALING } from '../core/scaling';
-import type { Item, Rarity } from '../core/types';
+import type { Item, ItemBase, Rarity } from '../core/types';
 import { CURRENCY, equipmentBases, GEMS } from './content';
-import { currencyItem, rollGem, rollItem, rollUid } from './generate';
-import { addItem, findItem, type LootState, removeItem, type Result } from './inventory';
+import { currencyItem, rollBase, rollGem, rollItem, rollUid } from './generate';
+import { bagItem, findItem, type LootState, removeItem, type Result } from './inventory';
 
 /** What a vendor's tab sells: its own goods, or `sold`: what the hero sold last, at what was paid for it. */
 export type VendorKind = 'smith' | 'gems' | 'gamble' | 'sold';
@@ -39,8 +39,9 @@ export const SELL_RARITY: Readonly<Record<Rarity, number>> = { normal: 1, magic:
 /** Vendors charge this many times what they pay. */
 export const BUY_MARKUP = 4;
 
-/** Gold a vendor pays for `item`. */
+/** Gold a vendor pays for `item` (nothing for a gift: a way's things are to play with). */
 export function sellPrice(item: Item): number {
+  if (item.gift) return 0;
   const qty = item.quantity ?? 1;
   if (CURRENCY.has(item.base)) return CURRENCY.get(item.base).value * qty;
   // gems: by gem level, and dearer deeper (a gem's item level is where it dropped or was sold)
@@ -54,8 +55,8 @@ export function buyPrice(item: Item): number {
   return sellPrice(item) * BUY_MARKUP * (item.gem ? Math.max(1, item.gem.level) : 1);
 }
 
-/** What `item` costs on a vendor's `kind` tab: its price, or what the hero got for it. */
-export const askingPrice = (kind: VendorKind, item: Item): number => (kind === 'sold' ? sellPrice(item) : buyPrice(item));
+/** What `item` costs on a vendor's `kind` tab: its price, `off` of it taken off (0.25: a quarter; town/favours.ts), or what the hero got for it. */
+export const askingPrice = (kind: VendorKind, item: Item, off = 0): number => (kind === 'sold' ? sellPrice(item) : Math.max(1, Math.round(buyPrice(item) * (1 - off))));
 
 /** Highest gem level a hero of `heroLevel` can socket (`SCALING.gemLevelReq`). */
 export function gemLevelCap(heroLevel: number): number {
@@ -72,7 +73,7 @@ export function gamblePrice(depth: number, slot: string): number {
 /** The real item behind an unrevealed gamble (seeded by its uid: the same gamble, the same item). */
 export function revealGamble(item: Item): Item {
   const rng = new Rng(1).fork(`gamble:${item.uid}`);
-  const it = rollItem(rng, { itemLevel: item.level, base: item.base, rarityBoost: GAMBLE.boost });
+  const it = rollItem(rng, { itemLevel: item.level, base: item.base, kin: true, rarityBoost: GAMBLE.boost });
   return { ...it, uid: item.uid };
 }
 
@@ -94,14 +95,12 @@ export function vendorStock(seed: number, depth: number, visit: number, kind: Ex
   }
   if (kind === 'gamble') {
     // one unrevealed base per equipment slot (two weapons), at the area's item level
-    const bases = equipmentBases().filter((b) => b.level <= itemLevel);
     const slots = ['weapon', 'weapon', 'offhand', 'helm', 'body', 'gloves', 'boots', 'amulet', 'ring', 'belt'];
     const out: Item[] = [];
     for (const slot of slots) {
-      const pool = bases.filter((b) => b.slot === slot && !out.some((o) => o.base === b.id));
-      if (!pool.length) continue;
-      const top = Math.max(...pool.map((b) => b.level));
-      const base = rng.weighted(pool, (b) => (top - b.level > 30 ? 0.35 : 1) * (b.weight ?? 1));
+      const on = (b: ItemBase) => b.slot === slot && !out.some((o) => o.base === b.id);
+      if (!equipmentBases().some((b) => b.level <= itemLevel && on(b))) continue;
+      const base = rollBase(rng, itemLevel, on); // (as a drop is: mostly the newest tier of its line)
       // the name in English (tools); the windows show `item.name.unrevealed` (loot/names.ts itemName)
       out.push({ uid: rollUid(rng), base: base.id, rarity: 'normal', level: itemLevel, name: `Unrevealed ${base.name}`, affixes: [], gamble: { price: gamblePrice(depth, slot) } });
     }
@@ -126,14 +125,14 @@ export function sell(state: LootState, uid: string): Result<{ state: LootState; 
   return { ok: true, value: { state: { ...state, inventory: removeItem(state.inventory, uid), gold: state.gold + gold }, gold, item: placed.item } };
 }
 
-/** Buy `uid` from the `stock` of a vendor's `kind` tab into the inventory (the stock loses it). */
-export function buy(state: LootState, stock: readonly Item[], uid: string, kind: VendorKind = 'smith'): Result<{ state: LootState; stock: Item[]; price: number }> {
+/** Buy `uid` from the `stock` of a vendor's `kind` tab into the inventory (the stock loses it), `off` its price (`askingPrice`). */
+export function buy(state: LootState, stock: readonly Item[], uid: string, kind: VendorKind = 'smith', off = 0): Result<{ state: LootState; stock: Item[]; price: number }> {
   const item = stock.find((i) => i.uid === uid);
   if (!item) return { ok: false, reason: { id: 'not_for_sale' } };
-  const price = askingPrice(kind, item);
+  const price = askingPrice(kind, item, off);
   if (price > state.gold) return { ok: false, reason: { id: 'not_enough_gold' } };
   // a gamble is revealed as it is bought
-  const a = addItem(state.inventory, item.gamble ? revealGamble(item) : item);
+  const a = bagItem(state.inventory, item.gamble ? revealGamble(item) : item);
   if (a.rest) return { ok: false, reason: { id: 'inventory_full' } };
   return { ok: true, value: { state: { ...state, inventory: a.grid, gold: state.gold - price }, stock: stock.filter((i) => i.uid !== uid), price } };
 }

@@ -31,7 +31,7 @@ export const WIT_CLUSTERS = [
       N('winters-grasp', "Winter's Grasp", [inc('cold.damage', 0.3), inc('chill.effect', 0.15)], 'Cold fingers close slowly. They do not open.'),
       N('shatterpoint', 'Shatterpoint', [flat('freeze.chance', 0.06), inc('cold.damage', 0.2)], 'On Frostglass, everything is one tap from pieces.'),
       N('glacial-mind', 'Glacial Mind', [inc('cold.damage', 0.2), flat('res.cold', 0.15), flat('mana', 20)], 'Calm as deep ice.'),
-      N('frostbite', 'Frostbite', [inc('chill.effect', 0.3), inc('ailment.duration', 0.2, ['cold'])], 'First the fingers, then the will.'),
+      N('frostbite', 'Frostbite', [inc('chill.effect', 0.3), inc('chill.duration', 0.2), inc('freeze.duration', 0.2)], 'First the fingers, then the will.'),
     ],
   }),
   T({

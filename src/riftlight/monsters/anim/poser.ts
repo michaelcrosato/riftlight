@@ -22,6 +22,7 @@ export class Poser {
     spine: boolean;
     mass: boolean;
     legs: boolean;
+    ears: boolean;
   };
 
   constructor(readonly sk: Skeleton) {
@@ -38,6 +39,7 @@ export class Poser {
       spine: r.spine.length > 0 || !!r.chest,
       mass: !!r.mass,
       legs: sk.legs.length > 0,
+      ears: !!r.ears,
     };
   }
 
@@ -119,12 +121,19 @@ export class Poser {
     return Object.fromEntries(this.sk.roles.segments.map((j, i) => [j, [pitch(i), yaw(i), 0] as Euler]));
   }
 
-  /** Squash the main mass (blob/floater body): + = squash (shorter, wider). */
-  mass(squash: number, p: Vec3 = [0, 0, 0]): Pose {
+  /** Squash the main mass (blob/floater body, a load): + = squash (shorter, wider); `r`: a load's swing (deg). */
+  mass(squash: number, p: Vec3 = [0, 0, 0], r?: Euler): Pose {
     const m = this.sk.roles.mass;
     if (!m) return {};
-    const jp: JointPose = { p, s: [1 + squash * 0.5, 1 - squash, 1 + squash * 0.5] };
+    const jp: JointPose = { p, s: [1 + squash * 0.5, 1 - squash, 1 + squash * 0.5], ...(r ? { r } : {}) };
     return { [m]: jp };
+  }
+
+  /** Floppy ears: `raise` (+ up, deg), `back` (+ blown back), `flap` one up as the other goes down. */
+  ears(raise: number, back = 0, flap = 0): Pose {
+    const e = this.sk.roles.ears;
+    if (!e) return {};
+    return { [e.R]: [-back, 0, -(raise + flap)], [e.L]: [-back, 0, raise - flap] };
   }
 }
 

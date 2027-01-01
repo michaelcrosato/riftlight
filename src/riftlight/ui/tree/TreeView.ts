@@ -35,6 +35,7 @@ import { defaultTree, PassiveTree, searchTree, summarizeMods, TreeState } from '
 import type { TreeNode } from '../../tree/types';
 import { toScreen, toTree, zoomAt, type TreeCam } from './camera';
 import { BOTTOM, TOP, TreeCursor, type TreePadInput } from './cursor';
+import { nameAt } from './labels';
 import { css, glyphWidth, pack, PixelBuffer, textWidth } from './pixels';
 import { activateNode, refundNode, registerTreeSounds, type TreeAction, type TreeOutcome, type TreeRules } from './actions';
 import { talkSeconds } from '../talk';
@@ -928,7 +929,9 @@ export class TreeView {
         const [sx, sy] = S(n.x, n.y);
         const name = start ? regionName(n.region) : nodeName(n);
         const tw = textWidth(name);
-        b.text(name, sx - tw / 2, sy + radius(n.kind, tier) + (n.kind === 'keystone' && tier >= 1 ? 5 : 3), start ? pack(REGIONS.get(n.region).color) : n.kind === 'keystone' ? C.sand : C.mist, 1, C.ink);
+        const y = sy + radius(n.kind, tier) + (n.kind === 'keystone' && tier >= 1 ? 5 : 3);
+        const near = visible.filter((o) => o !== n && Math.abs(o.y - n.y) * z < 30).map((o) => [...S(o.x, o.y), radius(o.kind, tier) + 3] as const);
+        b.text(name, nameAt(sx - tw / 2, y, tw, near), y, start ? pack(REGIONS.get(n.region).color) : n.kind === 'keystone' ? C.sand : C.mist, 1, C.ink);
       }
     }
 
@@ -1049,7 +1052,7 @@ export class TreeView {
       }
       // typed text keeps its end in view
       while (label && textWidth(label) > fits) label = [...label].slice(1).join('');
-      b.text(label, box.x + 3, box.y + 2, this.query ? C.white : C.slate);
+      b.text(label, box.x + 3, box.y + 2, this.query ? C.white : C.mist);
       this.searchShown = label;
       if (focused && Math.floor(this.time * 3) % 2 === 0) b.rect(box.x + 3 + (label ? textWidth(label) + 1 : 0), box.y + 2, 1, 7, C.white);
     }
@@ -1079,7 +1082,7 @@ export class TreeView {
       if (!keep.has(h)) continue;
       for (const g of h.glyphs) hx += b.glyph(g, hx, y) + 1;
       if (h.glyphs.length) hx += 2;
-      hx += b.text(h.text, hx, y, C.slate) + gap;
+      hx += b.text(h.text, hx, y, C.mist) + gap;
     }
   }
 
@@ -1099,7 +1102,7 @@ export class TreeView {
       for (const part of wrapText(g.title, w - 10)) lines.push({ text: part, color: C.sand });
       for (const l of g.lines) for (const part of wrapText(l, w - 10)) lines.push({ text: part, color: C.white });
     }
-    if (lines.length === 1) lines.push({ text: '', color: C.ink }, { text: t('tree.summary.nothing'), color: C.slate });
+    if (lines.length === 1) lines.push({ text: '', color: C.ink }, { text: t('tree.summary.nothing'), color: C.mist });
     const rows = Math.floor((h - 6) / 9);
     this.statsScroll = Math.min(this.statsScroll, Math.max(0, lines.length - rows));
     lines.slice(this.statsScroll, this.statsScroll + rows).forEach((l, i) => b.text(l.text, x + 5, y + 4 + i * 9, l.color));
@@ -1120,7 +1123,7 @@ export class TreeView {
     add(t('tree.tip.kind_region', { kind: kindName(n.kind), region: regionName(n.region) }), region ? pack(region.color) : C.white);
     for (const l of nodeLines(n, s.masteries.get(n.id))) add(l, C.white);
     const flavour = n.kind !== 'small' ? nodeFlavour(n) : null;
-    if (flavour) add(flavour, C.slate);
+    if (flavour) add(flavour, C.mist);
     // what the control in use does to it: a click, the pad's button, a finger's gesture
     const style = this.options.padGlyphs?.() ?? 'playstation';
     if (this.tree.roots.has(n.id)) add(t('tree.tip.gate'), C.lime);
@@ -1129,9 +1132,9 @@ export class TreeView {
       if (n.options?.length) add(t('tree.tip.next_choice', { control: tipControl('take', mode, style) }), C.cyan);
       const blocked = this.options.refundBlocked?.() ?? null;
       const control = tipControl('refund', mode, style);
-      if (blocked) add(blocked, C.slate);
+      if (blocked) add(blocked, C.mist);
       else if (s.canDeallocate(n.id)) add(cost ? t('tree.tip.refund_cost', { cost, control }) : t('tree.tip.refund', { control }), C.orange);
-      else add(t('tree.tip.depends'), C.slate);
+      else add(t('tree.tip.depends'), C.mist);
     } else if (!this.preview?.path) add(t('tree.tip.unreachable'), C.red);
     else {
       const cost = path.size;

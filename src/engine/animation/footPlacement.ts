@@ -263,6 +263,9 @@ export class FootPlacement {
   readonly tuning: FootPlacementTuning;
   private readonly legs: LegRig;
   private readonly pelvis: Object3D;
+  /** What is above the pelvis, from the model down, and the pelvis with both legs, each after its parent (`refresh`). */
+  private readonly trunk: readonly Object3D[];
+  private readonly limbs: readonly Object3D[];
   private readonly feet: [Foot, Foot];
   private weight = 0;
   /** Smoothed body height (world) and the pelvis drop it means this frame (m). */
@@ -312,6 +315,9 @@ export class FootPlacement {
       };
     };
     this.feet = [make('R'), make('L')];
+    const down = (o: Object3D, from: Object3D): Object3D[] => (o === from || !o.parent ? [] : [...down(o.parent, from), o]);
+    this.trunk = [model, ...down(this.pelvis, model).slice(0, -1)];
+    this.limbs = [...new Set([this.pelvis, ...this.feet.flatMap((f) => down(f.foot, model).filter((o) => !this.trunk.includes(o)))])];
     const T = this.tuning;
     this.legGuard = new PopGuard(8, T.guardRate, [T.guardMove, T.guardMove, T.guardMove, T.guardPitch, T.guardMove, T.guardMove, T.guardMove, T.guardPitch]);
   }
@@ -366,10 +372,16 @@ export class FootPlacement {
     };
   }
 
+  /** World matrices of the hips and the legs, from the model (or the pelvis) down: of all the body's joints the only ones asked about here, several times a frame. */
+  private refresh(from: 'model' | 'pelvis' = 'model'): void {
+    if (from === 'model') for (const o of this.trunk) o.updateWorldMatrix(false, false);
+    for (const o of this.limbs) o.updateWorldMatrix(false, false);
+  }
+
   /** Remember where the clips put the feet. Call after the mixer, before procedural layers. */
   capture(): void {
     const L = this.legs;
-    this.model.updateMatrixWorld(true);
+    this.refresh();
     INV.copy(this.model.matrixWorld).invert();
     for (const f of this.feet) {
       f.foot.getWorldPosition(f.mAnkle).applyMatrix4(INV);
@@ -401,7 +413,7 @@ export class FootPlacement {
       this.legGuard.apply(this.task8.fill(0), dt);
       this.undo8.fill(0);
       if (easing) {
-        this.model.updateMatrixWorld(true);
+        this.refresh();
         for (const [i, f] of this.feet.entries()) this.placeLeg(f, i * 4);
       }
       return;
@@ -409,7 +421,7 @@ export class FootPlacement {
     // eased, so joints start and stop following the corrections gently
     const w = this.weight * this.weight * (3 - 2 * this.weight);
     const locking = input.lock && ik && this.weight >= 0.999;
-    this.model.updateMatrixWorld(true);
+    this.refresh();
     const M = this.model.matrixWorld;
     const L = this.legs;
     const k = (rate: number) => 1 - Math.exp(-rate * dt);
@@ -742,7 +754,7 @@ export class FootPlacement {
         this.pelvis.position.copy(parent.worldToLocal(V1));
       } else this.pelvis.position.y += drop;
     }
-    this.pelvis.updateMatrixWorld(true);
+    this.refresh('pelvis');
   }
 
   /** Add the (guarded) leg corrections at `legs8[at..at+3]` to the leg's joints. */

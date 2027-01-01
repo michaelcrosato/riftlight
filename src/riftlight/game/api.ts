@@ -18,13 +18,14 @@ import type { Rank } from '../core/scaling';
 import type { DifficultyTuning } from '../core/types';
 import type { Menu } from '../ui/menu';
 import { showcaseApi } from '../showcase/api';
+import { teaches, WAYS } from '../trials/ways';
 import { gemProgress, normalizeSockets } from '../loot/sockets';
 import { type BotIntent, type BotReport, PlaytestBot } from './bot';
 import { gearScore, type TownReport, type TownVisitOptions, townVisit } from './botTown';
 import { sanitizeTuning } from './difficulty';
 import type { GuestView } from './coop';
 import type { FlaskView, HeroIntent } from './ports';
-import type { BotAct, Riftlight, SavedIntent } from './Riftlight';
+import type { BotAct, PanelId, Riftlight, SavedIntent } from './Riftlight';
 import { viewSaved } from './save';
 import { HeroWalk } from './walk';
 import type { MonsterKind } from './ports';
@@ -203,8 +204,14 @@ export function createApi(game: Riftlight) {
     const k = item.gem ? 'gem' : item.quantity !== undefined || !item.affixes ? 'currency' : item.rarity;
     found[k] = (found[k] ?? 0) + 1;
   });
+  /** What came of the level's events since the bot started (levels/events/). */
+  let happened: { what: string; at: number }[] = [];
+  game.events.on('mechanic', ({ id, event }) => {
+    if (id === 'event') happened.push({ what: event, at: +game.levelTime.toFixed(1) });
+  });
   const botStart = () => {
     found = {};
+    happened = [];
     session = { depth: game.level?.spec.depth ?? 0, frames: 0, deaths: 0, time: 0, outcome: 'timeout', done: game.screen !== 'level' };
     bot = new PlaytestBot(); // a fresh mind per run (routes, stuck and reach memory)
     return session;
@@ -220,11 +227,11 @@ export function createApi(game: Riftlight) {
       ss.time = game.levelTime;
       if (game.layer.has('death')) {
         ss.deaths++;
-        ss.outcome = 'died';
-        ss.done = true;
+        // (a level won before the fall: on to the window at its portal)
+        if (!game.cleared) Object.assign(ss, { done: true, outcome: 'died' });
         act('death');
         engine().step(1); // home, as a player's click on the recap
-        break;
+        continue;
       }
       if (game.layer.has('loot')) {
         ss.outcome = 'cleared';
@@ -243,7 +250,7 @@ export function createApi(game: Riftlight) {
   const botReport = (): BotReport => {
     const ss = session ?? botStart();
     const s = game.session;
-    return { depth: ss.depth, cleared: ss.outcome === 'cleared', time: +ss.time.toFixed(2), frames: ss.frames, deaths: ss.deaths, damageTaken: Math.round(s.damageTaken), kills: s.kills, xp: s.xp, gold: s.gold, items: s.items, stuck: bot.stuckCount, outcome: ss.outcome, found: { ...found } };
+    return { depth: ss.depth, cleared: ss.outcome === 'cleared', time: +ss.time.toFixed(2), frames: ss.frames, deaths: ss.deaths, damageTaken: Math.round(s.damageTaken), kills: s.kills, xp: s.xp, gold: s.gold, items: s.items, stuck: bot.stuckCount, outcome: ss.outcome, found: { ...found }, events: [...happened] };
   };
 
   /**
@@ -330,9 +337,10 @@ export function createApi(game: Riftlight) {
       game.toTitle();
       return state();
     },
-    async enterDepth(depth: number) {
+    /** Into a level. `events`: what happens there on the way (ids: docs/game/events.md), whatever the run would be dealt; `seed`: theirs (1). */
+    async enterDepth(depth: number, o: { events?: readonly string[]; seed?: number } = {}) {
       if (game.screen === 'title') game.newRun(game.slot);
-      await game.enterDepth(depth);
+      await game.enterDepth(depth, o.events?.map((id) => ({ id, seed: o.seed ?? 1 })));
       return state();
     },
     step,
@@ -384,11 +392,16 @@ export function createApi(game: Riftlight) {
     attack(id: number, skill: string): boolean {
       return game.level?.monsters().find((m) => m.actor.id === id)?.attack?.(skill, game.hero.actor) ?? false;
     },
-    give(o: { xp?: number; gold?: number; items?: number; levels?: number }) {
+    /** `way`: a way to fight (docs/game/sets.md), as if a trial had taught it: the second set holds it. */
+    give(o: { xp?: number; gold?: number; items?: number; levels?: number; way?: string }) {
       if (o.xp) game.gainXp(o.xp);
       if (o.gold) game.addGold(o.gold);
       for (let i = 0; i < (o.items ?? 0); i++) game.devGive('item');
       for (let i = 0; i < (o.levels ?? 0); i++) game.devGive('level');
+      if (o.way) {
+        (game.save.trials ??= {})[teaches(WAYS.get(o.way).id)[0]!.id] ??= { score: 1, seconds: 1, medal: 1 };
+        game.takeWay(o.way);
+      }
       return state();
     },
     /** Hero stats: every stat on the sheet, or one with its sources (`explain`). */
@@ -429,7 +442,8 @@ export function createApi(game: Riftlight) {
     dev: game.dev,
     ui: {
       stack: () => game.layer.stack.map((o) => o.panel.id),
-      open: (id: Parameters<Riftlight['openPanel']>[0]) => !!game.openPanel(id),
+      /** Open a window or menu by name (`PANEL_IDS`; false where there is no use for it, as the bag on the title). */
+      open: (id: PanelId) => !!game.openPanel(id),
       close: (id?: string) => game.layer.close(id),
       /** Widgets of the top menu: id, kind, rect (art pixels), focus. */
       widgets: () => {
@@ -448,6 +462,11 @@ export function createApi(game: Riftlight) {
         return !!top?.activate?.(id);
       },
     },
+    /** The hero's other set of skills and hands on (`Riftlight.swapSets`): true, or why not. */
+    swapSets: (fill = false) => game.swapSets(fill),
+    /** The ways (docs/game/sets.md): which are learnt, and the one taken in this run; `takeWay(id)` takes one. */
+    ways: () => ({ learnt: [...game.waysEarned()], taken: game.save.way ?? null }),
+    takeWay: (id: string) => game.takeWay(id),
     /** Save the run, into another slot too: it goes on there, over what that slot holds. */
     save(slot = game.slot) {
       const over = slot === game.slot ? undefined : game.store.rev(slot);

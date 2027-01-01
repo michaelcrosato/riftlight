@@ -22,6 +22,9 @@ T stash, U vendor, Alt filter).
   `crit`, `range`; or `armour` / `evasion` / `es`, `block`), optional `implicit` mods. Its tags
   (slot, class, `onehand`/`twohand`, `attack`/`caster`, `ar`/`ev`/`es`, `armour`, `jewellery`)
   decide which affixes roll on it. Size in the inventory comes from the class (`ITEM_SIZES`).
+  Its icon is its line's shape in its tier's material (`ui/items/itemArt.ts`: rows of letters, shaded and
+  outlined by code), so a new tier has one at once: look at `npm run loot -- icons [line]`. A test holds
+  every base to an icon of its own.
 - **Add an affix**: `prefix({...})` or `suffix({...})` in `affixes.ts`: `on` (base tags it rolls
   on), `group` (affixes sharing a group never roll together), `weight` (default 100) and tiers
   in ascending item level (`one('life', 'flat', [[level, min, max], ...])`, `adds(...)` for
@@ -31,13 +34,15 @@ T stash, U vendor, Alt filter).
 - **Add a unique**: an entry in `uniques.ts` with `base`, `level`, `mods` (any stat, flags
   for mechanic hooks such as `brazier.selfIgnite`, `well.immune`) and `flavour`. With `boss: '<id>'` it
   is a **trophy**: only that boss drops it, for sure the first time it falls and `DROPS.trophy` of the
-  time after (more with increased rarity). Each boss of the twelve designed levels has one.
+  time after (more with increased rarity). Each boss of the twelve designed levels has one; `hoarder`'s
+  comes out of that event's sack (docs/game/events.md).
 - **Add a currency**: an entry in `currency.ts` naming a `CraftAction`; a new action is a pure
   function `(rng, item) → CraftResult` in `craft.ts` plus its blocker in `craftBlocker`.
   Kindling Shard (normal → magic), Ember Bead (augment), Shifting Ash (reroll magic), Crown
   Cinder (magic → rare), Rift Ember (reroll rare), Starfall Orb (add an affix), Hollow Orb
   (remove one), Cleansing Salt (back to normal), Sunsoul Orb (reroll values), Abyssal Eye
   (corrupt: nothing / an implicit / an affix up a tier / remade as a rare; no more crafting).
+  On what the hero wears an orb works unless what it rolls may ask for a higher level than theirs (`levelAfter`).
 - New stats only need a name in `STAT_NAMES` (lang/modLines.ts, the game's one table: items,
   the tree and the character sheet read mods through `modText`) and, when a flat value is a
   fraction, `PERCENT_STATS` (core/stats.ts).
@@ -52,15 +57,21 @@ T stash, U vendor, Alt filter).
 - Affix count: magic 1–2 (at most 1 prefix + 1 suffix), rare 4–6 (50/35/15%; at most 3 + 3).
 - Tiers: a tier is open once `itemLevel ≥ tier.level`; weight = `0.85^index × ramp`, with
   `ramp = clamp((itemLevel − tier.level + 4) / 16, 0.25, 1)`, so fresh tiers are rare and
-  weaker tiers stay common. Bases more than 30 levels under the item level drop at 0.35×.
+  weaker tiers stay common.
+- Bases (`rollBase`): the kind first (`KINDS`: 37% weapons, 34% armour at any level), a line of it, then a
+  tier of that line, each 2.5 times as likely as the one before it; so a new tier makes its line better, not
+  commoner. Rings, amulets and belts are no tiers of each other: all alike, those outgrown by 30 levels at 0.35×.
 - Drops per kill: `0.22 × RANK.drops × (1 + item.quantity)` items at item level
   `SCALING.monsterLevel(depth)`; 22% currency, 6% gems, the rest equipment; bosses always
   drop a rare or better. Gold: 25% of normal kills (every elite), `SCALING.gold(depth) ×
   RANK.gold × 0.6–1.4 × (1 + gold.find)`: a town visit's gold pays for a respec of ~5–10
   points (`respecCost`: eight kills' gold a point) or a handful of gems (priced by the depth
   they are sold at). Find stats are hero multipliers (base 1): drops use the part above 1.
+- A chest, a Collapse cache and the reward for a clear under par hold one thing to wear of their own
+  rarity at least (`DropOptions.least`), and the rest by chance.
 - Everything is a pure function of an `Rng`: `rollItem(rng, { itemLevel, base?, rarity?,
-  rarityBoost })`, `rollDrops(rng, { depth, rank, itemRarity, itemQuantity })`.
+  rarityBoost })`, `rollDrops(rng, { depth, rank, itemRarity, itemQuantity })`; `rollTreasure(rng, {
+  items: ['rare', 'magic'], orbs, gems, above, gold, heaps, … }, { depth })` is what an event promises.
 
 **Items → stats.** `itemMods(item)` folds local mods into the item and returns StatSheet mods:
 weapons give `weapon.<type>.min/max`, `attack.speed.base`, `crit.chance.base`, `weapon.range`
@@ -71,14 +82,20 @@ as the average of both (each gives half its own numbers) and `DUAL_WIELD.attackS
 everything else on both; `weapon.dual` tags the attacks `dualwield`, which the Twin Blades passives scale.
 
 **Inventory, stash, vendors** (`inventory.ts`, `vendor.ts`) are immutable and pure:
-`pickUp` (a bag with no spot an item's size is packed again first), `tidy` (the bag in order: gear,
-the biggest and rarest first, then gems, then orbs; the shell does it as the hero comes home, never
-while a window is open), `equip` (level check; a two-hander and an offhand push each other out,
-except bow + quiver; a one-handed melee weapon fits either hand, a right-click takes the main one), `unequip`, `transfer` (stash tabs), `sell`/`buy` (sell price by rarity and level,
+`pickUp`, `tidy` (the bag in order: gear, the biggest and rarest first, then gems, then orbs; the
+shell does it as the hero comes home, never while a window is open; and a bag with no spot an item's
+size is packed again first however the item comes: `bagItem`. The stash keeps the player's own
+order), `equip` (level check; a two-hander and an offhand push each other out; a quiver goes with a
+bow and nothing else, and comes off with it: `compatibleHands`, `settleHands`; a one-handed melee
+weapon fits either hand, a right-click takes the main one), `unequip`, `transfer` (stash tabs), `sell`/`buy` (sell price by rarity and level,
 ×4 to buy), `vendorStock(seed, depth, visit, 'smith' | 'gems' | 'gamble')`, and
 `lootToSave`/`lootFromSave`/`writeSave` (grid positions in `SaveData.positions`). The vendor's
 **Sold** tab has the `BUY_BACK` things sold last, for what they brought (`askingPrice`), while
 the run is played on: another run, a trial from the board or a new page empties it.
+
+**Two sets** (`sets.ts`, docs/game/sets.md): the gems in the sockets and what both hands hold exist twice, and
+one is put away (`LootState.away`). Whatever lists, moves, sells or saves a player's things knows both. What a
+way gives is a gift (`Item.gift`): it sells for nothing.
 
 **Moving things by hand** (`move.ts`): `lift` what lies at a `Place` (cells of the bag or a stash tab, an
 equipment slot, a socket), `lay` it at another; what it takes the place of is in hand then. Until nothing
@@ -93,10 +110,10 @@ in meanwhile (gold, a find, a gem's XP) goes to the hero's things, and the same 
 **Gold sinks** (`vendor.ts`), so gold is worth having at any depth. Ilsa's **gems** tab adds
 `HONED_GEMS.count` honed gems to its ten level 1 ones: levelled to within 3 of what a hero of the
 area can socket (`gemLevelCap(itemLevel)`), priced × their level. Her **gamble** tab sells an
-unrevealed base per slot (two weapons) at the area's item level for `GAMBLE.price` normal kills'
+unrevealed base per slot (two weapons, rolled as a drop is: `rollBase`) at the area's item level for `GAMBLE.price` normal kills'
 gold (`SCALING.gold(depth)`, ×1.5 for weapons and offhands), so the price follows income however
 deep the run goes; `buy` reveals it (`revealGamble`: seeded by its uid, rarity boost
-`GAMBLE.boost` = 6, about one in four rare or better). An unrevealed item is an `Item` with
+`GAMBLE.boost` = 6, about one in four rare or better, one in thirty to fifty a unique of that base's line). An unrevealed item is an `Item` with
 `gamble: { price }`; it never reaches a bag unrevealed.
 
 **In the world** (`world.ts`): `new WorldLoot(ctx, { events, rng, depth, hero, onPickup,
@@ -142,8 +159,9 @@ is the piece's shape, dark, and says its name; the weapon's shows the starter sw
 
 **Is it better?** A tooltip answers right under the item's name: what wearing it does to the hero's
 damage and toughness, in percent (`loot/worth.ts` `verdict`: the bar's damage a second, the first skill
-counting most, for as long as its mana lasts, and life with armour, evasion, block and resistances against the hits of the next depth: the playtest bot shops by
-the same figures), then its price. Below, each stat against what is worn, on a clone of the hero's
+counting most, for as long as its mana lasts, and life with armour, evasion, block and resistances against the hits of the next depth, the keystones that change what protects or pays with them: the playtest bot shops by
+the same figures), then its price. A weapon the first skill can't be used with has no such damage: in red
+it says which skills it stops (`Verdict.stops`: "Needs a bow: Split Arrow"). Below, each stat against what is worn, on a clone of the hero's
 StatSheet (`compareEquip`), the most telling first (`mostTelling`) and `COMPARED` lines at most (Alt
 shows all). A tooltip taller than the screen scrolls (the right
 stick, the wheel, a finger's drag: docs/game/ui.md). In the game shell the windows are hosted

@@ -20,7 +20,8 @@
 // sheet and curves take --weapon <sword|axe|mace|sceptre|dagger|wand|staff|bow|none>: the
 // weapon in the hero's hands (src/riftlight/actors/weapons.ts). By default combat clips show
 // the sword and the Bow* clips the bow; metrics (check) never count the weapon. --offhand
-// <axe|shield|kite-shield|quiver|focus|...>: what the other hand (or the back) carries.
+// <axe|shield|kite-shield|quiver|focus|...>: what the other hand (or the back) carries. --wear
+// <base,base,...>: armour on the body (titan-helm,galeskin: npm run loot -- icons lists them).
 // sheet and curves take --compare: draw the previous version of the clip (magenta skeleton
 // and paths on sheets, grey curves). Every
 // sheet/curves run records the clip in .scratch/anim/history/, so "previous" is the last
@@ -53,6 +54,7 @@ import { NPC_CLIPS } from '../src/riftlight/town/npcClips';
 import { TOWNSFOLK } from '../src/riftlight/town/npcModel';
 import { encodePng } from './png.mjs';
 import { helpExit, noCommand } from './manual.mjs';
+import { registerEngineHooks } from './trace/hooks';
 
 helpExit(import.meta.url);
 
@@ -78,7 +80,7 @@ for (let i = 0; i < argv.length; i++) {
   const a = argv[i]!;
   if (a.startsWith('--')) {
     const next = argv[i + 1];
-    const valued = ['frames', 'views', 'scale', 'out', 'character', 'joints', 'cycles', 'width', 'weapon', 'offhand'].includes(a.slice(2));
+    const valued = ['frames', 'views', 'scale', 'out', 'character', 'joints', 'cycles', 'width', 'weapon', 'offhand', 'wear'].includes(a.slice(2));
     flags.set(a.slice(2), valued && next !== undefined ? next : true);
     if (valued) i++;
   } else args.push(a);
@@ -119,6 +121,24 @@ function arm(model: Object3D, kind: WeaponClass | null): void {
   const off = flags.get('offhand');
   if (typeof off === 'string' && !(OFFHAND_LOOKS as readonly string[]).includes(off)) fail(`unknown off hand "${off}"; have: ${OFFHAND_LOOKS.join(', ')}`);
   m.userData.weapons.hold(typeof off === 'string' ? (off as OffhandLook) : null);
+}
+
+/** Dress the hero's model in the armour `--wear` names. */
+async function dress(model: Object3D): Promise<Object3D> {
+  const wear = flags.get('wear');
+  if (typeof wear !== 'string') return model;
+  if (character !== CHARACTERS.hero) fail('--wear dresses the hero only');
+  // (the loot's tables load the engine; only who asks for armour waits for them)
+  registerEngineHooks();
+  const [{ equipmentBases }, { lookOf }, { Outfit, WORN_SLOTS }] = await Promise.all([import('../src/riftlight/loot/content'), import('../src/riftlight/loot/finish'), import('../src/riftlight/actors/outfit')]);
+  const looks = new Map<string, number>();
+  for (const id of wear.split(',')) {
+    const base = equipmentBases().find((b) => b.id === id);
+    if (!base || !(WORN_SLOTS as readonly string[]).includes(base.slot)) fail(`--wear: no helm, body, gloves or boots "${id}" (npm run loot -- icons lists them)`);
+    looks.set(base!.slot, lookOf(base!));
+  }
+  new Outfit(model).wear((slot) => looks.get(slot) ?? 0);
+  return model;
 }
 
 function pick(names: string[]): ClipDef[] {
@@ -222,7 +242,7 @@ async function main(): Promise<void> {
     }
     case 'sheet': {
       if (!args.length) fail('usage: sheet <clip...|all>');
-      const model = await loadModel(character!.model);
+      const model = await dress(await loadModel(character!.model));
       const rest = restPoseOf(model, rig);
       mkdirSync(outDir, { recursive: true });
       const written: string[] = [];
@@ -253,7 +273,7 @@ async function main(): Promise<void> {
     }
     case 'curves': {
       if (!args.length) fail('usage: curves <clip...>');
-      const model = await loadModel(character!.model);
+      const model = await dress(await loadModel(character!.model));
       const rest = restPoseOf(model, rig);
       mkdirSync(outDir, { recursive: true });
       const written: string[] = [];
@@ -293,7 +313,7 @@ async function main(): Promise<void> {
       return;
     }
     case 'overview': {
-      const model = await loadModel(character!.model);
+      const model = await dress(await loadModel(character!.model));
       const rest = restPoseOf(model, rig);
       mkdirSync(outDir, { recursive: true });
       const strips: SheetImage[] = [];
@@ -312,7 +332,7 @@ async function main(): Promise<void> {
       if (!name || frameArg === undefined) fail('usage: pose <clip> <frame>');
       const def = pick([name!])[0]!;
       const frame = Number(frameArg);
-      const model = await loadModel(character!.model);
+      const model = await dress(await loadModel(character!.model));
       const clip = compileClip(def, rig, restPoseOf(model, rig));
       const authored = sampleClip(def, frame, rig);
       const [s] = sampleFrames(model, rig, clip as AnimationClip, [frame]);

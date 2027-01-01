@@ -809,9 +809,14 @@ export class Town implements StageWorld {
     return out;
   }
 
-  /** The hero is home: what the town heard of the trip, the most telling first (each says one thing of it, once), and the English name of the boss that fell. */
-  tell(news: readonly NewsId[], boss: string | null = null): void {
-    for (const n of this.npcs) n.hear(news, boss);
+  /** The hero is home: what the town heard of the trip, the most telling first (each says one thing of it, once), the English name of the boss that fell, and who of them the hero got out of a cage. */
+  tell(news: readonly NewsId[], boss: string | null = null, rescued: string | null = null): void {
+    for (const n of this.npcs) n.hear(n.def.id === rescued ? ['rescued', ...news] : news.filter((id) => id !== 'rescued'), boss);
+  }
+
+  /** Something happened in town: whoever has words for it says them next; what the others have to say stays. */
+  whisper(news: NewsId): void {
+    for (const n of this.npcs) if (n.def.news[news]) n.hear([news], null);
   }
 
   /** How near `p` is to `it`, by its spot or all round it (`Interactable.around`): 0 there, in reach under 1, `slack` metres added to its reach. */

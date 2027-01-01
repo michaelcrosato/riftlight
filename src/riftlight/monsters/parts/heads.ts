@@ -167,4 +167,14 @@ export const HEADS = [
     box(c, 'dark', [0, 0.46, 0.33], [0.6, 0.64, 0.06]);
     pair((sx) => box(c, 'secondary', [0.31 * sx, 0.46, 0.35], [0.06, 0.64, 0.06]));
   }, { anchors: A({ eyes: [[0.13, 0.52, 0.36]], jaw: null, horns: [0.3, 0.78, -0.05], crest: [0, 1.02, -0.05] }), plans: ['biped', 'floater', 'brute'] }),
+
+  /** A packrat's: all nose, a grin from ear to ear round two long front teeth. */
+  part('head.packrat', 'Long Nose', ['head'], ['beast', 'any'], 0, [], (c) => {
+    lump(c, 'primary', [0, 0.5, -0.04], [0.8, 0.66, 0.66], P);
+    pair((sx) => ball(c, 'primary', [0.24 * sx, 0.34, 0.16], [0.34, 0.3, 0.36]));
+    limb(c, 0.5, 0.1, 'primary', [0, 0.42, 0.44], [0.3, 0.62, 0.26], { rot: [-82, 0, 0] });
+    ball(c, 'accent', [0, 0.47, 0.76], [0.2, 0.18, 0.18]);
+    box(c, 'dark', [0, 0.25, 0.3], [0.44, 0.07, 0.14]);
+    pair((sx) => box(c, 'bone', [0.05 * sx, 0.18, 0.36], [0.085, 0.16, 0.05]));
+  }, { anchors: A({ eyes: [[0.2, 0.68, 0.24]], jaw: null, horns: [0.3, 0.8, -0.05], crest: [0, 0.84, -0.06] }), plans: ['packrat'] }),
 ];

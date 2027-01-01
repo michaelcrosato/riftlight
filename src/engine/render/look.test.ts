@@ -18,7 +18,6 @@ import {
   looksEqual,
   normalizeLook,
   planLook,
-  scenePixel,
   setLookLayer,
   startingLook,
 } from './look';
@@ -128,8 +127,8 @@ describe('looks', () => {
     // a clean world with pixel-art characters, and the other way round
     expect(LOOK_PRESETS.pixel_heroes!.environment.pixel).toBeNull();
     expect(LOOK_PRESETS.pixel_world!.actors.pixel).toBeNull();
-    expect(scenePixel(LOOK_PRESETS.no_filters!)).toBeNull();
-    expect(scenePixel(LOOK_PRESETS.pixel_heroes!)).toBeUndefined();
+    expect(LOOK_PRESETS.pixel_heroes!.actors.pixel).not.toBeNull();
+    expect([LOOK_PRESETS.no_filters!.actors.pixel, LOOK_PRESETS.no_filters!.environment.pixel]).toEqual([null, null]);
   });
 
   it('the first two looks are the default and no filters at all', () => {

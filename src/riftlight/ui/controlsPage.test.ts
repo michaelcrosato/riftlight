@@ -31,9 +31,9 @@ describe('the Controls page', () => {
 
   it('lists the device in use: aiming on a pad only, the screens by key on the keyboard, by the menu elsewhere', () => {
     const [keys, pad, touch] = (['keyboard', 'pad', 'touch'] as const).map((d) => draw(d, 460, 220));
-    for (const p of [keys!, pad!, touch!]) for (const line of ['controls.move', 'controls.attack', 'controls.dodge', 'controls.skills', 'controls.interact', 'controls.map', 'controls.menu']) expect(p.words.map((w) => w.s)).toContain(t(line));
+    for (const p of [keys!, pad!, touch!]) for (const line of ['controls.move', 'controls.attack', 'controls.dodge', 'controls.skills', 'controls.swap', 'controls.interact', 'controls.map', 'controls.menu']) expect(p.words.map((w) => w.s)).toContain(t(line));
     // a phone's buttons by the icons on them, not by a name
-    expect(touch!.glyphs.map((g) => g.action)).toEqual(['move', 'interact', 'map', 'pause']);
+    expect(touch!.glyphs.map((g) => g.action)).toEqual(['move', 'swap', 'interact', 'map', 'pause']);
     expect(keys!.words.map((w) => w.s)).toEqual(expect.arrayContaining([...PAGES.map((p) => t(PAGE_LINES[p])), t('controls.labels')]));
     expect(keys!.glyphs.map((g) => g.action)).toEqual(expect.arrayContaining(['skill1', 'skill4', 'inventory', 'codex']));
     expect(pad!.words.map((w) => w.s)).toContain(t('controls.aim'));

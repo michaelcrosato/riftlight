@@ -4,25 +4,31 @@
 // Nothing is cut: every signature and type whole (no `... 4 more ...`), every doc as written, its
 // code tables and examples too (a member's later paragraphs indented under its bullet), a
 // constructor's doc on its `new X(...)` bullet, and each `@param`, `@returns` and `@remarks` tag.
-// src/bundle-api.test.ts holds it to that.
+// A type is called what the kit exports it as. src/bundle-api.test.ts holds it to that.
 import ts from 'typescript';
 
-/** Sections in reading order: [title, matcher on the declaring file (relative to src/)]. */
-const SECTIONS = [
-  ['Engine and games', /^(engine\/(Engine|version|lifecycle|LoadingScreen|quality|framing|debugKeys|DebugUI|settings|SettingsPanel)\.ts|bundle\.ts)$/],
+/** Sections in reading order: [title, matcher on the declaring file (relative to src/)]; what none matches comes last, under *More*. */
+export const SECTIONS = [
+  ['Engine and games', /^(engine\/(Engine|version|lifecycle|quality|framing|debugKeys|settings|ui\/settingsMenu)\.ts|bundle\.ts)$/],
   ['Camera', /^engine\/camera\.ts$/],
-  ['Rendering, looks and filters', /^engine\/render\/(PixelRenderer|look|lookLayer|filters|webgpuCompat)\.ts$/],
-  ['Materials, meshes and lights', /^engine\/(render\/(toon|merge|ContactShadow|lights)|palette)\.ts$/],
-  ['Physics', /^engine\/physics\//],
+  ['Rendering, looks and filters', /^engine\/render\/(PixelRenderer|view|bookkeeping|sight|look|lookLayer|filters)\.ts$/],
+  ['Materials, meshes and lights', /^engine\/(render\/(toon|merge|ContactShadow|lights|shaders)|palette)\.ts$/],
+  ['Physics', /^engine\/(physics\/|render\/(belt|softMesh)\.ts$)/],
   ['Characters', /^engine\/character\//],
-  ['Input and touch', /^engine\/(input|TouchControls)\.ts$/],
+  ['Input, touch, prompts and menus', /^engine\/(input|TouchControls|controls|ui\/menu)\.ts$/],
   ['Audio', /^engine\/audio\//],
-  ['Particles', /^engine\/particles\//],
-  ['HUD', /^engine\/hud\//],
-  ['Models and textures (ASSETS.md)', /^engine\/(assets\.ts|png\.ts|catalog\.ts|model\/|texture\/)/],
+  ['HUD and text', /^engine\/(hud\/|animation\/font\.ts$)/],
+  ['Particles, weather and effects', /^engine\/(particles\/|render\/(mood|sky|precipitation|water|grass|sway|decals|trail|sprites)\.ts$)/],
+  ['Feel: tweens, shake, transitions and cutscenes', /^engine\/(tween|shake|impact|render\/screenFx|cinematic\/timeline)\.ts$/],
+  ['GPU compute, monitors and mirrors', /^engine\/render\/(gpuSwarm|renderView|mirror)\.ts$/],
+  ['AI', /^engine\/ai\//],
+  ['Procedural generation', /^engine\/procgen\//],
+  ['Randomness, replays and save-states', /^engine\/(random|math|replay|snapshot|clock)\.ts$/],
+  ['Languages', /^engine\/lang\//],
+  ['52in1: sessions, settings and the DualSense', /^engine\/hub\//],
+  ['Models and textures (ASSETS.md)', /^engine\/(assets\.ts|catalog\.ts|model\/|texture\/)/],
   ['Animation toolkit', /^engine\/animation\//],
   ['Hero kit', /^game\/hero\//],
-  ['Inspection tools', /^engine\/inspect\//],
 ];
 
 /** The libraries the bundle re-exports whole. */
@@ -52,6 +58,22 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
   const moduleSymbol = checker.getSymbolAtLocation(entry);
   const exports = checker.getExportsOfModule(moduleSymbol).sort((a, b) => a.name.localeCompare(b.name));
   const doc = (sym) => ts.displayPartsToString(sym.getDocumentationComment(checker)).trim();
+  const own = (sym) => (sym.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(sym) : sym);
+  /** What the kit calls each thing it exports, which its own file may call something else (water's `Wave` is `WaterWave`). */
+  const called = new Map();
+  for (const s of exports) if (!called.has(own(s)) || s.name === own(s).name) called.set(own(s), s.name);
+  /** A type as its source has it, each name in it as the kit exports it. */
+  const source = (node) => {
+    const names = [];
+    const visit = (n) => {
+      const s = ts.isIdentifier(n) ? checker.getSymbolAtLocation(n) : undefined;
+      const name = s && called.get(own(s));
+      if (name && name !== n.text) names.push([n.getStart() - node.getStart(), n.text.length, name]);
+      ts.forEachChild(n, visit);
+    };
+    visit(node);
+    return oneLine(names.reduceRight((text, [at, length, name]) => text.slice(0, at) + name + text.slice(at + length), node.getText()));
+  };
   const isPublic = (decl) => {
     const flags = ts.getCombinedModifierFlags(decl);
     if (flags & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected)) return false;
@@ -60,10 +82,10 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
   };
   // whole types: TypeScript's own `... 4 more ...` would hide what an agent looks a name up for
   const typeString = (type) => checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation);
-  const typeText = (node, sym, decl) => (node ? oneLine(node.getText()) : typeString(checker.getTypeOfSymbolAtLocation(sym, decl)));
+  const typeText = (node, sym, decl) => (node ? source(node) : typeString(checker.getTypeOfSymbolAtLocation(sym, decl)));
   // a parameter without its modifiers (`private readonly target: Window = window` → `target: Window = window`)
   const param = (p) =>
-    `${p.dotDotDotToken ? '...' : ''}${p.name.getText()}${p.questionToken ? '?' : ''}${p.type ? `: ${oneLine(p.type.getText())}` : ''}${p.initializer ? ` = ${oneLine(p.initializer.getText())}` : ''}`;
+    `${p.dotDotDotToken ? '...' : ''}${p.name.getText()}${p.questionToken ? '?' : ''}${p.type ? `: ${source(p.type)}` : ''}${p.initializer ? ` = ${oneLine(p.initializer.getText())}` : ''}`;
   const params = (decl) => decl.parameters.map(param).join(', ');
   /** `@internal` in a doc comment keeps a public member out of the API (state the engine shares with itself). */
   const internal = (sym) => sym.getJsDocTags(checker).some((t) => t.name === 'internal');
@@ -83,7 +105,7 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
   /** `lines` indented under a bullet (a member's or a constructor's tags). */
   const under = (lines) => lines.map((l) => l.replace(/^/gm, '  '));
   const ret = (decl) => {
-    if (decl.type) return oneLine(decl.type.getText());
+    if (decl.type) return source(decl.type);
     const sig = checker.getSignatureFromDeclaration(decl);
     return sig ? typeString(checker.getReturnTypeOfSignature(sig)) : 'void';
   };
@@ -108,7 +130,7 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
   }
 
   function entryFor(sym) {
-    const target = sym.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(sym) : sym;
+    const target = own(sym);
     const decl = target.declarations?.[0];
     if (!decl) return null;
     const file = decl.getSourceFile().fileName;
@@ -149,7 +171,7 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
         if (l) out.push(l);
       }
     } else if (ts.isTypeAliasDeclaration(decl)) {
-      out.push(`### type ${name}`, '', '```ts', `type ${name} = ${oneLine(decl.type.getText())}`, '```');
+      out.push(`### type ${name}`, '', '```ts', `type ${name} = ${source(decl.type)}`, '```');
       if (d) out.push('', d);
       if (tags.length) out.push('', ...tags);
     } else if (ts.isFunctionDeclaration(decl)) {
@@ -158,7 +180,7 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
       if (d) out.push('', d);
       if (tags.length) out.push('', ...tags);
     } else if (ts.isVariableDeclaration(decl)) {
-      const t = decl.type ? oneLine(decl.type.getText()) : typeString(checker.getTypeOfSymbolAtLocation(target, decl));
+      const t = typeText(decl.type, target, decl);
       out.push(`### ${name}`, '', '```ts', `const ${name}: ${t}`, '```');
       if (d) out.push('', d);
       if (tags.length) out.push('', ...tags);
@@ -171,7 +193,7 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
     return { section, name, rel, text: `${out.join('\n')}\n` };
   }
 
-  const entries = exports.filter((s) => !internal(s.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(s) : s)).map(entryFor).filter(Boolean);
+  const entries = exports.filter((s) => !internal(own(s))).map(entryFor).filter(Boolean);
   const order = [...SECTIONS.map(([t]) => t), 'three.js and Rapier', 'More'];
   const bySection = new Map(order.map((t) => [t, []]));
   for (const e of entries) bySection.get(e.section).push(e);
@@ -180,7 +202,7 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
     `# Pixel Engine API (v${version})`,
     '',
     `Every export of \`pixel-engine.js\` (${entries.length} names), generated from the engine's TypeScript at build ${build}. ` +
-      'Signatures are the source declarations; descriptions are their doc comments. Read GUIDE.md first: it says how the ' +
+      'Signatures are the source declarations; descriptions are their doc comments; a type they name that has no entry here is in `types/`. Read GUIDE.md first: it says how the ' +
       'pieces fit; come here for exact names and parameters (search this file, don\'t read it whole).',
     '',
     '## Sections',

@@ -10,7 +10,7 @@ import type { Combat } from '../combat/Combat';
 import { payCost } from '../combat/cost';
 import type { CastOptions } from '../combat/deliveries/types';
 import { StatQuery } from '../combat/stats';
-import { TRIGGER, WEAPON_CLASSES } from '../combat/tuning';
+import { missingWeapon, TRIGGER } from '../combat/tuning';
 import { buildSkill } from '../skills/build';
 import { clipPoints } from '../skills/timing';
 import { loadSkill, type SavedSkill, saveSkill } from '../skills/saved';
@@ -22,6 +22,7 @@ import { HERO_KEYS } from './controls';
 import { HeroAnimator, type HeroAnimatorState } from './heroAnimator';
 import { ControllerMover, type Mover } from './movers';
 import { MouseAim, type PointerSource } from './mouseAim';
+import { Outfit } from './outfit';
 import { HeroWeapons, offhandOf, weaponClassOf } from './weapons';
 
 /** Every timing and speed of the controller, documented and tunable in one place. */
@@ -178,22 +179,34 @@ export interface HeroControllerState {
   readonly drawn: { hips: number; backpedal: boolean; lift: number; lastClip: string; gaitLegs: boolean; gaitPhase: number; gaitRun: boolean; gaitRate: number; gaitHold: boolean; startT: number; lastSpeed: number; viewYaw: number; snapView: boolean; hop: { t: number; time: number; from: number; to: number } | null; spinAngle: number; spinT: number; spinRate: number };
 }
 
-/** Compile clip definitions against the hero model (loops marked for the animator). */
+/** What `compileHeroClips` made, by the clips asked for and how the model stands at rest. */
+const compiled = new WeakMap<readonly ClipDef[], Map<string, AnimationClip[]>>();
+
+/**
+ * Compile clip definitions against the hero model (loops marked for the animator): once for every hero of
+ * the same model, who share them (a guest joins in the middle of a fight).
+ */
 export function compileHeroClips(model: Object3D, defs: readonly ClipDef[]): AnimationClip[] {
   const rest = restPoseOf(model, HERO_RIG);
-  return defs.map((d) => {
-    const c = compileClip(d, HERO_RIG, rest);
-    c.userData.loop = d.loop === true;
-    return c;
-  });
+  const of = compiled.get(defs) ?? new Map<string, AnimationClip[]>();
+  compiled.set(defs, of);
+  const key = JSON.stringify(rest);
+  let clips = of.get(key);
+  if (!clips) {
+    clips = defs.map((d) => {
+      const c = compileClip(d, HERO_RIG, rest);
+      c.userData.loop = d.loop === true;
+      return c;
+    });
+    of.set(key, clips);
+  }
+  return [...clips];
 }
 
 const tmp = new Vector3();
 
 /** Casting clips with a staff or wand in hand: the weapon points instead of the bare hand (same timing). */
 const WEAPON_CASTS: Readonly<Record<string, string>> = { Cast: 'CastWeapon', CastBig: 'CastBigWeapon' };
-
-export { WEAPON_CLASSES } from '../combat/tuning';
 
 /**
  * The hero's ARPG controller: twin-stick / mouse movement and aim, a buffered 3-hit basic
@@ -213,6 +226,8 @@ export class HeroController {
   readonly model: Object3D;
   /** The weapons in the hero's hands (the equipped class shows). */
   readonly weapons: HeroWeapons;
+  /** The armour on its body. */
+  readonly outfit: Outfit;
   readonly animator: HeroAnimator;
   readonly mouse: MouseAim;
   /** Ray down onto the ground (foot placement; is the hero in the air?). */
@@ -278,8 +293,7 @@ export class HeroController {
       if (!o.physics) throw new Error('HeroController: needs `physics` (or a `mover`)');
       // speed 1: the controller's wish is the velocity (see ControllerMover)
       this.cc = new CharacterController(o.physics, { position: o.at, radius: 0.32, halfHeight: 0.5, speed: 1, jumpSpeed: 0 });
-      o.physics.tag(this.cc.collider, 'character');
-      mover = new ControllerMover(this.cc, o.physics);
+      mover = new ControllerMover(this.cc);
     }
     this.actor = new Actor({
       faction: 'hero',
@@ -307,7 +321,9 @@ export class HeroController {
           });
     this.probe = probe;
     this.animator = new HeroAnimator(o.model, compileHeroClips(o.model, o.clips), { rig: HERO_RIG, probe, feet: HERO_TUNING.feet });
+    this.outfit = new Outfit(o.model, { change: (f) => this.actor.fx.renew(f) }); // (of the body alone)
     this.weapons = new HeroWeapons(o.model);
+    this.weapons.change = (f) => this.actor.fx.renew(f);
     this.mouse = new MouseAim(null);
     this.specs = { basic: o.basic ?? { skill: 'slash' }, slots: [...(o.slots ?? [])] };
     this.rebuild();
@@ -355,8 +371,9 @@ export class HeroController {
     this.statsVersion = s.version;
     // what the hands hold shows
     const has = (flag: string) => s.has(flag);
-    this.weapons.equip(weaponClassOf(has), s.has('weapon.twohand'));
-    this.weapons.hold(offhandOf(has));
+    this.weapons.equip(weaponClassOf(has), s.has('weapon.twohand'), s.get('look.weapon') || (offhandOf(has) ? 0 : s.get('look.offhand')));
+    this.weapons.hold(offhandOf(has), s.get('look.offhand'));
+    this.outfit.wear((slot) => s.get(`look.${slot}`));
   }
 
   /**
@@ -372,7 +389,25 @@ export class HeroController {
       const now = own?.id === e.skill ? own : this.slots.find((s) => s?.id === e.skill);
       if (now && e.refit(now)) continue;
       this.combat.stop(this.actor, e.skill);
-      if (now) this.fail(this.actor.reservesLife ? 'NO LIFE' : 'NO MANA');
+      if (now) this.noRoom();
+    }
+  }
+
+  /** The slots whose aura is on. */
+  aurasOn(): number[] {
+    return this.combat.effects.flatMap((e) => {
+      if (!e.refit || e.caster !== this.actor) return [];
+      const own = this.slots.findIndex((s) => s !== null && s === e.as);
+      return own >= 0 ? own : this.slots.findIndex((s) => s?.id === e.skill);
+    });
+  }
+
+  /** The auras in `slots` go on, where they are not: as they were, nobody casts them. One there is no room for any more stays off, and says so. */
+  resumeAuras(slots: readonly number[]): void {
+    if (slots.length && this.actor.stats.version !== this.statsVersion) this.rebuild();
+    for (const i of slots) {
+      const s = this.slots[i];
+      if (s?.delivery.kind === 'aura' && !this.auraOn(s.id) && !this.combat.resume(this.actor, s)) this.noRoom();
     }
   }
 
@@ -740,13 +775,13 @@ export class HeroController {
   startSkill(skill: ResolvedSkill, slot: number, keys: readonly string[]): boolean {
     const a = this.actor;
     if (!this.follows && (this.cooldowns.get(skill.id) ?? 0) > 0) return this.fail('COOLDOWN');
-    // weapon-class skills need that weapon (the equipped weapon sets the `weapon.<class>` flag)
-    for (const cls of WEAPON_CLASSES) if (skill.tags.includes(cls) && !a.stats.has(`weapon.${cls}`)) return this.fail(`NEEDS A ${cls.toUpperCase()}`);
+    const weapon = missingWeapon(skill.def.tags ?? [], a.stats);
+    if (weapon) return this.fail(`NEEDS A ${weapon.toUpperCase()}`);
     // auras reserve instead of paying: turning one on needs room in the pool, turning it off is free
     const aura = skill.delivery.kind === 'aura' && skill.reservation > 0;
     if (!this.follows && aura && !this.auraOn(skill.id) && !a.canReserve(skill.id, skill.reservation)) {
       this.stats.noMana++;
-      return this.fail(a.reservesLife ? 'NO LIFE' : 'NO MANA');
+      return this.noRoom();
     }
     const upfront = aura ? 0 : skill.channel ? skill.cost * 0.25 : skill.cost;
     if (!this.follows && !payCost(a, upfront)) {
@@ -821,6 +856,11 @@ export class HeroController {
     const next = last === clip ? `${clip}~2` : clip;
     this.lastAnim.set(clip, next);
     return next;
+  }
+
+  /** The pool has no room for what an aura reserves. */
+  private noRoom(): false {
+    return this.fail(this.actor.reservesLife ? 'NO LIFE' : 'NO MANA');
   }
 
   private fail(text: string): false {

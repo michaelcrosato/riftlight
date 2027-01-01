@@ -7,6 +7,7 @@ import { SHRINES } from '../levels/plan';
 import { installLanguage, riftlightLines, t } from '../lang';
 import { SKILLS } from '../skills/actives';
 import { activeIcon } from '../skills/icons';
+import { FAVOURS } from '../town/favours';
 import { buffIcon, buffName } from './buffs';
 
 const buff = (id: string) => ({ id, name: id, color: 'sand' as const });
@@ -23,6 +24,11 @@ describe('what is on the hero', () => {
       for (const r of rows) expect(r, ids[i]).toMatch(/^[.hcd]{7}$/);
     }
     expect(buffIcon(buff('buff:war-cry'))).toEqual(activeIcon(SKILLS.get('war-cry')));
+    // whoever blessed them: a friend's, and a mark of its own
+    for (const { id } of FAVOURS.all().filter((f) => f.bless)) {
+      expect(buffIcon(buff(`favour:${id}`))!.rows, id).not.toEqual(buffIcon(buff('buff:something-new'))!.rows);
+      expect(buffName(buff(`favour:${id}`))).toBe('A friend’s blessing');
+    }
     const aura = SKILLS.all().find((s) => s.delivery.kind === 'aura')!;
     expect(buffIcon(buff(`buff:aura:${aura.id}`))).toEqual(activeIcon(aura));
     expect(buffIcon(buff('potion:of-something'))).toBeNull();

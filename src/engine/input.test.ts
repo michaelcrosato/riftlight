@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { applyDeadzone, type DualSenseInput, GAMEPAD_BUTTONS, GAMEPAD_DEADZONE, type GamepadLike, HOME_BUTTON, Input, type InputFrame, MOTION_AIM, newShout, SHOUT, type ShoutState, shoutLevels, shoutStep, SWIPE_KEYS, swipeDirection, TOUCHPAD_KEYS, TWIN_SECONDS, VOICE_KEYS, type VoiceInput, type WheelState, wheelTicks } from './input';
+import { applyDeadzone, type DualSenseInput, GAMEPAD_BUTTONS, GAMEPAD_DEADZONE, type GamepadLike, HOME_BUTTON, Input, type InputFrame, MOTION_AIM, newShout, SHOUT, type ShoutState, shoutLevels, shoutStep, SWIPE_KEYS, swipeDirection, TOUCH_KEY, TOUCHPAD_KEYS, TWIN_SECONDS, VOICE_KEYS, type VoiceInput, type WheelState, wheelTicks } from './input';
 import { VOICE_SENSITIVITY } from './settings';
 
 const target = () => new EventTarget() as unknown as Window;
@@ -234,6 +234,40 @@ describe('Gamepad', () => {
       input.setState(before, t); // a tool's: the moment itself, before it went down
       expect(poll(cross), through).toEqual(both('down, pressed, queued'));
     }
+  });
+
+  it('keys still down as a level unloads (reset()) are held again from the first frame the next one runs, and no new press: one let go meanwhile, or held on the mouse, is not', () => {
+    const page = target();
+    const input = new Input(page);
+    const at = (type: string, ...codes: string[]) => codes.forEach((code) => page.dispatchEvent(key(type, code)));
+    const held = () => ['KeyW', 'KeyD', 'ShiftLeft', 'KeyE', 'MouseLeft'].filter((c) => input.isDown(c));
+    at('keydown', 'KeyW', 'KeyD', 'ShiftLeft'); // (of keys held together only the last one pressed repeats)
+    input.setKey('KeyE', true); // a touch button's, the thumb still on it
+    input.setPointer(0, 0, true);
+    input.beginFrame(1 / 60, 1 / 60);
+    input.endFrame();
+    input.reset();
+    expect(held(), 'its setup reads nothing held, as in its replay').toEqual([]);
+    input.beginFrame(0, 1 / 60, undefined, false); // the page draws on while it loads
+    input.endFrame();
+    at('keyup', 'ShiftLeft');
+    expect(held()).toEqual([]);
+    input.beginFrame(0, 1 / 60);
+    expect([held(), ['KeyW', 'KeyD', 'KeyE'].some((c) => input.wasPressed(c) || input.consumePress(c))]).toEqual([['KeyW', 'KeyD', 'KeyE'], false]);
+    input.endFrame();
+    at('keyup', 'KeyW', 'KeyD');
+    input.setKey('KeyE', false);
+    expect(held()).toEqual([]);
+    for (const forget of [() => page.dispatchEvent(new Event('blur')), () => input.release(), () => ((input.playing = true), (input.playing = false)), () => input.setKey('KeyW', false)]) {
+      at('keydown', 'KeyW');
+      input.reset();
+      forget();
+      input.beginFrame(0, 1 / 60);
+      expect(held(), String(forget)).toEqual([]);
+      input.endFrame();
+      at('keyup', 'KeyW');
+    }
+    input.dispose();
   });
 
   it('release() centres a stick still leaning until it goes back inside its deadzone: a run held into a menu never steps it', () => {
@@ -766,6 +800,19 @@ describe('the canvas (input.attachPointer)', () => {
     input.dispose();
     on(fresh, 'pointerdown', { button: 2, buttons: 3 });
     expect(input.isDown('MouseRight')).toBe(false);
+  });
+
+  it('a page that lost the focus holds no finger: the next touch is a press and a drag, not the second of a pinch', () => {
+    const { win, input, canvas, on } = page();
+    const el = canvas();
+    input.attachPointer(el as unknown as HTMLElement);
+    const finger = (pointerId: number) => ({ pointerId, pointerType: 'touch' });
+    on(el, 'pointerdown', finger(7));
+    win.dispatchEvent(new Event('blur')); // another app in front: this finger's pointerup never comes
+    expect(input.isDown(TOUCH_KEY)).toBe(false);
+    on(el, 'pointerdown', finger(8));
+    on(win, 'pointermove', { ...finger(8), clientX: 90 });
+    expect([input.isDown(TOUCH_KEY), input.mouseDelta.x, input.wheel]).toEqual([true, 40, 0]);
   });
 
   it('a pointer lock the browser refuses is no error', async () => {

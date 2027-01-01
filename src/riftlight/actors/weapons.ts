@@ -1,8 +1,9 @@
 import { BoxGeometry, type BufferGeometry, Group, type Material, Mesh, type Object3D, OctahedronGeometry, Quaternion, Vector3 } from 'three/webgpu';
-import { buildModel, type ModelBuild } from '../../engine/model';
+import { buildModel, type ModelBuild, modelDef } from '../../engine/model';
 import { BOW_SHAPE } from '../../engine/model/library/weapons';
-import { PALETTE } from '../../engine/palette';
+import { PALETTE, type PaletteColor } from '../../engine/palette';
 import { glowMaterial, toonMaterial } from '../../engine/render/toon';
+import { type Finish, handFinish } from '../loot/finish';
 
 /**
  * The hero's weapons: the engine library's weapon models (src/engine/model/library/weapons.ts,
@@ -88,6 +89,29 @@ export function weaponModel(kind: WeaponClass, palette?: Readonly<Record<string,
   g.name = kind[0]!.toUpperCase() + kind.slice(1);
   g.add(turn);
   return g;
+}
+
+/** What of a model's slots takes which colour of its finish (`loot/finish.ts`): its material lit, plain and shaded, its trim. */
+const SLOTS: Readonly<Record<string, (f: Finish) => PaletteColor>> = {
+  blade: (f) => f.m[0], edge: (f) => f.m[0], bit: (f) => f.m[0],
+  head: (f) => f.m[1], flange: (f) => f.m[1], fuller: (f) => f.m[1], limb: (f) => f.m[1], field: (f) => f.m[1], board: (f) => f.m[1],
+  iron: (f) => f.m[2],
+  gold: (f) => f.t[1], tip: (f) => f.t[1], rim: (f) => f.t[1], trim: (f) => f.t[1], steel: (f) => f.t[1],
+};
+/** Models whose `grip` is most of them, not a handle. */
+const ALL_GRIP = new Set(['staff', 'wand', 'sceptre', 'quiver']);
+
+/** The colours of a weapon's, shield's or quiver's model made of `finish`, by its slots; none for null. */
+export function finishPalette(kind: string, finish: Finish | null): Record<string, number> {
+  if (!finish) return {};
+  const out: Record<string, number> = {};
+  const slots = Object.keys(modelDef(kind).palette);
+  for (const slot of slots) {
+    // (the iron fittings of a model with no gold on it are its trim)
+    const of = slot === 'iron' && !slots.includes('gold') ? SLOTS.gold! : SLOTS[slot] ?? (slot === 'grip' && ALL_GRIP.has(kind) ? (f: Finish) => f.m[1] : null);
+    if (of) out[slot] = PALETTE[of(finish)];
+  }
+  return out;
 }
 
 /** The bow: grip in the left fist, limbs along ±Z curling back to the archer (+Y), a drawable string and a nocked arrow. */
@@ -180,9 +204,10 @@ export function offhandOf(has: (flag: string) => boolean): OffhandLook | null {
 }
 
 /** Where each joint carries it: a shield faces ahead and out from the left fist, a quiver leans over the right shoulder. */
-function offhandModel(look: OffhandLook): { joint: 'HandL' | 'Torso'; object: Object3D } {
+function offhandModel(look: OffhandLook, finish: Finish | null): { joint: 'HandL' | 'Torso'; object: Object3D } {
   if (look === 'shield' || look === 'kite-shield') {
-    const b = buildModel(look === 'shield' ? 'round-shield' : look);
+    const kind = look === 'shield' ? 'round-shield' : look;
+    const b = buildModel(kind, { palette: finishPalette(kind, finish) });
     const grip = b.anchors.grip!;
     b.object.position.set(-grip.at[0], -grip.at[1], -grip.at[2]);
     const g = new Group();
@@ -192,7 +217,7 @@ function offhandModel(look: OffhandLook): { joint: 'HandL' | 'Torso'; object: Ob
     return { joint: 'HandL', object: g };
   }
   if (look === 'quiver') {
-    const b = buildModel('quiver');
+    const b = buildModel('quiver', { palette: finishPalette('quiver', finish) });
     const mount = b.anchors.mount!;
     b.object.position.set(-mount.at[0], -mount.at[1], -mount.at[2]);
     const g = new Group();
@@ -212,10 +237,34 @@ function offhandModel(look: OffhandLook): { joint: 'HandL' | 'Torso'; object: Ob
     m.position.set(0, -0.1, 0.17);
     return { joint: 'HandL', object: m };
   }
-  const w = weaponModel(look);
+  const w = weaponModel(look, finishPalette(look, finish));
   w.position.set(...GRIP);
   w.rotation.set(SWORD_TILT, 0, 0);
   return { joint: 'HandL', object: w };
+}
+
+/** Take `o` off for good: what is its own goes with it, a geometry (`buildModel` keeps one of each model, but for the seeded ones) and a ghost's materials. */
+export function drop(o: Object3D | undefined): void {
+  o?.removeFromParent();
+  o?.traverse((x) => {
+    const { geometry, material } = x as Mesh;
+    if (geometry && !geometry.userData.shared) geometry.dispose();
+    freeOwn(material);
+  });
+}
+
+/** Free a material made for one body (`ghostly`), not one the scene shares. */
+export function freeOwn(material: Mesh['material'] | undefined): void {
+  for (const m of [material ?? []].flat()) if (m.userData.shared === false) m.dispose();
+}
+
+/** `o`, put on `model` now, is drawn as the rest of it is: in its place in the order (after its silhouette: `silhouette.ts`), with a shadow if it has one. */
+export function like(o: Object3D, model: Object3D): void {
+  const body = model.getObjectByProperty('isMesh', true);
+  o.traverse((x) => {
+    x.renderOrder = body?.renderOrder ?? 0;
+    x.castShadow = body?.castShadow ?? true;
+  });
 }
 
 /**
@@ -232,7 +281,13 @@ export class HeroWeapons {
   twoHand = false;
   /** What the off hand shows now. */
   offhand: OffhandLook | null = null;
-  private readonly offhands = new Map<OffhandLook, Object3D>();
+  /** What the off hand takes for the first time goes through here (another player's hero is drawn see-through: `ghostly`). */
+  made: ((o: Object3D) => void) | null = null;
+  /** Runs a change of its meshes (`BodyFx.renew`: a flash's clones step aside). */
+  change: (f: () => void) => void = (f) => f();
+  private readonly offhands = new Map<OffhandLook, { readonly object: Object3D; readonly made: number }>();
+  /** What each class is made of now, as its look says (`handFinish`). */
+  private readonly looks = new Map<WeaponClass, number>();
   private readonly handR: Object3D;
   private readonly hand = new Vector3();
 
@@ -259,10 +314,24 @@ export class HeroWeapons {
     this.equip('sword', false);
   }
 
-  /** Show the weapon of class `kind` (two-handed: drawn a size up). */
-  equip(kind: WeaponClass, twoHand: boolean): void {
+  /** Show the weapon of class `kind` (two-handed: drawn a size up), made of what `look` says (the stat `look.weapon`; 0: as its model comes). */
+  equip(kind: WeaponClass, twoHand: boolean, look = 0): void {
     this.kind = kind;
     this.twoHand = twoHand;
+    if ((this.looks.get(kind) ?? 0) !== look) {
+      this.looks.set(kind, look);
+      this.change(() => {
+        // the same holder, another body in it (the bow's string and arrow stay)
+        const holder = this.meshes.get(kind)!;
+        const was = kind === 'bow' ? [holder.getObjectByName('BowBody')!] : [...holder.children];
+        for (const o of was) drop(o);
+        const body = weaponModel(kind, finishPalette(kind, handFinish(kind, look)));
+        like(body, this.model);
+        this.made?.(body);
+        if (kind === 'bow') holder.add(Object.assign(body, { name: 'BowBody' }));
+        else holder.add(...body.children);
+      });
+    }
     for (const [k, m] of this.meshes) {
       m.visible = k === kind;
       const s = twoHand && k !== 'bow' && k !== 'staff' ? 1.3 : 1;
@@ -270,20 +339,24 @@ export class HeroWeapons {
     }
   }
 
-  /** Show `look` in (or on) the left hand; a bow there keeps it free but for a quiver. */
-  hold(look: OffhandLook | null): void {
+  /** Show `look` in (or on) the left hand, made of what `made` says (the stat `look.offhand`); a bow there keeps it free but for a quiver. */
+  hold(look: OffhandLook | null, made = 0): void {
     const shown = this.kind === 'bow' && look !== 'quiver' ? null : look;
     this.offhand = shown;
-    if (shown && !this.offhands.has(shown)) {
-      const { joint, object } = offhandModel(shown);
+    if (shown && this.offhands.get(shown)?.made !== made) {
+      const { joint, object } = offhandModel(shown, handFinish(shown, made));
       const at = this.model.getObjectByName(joint);
       if (!at) return; // a model without that joint carries nothing there
       object.name = `offhand:${shown}`;
-      object.traverse((o) => void (o.castShadow = true));
-      at.add(object);
-      this.offhands.set(shown, object);
+      this.change(() => {
+        drop(this.offhands.get(shown)?.object);
+        like(object, this.model);
+        at.add(object);
+        this.made?.(object);
+      });
+      this.offhands.set(shown, { object, made });
     }
-    for (const [k, o] of this.offhands) o.visible = k === shown;
+    for (const [k, { object }] of this.offhands) object.visible = k === shown;
   }
 
   /** The shown weapon. */

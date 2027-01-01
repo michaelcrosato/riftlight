@@ -61,13 +61,14 @@ export function deathPenalty(save: SaveData): Penalty {
   return { xp: Math.floor(save.hero.xp * DEATH_PENALTY.xp), gold: Math.floor(save.hero.gold * DEATH_PENALTY.gold) };
 }
 
-/** Apply the death penalty; returns what was lost. */
-export function applyDeath(save: SaveData): Penalty {
+/** Apply the death penalty; returns what was lost. A fall in a level already `won` costs nothing (null). */
+export function applyDeath(save: SaveData, won = false): Penalty | null {
+  const stats = (save.stats ??= emptyStats());
+  stats.deaths++;
+  if (won) return null;
   const p = deathPenalty(save);
   save.hero.xp -= p.xp;
   save.hero.gold -= p.gold;
-  const stats = (save.stats ??= emptyStats());
-  stats.deaths++;
   return p;
 }
 

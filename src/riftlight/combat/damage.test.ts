@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { flag, flat, inc, more, StatSheet } from '../core/mods';
 import { Rng } from '../core/rng';
 import { DAMAGE_TYPES, type Hit } from '../core/types';
+import { CLUSTERS } from '../tree/data/clusters';
+import { MASTERIES } from '../tree/data/masteries';
 import {
+  ailmentDurationScaling,
   armourReduction,
   baseRanges,
   CONVERSION_ORDER,
@@ -356,6 +359,21 @@ describe('ailments', () => {
     expect(mitigateDot(d, 'physical', 10)).toBeCloseTo(10);
     expect(mitigateDot(d, 'fire', 10)).toBeCloseTo(5);
     expect(mitigateDot(target({ 'immune.chaos': 1 }), 'chaos', 10)).toBe(0);
+    // physical reduction piled past the whole still lets a tenth through, as it does of a blow
+    expect(mitigateDot(target({ 'res.physical': 1.5 }), 'physical', 10)).toBeCloseTo(1);
+    expect(mitigateDot(target({ 'res.physical': 0.12 }), 'physical', 10)).toBeCloseTo(8.8);
+  });
+  it('a passive that makes an ailment last longer does so whatever skill put it there, and no other (Frostbite: chill and freeze)', () => {
+    const notables = CLUSTERS.all().flatMap((c) => c.notables);
+    const lasting = (id: string, skill: readonly string[]) => {
+      const s = new StatSheet();
+      s.set('tree', [...notables.find((n) => n.id === id)!.mods]);
+      return ailmentDurationScaling(new StatQuery(s), skill);
+    };
+    for (const skill of [['attack', 'melee'], ['spell', 'cold'], ['spell', 'fire']]) expect(lasting('frostbite', skill), skill.join()).toEqual({ chill: 1.2, freeze: 1.2 });
+    expect(lasting('haemorrhage', ['attack', 'melee'])).toEqual({ bleed: 1.15 });
+    const scoped = [...notables, ...MASTERIES.all().flatMap((m) => m.options)].filter((n) => n.mods.some((m) => m.stat.startsWith('ailment.') && m.tags?.some((t) => (DAMAGE_TYPES as readonly string[]).includes(t))));
+    expect(scoped.map((n) => n.id), 'an ailment’s scope is its own name, not its element').toEqual([]);
   });
 });
 

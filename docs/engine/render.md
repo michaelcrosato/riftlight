@@ -164,7 +164,9 @@ its material, as a level unload does) frees both compute shaders and the storage
 and the flow; whatever it is, each swarm's shaders carry a literal of their own, so two swarms
 never share a compiled program. `PixelRenderer.onBeforeRender(f)` runs
 before each frame (and capture), outside the pipeline: `render/renderView.ts` (`RenderView`)
-draws its own camera into a small nearest-filtered target there, every `every` frames.
+draws its own camera into a small nearest-filtered target there, every `every` frames. Its
+`texture` carries the turn a render target needs (its first row is the picture's top): as a
+material's `map`, or TSL's `texture(cam.texture)` with no UVs given, it is the right way up.
 `render/mirror.ts` (`Mirror`) does the same from `mirrorCamera`: the active camera reflected in
 the glass with an oblique near plane on it (Lengyel, general for orthographic and perspective,
 WebGPU and WebGL depth ranges), at the art resolution, and the glass samples it at
@@ -174,6 +176,11 @@ pipeline's own (colour is linear there: 8 bits would band the darks). Each view 
 render at its size plus another shadow-map render; `capture()` runs the listeners too. `render/shaders.ts` holds TSL
 materials computed per pixel (noise, Worley cells, rim from the view normal), banded into
 palette steps; the see-through ones dither with `bayer4()` instead of blending.
+
+In a branch that pixels take differently (`If`, a `select` over whole pictures) a texture's level is
+said (`.level(0)`, or the context `getTextureLevel` for all of a side): WGSL allows no other sample
+there, for it finds the level from the pixels around. Three switches that rule off where the browser
+knows how to; the `world` and `filters-webgpu` suites hold every room's and every look's shaders to it.
 
 ## What the GPU holds
 

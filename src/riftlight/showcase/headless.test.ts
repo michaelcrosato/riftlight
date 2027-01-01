@@ -4,11 +4,15 @@
 // picker) does nothing, and the game plays on. One engine for the file, tests in order.
 import type { Mesh, Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { FirstPersonRig, FreeRig, type HeadlessView, type HudColor } from '../../engine';
+import { FirstPersonRig, FreeRig, type HudColor } from '../../engine';
+import type { HeadlessView } from '../../engine/render/headlessView';
+import { Actor } from '../actors/Actor';
 import { type HeadlessRiftlight, headlessRiftlight, pointAtArt, stepUntil } from '../headless';
 import { t } from '../lang';
 import { buildMonster } from '../monsters';
 import { UiCanvas } from '../ui/kit';
+import type { RealHero } from '../wire/hero';
+import type { LevelStage } from '../wire/levels';
 import { hints } from './hints';
 import { FOV_STEPS, nextFovStep } from './photo/PhotoMode';
 import { showcaseOf } from './save';
@@ -195,6 +199,46 @@ describe('riftlight showcase: the arcade and the Hall of Beasts', () => {
       expect(game.hero.object.visible).toBe(true);
       expect(JSON.stringify(engine.physics.counts())).toBe(physics0);
       expect(engine.errors).toEqual([]);
+    },
+    T,
+  );
+
+  it(
+    'every monster that falls in the run is in the bestiary, once: to the hero, to a minion, to a guest, to a pit; the hero’s own fallen are not',
+    async () => {
+      const { rl, game, engine } = h;
+      await rl.enterDepth(1);
+      rl.dev.ai = false;
+      const { bestiary } = showcaseOf(game.save);
+      const kept = structuredClone(bestiary);
+      const count = () => bestiary.reduce((n, e) => n + e.kills, 0);
+      const hero = game.hero.actor as Actor;
+      const ally = (owner: Actor | null) => Object.assign(new Actor({ faction: 'hero' }), { owner, events: game.events });
+      const minion = ally(hero);
+      const guest = ally(null);
+      for (const by of [hero, minion, guest, null]) {
+        const m = rl.spawn({ x: hero.position.x + 2, z: hero.position.z })!;
+        const unit = game.level!.monsters().find((u) => u.actor.id === m.id)!;
+        const was = count();
+        (unit.actor as Actor).die(by);
+        engine.step(1);
+        expect(count(), `to ${by === hero ? 'the hero' : by === minion ? 'a minion' : by ? 'a guest' : 'nobody'}`).toBe(was + 1);
+      }
+      // (raised bodies are a monster's: real ones)
+      const { hc } = game.hero as RealHero;
+      hc.setSlots([{ skill: 'summon-skeletons' }]);
+      hero.mana = hero.maxMana;
+      hc.startSkill(hc.slots[0]!, 0, ['Digit1']);
+      engine.step(60);
+      const raised = (game.level as LevelStage).world.actors.actors.filter((a) => a.tags.includes('minion') && a.alive);
+      expect(raised.length).toBeGreaterThan(0);
+      const was = count();
+      for (const a of [...raised, minion, guest]) a.die(null);
+      expect(count()).toBe(was);
+      game.hero.setSkills!(game.save.hero.skills);
+      bestiary.splice(0, bestiary.length, ...kept); // (the other tests have a hall of their own)
+      rl.toTown();
+      engine.step(5);
     },
     T,
   );

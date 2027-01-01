@@ -148,6 +148,12 @@ export class Mirror {
     // a camera of the same kind, reflected in the glass, its near plane the glass
     if (!this.virtual || this.virtual.type !== camera.type) this.virtual = camera.clone().clear(); // no children: copied without them each frame
     _plane.setFromNormalAndCoplanarPoint(_normal, _point);
+    // a camera not drawn through yet: with the renderer's depth range now, or three would make the reflected
+    // one's projection anew as it draws, and the cut at the glass would be lost
+    if (camera.coordinateSystem !== renderer.coordinateSystem) {
+      camera.coordinateSystem = renderer.coordinateSystem;
+      (camera as PerspectiveCamera).updateProjectionMatrix();
+    }
     const v = mirrorCamera(camera, this.virtual, _plane);
 
     const previous = renderer.getRenderTarget();

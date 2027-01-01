@@ -25,6 +25,7 @@ import {
 } from 'three/webgpu';
 import type { GameContext, LightHandle, PaletteColor } from '../../engine';
 import { buildModel } from '../../engine/model';
+import { finishPalette } from '../actors/weapons';
 import { setLookLayer } from '../../engine/render/lookLayer';
 import { toonMaterial } from '../../engine/render/toon';
 import { PALETTE } from '../../engine/palette';
@@ -34,6 +35,7 @@ import type { Vec } from '../core/saved';
 import type { GameEventBus, Item } from '../core/types';
 import { CURRENCY } from './content';
 import { LOOT_SOUNDS } from './data/sounds';
+import { handFinish, lookOf } from './finish';
 import { filterTier, type FilterRule, type FilterTier, GOLD_COLOUR, itemClass, itemColour, LOOT_FILTER } from './filter';
 import { goldLabel, itemLabel } from './names';
 import { rollDrops } from './generate';
@@ -499,13 +501,13 @@ export class WorldLoot {
       case 'wand':
       case 'sceptre':
       case 'bow':
-        g.add(weaponOnGround(look, colour));
+        g.add(weaponOnGround(look, colour, lookOf(base)));
         break;
       case 'shield':
-        g.add(weaponOnGround(modelOf(item) === 'shield' ? 'round-shield' : modelOf(item), colour));
+        g.add(weaponOnGround(modelOf(item) === 'shield' ? 'round-shield' : modelOf(item), colour, lookOf(base)));
         break;
       case 'quiver':
-        g.add(weaponOnGround('quiver', colour));
+        g.add(weaponOnGround('quiver', colour, lookOf(base)));
         break;
       case 'focus':
         this.box(g, 0.4, 0.06, 0.4, PALETTE.mist);
@@ -535,8 +537,8 @@ export class WorldLoot {
         break;
       }
       default:
-        // Armour pieces: a body block plus a trim in the rarity colour.
-        this.box(g, 0.36, 0.16, 0.3, PALETTE.mist);
+        // Armour pieces: a body block in what they are made of, plus a trim in the rarity colour.
+        this.box(g, 0.36, 0.16, 0.3, PALETTE[handFinish(look, lookOf(base))?.m[1] ?? 'mist']);
         this.box(g, 0.38, 0.06, 0.1, colour, 0, 0.16);
         break;
     }
@@ -561,8 +563,8 @@ export class WorldLoot {
  * thinner of its width (X) and thickness (Z) up, so a blade lies on its flat and the bow on its
  * side (not standing on its tips, arched by its curl).
  */
-export function weaponOnGround(kind: string, colour: number): Group {
-  const b = buildModel(kind, { palette: { grip: colour } });
+export function weaponOnGround(kind: string, colour: number, look = 0): Group {
+  const b = buildModel(kind, { palette: { ...finishPalette(kind, handFinish(kind, look)), grip: colour } });
   const c = b.bounds;
   b.object.position.set(-(c.min[0] + c.max[0]) / 2, -(c.min[1] + c.max[1]) / 2, -(c.min[2] + c.max[2]) / 2);
   const flat = new Group();

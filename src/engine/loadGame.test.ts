@@ -10,6 +10,7 @@ import { Sandbox } from '../game/sandbox';
 import { Engine, type Game } from './Engine';
 import { countObjects } from './lifecycle';
 import { nodeAssets, stepUntil } from './node';
+import type { Recording } from './replay';
 
 const T = 30_000;
 
@@ -124,6 +125,29 @@ describe('engine.loadGame (headless)', () => {
       engine.input.setKey('Space', false);
       engine.step(2);
       expect(game.hero.stats.jumps, 'no jump from a press made while loading').toBe(0);
+    },
+    T,
+  );
+
+  it(
+    'a run held through a door goes on behind it from the first frame, no key pressed anew, and the level’s recording replays it',
+    async () => {
+      const keys = (down: boolean) => ['KeyW', 'KeyD'].forEach((code) => engine.input.setKey(code, down));
+      await engine.loadGame(new Playground());
+      keys(true);
+      engine.step(20);
+      const room = new Playground();
+      await engine.loadGame(room);
+      const from = room.hero.feet;
+      engine.step(40);
+      expect(room.hero.feet.distanceTo(from), 'the hero runs on').toBeGreaterThan(1.5);
+      keys(false);
+      engine.step(20);
+      const rec = JSON.parse(JSON.stringify(engine.recording())) as Recording;
+      expect([rec.frames[0]!.held, rec.frames.some((f) => f.pressed)]).toEqual([['KeyD', 'KeyW'], false]);
+      const live = engine.fingerprint();
+      await engine.replay(rec, () => engine.loadGame(new Playground()));
+      expect(engine.fingerprint()).toBe(live);
     },
     T,
   );

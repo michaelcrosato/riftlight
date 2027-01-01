@@ -27,7 +27,7 @@ export interface Rig {
   /** The middle of an element's cell (mud, ice: not every shape has floor at its centre). */
   cell(el: MechanicElement, k?: number): { x: number; z: number };
   step(seconds: number, each?: () => void): void;
-  replays: { skill: string; at: number; damageScale: number }[];
+  replays: { skill: string; at: number; damageScale: number; spent: number }[];
   drops: { quantity: number; source: string }[];
 }
 
@@ -42,7 +42,7 @@ export function rig(depth: number, heroMods: Mod[] = [], hooks: Partial<LevelHoo
     { scene: new Group(), events, actors: () => actors, heroes: () => actors.filter((a) => a.faction === 'hero'), activation: -1 },
     {
       spawnMonster: () => null,
-      replaySkill: (_a, skill, o) => replays.push({ skill, at: time, damageScale: o.damageScale }),
+      replaySkill: (_a, skill, o) => replays.push({ skill, at: time, damageScale: o.damageScale, spent: o.spent }),
       dropLoot: (_at, o) => drops.push({ quantity: o.quantity, source: o.source }),
       ...hooks,
     },

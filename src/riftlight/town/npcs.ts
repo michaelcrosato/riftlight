@@ -19,9 +19,11 @@ export type NpcAction = 'craft' | 'vendor' | 'tree' | 'rift' | null;
 
 /**
  * What the town has heard when the hero comes home (`Town.tell`): a bag with no room left, the
- * twelfth level cleared, the first level cleared, the boss of a new level dead (`{boss}`), a death.
+ * twelfth level cleared, the first level cleared, the boss of a new level dead (`{boss}`), a death; that it is
+ * time the player heard of the ways (docs/game/sets.md), a new run of one who has learnt some (`ready`); in
+ * town, one taken (`way`: `Town.whisper`); `rescued`: theirs alone, who got out of a cage out there (town/favours.ts).
  */
-export type NewsId = 'full' | 'twelve' | 'first_clear' | 'boss' | 'died';
+export type NewsId = 'full' | 'twelve' | 'first_clear' | 'boss' | 'died' | 'ways' | 'ready' | 'way' | 'rescued';
 
 /**
  * A townsperson as data. Their words are English here and lines in the game's line list
@@ -67,6 +69,7 @@ export const NPCS: Record<string, NpcDef> = {
       first_clear: 'A cleared rift! Your blade shows it. Good.',
       boss: '{boss} broke before my steel did. Ha!',
       died: 'Heavier plate next time. Then we talk.',
+      rescued: 'That cage was shoddy work. What I made you is not.',
     },
     head: 2.05,
   },
@@ -86,6 +89,7 @@ export const NPCS: Record<string, NpcDef> = {
       first_clear: 'Back in one piece! Show me what you found.',
       boss: '{boss} is dead? Then trade is saved!',
       died: 'You look awful. I sell sturdier things, you know.',
+      rescued: 'My hero! Today everything is a quarter off. Just for you.',
     },
     head: 1.85,
   },
@@ -104,6 +108,8 @@ export const NPCS: Record<string, NpcDef> = {
       first_clear: 'The first knot is tied.',
       boss: '{boss} has left the pattern.',
       died: 'You fell. The thread held.',
+      way: 'A new way? Then I unpick your threads for nothing, until the next rift.',
+      rescued: 'You untied me. Today I untie your threads for nothing.',
     },
     head: 2.25,
   },
@@ -122,6 +128,8 @@ export const NPCS: Record<string, NpcDef> = {
       first_clear: 'You came back. Few do. The next door is open.',
       boss: '{boss} is gone. The next door is open.',
       died: 'The rift gave you back. This time.',
+      ways: 'There are other ways to fight. Win a medal in my trials, and one is yours.',
+      ready: 'A new start. Will you fight one of the ways you have learnt?',
     },
     turns: true,
     head: 2.1,
@@ -132,6 +140,7 @@ export const NPCS: Record<string, NpcDef> = {
       first_clear: 'You did it! The whole town knows.',
       boss: 'They say you beat {boss}!',
       died: 'We thought we had lost you!',
+      rescued: 'I packed you a bigger flask for the next rift. Eat something!',
     },
   },
   villager2: { id: 'villager2', name: 'Pell', title: 'Villager', action: null, scale: 0.86, idle: 'Idle', barks: ['Did you hear that?', 'The obelisk glows brighter lately.', 'Watch your step out there.'], lines: [], head: 1.7,
@@ -140,6 +149,7 @@ export const NPCS: Record<string, NpcDef> = {
       first_clear: 'You went in there? And came out?',
       boss: '{boss} is really gone?',
       died: 'I did say: watch your step.',
+      rescued: 'My savings. No, take them! It was a bad hiding place anyway.',
     },
   },
 };

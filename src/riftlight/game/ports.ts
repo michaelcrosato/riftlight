@@ -27,6 +27,9 @@ import type { Mod } from '../core/mods';
 import type { Rng } from '../core/rng';
 import type { Rank } from '../core/scaling';
 import type { ActorLike, DifficultyTuning, GameEventBus, Genome, Item, LayoutLike, LevelSpec, SaveData } from '../core/types';
+import type { EventView } from '../levels/events/types';
+import type { Treasure } from '../loot/generate';
+import type { SkillSet } from '../loot/inventory';
 import type { UiCanvas, UiEvent } from '../ui/kit';
 import type { LegendItem } from '../ui/legend';
 
@@ -168,8 +171,10 @@ export interface SkillSlotView {
   readonly cooldown: number;
   /** Seconds of cooldown left. */
   readonly remaining: number;
-  /** False when there is not enough mana (drawn dimmed). */
+  /** False when there is not enough mana, or `needs` something (drawn dimmed). */
   readonly usable: boolean;
+  /** The weapon it can't be used without and the hero doesn't hold ('bow'). */
+  readonly needs?: string;
   /** The gem's effective tags ('melee', 'area', 'projectile', 'movement'...): bots pick skills by them. Optional. */
   readonly tags?: readonly string[];
 }
@@ -222,10 +227,18 @@ export interface HeroPort {
   setLevel(level: number): void;
   /** Mod sources from other systems (tree, gear, difficulty), replaced wholesale by key. */
   setMods(source: string, mods: readonly Mod[]): void;
-  /** It is about to become another hero where it stands (a couch guest's role): what this one cast and raised goes, and the blow it was at. */
-  shed?(): void;
+  /** It is about to become another hero where it stands (a couch guest's role): what this one cast and raised goes, and the blow it was at. `refilled`: the set that is on is filled anew, and the one put away stays there. */
+  shed?(refilled?: boolean): void;
+  /** Every mesh it puts on from now on, and all it has whenever that changes, goes through `f` (another player's hero is drawn see-through). */
+  wears?(f: (o: Object3D) => void): void;
+  /** Its scarf in a player's colour (a couch guest's, another player's), to tell the heroes apart; null: its own again. */
+  scarf?(color: string | null): void;
   /** What the best on its bar deals one foe a second, on paper: with what it is and wears, not what the moment has put on it. */
   power?(): number;
+  /** The bar's slots whose aura is on: they are on again once it is restored, in another stage, risen or loaded (`SaveData.hero.auras`). Optional. */
+  auras?: readonly number[];
+  /** The gems (uids) whose aura was on in the set put away: on again when it is (`SaveData.hero.rested`). Optional. */
+  rested?: readonly string[];
   /** Full life, mana and shield; clear ailments (town entry, respawn). */
   restore(): void;
   /** Full life, mana and shield, all else going on as it is; nothing for one who is down (a level-up). */
@@ -321,6 +334,8 @@ export interface LevelHandle extends StageWorld {
   readonly exitOpen: boolean;
   /** Monsters killed / total (level progress and the clear check). */
   progress(): { killed: number; total: number };
+  /** Is the fall of `target` worth XP? Not once a caller's own have fallen by the dozen. Optional: always. */
+  pays?(target: ActorLike): boolean;
   /** The level's boss, met or not, by its id and English name (`bossNameShown` says it in the player's language); null: it has none. The goal. */
   bossDef?(): { readonly id: string; readonly name: string } | null;
   /** The boss once the hero is in its arena (its bar shows), else null. */
@@ -336,6 +351,10 @@ export interface LevelHandle extends StageWorld {
   spawn(seed: number, at: Vector3, rank?: Rank, kind?: MonsterKind): MonsterHandle;
   /** Optional: healing pickups lying in the level (health globes), world positions. */
   pickups?(): readonly Vector3[];
+  /** Optional: what happens on the way here (levels/events/), as it stands: maps, prompts, speech, the bot. */
+  events?(): readonly EventView[];
+  /** The player takes what an event offers where they stand (`EventView.offer`); false: nothing now. */
+  takeEvent?(id: string): boolean;
   /** Optional: the level's music (its theme's arrangement of the shell's songs). */
   readonly songs?: Partial<Record<'level' | 'combat' | 'boss', import('../../engine').Song>>;
   fixedUpdate(dt: number, hero: HeroPort): void;
@@ -393,6 +412,8 @@ export interface MonsterHandle {
   readonly pack?: number;
   /** The attack it is winding up, if any. */
   telegraph(): Telegraph | null;
+  /** It is after someone: it noticed them, and has not given up. Optional: left out, whoever is near is. */
+  readonly hunting?: boolean;
   /** Dev / agent API: attack `target` now with a skill (or a boss attack) by id. False when it can't yet. */
   attack?(skill: string, target: ActorLike): boolean;
   fixedUpdate(dt: number, ai: { hero: ActorLike; enabled: boolean }): void;
@@ -417,6 +438,8 @@ export interface KillInfo {
   readonly boss?: string;
   /** What dropped it: 'monster' (default) or 'chest' (level chests, Collapse caches). */
   readonly source?: string;
+  /** The first thing it drops is for sure, to wear, and of this rarity at least (a chest's own). Optional. */
+  readonly least?: Item['rarity'];
 }
 
 /** A drop lying in the world. */
@@ -440,6 +463,8 @@ export interface LootPort {
   init?(services: ShellServices): void;
   /** rollDrops: what a kill drops (pure: same rng → same drops). */
   rollDrops(kill: KillInfo, rng: Rng): Drop[];
+  /** What an event pays (levels/events/), found by the hero as a kill's drops are. Pure, too. Optional: without it, nothing. */
+  rollTreasure?(t: Treasure, depth: number, rng: Rng): Drop[];
   /** Put drops in the stage around `at` (bounce, beam, label). */
   spawn(drops: readonly Drop[], at: Vector3, stage: StageWorld, rng: Rng): WorldLoot[];
   /** Everything lying in the stage (`filtered` follows `services.settings().lootFilter`). */
@@ -464,6 +489,14 @@ export interface LootPort {
   peek?(): unknown;
   /** The shell changed the skill sockets (gems earned XP or levelled): take them as they are (optional). */
   setSockets?(skills: SaveData['hero']['skills']): void;
+  /** The hero's two sets of skills and hands (loot/sets.ts): which is on, and whether the other holds anything. Optional, with the three below: a port without them has one set. */
+  sets?(): { readonly on: 1 | 2; readonly other: boolean };
+  /** Change the two about; the sockets that are on now (the shell tells the hero: `Riftlight.swapSets`). */
+  swapSets?(): SaveData['hero']['skills'];
+  /** The second set holds `set` from now on, and what was in it goes into the bag or the stash; the sockets that are on then, or null where there is no room (nothing changes). */
+  fillSecond?(set: SkillSet): SaveData['hero']['skills'] | null;
+  /** The gems of the set put away earn what the hero earns too: it never falls behind the one that is played. */
+  learn?(xp: number, level: number): void;
   /** The hero wears something (`worn`); the bag holds gear they could put on now (`spare`). Optional. */
   gear?(): { readonly worn: boolean; readonly spare: boolean };
   /** The bag has no room for a helm any more, however it is packed. Optional. */
@@ -612,6 +645,8 @@ export interface PanelHost {
   changed(what: 'tree' | 'gear' | 'items' | 'gold' | 'skills'): void;
   sound(name: 'click' | 'open' | 'close' | 'equip' | 'error' | 'buy' | 'sell'): void;
   close(): void;
+  /** Change the hero's two sets about (`Riftlight.swapSets`): true: done; why not, as a line's id; false: not here. Optional: a host without it has one set. */
+  swapSets?(): boolean | string;
   /** Controller glyphs instead of keys. */
   glyphs(): boolean;
   /**

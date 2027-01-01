@@ -14,6 +14,7 @@ import { StatSheet } from '../core/mods';
 import type { Item, SaveData } from '../core/types';
 import { expectedHit, sumDamage } from '../combat/damage';
 import { StatQuery } from '../combat/stats';
+import { missingWeapon, type NeededWeapon } from '../combat/tuning';
 import { buildSkill, fittingSupports, MAX_GEM_LEVEL, MAX_SKILL_LEVEL } from '../skills/build';
 import { SKILLS } from '../skills/actives';
 import { SUPPORTS } from '../skills/supports';
@@ -91,6 +92,13 @@ export function normalizeSockets(saved: readonly unknown[] | null | undefined): 
     });
   }
   return out;
+}
+
+/** A save's sockets as a run has them, and the gems in them that go in no such socket (they are the hero's all the same). */
+export function unpackSockets(saved: readonly SkillSocket[]): { skills: SkillSocket[]; loose: Item[] } {
+  const skills = normalizeSockets(saved);
+  const kept = new Set(socketedGems(skills).map((g) => g.uid));
+  return { skills, loose: saved.flatMap((s) => [s.gem, ...s.supports]).filter((g): g is Item => !!g && !kept.has(g.uid)) };
 }
 
 /** A gem item (level 1 unless given) for a skill or support id. */
@@ -291,6 +299,8 @@ export interface SkillNumbers {
   readonly types: readonly string[];
   readonly hitsPerSecond: number;
   readonly dps: number;
+  /** The weapon it can't be used without and the hero doesn't hold: it does nothing a second then. */
+  readonly needs: NeededWeapon | null;
   readonly area: number;
   /** Projectiles per use (projectile skills), else 0. */
   readonly projectiles: number;
@@ -323,7 +333,8 @@ export function skillNumbers(socket: SkillSocket, sheet: StatSheet | null): Skil
       .sort((a, b) => b[1] - a[1])
       .map(([t]) => t);
   }
-  const hitsPerSecond = s.damage ? uses * s.repeats : 0;
+  const needs = sheet && missingWeapon(s.def.tags ?? [], sheet);
+  const hitsPerSecond = s.damage && !needs ? uses * s.repeats : 0;
   return {
     id: s.id,
     name: gemName(s.id, false),
@@ -337,6 +348,7 @@ export function skillNumbers(socket: SkillSocket, sheet: StatSheet | null): Skil
     types,
     hitsPerSecond,
     dps: hit * hitsPerSecond,
+    needs,
     area: s.area,
     projectiles: d.kind === 'projectile' ? d.count : 0,
     supports: s.supports,

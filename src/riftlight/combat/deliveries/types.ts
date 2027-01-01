@@ -23,6 +23,8 @@ export interface CastOptions {
   airTime?: number;
   /** Set on the automatic repeats of multistrike / spell echo. */
   repeat?: number;
+  /** A repeat's or an echo's: the charges its first cast consumed. It strikes with as many and takes none of its caster's. */
+  spent?: number;
   /** What was shown for it (a monster's telegraph): it lands there, wherever its caster stands by then, and reaches nobody outside. */
   within?: Footprint;
 }
@@ -39,6 +41,7 @@ export interface SavedCastOptions {
   readonly combo?: number;
   readonly airTime?: number;
   readonly repeat?: number;
+  readonly spent?: number;
   readonly hold?: CastHold;
   readonly aimNow?: boolean;
   readonly within?: Footprint;
@@ -108,6 +111,7 @@ export function saveCastOptions(o: CastOptions): SavedCastOptions {
     ...(o.combo !== undefined ? { combo: o.combo } : {}),
     ...(o.airTime !== undefined ? { airTime: o.airTime } : {}),
     ...(o.repeat !== undefined ? { repeat: o.repeat } : {}),
+    ...(o.spent !== undefined ? { spent: o.spent } : {}),
     ...(o.held ? { hold: o.hold } : {}),
     ...(o.aimNow ? { aimNow: true } : {}),
     ...(o.within ? { within: o.within } : {}),

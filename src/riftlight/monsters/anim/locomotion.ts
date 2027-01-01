@@ -80,8 +80,9 @@ function legged(ctx: BakeContext, gait0: GaitDef, o: MoveOptions): MonsterClipDe
       const v = armSwing * Math.cos(TAU * (u - (gait.phase[`0${side}`] ?? 0)));
       return v > 0 ? v * 0.45 : v;
     };
+    const roll = gait.roll ? gait.roll * Math.sin(TAU * u) : 0;
     const body: Pose = P(
-      ps.root([0, y, 0], ps.has.spine ? [0, 0, 0] : [lean * 0.5, 0, 0]),
+      ps.root([0, y, 0], [ps.has.spine ? 0 : lean * 0.5, 0, roll]),
       ps.spine(lean, 0, 0),
       ps.neck((o.charge ? 26 : 0) + 3 * Math.cos(TAU * bobs * u + 0.6), 0),
       ps.head((o.charge ? 8 : 0) - 2 * Math.cos(TAU * bobs * u + 0.6)),
@@ -92,6 +93,9 @@ function legged(ctx: BakeContext, gait0: GaitDef, o: MoveOptions): MonsterClipDe
       ps.wings(hop ? 30 * flight : 0, hop ? 0.38 * flight : 0, hop ? -16 * flight : 0),
       ps.segments((i) => 5 * Math.sin(TAU * (u - i * 0.13))),
       ps.jaw(o.charge ? 0.25 : 0),
+      // a load swings a beat behind the hips and bounces on every step; floppy ears fly
+      gait.swing ? ps.mass(0.09 * gait.swing * Math.cos(TAU * 2 * u - 0.9), [0, 0, 0], [5 * gait.swing * Math.sin(TAU * 2 * u), 0, -1.5 * roll + 9 * gait.swing * Math.sin(TAU * u - 1.1)]) : {},
+      ps.ears(o.run ? 16 * Math.cos(TAU * 2 * u) : 5 * Math.cos(TAU * 2 * u), o.run ? 42 : 8, o.run ? 10 * Math.sin(TAU * u) : 4 * Math.sin(TAU * u)),
     );
     keys.push([f, body, 'linear']);
   }

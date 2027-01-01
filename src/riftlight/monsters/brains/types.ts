@@ -12,8 +12,8 @@ import type { TelegraphSpec } from './skills';
  */
 export interface MonsterBody {
   readonly actor: ActorLike;
-  /** Walk towards a point at `speed` × the archetype's move speed (0 = stop). */
-  moveTo(target: Vector3, speed?: number): void;
+  /** Walk towards a point at `speed` × the archetype's move speed (0 = stop), round what is in the way; `found`: the way is clear (`BrainWorld.escape`), straight there. */
+  moveTo(target: Vector3, speed?: number, found?: boolean): void;
   stop(): void;
   face(target: Vector3): void;
   /**
@@ -24,6 +24,8 @@ export interface MonsterBody {
   useSkill(id: string, target: ActorLike | Vector3 | null, scripted?: boolean): boolean;
   /** True while a skill animation is playing (the brain waits). */
   busy(): boolean;
+  /** Drop what it is at: no blow of it lands. */
+  interrupt?(): void;
   /** Seconds until a skill is ready (0 = ready). */
   cooldown(id: string): number;
   /** Optional hooks; brains skip what a body doesn't implement. */
@@ -54,6 +56,8 @@ export type MonsterEvent =
   | { type: 'hazard'; id: BossPattern; at: Vector3; data?: Readonly<Record<string, number | string>> }
   | { type: 'roar'; at: Vector3 }
   | { type: 'heal'; amount: number }
+  /** It leaves the level, by a way of its own: no kill, no corpse. */
+  | { type: 'vanish' }
   /** Cast a curse gem (skills/actives.ts) at a point (elite Hexer). */
   | { type: 'hex'; at: Vector3; curse: string };
 
@@ -68,8 +72,23 @@ export interface BrainWorld {
   aimed?(): number;
   /** No wall stands between two ground points (default: none does). */
   sees?(from: Vector3, to: Vector3): boolean;
+  /** Every hero is farther off on foot than anybody finds their way to them from here (default: never). */
+  lost?(from: Vector3): boolean;
+  /**
+   * The way on foot between two ground points: the next place to go to, straight on from here, and how
+   * many metres there are in all (default: straight there). `close`: one step only, round a corner it
+   * hangs on. Null: there is no way.
+   */
+  way?(from: Vector3, to: Vector3, close?: boolean): { readonly x: number; readonly z: number; readonly left: number } | null;
   /** Other monster brains within `radius` (pack alerts, frenzy, flanking). */
   allies(of: ActorLike, radius: number): readonly BrainLike[];
+  /**
+   * The way out for one who runs: where to go next from here, away from every enemy and never into a
+   * corner if it can be helped. `to` is the cell it is heading for, handed back at the next look
+   * (-1: none yet); `ahead`: how many cells of the way it may take at once. `stay`: it got away, and
+   * nowhere is better than here. Null: shut in.
+   */
+  escape?(of: ActorLike, to: number, ahead?: number): { readonly x: number; readonly z: number; readonly to: number; readonly stay?: boolean } | null;
 }
 
 /** The part of a brain other brains and behaviours see. */

@@ -10,7 +10,7 @@ import type { CraftNote, ReasonId } from '../lang/items';
 import { AFFIXES, affixFits, BASES, CORRUPTIONS, CURRENCY } from './content';
 import type { CraftAction } from './data/currency';
 import { addAffix, AFFIX_LIMITS, magicName, rareName, rollAffixes, rollTierMods } from './generate';
-import { baseOf, isEquipment } from './itemMods';
+import { baseOf, isEquipment, requiredLevel, tierRequires } from './itemMods';
 import type { Reason } from './names';
 
 /** A crafted item (and, for a corrupting orb, what it did), or why the orb can't be used. */
@@ -47,6 +47,18 @@ export function craftBlocker(action: CraftAction, item: Item): Reason | null {
     case 'divine':
       return why(n > 0 ? null : 'no_affix_values');
   }
+}
+
+/** The actions that roll affixes, and so may leave an item asking for a higher level than it did. */
+const ROLLS: ReadonlySet<CraftAction> = new Set(['transmute', 'augment', 'alteration', 'regal', 'chaos', 'exalt', 'corrupt']);
+
+/** The highest level `item` may ask of whoever wears it once `action` is done: by the best tier its item level allows, and a corruption may lift an affix a tier past that. */
+export function levelAfter(action: CraftAction, item: Item): number {
+  const need = requiredLevel(item);
+  if (item.unique || !ROLLS.has(action)) return need;
+  const tiers = AFFIXES.all().filter((a) => affixFits(a, baseOf(item))).flatMap((a) => a.tiers.map((t) => t.level));
+  const lifted = action === 'corrupt' ? item.affixes.map((a) => AFFIXES.get(a.id).tiers[a.tier + 1]?.level ?? 0) : [];
+  return Math.max(need, tierRequires(Math.max(0, ...tiers.filter((level) => level <= item.level), ...lifted)));
 }
 
 /** The item without a rare's name words (it is no longer rare). */

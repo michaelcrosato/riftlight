@@ -16,6 +16,7 @@
 import { type Camera, Color, Vector3 } from 'three/webgpu';
 import { pow } from '../../engine/math';
 import { chooseLanguage, defaultLook, GAMEPAD_BUTTONS, type Game, type GameContext, HubSession, type Look, LOOK_PRESETS, lookPresetOf, looksEqual, MAX_PADS, MenuInput, OrthoRig, PALETTE, pageLanguageSources, type PaletteColor, playBegan, rebindDebugKeys, SWIPE_KEYS, type SwipeDirection, TOUCH_KEY, wrapText } from '../../engine';
+import { unknownName } from '../../engine/names';
 import { HERO_MODEL } from '../../game/hero';
 import { EventBus } from '../core/events';
 import type { Mod } from '../core/mods';
@@ -29,7 +30,7 @@ import { BannerQueue, type Box, HudLayout } from '../ui/layout';
 import { clip, inside, miniCovers, miniWidth, type UiCanvas, UiCanvas as Canvas, type UiEvent } from '../ui/kit';
 import { drawPrompt } from '../ui/prompt';
 import { tapArt, UiLayer } from '../ui/layer';
-import { drawPageStrip, LEGEND_ROOM, type PageStrip, pagesLegend } from '../ui/legend';
+import { drawPageStrip, LEGEND_ROOM, type PageStrip, pagesLegend, pageStripBox } from '../ui/legend';
 import { drawLogo, drawRift, logoScale } from '../ui/logo';
 import type { Menu } from '../ui/menu';
 import { type LookHost, lookStudio } from '../ui/lookStudio';
@@ -37,7 +38,7 @@ import { ControlsPage } from '../ui/controlsPage';
 import { endingMenu } from '../ui/ending';
 import { drawElites, type EliteView } from '../ui/elites';
 import { drawGuideLine, guideTouch } from '../ui/guideLine';
-import { devMenu, type MenuHost, pauseMenu, riftMenu, settingsMenu, slotsMenu, titleMenu, tuningMenu } from '../ui/menus';
+import { controllerMenu, coopMenu, devMenu, type MenuHost, pauseMenu, riftMenu, settingsMenu, slotsMenu, titleMenu, tuningMenu } from '../ui/menus';
 import { CharacterSheet, Codex, DeathRecap, dialogue, LootWindow, talkPlace, type TalkPlace, talkSeconds } from '../ui/panels';
 import { type NewsId, talkText } from '../town/npcs';
 import { beacon, bubble, Floaters, hitbox, lootLabel, thingLabel, worldBox } from '../ui/world';
@@ -55,6 +56,7 @@ import { HeroWalk, type HeroWalkState } from './walk';
 import { LEVEL_GAP, lightFor, PadFeel, RUMBLE } from './padFeel';
 import { type DevFlags, type HeroIntent, type HeroPort, ITEM_GROUP, type LevelHandle, type Panel, type PanelHost, type RiftlightPorts, type ShellServices, type WorldLoot } from './ports';
 import { addGemXp } from '../loot/sockets';
+import { INVITE, type SetsView, SWAP } from './sets';
 import { addXp, applyDeath, DESIGNED_LEVELS, emptyStats, formatTime, killXp, levelTitle, type Penalty, recordClear, unlockedDepths, xpFraction } from './progress';
 import { RecapTracker, type RecapState } from './recap';
 import { DELETED, ELSEWHERE, freeSlot, keepForGood, lastPlayed, newProfile, newSave, type Profile, SaveStore, type SavesView, viewRemoved, viewSaved, withProfile } from './save';
@@ -67,7 +69,11 @@ import { type TouchFrame, TouchPad } from './touch';
 import { Actor, actorIds, setActorIds } from '../actors/Actor';
 import { AIM, attackReach, autoAim, coneTarget, stickAim, TOUCH_AIM, turnOnScreen } from '../actors/aim';
 import { COOP, type CoopState, type CoopView, EYE, HEAD, LocalCoop, TAG_AT } from './coop';
+import { dealEvents } from '../levels/events/deal';
+import { drawEvents, eventBodies, eventBox, eventMarks, eventOffer, holdLeft, newlyMet } from './happenings';
+import { beside } from './nav';
 import { PropTarget } from '../levels/mechanics/common';
+import { FAVOUR, FAVOURS, homecoming, rescued, takenAlong } from '../town/favours';
 import { localInfo, type LocalTrial, type RoundCommand, type RoundHost, type RoundMode, SessionRound } from '../session/round';
 import { GhostMode } from '../session/ghosts';
 import { trialBoard, trialPause, trialsMenu } from '../trials/board';
@@ -75,6 +81,7 @@ import { heroMods, TRIAL_HEROES, trialSave } from '../trials/heroes';
 import { isKeystone } from '../tree/tree';
 import { match, type Role, roleFit, roleMods } from './roles';
 import { recordTrial, type TrialOutcome } from '../trials/record';
+import { wayGift, waysEarned } from '../trials/ways';
 import { TRIAL_REACH, type TrialRun, trialSpot } from '../trials/run';
 import { TRIALS } from '../trials/table';
 import type { TrialResult } from '../trials/types';
@@ -83,7 +90,7 @@ import { LevelStage } from '../wire/levels';
 import { lang, pageLanguage, t } from '../lang';
 import { mechanicName, mechanicText, shrineEffect, shrineName } from '../lang/levels';
 import { bossHint, bossNameShown, bossShortName, hintLines } from '../lang/monsters';
-import { gemName, itemLabel } from '../loot/names';
+import { gemName, itemLabel, reasonText } from '../loot/names';
 
 export type Screen = 'title' | 'town' | 'level' | 'loading';
 
@@ -194,6 +201,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   private readonly hudLayout = new HudLayout();
   private streak: { count: number; age: number } | null = null;
   private levelUpAge = 99;
+  /** Seconds since the hero's two sets were changed about (`swapSets`). */
+  private swapAge = 99;
   private hurt = 0;
   /** When the hero was last hurt (`playtime`: the steps of one frame share it). */
   private hurtAt = -1;
@@ -277,13 +286,13 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   private fingerHeld = 0;
   /**
    * What a finger can tap or swipe away, as last drawn (art pixels): the loot labels (a tap picks
-   * one up, or walks there), the interact prompt's box (a tap does it), the points badge (a click
-   * too: it opens the tree), the loot feed's lines and
+   * one up, or walks there), the interact prompt's box (a tap does it), the HUD's badges (a click
+   * too: the points' opens the tree, the sets' changes them about), the loot feed's lines and
    * the NPC's line over a panel (a swipe from one dismisses it).
    */
   /** Where the prompt lay in the frame before (`PromptRoom.last`). */
   private promptLast: Box | null = null;
-  private touchable: { loot: { id: number; rect: Box }[]; prompt: Box | null; feed: Box[]; dialogue: Box | null; points: Box | null } = { loot: [], prompt: null, feed: [], dialogue: null, points: null };
+  private touchable: Touchable = untouched();
   private readonly right = new Vector3();
   private readonly forward = new Vector3();
   private readonly tmp = new Vector3();
@@ -538,9 +547,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       if (!this.hero || target === this.hero.actor || target.faction !== 'monster') return;
       // `xp.gain` is a multiplier stat (base 1): shrines, mechanic rewards, gear
       const gain = this.hero.actor.stats.get('xp.gain');
-      const xp = Math.max(1, Math.round(killXp(target.level, RANK[rank].xp, this.save.hero.level) * (gain > 0 ? gain : 1)));
+      const xp = this.level?.pays?.(target) === false ? 0 : Math.max(1, Math.round(killXp(target.level, RANK[rank].xp, this.save.hero.level) * (gain > 0 ? gain : 1)));
       // a shared world's heroes stay as the round made them (the host's would outgrow the others')
-      if (this.round?.mode !== 'shared-world') this.gainXp(xp);
+      if (xp && this.round?.mode !== 'shared-world') this.gainXp(xp);
       this.session.kills++;
       const stats = (this.save.stats ??= emptyStats());
       stats.kills++;
@@ -558,7 +567,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       const guest = this.coop?.guestOf(actor);
       if (guest) this.ctx.input.player(guest.slot).rumble(RUMBLE.death); // a hit or a poison's last tick
     });
-    on('mechanic', ({ id, event }) => (id === 'shrine' ? this.blessed(event) : this.unlockCodex(id)));
+    on('mechanic', ({ id, event }) => (id === 'shrine' ? this.blessed(event) : id === 'event' ? this.happened(event) : this.unlockCodex(id)));
     on('landed', ({ item, loud }) => {
       if (loud) this.feel.rumble(RUMBLE.loud);
       else if (item.rarity === 'rare' || item.rarity === 'unique') this.feel.rumble(RUMBLE.rare);
@@ -794,6 +803,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.hurt = 0;
     this.hurtAt = -1;
     this.levelUpAge = 99;
+    this.swapAge = 99;
     this.gifts = 0;
   }
 
@@ -808,9 +818,21 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.hero.setLevel(this.save.hero.level);
     this.hero.setSkills?.(this.save.hero.skills);
     this.applyMods();
+    this.hero.auras = this.save.hero.auras ?? [];
+    this.hero.rested = this.save.hero.rested ?? [];
     this.hero.restore();
     this.goldShown = this.save.hero.gold;
     this.playtime = this.save.stats.playtime;
+  }
+
+  /** What the systems keep of the run, into `save`: the bags, the gear, the sockets, the auras that are on. */
+  private gather(save: SaveData): void {
+    this.ports.loot.write(save);
+    const { auras, rested } = this.hero;
+    if (auras?.length) save.hero.auras = [...auras];
+    else delete save.hero.auras;
+    if (rested?.length) save.hero.rested = [...rested];
+    else delete save.hero.rested;
   }
 
   /** Tree, gear and difficulty sources on the hero, and so on the couch guests'; difficulty on live monsters. */
@@ -838,9 +860,14 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.leaveLevel();
     this.streak = null; // the fight stays there
     if (home) this.ports.loot.tidy?.();
-    // what the town has heard: a bag that holds no more, what was cleared for the first time, a death
+    // what the town has heard: that there are other ways to fight (Vex's word, once it matters), a bag that
+    // holds no more, what was cleared for the first time, a death
     const { told } = this;
-    this.town.tell([...(home && this.ports.loot.bagFull?.() ? ['full' as const] : []), ...(told ? [told.id] : []), ...(reason === 'death' ? ['died' as const] : [])], told?.boss ?? null);
+    const brought = reason === 'portal' && home ? this.findings() : ''; // (before anybody here adds to it)
+    const thanks = reason === 'new' || this.round ? null : this.thanked();
+    const ways = this.invited() ? ['ways' as const] : reason === 'new' && this.waysEarned().size ? ['ready' as const] : [];
+    this.town.tell([...ways, ...(home && this.ports.loot.bagFull?.() ? ['full' as const] : []), ...(told ? [told.id] : []), ...(reason === 'death' ? ['died' as const] : [])], told?.boss ?? null, thanks);
+    this.packed();
     this.told = null;
     this.motionAim = null;
     this.layer.closeAll();
@@ -858,19 +885,62 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.zoomGoal = CAMERA.town;
     this.playMusic('town');
     this.banners.clear();
-    this.banners.push('card', t('place.emberfall'), (reason === 'portal' && home && this.findings()) || t('banner.town'), { duration: 2.2 }); // a shorter card at home
+    this.banners.push('card', t('place.emberfall'), brought || t('banner.town'), { duration: 2.2 }); // a shorter card at home
     this.autosave('town');
     this.note('flow', `town (${reason})`);
   }
 
-  /** Into a level at `depth` (designed 1..12, rifts after). */
-  async enterDepth(depth: number): Promise<void> {
+  /** Something came of an event on the way: who was let out of a cage will remember it in town (town/favours.ts). */
+  private happened(event: string): void {
+    const [id, what = ''] = event.split(':');
+    if (id !== 'captive' || !FAVOURS.has(what)) return;
+    rescued(this.save, what);
+    this.stepForward();
+  }
+
+  /** Home: who the hero got out of a cage makes good on it, once, and says so at the side of the screen. Who it was, or null. */
+  private thanked(): string | null {
+    const owed = this.save.events?.favour;
+    const who = homecoming(this.save);
+    if (!who) return null;
+    const line = `event.captive.home.${who.id}`;
+    if (who.home === 'made') {
+      const item = this.ports.loot.give(this.rng.fork(`made:${this.save.stats?.runs ?? 0}`), SCALING.monsterLevel(Math.max(1, this.save.deepest)) + 1);
+      if (!item) {
+        // no room in the bag: he keeps it for the next time
+        this.save.events = { ...this.save.events!, favour: owed };
+        this.feedLine(t('event.captive.full.brann'), 'orange');
+        return null;
+      }
+      this.feedLine(t(line, { item: itemLabel(item) }), 'sand');
+    } else if (who.home === 'gold') {
+      const gold = Math.round(FAVOUR.gold * SCALING.gold(Math.max(1, this.save.deepest)));
+      this.addGold(gold);
+      this.feedLine(t(line, { gold }), 'sand');
+    } else this.feedLine(t(line, { percent: lang().formatNumber(FAVOUR.prices, { style: 'percent' }) }), 'lime');
+    return who.id;
+  }
+
+  /** What somebody in town packed for this one level, on every hero in it; off again once they are out of it. */
+  private packed(): void {
+    const mods = this.along();
+    for (const h of this.party()) {
+      h.setMods('favour', mods);
+      if (mods.length) h.restore(); // (a larger flask is a full one)
+    }
+  }
+  private along(): readonly Mod[] {
+    return this.level && !this.round ? takenAlong(this.save) : [];
+  }
+
+  /** Into a level at `depth` (designed 1..12, rifts after). `events`: what happens there on the way, whatever the run would be dealt (tools, tests). */
+  async enterDepth(depth: number, events?: LevelSpec['events']): Promise<void> {
     if (this.screen === 'loading') return; // a second press while the first one's level builds
-    await this.loadDepth(depth);
+    await this.loadDepth(depth, undefined, events);
   }
 
   /** `only`: just these of its monsters (`LevelSpec.only`: a trial's stage). */
-  private async loadDepth(depth: number, only?: LevelSpec['only']): Promise<void> {
+  private async loadDepth(depth: number, only?: LevelSpec['only'], asked?: LevelSpec['events']): Promise<void> {
     const d = Math.max(1, Math.floor(depth));
     this.saveNow(); // the game stands still while the level builds, and the page may be gone by the end of it
     this.layer.closeAll();
@@ -884,7 +954,11 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.motionAim = null;
     this.town.deactivate();
     this.ctx.scene.background = new Color(PALETTE.ink);
-    const spec = { ...this.ports.levels.spec(d, this.save.seed), ...(only ? { only } : {}) };
+    const plain = this.ports.levels.spec(d, this.save.seed);
+    // something on the way, dealt by the run's own count of levels (a round has none: levels/events/deal.ts)
+    const met = this.save.events ?? { visits: 0 };
+    const events = this.round ? [] : (asked ?? dealEvents(this.save.seed, met, plain));
+    const spec = { ...plain, ...(only ? { only } : {}), ...(events.length ? { events } : {}) };
     const rule = spec.mechanics.find((m) => !this.save.codex?.includes(m)); // (asked before it is built: some speak up as they are laid out, and are in the codex from then on)
     this.rng = new Rng(this.save.seed).fork(`level:${d}:${this.save.stats?.runs ?? 0}`);
     this.fx = this.rng.fork('presentation');
@@ -927,7 +1001,12 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     Object.assign(this.session, { kills: 0, xp: 0, gold: 0, items: 0, rares: 0, damageTaken: 0 });
     const stats = (this.save.stats ??= emptyStats());
     stats.runs++;
-    if (!this.round) this.guide.did('vex');
+    delete this.save.freeRefunds; // (till the next level, it was)
+    if (!this.round) {
+      this.guide.did('vex');
+      this.save.events = { ...met, visits: met.visits + 1, ...(events.length ? { last: events.at(-1)!.id } : {}) };
+    }
+    this.packed();
     // the card: a rule met for the first time says what it does (its sentence in the codex), then the goal
     for (const m of spec.mechanics) this.unlockCodex(m);
     this.banners.clear();
@@ -1012,8 +1091,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.recap.fell(this.playtime, this.hero, this.level?.spec.depth ?? 0, (boss && boss.life > 0 && boss.life < boss.maxLife && this.level?.bossDef?.()) || null);
     this.session.deaths++;
     if (!this.round) {
-      // what a death costs is taken at once and saved: closing the page before the recap keeps nothing back
-      this.penalty = applyDeath(this.save);
+      // what a death costs is taken at once and saved: closing the page before the recap keeps nothing back;
+      // nothing once the boss is dead, whatever it left behind in the air
+      this.penalty = applyDeath(this.save, this.cleared || !!this.level?.exitOpen);
       this.autosave('death');
     }
     this.hero.emote('death');
@@ -1025,8 +1105,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.round?.heroDied();
   }
 
-  /** What the last death cost (the recap says it). */
-  private penalty: Penalty = { xp: 0, gold: 0 };
+  /** What the last death cost (the recap says it); null: nothing, the level was won. */
+  private penalty: Penalty | null = null;
 
   private showRecap(): void {
     const recap = this.recap.recap();
@@ -1034,7 +1114,14 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.goldShown = this.save.hero.gold;
     const where = this.level ? levelTitle(this.level.spec) : t('place.emberfall');
     this.menuInput.mute(); // it opens by itself, a direction maybe still held
-    this.layer.open(new DeathRecap(recap, penalty, where, () => this.goTown('death')), { modal: true, sticky: true, deaf: 0.8 });
+    this.layer.open(new DeathRecap(recap, penalty, where, () => this.carriedHome()), { modal: true, sticky: true, deaf: 0.8 });
+  }
+
+  /** Home from the recap: out of a level they had won by the window at its portal, as on their feet (closed, it is the recap again). */
+  private carriedHome(): void {
+    if (!this.cleared) return this.goTown('death');
+    this.layer.close('death');
+    this.atPortal();
   }
 
   private onClear(): void {
@@ -1201,8 +1288,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   /** A trial from the board, by the recorded command that starts it. */
   private playTrial(o: LocalTrial): void {
     if (this.round || this.screen !== 'town' || !TRIALS.has(o.id)) return;
+    this.layer.closeAll(); // first: what was in hand finds its place, and the run that waits has it there
     this.autosave('trial');
-    this.layer.closeAll();
     this.away = { slot: this.slot, save: this.save, outcome: null };
     const info = localInfo(o);
     this.round = new SessionRound(HubSession.offline(info), this, true);
@@ -1211,7 +1298,59 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   /** Vex's Trials board (the rift menu's entry). */
   trials(): void {
+    this.guide.did('ways');
     this.openMenu(trialsMenu(this));
+  }
+
+  /** The ways the player has learnt (trials/ways.ts): a medal counts for good, whichever run it was won in. */
+  waysEarned(): Set<string> {
+    return waysEarned(this.save.trials, this.saves.profile.trials);
+  }
+
+  /**
+   * Take a way (trials/ways.ts), one in a run: the second set holds what it gives from now on, what was in
+   * that is in the bag or the stash, and Oru gives passives back for nothing until the next level
+   * (`SaveData.freeRefunds`). True, or why not, in the player's language.
+   */
+  takeWay(id: string): true | string {
+    const { save } = this;
+    if (this.round || this.screen !== 'town' || save.way || !this.waysEarned().has(id)) return '';
+    const skills = this.ports.loot.fillSecond?.(wayGift(id, save.hero.level, save.seed));
+    if (!skills) {
+      this.sound('error');
+      return reasonText({ id: 'no_room_for_set' });
+    }
+    save.way = id;
+    save.freeRefunds = true;
+    if (this.secondOn()) this.takeUp(skills, true);
+    this.town.whisper('way');
+    this.note('sets', `way ${id} taken`);
+    this.stepForward();
+    return true;
+  }
+
+  secondOn(): boolean {
+    return this.ports.loot.sets?.().on === 2;
+  }
+
+  secondEmpty(): boolean {
+    return !this.secondOn() && !this.ports.loot.sets?.().other;
+  }
+
+  useSecond(): void {
+    this.layer.closeAll();
+    if (!this.secondOn()) this.swapSets();
+  }
+
+  /** The player hears of the ways now, and did not before (the guide's step `ways`): a few levels in, or beaten once, and none taken. */
+  private invited(): boolean {
+    const { way, deepest, stats, taught } = this.save;
+    return !this.round && !way && (deepest >= INVITE || (stats?.deaths ?? 0) > 0) && !taught?.includes('ways');
+  }
+
+  /** What Vex's entry for the Trials says while they have something for the player: news of the ways, or one to take. */
+  trialsCall(): string | null {
+    return this.invited() ? t('way.rift.hint') : !this.save.way && this.waysEarned().size ? t('way.board.take') : null;
   }
 
   /** The board's trial `id` begins (`again`: on the seed it was just played on). */
@@ -1223,7 +1362,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   trialDone(run: TrialRun, result: TrialResult): void {
     const away = this.away;
     if (!away) return;
-    away.outcome = recordTrial(away.save, run.spec, result);
+    const known = waysEarned(away.save.trials, this.saves.profile.trials);
+    const outcome = recordTrial(away.save, run.spec, result);
+    const learnt = [...waysEarned(away.save.trials)].find((id) => !known.has(id));
+    away.outcome = learnt ? { ...outcome, learnt } : outcome;
     keepForGood(this.saves.profile, away.save);
     if (!this.replaying) this.saved(this.write(away.slot, away.save, this.saves.profile), true);
   }
@@ -1328,6 +1470,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.fit(hero, role);
     hero.setMods('difficulty', difficultyMods(this.save.difficulty, 'hero'));
     hero.setMods('trial', role ? roleMods(role) : this.trialMods);
+    hero.setMods('favour', this.along());
     hero.setMods('match', []);
     if (role) hero.setMods('match', match(hero.power?.() ?? 0, this.hero.power?.() ?? 0));
   }
@@ -1431,6 +1574,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   /** Socketed gems earn the XP the hero earns (PoE): a level-up re-slots the bar and shows a toast. */
   private gainGemXp(amount: number): void {
+    this.ports.loot.learn?.(amount, this.save.hero.level);
     const skills = this.save.hero.skills;
     if (!skills.length) return;
     const r = addGemXp(skills, amount, this.save.hero.level);
@@ -1444,6 +1588,52 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       this.note('gem', `${g.id} level ${g.level}`);
     }
     this.ctx.audio.play('rl.levelUp', { pitch: 5, volume: 0.6 });
+  }
+
+  /** A fight is on: a monster is after someone and near one of the party (the guests change with player 1), or a boss is, however far off. */
+  private fighting(): boolean {
+    const party = [this.hero.actor, ...this.coop.guests.flatMap((g) => (g.hero?.actor.alive ? [g.hero.actor] : []))];
+    return !!this.level?.monsters().some((m) => m.actor.alive && m.hunting !== false && ((m.rank === 'boss' && !!m.hunting) || party.some((a) => a.position.distanceTo(m.actor.position) < SWAP.fight)));
+  }
+
+  /**
+   * Change the hero's two sets of skills and hands about (loot/sets.ts), in town or out of a fight. True: done;
+   * why not, as a line's id; or false, where a hero has one set (a trial, a 52in1 round, one who fell). `fill`:
+   * for an empty one too (from a window where it can be filled).
+   */
+  swapSets(fill = false): boolean | string {
+    const { loot } = this.ports;
+    const sets = this.round || this.dead || (this.screen !== 'town' && this.screen !== 'level') ? undefined : loot.sets?.();
+    if (!sets || !loot.swapSets) return false;
+    if (this.fighting()) return 'sets.fight';
+    if (!sets.other && !fill) return 'sets.empty';
+    this.takeUp(loot.swapSets());
+    this.guide.did('swap');
+    this.swapAge = 0;
+    this.sound('equip');
+    this.ctx.particles.burst('sparkle', this.hero.actor.position.clone().setY(this.hero.actor.position.y + 0.9), { count: 12, colors: ['white', 'sand', 'cyan'] });
+    this.note('sets', `set ${3 - sets.on} on`);
+    this.stepForward();
+    return true;
+  }
+
+  /** The hero has another set in hand (`skills`: its bar), and with them whoever copies them: what the last one cast and raised ends (`refilled`: the same set, filled anew). */
+  private takeUp(skills: SaveData['hero']['skills'], refilled = false): void {
+    this.hero.shed?.(refilled);
+    this.coop.shed(refilled);
+    this.save.hero.skills = skills;
+    for (const [source, mods] of Object.entries(this.ports.loot.gearMods())) this.hero.setMods(source, mods); // (the hands first: the bar is made for them)
+    this.hero.setSkills?.(skills);
+    this.applyMods();
+  }
+
+  /** The press that changes the sets about (`KEYS.swap`), with no item window open: one that can't be done says why. */
+  private pressSwap(): void {
+    const why = this.swapSets();
+    if (typeof why === 'boolean') return;
+    const text = t(why, { set: t(this.secondOn() ? 'sets.1' : 'sets.2') });
+    if (!this.feed.some((f) => f.text === text && f.t < 1)) this.feedLine(text, 'orange');
+    this.sound('error');
   }
 
   addGold(amount: number): boolean {
@@ -1516,11 +1706,11 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   unlockCodex(id: string): void {
     const codex = (this.save.codex ??= []);
-    if (codex.includes(id)) return;
+    const m = this.ports.levels.mechanics().find((x) => x.id === id);
+    if (!m || codex.includes(id)) return; // (a level says more by the same call than the rules it has: that it is won)
     codex.push(id);
     this.stepForward();
-    const m = this.ports.levels.mechanics().find((x) => x.id === id);
-    if (m && this.screen !== 'title') this.feedLine(t('feed.codex', { mechanic: mechanicName(m.id) }), 'cyan');
+    if (this.screen !== 'title') this.feedLine(t('feed.codex', { mechanic: mechanicName(m.id) }), 'cyan');
   }
 
   /** A boss's bar comes up that this player has never fought: its name and how to beat it, once for good (kept with the guide's steps). */
@@ -1533,6 +1723,16 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     taught.push(`boss:${id}`);
     this.stepForward();
     if (this.save.stats?.best?.[this.level!.spec.depth] === undefined) this.banners.push('boss', hint.boss, hintLines(hint.hint)); // (beaten before: known)
+  }
+
+  /** Something on the way, seen for the first time by this player (kept for good, as the bosses' hints are): what it is. */
+  private meetEvent(): void {
+    const taught = (this.save.taught ??= []);
+    const met = newlyMet(this.level, taught);
+    if (!met) return;
+    taught.push(met.key);
+    this.stepForward();
+    this.banners.push('boon', met.title, met.text, { duration: 4.5 });
   }
 
   /** Something the player would miss happened since the last save. */
@@ -1561,7 +1761,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (!this.stepped || !this.storing || (this.screen !== 'town' && this.screen !== 'level')) return this.storeWaiting();
     const stats = this.save.stats ?? emptyStats();
     const copy: SaveData = { ...this.save, hero: { ...this.save.hero }, stats: { ...stats, playtime: Math.round(this.playtime) } };
-    this.ports.loot.write(copy);
+    this.gather(copy);
     const kept = structuredClone(this.saves.profile);
     keepForGood(kept, copy);
     this.saved(this.write(this.slot, copy, kept), false);
@@ -1580,7 +1780,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
    * stored does it itself); the title's menus then list the slots as they are.
    */
   private storeWaiting(): void {
-    if (this.storing && this.store.retry() && this.screen === 'title') this.ctx.input.send({ rl: 'slots', saves: this.store.view() });
+    if (!this.storing || !this.store.retry()) return;
+    this.unsaved = this.store.waiting > 0;
+    if (this.screen === 'title') this.ctx.input.send({ rl: 'slots', saves: this.store.view() });
   }
 
   /** What was saved last is not in storage: there is no room for it, it is blocked, or the slot is another tab's now. */
@@ -1615,7 +1817,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   autosave(why: string, over?: string): boolean {
     if (this.screen === 'title' && why !== 'quit') return false;
     if (this.round) return true; // a round's run is the hub's, a trial's is the trial's: nothing of either is the player's to keep but what the trial pays (`trialDone`)
-    this.ports.loot.write(this.save);
+    this.gather(this.save);
     const stats = (this.save.stats ??= emptyStats());
     stats.playtime = Math.round(this.playtime);
     const ok = this.keep(this.slot, this.save, over);
@@ -1806,14 +2008,16 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       },
       sound: (s) => this.sound(s),
       close: () => (self.panel ? this.layer.close(self.panel.id) : this.layer.close()),
+      swapSets: () => this.swapSets(true),
       glyphs: () => this.padGlyphs(),
       // the line is the panel's the townsperson opened (Oru's respec), never one opened over it (P over Ilsa's vendor)
       talk: () => (this.dialogueLine && self.as === this.talkPanel ? talkText(this.dialogueLine) : null),
     };
   }
 
-  openPanel(id: 'inventory' | 'skills' | 'tree' | 'character' | 'codex' | 'vendor' | 'stash' | 'crafting' | 'respec' | 'rift' | 'pause' | 'tuning' | 'settings' | 'dev' | 'slots' | 'look'): Panel | null {
-    if (this.screen === 'title' && !['settings', 'slots', 'look'].includes(id)) return null;
+  openPanel(id: PanelId): Panel | null {
+    if (!PANEL_IDS.includes(id)) throw new Error(unknownName('window', id, PANEL_IDS));
+    if (this.screen === 'title' && !ON_TITLE.includes(id)) return null;
     const self: { panel?: Panel; as?: string } = { as: id };
     const host = this.panelHost(self);
     const loot = this.ports.loot;
@@ -1879,6 +2083,18 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       case 'look':
         this.lookStudio();
         return this.layer.top?.panel ?? null;
+      case 'controls':
+        this.controlsPage();
+        return this.layer.top?.panel ?? null;
+      case 'controller':
+        panel = controllerMenu(this);
+        break;
+      case 'coop':
+        panel = coopMenu(this);
+        break;
+      case 'trials':
+        panel = trialsMenu(this);
+        break;
     }
     self.panel = panel;
     this.layer.open(panel, { modal, onClose: () => this.endTalk() });
@@ -1958,7 +2174,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   private botAct(act: BotAct | undefined): void {
     if (act === 'close') this.layer.close();
-    else if (act === 'death' && this.layer.has('death')) this.goTown('death');
+    else if (act === 'death' && this.layer.has('death')) this.carriedHome();
     else if (act === 'portal' && this.layer.has('loot')) {
       for (const l of leftBehind(this.ports.loot)) this.pickup(l);
       this.returnToTown();
@@ -2244,7 +2460,24 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (this.screen !== 'level' || !this.level) return null;
     const label = this.touchable.loot.find((l) => inside(l.rect, x, y));
     if (label) return { kind: 'loot', id: label.id };
-    return !this.round && this.level.exitOpen && on(worldBox(this.level.exit, 2.2, 1.6, cam, ui)) ? { kind: 'portal' } : null;
+    if (!this.round && this.level.exitOpen && on(worldBox(this.level.exit, 2.2, 1.6, cam, ui))) return { kind: 'portal' };
+    const offer = eventOffer(this.level, false);
+    return offer && on(eventBox(offer.at, cam, ui)) ? { kind: 'event', id: offer.id } : null;
+  }
+
+  /**
+   * What is open over the HUD, art pixels (`HudModel.windows`): the item windows or a panel's frame, and the
+   * character screens' strip; the whole screen where the world is dimmed, in rows that make noise of words.
+   */
+  private openBoxes(): Box[] {
+    const top = this.layer.top;
+    if (!top || (this.layer.peeking && top.peek)) return [];
+    if (this.layer.dims) return [{ x: 0, y: 0, w: this.ui.w, h: this.ui.h }];
+    const { x, y, w, h } = top.rect;
+    const page = pageOf(top.panel);
+    const strip = page && page !== 'tree' ? pageStripBox(this.ui, page) : null;
+    const own = top.panel.boxes?.() ?? (w ? [{ x: x - 6, y: y - 16, w: w + 12, h: h + 22 }] : []);
+    return strip ? [...own, strip] : [...own];
   }
 
   /**
@@ -2327,21 +2560,25 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   }
 
   private pointerOnHud(p: { readonly x: number; readonly y: number } = this.pointer.art): boolean {
-    return (p.y > this.ui.h - 36 && Math.abs(p.x - this.ui.w / 2) < 90) || this.onMap(p.x, p.y, true) || this.onPoints(p.x, p.y);
+    return (p.y > this.ui.h - 36 && Math.abs(p.x - this.ui.w / 2) < 90) || this.onMap(p.x, p.y, true) || !!this.onBadge(p.x, p.y);
   }
 
-  /** (`x`, `y`) in art pixels is on the points badge as last drawn (`pointsTarget`): a click or tap there opens the tree. */
-  private onPoints(x: number, y: number): boolean {
-    const b = this.pointsTarget();
-    return !!b && !this.inWake(y) && inside(b, x, y);
+  /** The badge of the HUD at (`x`, `y`) art pixels as last drawn (`badges`), the nearer where a thumb's room is both's: a click or a tap there is for it. */
+  private onBadge(x: number, y: number): Badge | null {
+    if (this.inWake(y)) return null;
+    const off = ({ box }: { box: Box }) => Math.hypot(box.x + box.w / 2 - x, box.y + box.h / 2 - y);
+    return this.badges().filter((b) => inside(b.box, x, y)).sort((a, b) => off(a) - off(b))[0]?.id ?? null;
   }
 
-  /** The points badge as last drawn, a thumb across with touch controls; null with none, or where a click on it is not for it. */
-  private pointsTarget(): Box | null {
-    const b = this.touchable.points;
-    if (!b || this.layer.top || this.dead) return null;
-    const grow = Math.max(0, Math.ceil((this.layer.tap - b.h) / 2));
-    return { x: b.x - grow, y: b.y - grow, w: b.w + 2 * grow, h: b.h + 2 * grow };
+  /** The HUD's badges as last drawn (the points to spend, the hero's sets), a thumb across with touch controls; none where a click on them is not for them. */
+  private badges(): { readonly id: Badge; readonly box: Box }[] {
+    if (this.layer.top || this.dead) return [];
+    return (['points', 'sets'] as const).flatMap((id) => {
+      const b = this.touchable[id];
+      if (!b) return [];
+      const grow = Math.max(0, Math.ceil((this.layer.tap - b.h) / 2));
+      return [{ id, box: { x: b.x - grow, y: b.y - grow, w: b.w + 2 * grow, h: b.h + 2 * grow } }];
+    });
   }
 
   /**
@@ -2507,6 +2744,15 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
         consumed = true;
         continue;
       }
+      // the hero's two sets changed about, whatever is open but a menu (an item window does it itself: it has more to say)
+      if (e.kind === 'key' && (KEYS.swap as readonly string[]).includes(e.code)) {
+        consumed = true;
+        if (e.code === 'PadL3' && Math.hypot(ctx.input.padAxis.x, ctx.input.padAxis.y) > SWAP.tilt) continue;
+        const top = this.layer.top;
+        if (top?.panel.group === ITEM_GROUP) this.layer.input(e);
+        else if (!top?.modal) this.pressSwap();
+        continue;
+      }
       // a tap (or click) on an NPC's line puts it away, a swipe on it ends the talk (`swipe`): the
       // press is the line's, never the window's under it
       if (e.kind === 'pointer' && this.talkPointer(ctx, e)) continue;
@@ -2521,10 +2767,12 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
         ctx.input.clearQueued(...MOUSE.left);
         continue;
       }
-      if (e.kind === 'pointer' && e.type === 'down' && (e.button ?? 0) === 0 && this.onPoints(e.x, e.y)) {
+      const badge = e.kind === 'pointer' && e.type === 'down' && (e.button ?? 0) === 0 ? this.onBadge(e.x, e.y) : null;
+      if (badge) {
         this.pressTaken = true;
         ctx.input.clearQueued(...MOUSE.left);
-        this.openPanel('tree');
+        if (badge === 'sets') this.pressSwap();
+        else this.openPanel('tree');
         continue;
       }
       // the world: a click on a townsperson, the stash, a loot label or the open portal goes there
@@ -2717,16 +2965,15 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
    * they would): shown while you play (not once a round is over), no ≡ in a 52in1 round and the Map button in its place where
    * the corner map takes no tap (`mapUntapped`), the bar's icons and cooldowns, what F does here,
    * and where the floating stick's zone gives way: the loot labels the last frame drew
-   * (`touchable.loot`), which a finger's tap picks up (`touchTarget`), and the points badge
-   * (`pointsTarget`), in the zone too. A tap on a
+   * (`touchable.loot`), which a finger's tap picks up (`touchTarget`), and the HUD's badges
+   * (`badges`), in the zone too. A tap on a
    * townsperson or the stash does nothing for a finger (the interact button talks, opens), so the
    * zone keeps those.
    */
   touchFrame(): TouchFrame {
     const playing = (this.screen === 'town' || this.screen === 'level') && !this.dead && !this.layer.top && this.round?.phase !== 'ended';
     const round = !!this.round && !this.round.local; // a trial from the board has its ≡ (`pauseTrial`)
-    const points = this.pointsTarget();
-    const giveWay = playing && !this.showcase.active ? [...this.touchable.loot.map((l) => l.rect), ...(points ? [points] : [])] : [];
+    const giveWay = playing && !this.showcase.active ? [...this.touchable.loot.map((l) => l.rect), ...this.badges().map((b) => b.box)] : [];
     return { playing, round, map: playing && round && this.mapUntapped(), showcase: this.showcase.active && this.showcase.touch(), skills: playing ? this.hero.skills() : [], flask: playing ? (this.hero.flask?.() ?? null) : null, interact: playing ? this.interactOffer() : null, giveWay };
   }
 
@@ -2740,6 +2987,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (this.screen === 'level' && this.level) {
       const near = this.atHand();
       if (near) return { verb: t('touch.verb.take'), name: near.label };
+      const offer = eventOffer(this.level);
+      if (offer) return { verb: offer.verb, name: offer.name };
       if (this.atExit()) return { verb: t('touch.verb.go'), name: t('touch.portal') };
     }
     return null;
@@ -2799,6 +3048,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (this.screen === 'level' && this.level) {
       const near = this.atHand();
       if (near) return this.tryPickup(near);
+      const offer = eventOffer(this.level);
+      if (offer) return this.level.takeEvent?.(offer.id) ?? false;
       if (this.atExit()) {
         this.atPortal();
         return true;
@@ -2823,6 +3074,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (target.kind === 'it') return this.screen === 'town' ? (this.town.interactables.find((x) => x.id === target.id)?.position ?? null) : null;
     if (this.screen !== 'level' || !this.level) return null;
     if (target.kind === 'portal') return this.level.exitOpen ? this.level.exit : null;
+    if (target.kind === 'event') {
+      const offer = eventOffer(this.level, false);
+      return offer?.id === target.id ? beside(this.level, offer.at, this.hero.actor.position) : null;
+    }
     return this.ports.loot.ground().find((l) => l.id === target.id && !l.filtered)?.position ?? null;
   }
 
@@ -2850,6 +3105,11 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       this.walkTo = null;
       this.atPortal();
       return true;
+    }
+    if (t.kind === 'event') {
+      if (eventOffer(this.level)?.id !== t.id) return false; // (not in reach yet)
+      this.walkTo = null;
+      return this.level!.takeEvent?.(t.id) ?? false;
     }
     if (d >= 2) return false; // within a pickup's reach (`tryPickup`)
     this.walkTo = null;
@@ -2944,10 +3204,14 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.feed = this.feed.filter((f) => f.t < 4.5);
     this.banners.update(dt);
     if (playing && this.guideSeen()) this.guide.update(dt, () => this.guideView());
-    if (playing && !this.round && !this.dead) this.meetBoss();
+    if (playing && !this.round && !this.dead) {
+      this.meetBoss();
+      this.meetEvent();
+    }
     if (this.screen === 'town') this.ending.update(dt);
     if (this.streak) this.streak.age += dt;
     this.levelUpAge += dt;
+    this.swapAge += dt;
     this.hurt = Math.max(0, this.hurt - dt * 2.5);
     this.goldShown += (this.save.hero.gold - this.goldShown) * (1 - Math.exp(-8 * dt));
     if (Math.abs(this.goldShown - this.save.hero.gold) < 0.5) this.goldShown = this.save.hero.gold;
@@ -3114,13 +3378,16 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       drawLogo(ui, ui.w / 2, ly, this.time, 'RIFTLIGHT', scale);
       const tag = t('title.tagline');
       if (ui.measure(tag) <= ui.w - 8) {
-        ui.text(ui.w / 2, ly + lh + 8, tag, { align: 'center', color: 'mist', shadow: 'ink' });
+        ui.rect(Math.round((ui.w - ui.measure(tag)) / 2) - 4, ly + lh + 6, ui.measure(tag) + 8, 11, 'ink');
+        ui.text(ui.w / 2, ly + lh + 8, tag, { align: 'center', color: 'mist', shadow: false });
         this.titleBottom = ly + lh + 8 + 9;
       } else {
         // a phone: the mini font, on as many rows as it takes (rows 7 apart; 9 for the normal font's accents)
         const rows = wrapText(tag, ui.w - 8, miniWidth);
         const gap = rows.every(miniCovers) ? 7 : 9;
-        rows.forEach((row, i) => ui.mini(ui.w / 2, ly + lh + 6 + i * gap, row, 'mist', 'center', 'ink'));
+        const wide = Math.max(...rows.map((row) => miniWidth(row)));
+        ui.rect(Math.round((ui.w - wide) / 2) - 3, ly + lh + 4, wide + 6, rows.length * gap + 2, 'ink');
+        rows.forEach((row, i) => ui.mini(ui.w / 2, ly + lh + 6 + i * gap, row, 'mist', 'center'));
         this.titleBottom = ly + lh + 6 + rows.length * gap;
       }
       this.layer.draw(ui, this.time);
@@ -3130,7 +3397,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     // a banner keeps off the heroes as they stood when it opened (`Banner.heroes`): it doesn't jump
     // as they move, and shows once they are known (`hudModel`; a tenth of a second at most)
     const card = this.banners.current;
-    if (card && !card.heroes) card.heroes = this.heroBoxes(cam) ?? (card.age > 0.1 ? [] : undefined);
+    const stand = card && !card.heroes ? this.heroBoxes(cam) : null;
+    if (card && !card.heroes) card.heroes = stand ? [...stand, ...eventBodies(ui, cam, this.level)] : card.age > 0.1 ? [] : undefined;
     // the guests' strips keep off the heroes as they stood when the strips were placed: a stage
     // opened, a guest's hero came (a tick or two after it joined) or went, the screen turned
     // (`stripHeroes`); they stay put as the heroes move
@@ -3145,9 +3413,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     // (the prompt, the focused loot label, other labels, damage numbers)
     const model = this.hudModel();
     model.controls = this.hudControls = this.touchPad.zones((x, y) => this.pointer.toArt(x, y));
-    const { dialogue: talking, points: badge } = this.touchable; // the NPC's line (it stays put: `placeTalk`) and the points' badge as last placed
+    const { dialogue: talking, ...badges } = this.touchable; // the NPC's line (it stays put: `placeTalk`) and the badges as last placed
     this.promptLast = this.touchable.prompt;
-    this.touchable = { loot: [], prompt: null, feed: [], dialogue: null, points: null };
+    this.touchable = untouched();
     const layout = this.hudLayout;
     layout.clear(ui.w, ui.h);
     const boxes = hudBoxes(ui.w, ui.h, model);
@@ -3167,7 +3435,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       const it = !this.layer.top ? this.town.nearest(this.hero.actor.position) : null;
       // interaction prompts sit above the skill bar (the world has bubbles and labels)
       if (it) this.prompt(it.prompt, it.title);
-      this.drawGuide(ui, cam, badge);
+      this.drawGuide(ui, cam, badges);
       if (!this.layer.modal) this.padLine();
       // townsfolk's speech bubbles through the HUD's layout, the speaker nearest the hero first: one
       // that would cover another (or the HUD, the prompt) is nudged up off it, else waits its turn; the
@@ -3193,9 +3461,11 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       const near = this.atHand();
       const p = this.hero.actor.position;
       // (a finger's taps: the thing's own label, lit, and the interact button say what the prompt would)
+      const offer = eventOffer(this.level);
       if (near) void (this.geometry().touch || this.prompt(t('prompt.pick_up', { item: near.label })));
+      else if (offer) this.prompt(offer.label, offer.sub);
       else if (!this.round && this.level.exitOpen && p.distanceTo(this.level.exit) < 4) this.prompt(t('prompt.return'), t('prompt.return.sub'));
-      this.drawGuide(ui, cam, badge);
+      this.drawGuide(ui, cam, badges);
       if (!this.layer.modal) this.padLine();
       // a moment's spot to escape to, before the labels (the way out matters most): a ring on the
       // ground with a chevron over it, else an arrow pointing the way, clear of the HUD
@@ -3203,7 +3473,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       if (spot && this.round?.phase !== 'over') beacon(ui, cam, spot, TRIAL_REACH, 'cyan', this.time, layout);
       // the way home, once the boss's fall has had its moment
       else if (!this.round && this.cleared && !this.end.beat && !this.dead && !this.layer.top && p.distanceTo(this.level.exit) > 4) beacon(ui, cam, this.level.exit, 1.2, 'cyan', this.time, layout, 2.7);
-      const heroes = this.heroBoxes(cam) ?? [];
+      const heroes = [...(this.heroBoxes(cam) ?? []), ...eventBodies(ui, cam, this.level)];
+      if (!this.dead && !this.layer.modal) drawEvents(ui, cam, this.level, layout, this.time);
       for (const l of labelled(this.ports.loot.ground(), p, near, this.nearestFoe() < LABELS.fight)) {
         const r = lootLabel(ui, cam, l.position, l.label, l.color, l === near || this.walkTo?.target.kind === 'loot' && this.walkTo.target.id === l.id, l.tier, layout, heroes);
         if (r && this.ui.hover(r)) this.lootFocus = l;
@@ -3215,6 +3486,13 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       if (portal && ui.hover(portal)) {
         this.worldFocus = { kind: 'portal' };
         thingLabel(ui, portal, t('prompt.return'), 'attack', layout);
+      }
+      // what an event offers, pointed at from afar (by it, the prompt says so)
+      const thing = mouse && !this.worldFocus && !offer ? eventOffer(this.level, false) : null;
+      const box = thing && eventBox(thing.at, cam, ui);
+      if (box && ui.hover(box)) {
+        this.worldFocus = { kind: 'event', id: thing.id };
+        thingLabel(ui, box, thing.label, 'attack', layout);
       }
       if (this.dev.hitboxes) {
         hitbox(ui, cam, p, this.hero.actor.radius, 'lime');
@@ -3252,7 +3530,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     // a character screen on top: the ring's strip across the top (the tree's view covers the screen: its own bar says it)
     const top = pageOf(this.layer.top?.panel);
     this.pageStrip = top && top !== 'tree' ? drawPageStrip(ui, top).rects : [];
-    if (this.dead && !this.layer.has('death')) {
+    if (this.dead && !this.layer.top) {
       const k = Math.min(1, this.deathTimer / 1.2);
       for (let y = 0; y < ui.h; y += 2) if ((y / 2) % 3 < k * 3) ui.rect(0, y, ui.w, 1, 'plum');
       const died = t('death.title');
@@ -3287,6 +3565,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   /** Player 1's controller is gone, and what has them play on: across the top, and in the pause menu it opens (`MenuHost`). */
   notice(): string | null {
+    if (this.screen === 'title') return this.unsaved ? t('menu.title.unsaved') : null;
     return this.padGone ? t(this.coop.guests.length ? 'hud.pad.gone.couch' : 'hud.pad.gone') : null;
   }
 
@@ -3354,6 +3633,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       hero: { x: p.x, z: p.z },
       exit: { x: level.exit.x, z: level.exit.z, open: level.exitOpen },
       boss: boss ? { x: boss.x, z: boss.z, far: !met } : null,
+      marks: eventMarks(level),
       origin: level.origin,
     };
   }
@@ -3369,8 +3649,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const minimap = this.minimapModel();
     const preset = presetOf(this.save.difficulty);
     const left = this.round?.timeLeft() ?? null;
+    const hold = holdLeft(level, this.time);
     return {
       time: this.time,
+      windows: this.openBoxes(),
       vitals: this.hero.vitals(),
       levelUpAge: this.levelUpAge,
       level: this.save.hero.level,
@@ -3391,15 +3673,22 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       goal: this.goal(),
       timer: level && !this.round?.trial ? formatTime(this.levelTime) : null, // a trial shows its own seconds left
       points: this.pointsLeft(),
+      sets: this.setsShown(),
       device: this.controlDevice(),
       padStyle: this.ctx.engine.controls.style,
       wake: this.touchPad.wakeArt(),
       progress: level && !this.round?.trial ? level.progress() : null,
-      timeLeft: left === null ? null : { text: secondsLeft(left), urgent: left <= (this.round!.trial!.spec.seconds > 15 ? 10 : 3) },
+      timeLeft: left === null ? hold : { text: secondsLeft(left), urgent: left <= (this.round!.trial!.spec.seconds > 15 ? 10 : 3) },
       guests: this.round && !this.away ? this.round.strips() : this.coop.strips(), // a trial from the board has no other players but the couch's
       // as the strips were placed, on this screen (a new stage's are taken once its heroes are known)
       heroes: this.stripHeroes && this.stripHeroes.w === this.ui.w && this.stripHeroes.h === this.ui.h ? this.stripHeroes.boxes : undefined,
     };
+  }
+
+  /** The hero's two sets on the HUD: once the other holds something, and for a moment after a change (a trial's hero has one set and shows none). */
+  private setsShown(): SetsView | null {
+    const sets = this.ports.loot.sets?.();
+    return sets && (sets.other || this.swapAge < SWAP.shown) ? { on: sets.on, age: this.swapAge, free: !this.fighting() } : null;
   }
 
   /** What the guide sees this frame. */
@@ -3417,6 +3706,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       points: this.pointsLeft(),
       spent: this.save.hero.allocated.length > 0,
       open: !!this.level && this.cleared && !this.end.beat,
+      ways: this.screen === 'town' && this.invited(),
+      other: this.ports.loot.sets?.().other ?? false,
     };
   }
 
@@ -3434,14 +3725,14 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     return !this.round && !this.dead && !this.layer.top && !this.showcase.active;
   }
 
-  /** The guide's line, and Vex marked while it is about them; `badge`: the points to spend, on the HUD. */
-  private drawGuide(ui: UiCanvas, cam: Camera, badge: Box | null): void {
+  /** The guide's line, and Vex marked while it is about them; `badges`: the HUD's, as last placed. */
+  private drawGuide(ui: UiCanvas, cam: Camera, badges: Readonly<Record<Badge, Box | null>>): void {
     const step = this.guide.shown;
     if (!step || !this.guideSeen()) return;
     const { prompt } = this.touchable;
     const g = this.geometry();
     // a phone: the control it is about, once it is there (the interact button comes with what it does)
-    const button = () => (step.id === 'point' ? badge : step.action !== 'interact' || this.interactOffer() ? this.touchPad.zone((x, y) => this.pointer.toArt(x, y), guideTouch(step.action)) : null);
+    const button = () => (step.id === 'point' ? badges.points : step.id === 'swap' ? badges.sets : step.action !== 'interact' || this.interactOffer() ? this.touchPad.zone((x, y) => this.pointer.toArt(x, y), guideTouch(step.action)) : null);
     const r = g.orbR + 4;
     drawGuideLine(ui, this.hudLayout, step, {
       bottom: ui.h - (g.touch || g.compact ? 2 : 56),
@@ -3450,7 +3741,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       avoid: this.heroBoxes(cam) ?? [],
       ...(g.touch ? { button: button() } : {}),
     });
-    if (step.id === 'vex' && !prompt) beacon(ui, cam, this.town.interactables.find((x) => x.id === 'vex')!.npc!.position, 1, 'sand', this.time, this.hudLayout, 2.5);
+    if ((step.id === 'vex' || step.id === 'ways') && !prompt) beacon(ui, cam, this.town.interactables.find((x) => x.id === 'vex')!.npc!.position, 1, 'sand', this.time, this.hudLayout, 2.5);
   }
 
   /** Passive points the hero has yet to spend; none in a round (its hero is made for it). */
@@ -3579,6 +3870,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       ...(round ? { round: { phase: round.phase, depth: round.depth, respawnIn: round.respawnIn ?? null, cleared: round.clearedAt !== null, trial: round.trial ? [round.trial.spec.id, round.trial.stage, round.trial.score, round.outcome] : null } } : {}),
       monsters: Object.fromEntries((this.level?.monsters() ?? []).map((m) => [`${m.actor.id} ${m.genome.archetype}`, actor(m.actor)])),
       loot: Object.fromEntries(this.ports.loot.ground().map((l) => [l.id, at(l.position)])),
+      ...(this.level?.spec.events ? { events: (this.level.events?.() ?? []).map((v) => ({ id: v.id, ...at(v.at), seen: v.seen, over: v.over, left: v.hold?.left ?? null, says: v.says?.line ?? null })) } : {}),
       town: this.town.fingerprint(),
       save: this.save,
       bags: this.ports.loot.peek?.() ?? null,
@@ -3661,6 +3953,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
         walk: this.walkTo && { target: this.walkTo.target, time: this.walkTo.time, best: this.walkTo.best, since: this.walkTo.since, nav: this.walkTo.nav.save() },
         lootFocus: this.lootFocus?.id ?? null,
         levelUpAge: this.levelUpAge,
+        swapAge: this.swapAge,
         hurt: this.hurt,
         goldShown: this.goldShown,
         streak: this.streak,
@@ -3755,7 +4048,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       this.screen = 'level';
       const guests = await this.coop.load(s.coop ?? []);
       // the level's actors come back first (with their ids), the heroes through them, the level's combat last
-      level.loadState(s.level.state, actors, (index) => {
+      // (only the hero is not the level's own: `actors` would ask the level again, for an id nobody has without end)
+      level.loadState(s.level.state, (id) => (id === hero.actor.id ? hero.actor : null), (index) => {
         hero.loadState!(s.hero, index);
         guests(index);
       });
@@ -3780,7 +4074,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.cleared = t.cleared;
     this.dead = t.dead;
     this.deathTimer = t.deathTimer;
-    this.penalty = t.penalty ?? { xp: 0, gold: 0 };
+    this.penalty = t.penalty === undefined ? { xp: 0, gold: 0 } : t.penalty;
     this.dialogueLine = t.dialogueLine;
     this.gifts = t.gifts;
     this.clearEmitted = t.clearEmitted;
@@ -3799,7 +4093,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.mapOpen = t.map ?? false;
     this.worldFocus = t.worldFocus ?? null;
     const tt = t.touchable;
-    this.touchable = tt ? { loot: tt.loot.map((l) => ({ id: l.id, rect: { ...l.rect } })), prompt: tt.prompt && { ...tt.prompt }, feed: tt.feed.map((b) => ({ ...b })), dialogue: tt.dialogue && { ...tt.dialogue }, points: tt.points ? { ...tt.points } : null } : { loot: [], prompt: null, feed: [], dialogue: null, points: null };
+    this.touchable = tt ? { loot: tt.loot.map((l) => ({ id: l.id, rect: { ...l.rect } })), prompt: tt.prompt && { ...tt.prompt }, feed: tt.feed.map((b) => ({ ...b })), dialogue: tt.dialogue && { ...tt.dialogue }, points: tt.points ? { ...tt.points } : null, sets: tt.sets ? { ...tt.sets } : null } : untouched();
     this.hudControls = t.hudControls ? t.hudControls.map((c) => ({ ...c })) : [];
     this.touchPad.restoreLast(this.hudControls); // what stands in while the controls are hidden
     this.stripHeroes = t.strips ?? null;
@@ -3807,6 +4101,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (t.touchHub !== undefined) this.touchPad.hub = t.touchHub; // ≡ where the page had it (52in1's place, or the corner)
     this.walkTo = t.walk?.nav ? { target: t.walk.target, time: t.walk.time, best: t.walk.best, since: t.walk.since, nav: HeroWalk.load(t.walk.nav) } : null;
     this.levelUpAge = t.levelUpAge;
+    this.swapAge = t.swapAge ?? 99;
     this.hurt = t.hurt;
     this.hurtAt = -1;
     this.goldShown = t.goldShown;
@@ -3836,14 +4131,20 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   }
 }
 
-/** Where a click in the world sends the hero (`Riftlight.walkTo`): a town interactable, a ground drop, the level's open portal. */
-export type WalkTarget = { readonly kind: 'it'; readonly id: string } | { readonly kind: 'loot'; readonly id: number } | { readonly kind: 'portal' };
+/** Where a click in the world sends the hero (`Riftlight.walkTo`): a town interactable, a ground drop, the level's open portal, what an event offers. */
+export type WalkTarget = { readonly kind: 'it' | 'event'; readonly id: string } | { readonly kind: 'loot'; readonly id: number } | { readonly kind: 'portal' };
 
 /** A town interactable as the mouse's target on screen: a townsperson's body (they walk about), else the thing itself. */
 export function thingBox(it: Interactable, camera: import('three/webgpu').Camera, ui: UiCanvas): { x: number; y: number; w: number; h: number } | null {
   if (it.size) return worldBox(it.around?.at ?? it.position, it.size.h, it.size.w, camera, ui);
   return it.npc ? worldBox(it.npc.position, 1.9, 0.9, camera, ui) : worldBox(it.position, 1.4, 1.4, camera, ui);
 }
+
+/** A badge of the HUD a click or a tap is for: the passive points to spend, the hero's two sets. */
+type Badge = 'points' | 'sets';
+/** What of the last frame a finger can use (`Riftlight.touchable`). */
+type Touchable = { loot: { id: number; rect: Box }[]; prompt: Box | null; feed: Box[]; dialogue: Box | null } & Record<Badge, Box | null>;
+const untouched = (): Touchable => ({ loot: [], prompt: null, feed: [], dialogue: null, points: null, sets: null });
 
 /** A walk to a thing clicked (`Riftlight.walk`). */
 const WALK = {
@@ -3885,6 +4186,12 @@ const MOUSE_LEFT = ['MouseLeft'] as const;
  * is no swing; a tap shorter than that is none either.
  */
 const FINGER_WAIT = 2;
+
+/** What `openPanel` opens: the windows and menus, by name. */
+export const PANEL_IDS = ['inventory', 'skills', 'tree', 'character', 'codex', 'vendor', 'stash', 'crafting', 'respec', 'rift', 'trials', 'pause', 'settings', 'controls', 'controller', 'coop', 'look', 'slots', 'tuning', 'dev'] as const;
+export type PanelId = (typeof PANEL_IDS)[number];
+/** Those there is a use for on the title, before a run. */
+const ON_TITLE: readonly PanelId[] = ['settings', 'controls', 'controller', 'slots', 'look'];
 
 /** A character screen's id (`PAGES`). */
 const isPage = (id: string | undefined): id is Page => (PAGES as readonly string[]).includes(id ?? '');
@@ -3964,7 +4271,7 @@ interface RiftSnapshot {
     /** What the mouse was over in the world and the thing a click walks the hero to (left out by older snapshots). */
     readonly worldFocus?: WalkTarget | null;
     /** What a finger could tap or swipe away as the last frame drew it (`Riftlight.touchable`; left out by older snapshots). */
-    readonly touchable?: { readonly loot: readonly { readonly id: number; readonly rect: Box }[]; readonly prompt: Box | null; readonly feed: readonly Box[]; readonly dialogue: Box | null; readonly points?: Box | null };
+    readonly touchable?: { readonly loot: readonly { readonly id: number; readonly rect: Box }[]; readonly prompt: Box | null; readonly feed: readonly Box[]; readonly dialogue: Box | null; readonly points?: Box | null; readonly sets?: Box | null };
     /** The touch controls the last frame's HUD laid out around, art pixels (left out by older snapshots). */
     readonly hudControls?: readonly Box[];
     /** What the couch guests' strips were placed around, and the rows at the top of the screen with them (left out with no guests). */
@@ -3975,6 +4282,8 @@ interface RiftSnapshot {
     readonly walk?: { readonly target: WalkTarget; readonly time: number; readonly best: number; readonly since: number; readonly nav: HeroWalkState } | null;
     readonly lootFocus: number | null;
     readonly levelUpAge: number;
+    /** Left out by snapshots from before there were two sets. */
+    readonly swapAge?: number;
     readonly hurt: number;
     readonly goldShown: number;
     readonly streak: { count: number; age: number } | null;

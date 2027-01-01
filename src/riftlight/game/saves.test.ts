@@ -2,7 +2,7 @@
 // real game headless on a storage of the test's own, closed at any moment and opened again.
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type HeadlessRiftlight, headlessRiftlight, pointAtArt, settle } from '../headless';
+import { type HeadlessRiftlight, headlessRiftlight, hudTexts, pointAtArt, settle } from '../headless';
 import type { Actor } from '../actors/Actor';
 import { Rng } from '../core/rng';
 import type { Item } from '../core/types';
@@ -13,7 +13,7 @@ import { emptyLoot, INVENTORY_SIZE, STASH_SIZE, STASH_TABS, writeSave } from '..
 import { EQUIP_SLOTS } from '../loot/itemMods';
 import { gemItem, SKILL_SLOTS, SUPPORT_LINKS } from '../loot/sockets';
 import { ItemPacker, ownedFromSave } from '../loot/stored';
-import { counted } from '../loot/testOwned';
+import { counted, inSecondSet } from '../loot/testOwned';
 import { recordKill, type ShowcaseSave } from '../showcase/save';
 import { defaultTree } from '../tree/tree';
 import { TRIALS } from '../trials/table';
@@ -549,7 +549,7 @@ describe('the player’s progress', () => {
     'a damaged file is refused and the slot keeps its run; one that is let in can be played, whatever is odd in it, and everything in it is there',
     async () => {
       const text = readFileSync(new URL('./fixtures/save-v1.json', import.meta.url), 'utf8');
-      const whole = [text, exportSave(parseSave(text), 0)];
+      const whole = [text, exportSave(parseSave(text), 0), exportSave(inSecondSet(parseSave(text)), 0)];
       const storage = new Storage();
       const r = await page(storage);
       r.rl.newRun({ slot: 0, seed: 9 });
@@ -675,6 +675,7 @@ describe('the player’s progress', () => {
       const storage = new Storage();
       const r = await page(storage);
       const stored = () => parseSave(storage.items.get('riftlight:slot:0')!).hero.gold;
+      const warned = () => hudTexts(r.engine, 2).some((x) => x.text.includes('could not be saved'));
       let gold = 0;
       /** The run in slot 1 played on with no room for it, and left for the title. */
       const unsaved = async () => {
@@ -683,6 +684,7 @@ describe('the player’s progress', () => {
         r.game.saveAndQuit();
         await step(r, 2);
         expect([stored(), r.game.saves.lastError]).toEqual([gold, expect.stringMatching(/Quota/)]);
+        expect(warned(), 'the title says so').toBe(true);
         gold += 1000;
         storage.full = false;
       };
@@ -692,6 +694,7 @@ describe('the player’s progress', () => {
       expect(stored()).toBe(gold);
       await step(r, 2);
       expect([r.game.saves.lastError, r.game.saves.slots[0]!.gold], 'the slots’ menu no longer says it could not be').toEqual(['', gold]);
+      expect(warned(), 'nor does the title').toBe(false);
       r.game.loadSlot(0);
       await unsaved();
       r.rl.newRun({ slot: 1, seed: 4 });
@@ -771,10 +774,14 @@ describe('the player’s progress', () => {
         r.rl.newRun({ slot, seed: 9 + slot });
         const save = r.game.save;
         const full = (w: number, h: number) => ({ w, h, items: Array.from({ length: w * h }, (_, i) => ({ item: thing(), x: i % w, y: Math.floor(i / w) })) });
-        const state = { ...emptyLoot(), inventory: full(INVENTORY_SIZE.w, INVENTORY_SIZE.h), stash: Array.from({ length: STASH_TABS }, () => full(STASH_SIZE.w, STASH_SIZE.h)), equipment: Object.fromEntries(EQUIP_SLOTS.map((s) => [s, thing(rollItem(rng, { itemLevel: 85, rarity: 'rare', base: BASES.all().find((b) => b.slot === s.replace(/\d/, ''))!.id }))])) };
+        const gem = (support: boolean): Item => ({ ...gemItem(rng, rng.pick(gems.filter((g) => g.support === support)).id, 19), gem: { id: rng.pick(gems.filter((g) => g.support === support)).id, level: 19, support, xp: 1_234_567 }, gift: true });
+        const sockets = () => Array.from({ length: SKILL_SLOTS }, (_, i) => ({ slot: i, gem: gem(false), supports: Array.from({ length: SUPPORT_LINKS }, () => gem(true)) }));
+        const hand = (base: string): Item => ({ ...thing(rollItem(rng, { itemLevel: 85, rarity: 'rare', base })), gift: true });
+        const state = { ...emptyLoot(), second: true, away: { skills: sockets(), weapon: hand('riftsteel-blade'), offhand: hand('mirrored-shield') }, inventory: full(INVENTORY_SIZE.w, INVENTORY_SIZE.h), stash: Array.from({ length: STASH_TABS }, () => full(STASH_SIZE.w, STASH_SIZE.h)), equipment: Object.fromEntries(EQUIP_SLOTS.map((s) => [s, thing(rollItem(rng, { itemLevel: 85, rarity: 'rare', base: BASES.all().find((b) => b.slot === s.replace(/\d/, ''))!.id }))])) };
         Object.assign(save, writeSave(save, state));
-        const gem = (support: boolean): Item => ({ ...gemItem(rng, rng.pick(gems.filter((g) => g.support === support)).id, 19), gem: { id: rng.pick(gems.filter((g) => g.support === support)).id, level: 19, support, xp: 1_234_567 } });
-        save.hero.skills = Array.from({ length: SKILL_SLOTS }, (_, i) => ({ slot: i, gem: gem(false), supports: Array.from({ length: SUPPORT_LINKS }, () => gem(true)) }));
+        save.hero.skills = sockets();
+        save.way = 'summoner';
+        save.freeRefunds = true;
         save.hero.allocated = defaultTree().nodes.slice(0, 140).map((x) => x.id);
         save.codex = r.game.ports.levels.mechanics().map((m) => m.id);
         save.taught = [...TAUGHT];

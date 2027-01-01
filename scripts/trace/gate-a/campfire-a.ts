@@ -1,4 +1,4 @@
-import type { Kit } from '../../../../riftlight/town/kit';
+import type { Kit } from '../../../src/riftlight/town/kit';
 
 /**
  * A campfire ring: a pit of ash and glowing coals inside a ring of rough stones, star-laid

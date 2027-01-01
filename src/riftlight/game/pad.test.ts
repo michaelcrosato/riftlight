@@ -314,7 +314,11 @@ describe('Riftlight on a controller', () => {
         engine.step(180); // the recap, and its first moment
         expect(stack()).toContain('death');
         rumble.mockClear();
-        tap(0); // Cross: back to town
+        tap(0); // Cross: on, to the window at the portal (the level was won)
+        engine.step(2);
+        expect(stack()).toEqual(['loot']);
+        tap(15); // right, to Return to town
+        tap(0);
         engine.step(2);
         expect(rl.state().screen).toBe('town');
         expect(rumble, 'nothing in menus').not.toHaveBeenCalled();

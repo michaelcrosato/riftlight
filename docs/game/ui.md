@@ -27,7 +27,8 @@ slot's button glyph where it fits the slot: a pad's always), a small minimap. Th
 row it draws: where you are, the goal (`HudModel.goal`: slay the boss, then the open portal), the
 clock with the kills (the level's own: what a boss calls in is not counted), one word for a difficulty
 that is not Normal. Passive points to spend are a badge by the level number (`pointsPlace`): a click
-or a tap on it opens the tree. The row over the life orb is what is on the hero, an icon each
+or a tap on it opens the tree. The set of skills that is on is a badge at the bar's other end
+(`setsPlace`; on a phone beside the level): a click or a tap changes to the other (docs/game/sets.md). The row over the life orb is what is on the hero, an icon each
 (`ui/buffs.ts`), named under the mouse. The flask (`ui/flask.ts`: a bottle as full as it is, its draughts,
 its button) is left of the bar, on a compact HUD beside the life orb. A magic or rare monster within
 11 m says what it is over its head (`ui/elites.ts`: its modifiers, a rare one's life; three at most). A
@@ -71,6 +72,11 @@ over a bright level at ten feet; the corner minimap hides meanwhile), its title 
 that closes it on its frame (Esc, or a tap on the map, closes it too).
 
 ## At ten feet (`ui/legend.ts`)
+
+**Words stand out from their plate by 4.5 to 1** (`legible.headless.test.ts` opens every window and reads
+each line against what is behind it): on `ink` and `night` that is `mist` (`UI.dim`), never `slate`, which is for
+what is switched off or not yet found. **No window cuts a word of the HUD in two**: what an open window would show
+only a piece of is left out meanwhile (`HudModel.windows`), all of it where the world is dimmed.
 
 A TV at ten feet reads the normal 5×7 font (28 px tall at 1080p); the 3×5 mini font is for
 digits on icons (costs, cooldowns, stacks, the orbs) and for a phone's compact layouts. The top

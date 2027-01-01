@@ -67,7 +67,7 @@
 //                              nearest PALETTE entries reach, the best a trace can do, which the
 //                              colour limit sits on
 //        sources: a .glb/.gltf file, pack:<pack>/<model>, gate-a:<file> (models built on the town Kit,
-//        src/engine/model/fixtures/gate-a/), town:<building> (smithy, market, tent, stash,
+//        scripts/trace/gate-a/), town:<building> (smithy, market, tent, stash,
 //        obelisk, plaza, house, lantern), monster:<seed|boss id>, asset:<name> (public/assets/:
 //        tree, coin, hero). The source is normalized as imports are: base on y = 0, footprint
 //        centred (--scale s, --front +z|-z|+x|-x).

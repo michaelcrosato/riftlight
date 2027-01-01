@@ -8,7 +8,8 @@
 // widest.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Vector3 } from 'three/webgpu';
-import { type HeadlessView, hudPlace, Lang } from '../../engine';
+import { hudPlace, Lang } from '../../engine';
+import type { HeadlessView } from '../../engine/render/headlessView';
 import { RIFTLIGHT_TOUCH_BUTTONS, touchLayout } from '../game/touch';
 import { type HeadlessRiftlight, headlessRiftlight } from '../headless';
 import { miniCovers, miniWidth, UiCanvas } from '../ui/kit';

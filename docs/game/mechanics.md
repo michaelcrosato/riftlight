@@ -78,7 +78,7 @@ there). Every mechanic emits `mechanic { id, event, at }`.
 | Thornweave | thorn patches | physical ticks + bleed; `inThorns` slow | thornHit, harvest | harvest xp.gain per thorn kill |
 | Stormspire | pylon pairs (solid, hittable) + arcs | lightning + shock on the arc, its line on the floor while it charges | arc, overcharge, zap, conduct, chain (with `pylon.chain`) | overcharge: monsters-only arcs; conductor buff |
 | Mire | mud pools, haste pads beside the road | `inMud` slow | haste, hasteChain | chained haste (move/attack speed) |
-| Echoes | resonance crystals (solid) | replays hero skills 2 s later (`hooks.replaySkill`) | record, replay | full-damage echoes + damage buff near crystals |
+| Echoes | resonance crystals (solid) | replays hero skills 2 s later (`hooks.replaySkill`), with the charges they spent and none of the hero's own | record, replay | full-damage echoes + damage buff near crystals |
 | Riftgates | paired gates in far-apart critical rooms | teleports any actor (`hooks.teleport`) | teleport, tear (with `gate.damage`) | shortcuts + rift-haste |
 | Bloodmoon | blood altars (solid) | monsters explode on death (`kill`) after a red circle, red tint; blasts landing on the hero together hurt 1/k each | explode, chain, pact | chain xp.gain; pact spares + heals the hero |
 | Gravewell | wells (radius 2–3) | pulsing pull (hero resists) | pulse, shard | gravity shards: area, xp.gain |

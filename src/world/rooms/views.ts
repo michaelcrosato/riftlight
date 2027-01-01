@@ -116,7 +116,7 @@ _clip.multiplyScalar(2 / _clip.dot(_q));`,
       { at: [-10, 3.4, 6.5] as V3, look: [-1, 0.5, -2] as V3, phase: 0, name: 'CAM 1' },
       { at: [10, 2.8, -1] as V3, look: [-3, 0.8, 1] as V3, phase: 2, name: 'CAM 2' },
     ].map((c) => {
-      const view = new RenderView({ size: SIZES[size], fov: 70, every });
+      const view = new RenderView({ size: SIZES[size], fov: 70, every, near: 0.55 }); // past its own lens
       view.camera.position.set(...c.at);
       const body = new Group();
       body.position.set(...c.at);

@@ -7,6 +7,7 @@ import type { Rank } from '../../core/scaling';
 import type { ActorLike, DamageType, Genome, HitResult, LevelRuntimeContext, MechanicDef, MechanicRuntime, Rarity } from '../../core/types';
 import type { Cell, Layout, Room, Spot } from '../layout/grid';
 import type { LevelTheme } from '../themes/themes';
+import type { EventHooks } from '../events/types';
 
 /**
  * How an element affects the **bypass guarantee** check (the exit must be reachable with
@@ -95,7 +96,7 @@ export interface LevelHooks {
   /** Spawn one monster; return its actor (the level tracks it: packs, boss, kills). */
   spawnMonster(spec: MonsterSpawn): ActorLike | null;
   /** Echoes: replay `skill` as a ghost cast from `at` (combat owns skills). */
-  replaySkill?(actor: ActorLike, skill: string, opts: { at: Vector3; facing: Vector3 | null; damageScale: number; tags: readonly string[] }): void;
+  replaySkill?(actor: ActorLike, skill: string, opts: { at: Vector3; facing: Vector3 | null; damageScale: number; spent: number; tags: readonly string[] }): void;
   /**
    * Apply a mechanic's hit through the combat pipeline (mitigation, damage numbers, `hit` and
    * `kill` events). Default: `target.takeHit(hit)`, then the level emits `kill` itself.
@@ -111,6 +112,8 @@ export interface LevelHooks {
   onExit?(): void;
   /** An actor fell into a pit or void. Default: a lethal hit. */
   onFall?(actor: ActorLike): void;
+  /** What the level's events ask of the game (levels/events/); without it none of them comes to life. */
+  events?: EventHooks;
 }
 
 /** Level-wide lighting multipliers mechanics may change (Gloom darkens, Bloodmoon tints). */

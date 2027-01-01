@@ -37,6 +37,8 @@ export interface HazardHost {
   units(): readonly MonsterUnit[];
   /** Spawn adds around a monster (summons, splits, clones). */
   spawnAdds(from: MonsterUnit, o: { count: number; archetype?: string; scale?: number; mode: 'summon' | 'split' | 'clone'; at: Vector3 }): void;
+  /** A monster leaves the level alive: nobody's kill, no corpse. */
+  vanish(unit: MonsterUnit): void;
 }
 
 const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -989,6 +991,8 @@ export class Hazards {
         return;
       case 'hazard':
         return this.pattern(unit, e.id, e.at, e.data ?? {});
+      case 'vanish':
+        return this.host.vanish(unit);
       default:
         e satisfies never;
     }

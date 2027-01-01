@@ -6,8 +6,9 @@
 //                the gallery's and the workshop's exhibits are drawn (hiding them changes the
 //                frame), a flat tile hides the plinth, a mosaic covers the frame and reveals it,
 //                a flock that moved since its shaders compiled is drawn where it is at once
-//   GPU          the swarm's compute shader and the views' render targets, read back; what a room
-//                and its rebuild pads made (crates, instanced plants, a swarm's storage) is given back
+//   GPU          every room's shaders are WGSL by the letter; the swarm's compute shader and the views'
+//                render targets, read back (and shown the right way up); what a room and its rebuild
+//                pads made (crates, instanced plants, a swarm's storage) is given back
 //   page         a pointer event on the canvas lands where aimed, the sandbox saves (its own key) to the
 //                browser's storage, no engine hotkeys without ?debug=1, live play at the
 //                browser's pace (requestAnimationFrame) records and replays, also in a fresh page
@@ -71,10 +72,10 @@ function defineProbe() {
 }
 
 /**
- * @param {object} h helpers from e2e.mjs: { exe, scenario, openPage, ready, check, capture, checkClean, colorCount, meanDiff }
+ * @param {object} h helpers from e2e.mjs: { exe, scenario, openPage, ready, check, capture, checkClean, colorCount, meanDiff, strictWgsl }
  */
 export async function runWorld(h) {
-  const { exe, scenario: s, openPage, ready, check, capture, checkClean, colorCount, meanDiff } = h;
+  const { exe, scenario: s, openPage, ready, check, capture, checkClean, colorCount, meanDiff, strictWgsl } = h;
   const tag = s.name;
   console.log(`\n▶ world (${s.backend})`);
   let ctx;
@@ -93,6 +94,7 @@ export async function runWorld(h) {
 
     // ------------------------------------------------------------- every room renders
     const bad = [];
+    const loose = [];
     for (const r of rooms) {
       const room = await W(async (id) => {
         const w = window.__WORLD__;
@@ -106,8 +108,11 @@ export async function runWorld(h) {
       }, r.id);
       const colours = colorCount(await capture(page, `world-${tag}-${r.id}.png`));
       if (room !== r.id || colours < 12) bad.push(`${r.id}: room ${room}, ${colours} colours`);
+      const wgsl = await strictWgsl(page);
+      if (!wgsl.shaders || wgsl.bad.length) loose.push(`${r.id}: ${wgsl.bad.join('; ') || 'no shaders'}`);
     }
     check(bad.length === 0, `every room renders${bad.length ? ':\n    ' + bad.join('\n    ') : ` (${rooms.length})`}`);
+    check(loose.length === 0, `its shaders are WGSL by the letter, no rule of it switched off${loose.length ? ':\n    ' + loose.join('\n    ') : ''}`);
 
     // ------------------------------------------------------------- sprites: mirrored ones draw
     const sprites = await W(async () => {
@@ -457,8 +462,21 @@ export async function runWorld(h) {
       // mirrors and monitors: two camera feeds and a mirror, rendered before the frame
       await w.goto('views', { instant: true });
       e.step(10);
-      await e.renderer.capture();
+      const shot = await e.renderer.capture();
       const feeds = [await w.room.feed(0), await w.room.feed(1)];
+      // the floor they look down on is at the bottom of their screens (3 m x 1.69 m at x = 3.2 and 6.6, on the
+      // north wall), the dark wall behind it at the top: how light the two thirds are in the frame
+      const cam = e.renderer.activeCamera;
+      const light = (x, from, to) => {
+        let sum = 0;
+        for (let i = 0; i < 400; i++) {
+          const v = cam.position.clone().set(x - 1.3 + 2.6 * ((i % 20) / 19), from + (to - from) * (Math.floor(i / 20) / 19), -6.9).project(cam);
+          const at = Math.floor((v.x * 0.5 + 0.5) * shot.width) + Math.floor((0.5 - v.y * 0.5) * shot.height) * shot.width;
+          sum += shot.pixels[at * 4] + shot.pixels[at * 4 + 1];
+        }
+        return sum / 400;
+      };
+      const upright = [3.2, 6.6].map((x) => [light(x, 2.25, 2.75), light(x, 1.25, 1.75)]);
       w.room.stand(-3.5, -5.6); // in front of the glass
       e.step(20);
       // the same moment drawn three times (a capture renders without advancing time): the
@@ -471,7 +489,7 @@ export async function runWorld(h) {
       await e.renderer.capture();
       const hidden = await w.room.reflection();
       e.game.visitor.model.visible = true;
-      out.views = { feeds, near, again, hidden, renders: w.room.renders(), mirror: w.room.mirrorRenders() };
+      out.views = { feeds, upright, near, again, hidden, renders: w.room.renders(), mirror: w.room.mirrorRenders() };
       out.errors = e.state().errors;
       return out;
     });
@@ -480,6 +498,7 @@ export async function runWorld(h) {
     check(sw.placed.finite === sw.placed.n && sw.placed.placed === sw.placed.n && sw.placed.y > 0.3 && sw.placed.n >= 8192 && sw.placed.spread > 1 && sw.spread > 1, `GPU swarm: a compute shader placed all ${sw.placed.n} particles (read back from the GPU, ${sw.steps} dispatches, mean height ${sw.placed.y.toFixed(2)} m, spread ${sw.placed.spread.toFixed(2)} m, ${sw.spread.toFixed(2)} m remade)`);
     check(sw.followed.finite === sw.followed.n && sw.followed.z > sw.placed.z + 1 && sw.followed.dist < 6, `FOLLOW: the swarm moves toward the hero (mean z ${sw.placed.z.toFixed(2)} → ${sw.followed.z.toFixed(2)}) and holds together (${sw.followed.dist.toFixed(2)} m from them on average)`);
     check(gfx.views.feeds.every((f) => f.colours > 8) && gfx.views.renders.every((n) => n > 0), `monitors: two cameras render the room to textures (${gfx.views.feeds.map((f) => `${f.w}x${f.h}, ${f.colours} colours`).join('; ')})`);
+    check(gfx.views.upright.every(([top, bottom]) => bottom > top * 1.3), `a monitor shows its floor at the bottom (how light top and bottom are: ${gfx.views.upright.map((u) => u.map(Math.round).join(' and ')).join('; ')})`);
     check(gfx.views.near.colours > 8 && gfx.views.mirror > 0 && gfx.views.again.hash === gfx.views.near.hash && gfx.views.hidden.hash !== gfx.views.near.hash, `the mirror reflects the room (${gfx.views.near.colours} colours) and the hero standing at it (hiding the hero changes the reflection; the same frame again does not)`);
     check(gfx.errors.length === 0, `the rendering lab runs without errors${gfx.errors.length ? ': ' + gfx.errors.join('; ') : ''}`);
 

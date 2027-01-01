@@ -1,7 +1,7 @@
 import { around, model } from '../..';
 
 /**
- * A Kit campfire (src/engine/model/fixtures/gate-a/campfire-a.ts) traced in primitives, in the trace's frame
+ * A Kit campfire (scripts/trace/gate-a/campfire-a.ts) traced in primitives, in the trace's frame
  * (footprint centred, so the hearth's middle is at x 0.1, z 0.43).
  *
  *   npm run model -- trace campfire-ring --against gate-a:campfire-a --reference
@@ -51,5 +51,5 @@ export default model({
       group: [{ cyl: [0.19, 0.62, 0.195] as const, seg: 7, rot: [90, 13, 0] as const, c: 'wood' }, { mirror: [{ cyl: [0.142, 0.02, 0.146] as const, seg: 7, at: [0, 0, 0.315] as const, rot: [90, 13, 0] as const, c: 'grain' }], axis: 'z' as const }],
     })),
   ],
-  source: { url: 'src/engine/model/fixtures/gate-a/campfire-a.ts', licence: 'LicenseRef-own', author: 'riftlight', tool: 'trace', fidelity: { iou: 0.9315, iouClose: 0.8807, colour: 0.0233, bounds: [0.01, -0.019, 0.008] } },
+  source: { url: 'scripts/trace/gate-a/campfire-a.ts', licence: 'LicenseRef-own', author: 'riftlight', tool: 'trace', fidelity: { iou: 0.9315, iouClose: 0.8807, colour: 0.0233, bounds: [0.01, -0.019, 0.008] } },
 });

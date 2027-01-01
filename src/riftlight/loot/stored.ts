@@ -24,7 +24,7 @@ import { AFFIXES, BASES, CORRUPTIONS, CURRENCY, GEMS, UNIQUES } from './content'
 import { magicName, RARITIES } from './generate';
 import { unpackSave } from './inventory';
 import type { Owned } from './move';
-import { GEM_ALIASES, normalizeSockets, socketedGems, starterSockets } from './sockets';
+import { GEM_ALIASES, starterSockets, unpackSockets } from './sockets';
 
 /** Where an item sits, as a save tells it (`SaveData.positions`). */
 export type StoredPlace = NonNullable<SaveData['positions']>[string];
@@ -163,8 +163,6 @@ export function itemReader(list: unknown): (raw: unknown) => { item: Item; at?: 
  */
 export function ownedFromSave(save: Pick<SaveData, 'seed' | 'hero' | 'stash' | 'positions'>): Owned & { rest: Item[] } {
   const stored = save.hero.skills;
-  const skills = stored.length ? normalizeSockets(stored) : starterSockets(new Rng(save.seed).fork('starter'));
-  const kept = new Set(socketedGems(skills).map((g) => g.uid));
-  const loose = stored.flatMap((s) => [s.gem, ...s.supports]).filter((g): g is Item => !!g && !kept.has(g.uid));
-  return { ...unpackSave({ ...save, hero: { ...save.hero, inventory: [...save.hero.inventory, ...loose] } }), skills };
+  const { skills, loose } = unpackSockets(stored);
+  return { ...unpackSave({ ...save, hero: { ...save.hero, inventory: [...save.hero.inventory, ...loose] } }), skills: stored.length ? skills : starterSockets(new Rng(save.seed).fork('starter')) };
 }

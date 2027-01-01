@@ -43,7 +43,8 @@ fires by itself on a phone. There is no DOM ⚙: the menu's Tweak and settings h
 ## Rooms
 
 Each room is a technique to copy from: its guide says how the engine does it, its file
-(`src/world/rooms/<id>.ts`) is the code. Open one with `?game=world&room=<id>`.
+(`src/world/rooms/<id>.ts`; `lights` and `particles` are in `effects.ts`, `consoles`, `layers`,
+`filters` and `transitions` in `looks.ts`) is the code. Open one with `?game=world&room=<id>`.
 
 - **Movement & Feel**: `moves` a station for every move · `feel` hitstop, shake, flash, game speed, a
   shockwave · `cameras` seven presets over one course.

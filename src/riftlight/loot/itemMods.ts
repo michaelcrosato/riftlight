@@ -14,7 +14,7 @@
  *
  * Dual wielding: a one-handed melee weapon also fits the off hand. Two of them strike as their
  * average, a little faster (`DUAL_WIELD`), with everything else on both; `weapon.dual` says so.
- * What the off hand holds is flagged for the model: `offhand.<look>`.
+ * What the off hand holds is flagged for the model: `offhand.<look>`; how the armour looks is a number: `look.<slot>`.
  *
  * Armour pieces and shields give flat `armour`, `evasion`, `energy.shield`, `block.chance`.
  */
@@ -22,6 +22,7 @@ import { flag, flat, type Mod, more, type StatSheet } from '../core/mods';
 import { SCALING } from '../core/scaling';
 import { DAMAGE_TYPES, type DamageType, type Item, type ItemBase } from '../core/types';
 import { AFFIXES, BASES, UNIQUES } from './content';
+import { lookOf } from './finish';
 
 export type EquipSlot = 'weapon' | 'offhand' | 'helm' | 'body' | 'gloves' | 'boots' | 'amulet' | 'ring1' | 'ring2' | 'belt';
 export const EQUIP_SLOTS: readonly EquipSlot[] = ['weapon', 'offhand', 'helm', 'body', 'gloves', 'boots', 'amulet', 'ring1', 'ring2', 'belt'];
@@ -52,6 +53,8 @@ export const DUAL_WIELD = { attackSpeed: 0.1 } as const;
 
 /** A weapon either hand can hold: one-handed and made to strike with (no wand). */
 export const isEitherHanded = (item: Item): boolean => ['onehand', 'melee'].every((t) => (baseOf(item).tags ?? []).includes(t));
+/** An offhand that goes with a bow and nothing else (`compatibleHands`). */
+export const isQuiver = (item: Item): boolean => baseOf(item).look === 'quiver';
 
 /** Every mod on the item as written, locals included (tooltips, inspectors). */
 export function rawMods(item: Item): { implicit: Mod[]; explicit: Mod[] } {
@@ -191,6 +194,10 @@ export function equipmentMods(equipment: Equipment): Record<string, Mod[]> {
     const item = equipment[slot];
     if (item) out[sourceKey(slot)] = itemMods(item, dual && (slot === 'weapon' || slot === 'offhand') ? 0.5 : 1);
   }
+  for (const slot of ['helm', 'body', 'gloves', 'boots', 'weapon', 'offhand'] as const) {
+    const item = equipment[slot];
+    if (item) out[sourceKey(slot)]!.push(flat(`look.${slot}`, lookOf(baseOf(item))));
+  }
   if (off) out[sourceKey('offhand')]!.push(flag(`offhand.${modelOf(off)}`));
   if (dual) out[sourceKey('offhand')]!.push(flag('weapon.dual'), more('attack.speed', DUAL_WIELD.attackSpeed));
   return out;
@@ -207,9 +214,12 @@ export function applyEquipment(sheet: StatSheet, equipment: Equipment): void {
   }
 }
 
+/** The level an affix tier asks of whoever wears it. */
+export const tierRequires = (level: number): number => Math.floor(level * 0.8);
+
 /**
- * Level needed to equip: uniques use their level; other items their base level or 80% of
- * their highest affix tier's level, whichever is higher. Gems: `SCALING.gemLevelReq`.
+ * Level needed to equip: uniques use their level; other items their base level or what their
+ * highest affix tier asks (`tierRequires`), whichever is higher. Gems: `SCALING.gemLevelReq`.
  */
 export function requiredLevel(item: Item): number {
   if (item.gem) return SCALING.gemLevelReq(item.gem.level);
@@ -218,5 +228,5 @@ export function requiredLevel(item: Item): number {
   if (item.unique) return UNIQUES.get(item.unique).level;
   let top = 0;
   for (const a of item.affixes) top = Math.max(top, AFFIXES.get(a.id).tiers[a.tier]?.level ?? 0);
-  return Math.max(base.level, Math.floor(top * 0.8));
+  return Math.max(base.level, tierRequires(top));
 }

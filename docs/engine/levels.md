@@ -29,8 +29,9 @@ the same.
 
 While a level loads the render loop keeps drawing (paused while its pipelines precompile), but the
 game does not advance, engine hotkeys are ignored, and keys pressed meanwhile are dropped, so nothing
-fires on the first frame (a key or a pad's button still held from the title's Start is held there, and
-no new press); that frame is a normal 1/60 s step.
+fires on the first frame; that frame is a normal 1/60 s step. Keys, a pad's buttons and sticks still
+held from the level before (a run through a door, the title's Start) are held from that frame on, and
+no new press; `setup()` reads nothing held, and the load lets go of a mouse button and a finger.
 
 ## Pausing
 
@@ -78,8 +79,8 @@ removes every scene object that is not engine-owned (`userData.engineOwned`: the
 particle group) and disposes its geometry, materials and textures (in TSL node graphs and skeletons too:
 docs/engine/render.md *What the GPU holds*), except resources marked `userData.shared`
 (cached toon materials, the toon gradient, GLB geometry and textures that other clones share). It
-clears physics, particles, the HUD (visible again) and music, ends a pause, forgets what input held
-and queued and what the level asked of it (`voice`, `touchpad`, `joinWith`, `motion.lean`), gives a
+clears physics, particles, the HUD (visible again) and music, ends a pause, forgets what input queued
+and what the level asked of it (`voice`, `touchpad`, `joinWith`, `motion.lean`), gives a
 DualSense's light bar back to the hub and lets its triggers go (`ctx.dualsense`), and resets the
 scene's background, environment and fog (the TSL ones too) and the sun and ambient light (colour,
 intensity, `visible`, `castShadow`, the sun's direction) to the engine defaults, with the game

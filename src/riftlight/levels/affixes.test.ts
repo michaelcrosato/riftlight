@@ -127,6 +127,29 @@ describe('Frostglass: `shatter.chance`', () => {
   });
 });
 
+describe('Frostglass: what shatters', () => {
+  /** A monster felled by the hero, its neighbour's wounds after. */
+  const felled = (o: { ice?: boolean; frozen?: boolean; burning?: boolean }) => {
+    const r = rig(4);
+    const ice = r.cell(r.el('frostglass'), 4);
+    const at = o.ice ? ice : r.level.start;
+    const [m, near] = [r.monster(at.x, at.z, 50), r.monster(at.x + 1, at.z)];
+    if (o.frozen) m.applyAilment({ id: 'freeze', magnitude: 1, duration: 5 }, r.hero);
+    if (o.burning) m.applyAilment({ id: 'ignite', magnitude: 1e5, duration: 5 }, r.hero);
+    for (let i = 0; i < 60 && o.burning && m.alive; i++) m.fixedUpdate(DT);
+    if (m.alive) m.takeHit({ source: r.hero, tags: ['attack'], damage: { physical: 1e6 }, crit: false });
+    expect(m.alive).toBe(false);
+    r.step(0.1);
+    return lost(near);
+  };
+  it('a monster that falls on the ice, or frozen anywhere, to a blow or to what burns it; no other', () => {
+    expect(felled({ ice: true })).toBeGreaterThan(0);
+    expect(felled({ frozen: true }), 'off the ice').toBeGreaterThan(0);
+    expect(felled({ frozen: true, burning: true }), 'burnt to death in it').toBeGreaterThan(0);
+    expect(felled({}), 'neither').toBe(0);
+  });
+});
+
 describe('Thornweave: `thorns.immune` and `thorns.reflect`', () => {
   const walk = (mods: Mod[]) => {
     const r = rig(5, mods);
@@ -221,6 +244,18 @@ describe('Echoes: `echo.damage`, `echo.delay`, `echo.repeatsSkills`', () => {
     expect(geared[0]!.at).toBeCloseTo(1.5, 1);
     expect(geared[1]!.at).toBeCloseTo(3, 1);
     expect(geared[0]!.damageScale).toBeCloseTo(base[0]!.damageScale * 2);
+  });
+  it('an echo knows the charges its cast spent, in a save-state too', () => {
+    const r = rig(8, [flag('echo.repeatsSkills')]);
+    r.events.emit('skill', { actor: r.hero, skill: 'discharge', spent: 4 });
+    r.events.emit('skill', { actor: r.hero, skill: 'fireball' });
+    r.step(2.5);
+    expect(r.replays.map((x) => [x.skill, x.spent]).sort()).toEqual([['discharge', 4], ['fireball', 0]]);
+    const { runtime } = r.level.mechanics.find((m) => m.def.id === 'echoes')!;
+    runtime.load!(JSON.parse(JSON.stringify(runtime.save!())), (id) => r.actors.find((a) => a.id === id) ?? null);
+    r.replays.length = 0;
+    r.step(2);
+    expect(r.replays.map((x) => [x.skill, x.spent]).sort()).toEqual([['discharge', 4], ['fireball', 0]]);
   });
 });
 

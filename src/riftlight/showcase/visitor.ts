@@ -26,7 +26,6 @@ const STEPPING = new Set<MoveState>(['walk', 'run', 'crouchWalk', 'crawl', 'push
 export class Visitor {
   hero: PlatformerCharacter | null = null;
   readonly shadow = new ContactShadow(0.42);
-  private physics: Physics | null = null;
   private readonly seen = { jumps: 0, landings: 0, state: 'idle' as MoveState, anim: 'Idle', step: 0, puff: 0 };
   private readonly tmp = new Vector3();
   private readonly feet = new Vector3();
@@ -51,7 +50,6 @@ export class Visitor {
   /** Put a body in the physics world at `at` (feet), facing `facing` (radians, 0 = +Z). */
   spawn(physics: Physics, at: readonly [number, number, number], o: { facing?: number; lockDepth?: boolean } = {}): PlatformerCharacter {
     this.despawn();
-    this.physics = physics;
     const hero = new PlatformerCharacter(physics, { position: [at[0], at[1], at[2]], lockDepth: o.lockDepth ?? false });
     hero.attachModel(this.model, compiled!, HERO_RIG);
     hero.facing = o.facing ?? 0;
@@ -67,14 +65,8 @@ export class Visitor {
 
   /** Remove the body, its collider and its character controller from the physics world. */
   despawn(): void {
-    const h = this.hero;
-    const p = this.physics;
-    if (h && p) {
-      p.world.removeCharacterController(h.kcc);
-      p.remove(h.body);
-    }
+    this.hero?.dispose();
     this.hero = null;
-    this.physics = null;
     this.shadow.visible = false;
   }
 

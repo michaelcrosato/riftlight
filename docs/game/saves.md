@@ -20,7 +20,8 @@ page's `hub:saves`: https://52in1.com/lib/hub/saves.md); everything else is the 
   trial earned is stored as it is decided (`trialDone`), not once its banner is read. `saveNow` works on a copy and changes nothing of the game: an item in hand is saved where
   it was picked up and stays in hand (docs/game/loot.md *Moving things by hand*). Nothing is written before the player goes on or starts anew.
 - **What it costs.** What a death costs is taken as the hero falls, and saved: closing the page before the
-  recap keeps nothing back.
+  recap keeps nothing back. In a level already won it costs nothing (`applyDeath`'s `won`).
+- **Auras.** `hero.auras` are the bar's slots whose aura is on: a run goes on with them on.
 - **Other tabs** write to the same slots, so nothing is written on the strength of what was read before.
   A slot changes only while it holds this page's own run, as it was loaded to be played or stored last, or the
   very save the player was asked about (`SlotSummary.rev`, a hash of the run in it). Saving, trying again, deleting, importing and
@@ -48,9 +49,10 @@ these moments; `saveStore.test.ts` has three pages do everything in any order on
 
 ## The format
 
-In the game a save is `SaveData` (`core/types.ts`): the hero, the stash, the grid cells of both (`positions`),
-the codex, `stats` (runs, clears, deaths, kills, playtime, best time per depth), `ended` (docs/game/guide.md)
-and the rest, every item whole. Stored, and in an export, it is packed (`packSave`), because 52in1 takes at most
+In the game a save is `SaveData` (`core/types.ts`): the hero (with the set of skills and hands put away,
+`hero.away`: docs/game/sets.md), the stash, the grid cells of both (`positions`), the codex, `stats` (runs,
+clears, deaths, kills, playtime, best time per depth), `ended` (docs/game/guide.md), `events` (what happened on
+the way, and who has thanks to give: docs/game/events.md) and the rest, every item whole. Stored, and in an export, it is packed (`packSave`), because 52in1 takes at most
 1,000,000 bytes of a game's progress with a player, keys and values together.
 
 - **An item** (`loot/stored.ts`) is a list: id, base, rarity, level, affixes, place, and what only some have. An
@@ -58,8 +60,8 @@ and the rest, every item whole. Stored, and in an export, it is packed (`packSav
   moves, and how), its tier and the values it rolled. So an item keeps the mods it was rolled with whatever
   becomes of the tables, and a name that follows from the rest is left out: some 130 bytes for a rare, 670 whole.
 - **A species** of the bestiary (`packShowcase`) is its genome without the names of what is in it, 450 bytes for 760.
-- **Older shapes** are upgraded by `migrate()`: v1 had every item whole, v0 is a pre-release save without a
-  version. Missing fields are filled in. `fixtures/save-v1.json` is a run as a build of v1 stored it. Raise
+- **Older shapes** are upgraded by `migrate()`: v2 had one set of skills and hands, v1 every item whole, v0 is a pre-release save without a
+  version. Missing fields are filled in. `fixtures/save-v1.json` and `save-v2.json` are a run as builds of v1 and v2 stored it. Raise
   `SAVE_VERSION` when a build from before would misread what this one writes: it refuses a higher one.
 - **Nothing in a save is lost.** An item that is broken makes the save one that can't be read. Every other is in
   the run made from it (`ownedFromSave`): one that lies where it can't gets a free cell, in the bag or the stash. One that finds no

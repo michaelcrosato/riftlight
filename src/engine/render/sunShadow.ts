@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- TSL operators aren't typed on Node */
-import type { Node, Vector2, Vector3 } from 'three/webgpu';
-import { abs, dot, floor, Fn, If, max, min, normalWorld, sqrt, step, texture, uniform, vec2 } from 'three/tsl';
+import { type Node, TextureNode, type Vector2, type Vector3 } from 'three/webgpu';
+import { abs, dot, floor, Fn, If, max, min, nodeObject, normalWorld, sqrt, step, uniform, vec2 } from 'three/tsl';
 
 /**
  * How a surface reads the sun's hard shadow map, in texels of it, so every map size looks right.
@@ -41,6 +41,23 @@ const REACH = 0.75;
 const GROUND = 0.5;
 const FACING = 0.15;
 
+/**
+ * One comparison with the map, at the only level it has. Three writes `textureSampleCompare`, which looks for
+ * a level in how the place changes from pixel to pixel; WGSL allows that only where every pixel goes the same
+ * way, and a shadow is read in branches: three's own (is the place on the map at all?) and the one below.
+ * Three turns that rule off in its shaders, except in browsers that don't know how; this needs no leave.
+ */
+class MapRead extends TextureNode {
+  static get type(): string {
+    return 'SunMapRead';
+  }
+
+  generateSnippet(...how: unknown[]): string {
+    const { generateSnippet } = TextureNode.prototype as unknown as { generateSnippet(...how: unknown[]): string };
+    return generateSnippet.apply(this, how).replace('textureSampleCompare(', 'textureSampleCompareLevel(');
+  }
+}
+
 export function sunShadow(o: SunShadowInput): { biasNode: Node; filterNode: Node } {
   const sun = uniform(o.direction) as any;
   const facing = dot(normalWorld, sun) as any;
@@ -58,7 +75,7 @@ export function sunShadow(o: SunShadowInput): { biasNode: Node; filterNode: Node
     const cell = floor(at).toVar() as any;
     // compared by the sampler, as three does it: loaded as plain depth, nothing lit is drawn on the
     // WebGL half that 52in1 gives three where there is no WebGPU
-    const read = (x: number, y: number) => (texture(depthTexture, cell.add(vec2(x + 0.5, y + 0.5)).div(size)) as any).compare(depth) as any;
+    const read = (x: number, y: number) => (nodeObject(new MapRead(depthTexture, cell.add(vec2(x + 0.5, y + 0.5)).div(size))) as any).compare(depth) as any;
     const lit = read(0, 0).toVar() as any;
     If(slope.greaterThan(GRAZING).and(lit.lessThan(0.5)), () => {
       lit.assign(max(max(read(1, 1), read(-1, -1)), max(read(1, -1), read(-1, 1))));

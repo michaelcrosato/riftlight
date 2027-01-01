@@ -104,6 +104,11 @@ export class UiLayer {
     return this.stack.some((o) => o.modal);
   }
 
+  /** The world is dimmed behind a panel (`draw`). */
+  get dims(): boolean {
+    return this.stack.some((o) => o.modal && o.dim !== false);
+  }
+
   has(id: string): boolean {
     return this.stack.some((o) => o.panel.id === id);
   }

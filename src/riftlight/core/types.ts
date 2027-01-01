@@ -130,6 +130,8 @@ export interface ActorLike {
   mana: number;
   readonly alive: boolean;
   level: number;
+  /** What ails it now; still on it as its last `hit` is told. Optional. */
+  readonly ailments?: readonly { readonly id: AilmentType }[];
   /** Apply a hit; returns what happened. */
   takeHit(hit: Hit): HitResult;
   /** Movement impulse (knockback, wind, gravity wells). */
@@ -284,6 +286,8 @@ export interface Item {
   readonly implicits?: readonly RolledAffix[];
   /** A gamble vendor's unrevealed item: its price; buying it rolls the real item (loot/vendor.ts). */
   readonly gamble?: { readonly price: number };
+  /** Given by a way (trials/ways.ts): whatever becomes of it, no vendor pays for it. */
+  readonly gift?: boolean;
 }
 
 export interface UniqueDef extends Entry {
@@ -292,7 +296,7 @@ export interface UniqueDef extends Entry {
   readonly mods: readonly Mod[];
   readonly flavour: string;
   readonly level: number;
-  /** A trophy: only this boss drops it (its id, `monsters/bosses/designed.ts`), the first time it falls and now and then after. */
+  /** A trophy: only this boss drops it (its id, `monsters/bosses/designed.ts`), the first time it falls and now and then after; or only this event (`levels/events/`). */
   readonly boss?: string;
 }
 
@@ -431,6 +435,14 @@ export interface LevelSpec {
   readonly boss: Genome | null;
   /** Only these monsters, of all the plan's: packs by id, or the boss (a trial's duel). The rest of the level is as designed. */
   readonly only?: readonly (number | 'boss')[];
+  /** What happens on the way (levels/events/), dealt to this visit of the level and no other. */
+  readonly events?: readonly LevelEventSpec[];
+}
+
+/** An event a level was dealt: its kind (`EVENTS`) and the seed of its place and all that is random in it. */
+export interface LevelEventSpec {
+  readonly id: string;
+  readonly seed: number;
 }
 
 // ------------------------------------------------------------------ events & save
@@ -444,7 +456,8 @@ export interface GameEvents extends Record<string, unknown> {
   gold: { amount: number; at: Vector3 };
   xp: { amount: number; level: number };
   levelUp: { level: number };
-  skill: { actor: ActorLike; skill: string };
+  /** `spent`: how many charges it consumed (none: left out). */
+  skill: { actor: ActorLike; skill: string; spent?: number };
   mechanic: { id: string; event: string; at?: Vector3 };
   levelClear: { depth: number; time: number };
   death: { actor: ActorLike };
@@ -485,9 +498,17 @@ export interface SaveData {
     xp: number;
     gold: number;
     allocated: string[];
+    /** The bar's slots whose aura is on. Left out: none. */
+    auras?: number[];
+    /** The gems (uids) whose aura was on in the set put away (`away`): on again when it is. Left out: none. */
+    rested?: string[];
     equipment: Partial<Record<string, Item>>;
     inventory: Item[];
     skills: { slot: number; gem: Item | null; supports: (Item | null)[] }[];
+    /** The other of the hero's two sets (loot/sets.ts), put away: `skills` and the hands of `equipment` are the one that is on. Left out: nothing in it. */
+    away?: { skills: SaveData['hero']['skills']; weapon?: Item; offhand?: Item };
+    /** The second set is on, and the first is `away`. */
+    second?: boolean;
   };
   stash: Item[];
   /**
@@ -501,6 +522,10 @@ export interface SaveData {
   deepest: number;
   /** The run has had its ending (game/ending.ts: home from the twelfth level). Optional: older saves lack it. */
   ended?: boolean;
+  /** The way taken in this run (trials/ways.ts): a run has one. */
+  way?: string;
+  /** Passives are taken back for nothing until the next level is entered (a way was just taken). */
+  freeRefunds?: boolean;
   difficulty: DifficultyTuning;
   seed: number;
   settings: Record<string, unknown>;
@@ -512,10 +537,22 @@ export interface SaveData {
   taught?: string[];
   /** Lifetime counters for the save slot (game shell). Optional: older saves lack it. */
   stats?: SaveStats;
+  /** What happens on the way through levels (levels/events/deal.ts). Optional: older saves lack it. */
+  events?: EventsSave;
   /** The best result of each trial played from the board (trials/record.ts), by its id. Optional: older saves lack it. */
   trials?: Record<string, import('../trials/record').TrialRecord>;
   /** The showcase's records: arcade best times, the bestiary (showcase/save.ts). Optional. */
   showcase?: import('../showcase/save').ShowcaseSave;
+}
+
+/** What a run keeps of its events. */
+export interface EventsSave {
+  /** Levels it was dealt so far (rounds and trials are none). */
+  visits: number;
+  /** The kind of event it was dealt last: the next is another. */
+  last?: string;
+  /** Who in town was set free last and has thanks to give (town/favours.ts); `visit`: when they gave it (`stats.runs` then), absent: not yet. */
+  favour?: { who: string; visit?: number };
 }
 
 /** Per-slot lifetime counters kept by the game shell (title screen, playtests, codex). */

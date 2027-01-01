@@ -801,13 +801,13 @@ export class PixelRenderer implements View {
 
     if (!plan.split) return finish(chain(start(plan.sources[0]!), plan.scene, 'scene'));
     const [a, e] = plan.sources as [LookSource, LookSource];
-    let actors = chain(start(a), a.filters, 'actors');
-    let world = chain(start(e), e.filters, 'environment');
-    const art = actors.art && world.art;
-    if (!art) {
-      actors = toDevice(actors);
-      world = toDevice(world);
-    }
+    const sides = [chain(start(a), a.filters, 'actors'), chain(start(e), e.filters, 'environment')] as const;
+    const art = sides.every((s) => s.art);
+    // each side is worked out only where it shows, in a branch: there WGSL wants a texture's level said
+    const [actors, world] = sides.map((s) => {
+      const img = art ? s : toDevice(s);
+      return { ...img, node: (img.node as unknown as { context(c: object): Node }).context({ getTextureLevel: () => float(0) }) };
+    }) as [Img, Img];
     const front = (actors.depth(screenUV as unknown as Node) as unknown as { lessThan(n: Node): Node }).lessThan(world.depth(screenUV as unknown as Node));
     const composed: Img = {
       node: select(front as never, actors.node as never, world.node as never) as unknown as Node,

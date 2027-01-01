@@ -24,7 +24,8 @@ one `Worlds` map (stage → `CombatWorld`).
   (`spawnMonster` for packs, designed and generated bosses; `applyHit` for hazards and props;
   `replaySkill` for echoes; `teleport`; `dropLoot`; `onFall`). It owns the combat world, the
   packs and hazards, the theme's filters and song, telegraph decals, the minimap and health
-  globes (`globes.ts`: 20% life, 15% mana). Loading makes every body's meshes and clips (adds and
+  globes (`globes.ts`: 20% life, 15% mana). What a monster calls up drops nothing, and past the first
+  `addsPaid` of a level it is worth no XP and fills no flask (`pays`): a caller left standing calls without end. Loading makes every body's meshes and clips (adds and
   boss summons too), a few at a time with the loading screen drawn in between (`breathe`, from
   `Engine.hold`; the spawn after it finds them made, so the level is the same either way), then
   draws one of each kind of thing for two frames, wherever it stands, the adds' bodies too
@@ -82,7 +83,7 @@ canvas (never in a replay: `TreeViewOptions.hidePointer`); the mouse moving on i
 | inventory + paper doll | I, pad Back, pause → Inventory | click / drag, right-click (X) equips, Ctrl-click (V / pad Y) moves, Alt shows tiers |
 | skill panel (gems in 4 slots, 3 links each) | G, the inventory's GEMS tab, pause → Skills | right-click (X) a gem in the bag sockets it in the selected slot; on a socket it takes it out |
 | stash (4 tabs) | the chest | Ctrl-click stores / takes, Tab / pad LB RB switch tabs |
-| vendor (wares and gems tabs) | Ilsa | click buys, Ctrl-click sells, drop an item on her grid to sell it |
+| vendor (wares, gems, gamble and sold tabs) | Ilsa | click buys, Ctrl-click sells, drop an item on her grid to sell it |
 | crafting bench | Brann | click an item, then an orb (the orb row greys orbs that can't apply) |
 | passive tree / respec | P, pause → Passive tree / Oru | click takes the path; only Oru refunds (`respecCost` gold a point) |
 
@@ -90,7 +91,7 @@ Keys and pads step a cursor between cells, slots and sockets (arrows / d-pad / s
 is a click, X a right-click, V / pad Y a Ctrl-click, back puts what is in hand back where it was
 (and whatever it changed places with), then closes.
 Touch: a tap shows the tooltip, a second tap acts, a long press is a right-click. A narrow
-screen (a phone in portrait, 124 art pixels) stacks the left window over a compact bag.
+screen (a phone in portrait, some 120 to 130 art pixels) stacks the left window over a compact bag.
 
 **Skill sockets.** `save.hero.skills[slot] = { slot, gem, supports: [gem, gem, gem] }` with gem
 *items* (`loot/sockets.ts`); a new run (or a save from before sockets) starts with Cleave,

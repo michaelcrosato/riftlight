@@ -36,11 +36,51 @@ function graphemes(text: string, lang: string | undefined): string[] {
   return segmentsOf(text, lang, 'grapheme') ?? Array.from(text);
 }
 
+type Measure = (s: string) => number;
+
+/**
+ * What was wrapped lately, by measure: the HUD and the menus ask for the same lines several times a frame,
+ * and finding the words again costs more than all else they do. Only for measures whose answer for a text
+ * never changes (`steadyMeasure`).
+ */
+const lately = new WeakMap<Measure, Map<string, readonly string[]>>([[textWidthPx, new Map()]]);
+/** Lines kept per measure; then it starts over. */
+const KEPT = 2000;
+
+/** `measure`, which always gives a text the same width in one language, remembering what it measured; what it wraps may be remembered too (`wrapText`). */
+export function steadyMeasure(measure: Measure): Measure {
+  const widths = new Map<string, number>();
+  let language = textLocale();
+  const steady = (text: string): number => {
+    if (textLocale() !== language || widths.size > 2 * KEPT) {
+      widths.clear();
+      language = textLocale();
+    }
+    let w = widths.get(text);
+    if (w === undefined) widths.set(text, (w = measure(text)));
+    return w;
+  };
+  lately.set(steady, new Map());
+  return steady;
+}
+
 /**
  * `text` in lines no wider than `width` (art pixels at `measure`'s scale). `\n` starts a new
  * paragraph. Spaces at the ends of lines are dropped.
  */
-export function wrapText(text: string, width: number, measure: (s: string) => number = (s) => textWidthPx(s), lang: string | undefined = textLocale()): string[] {
+export function wrapText(text: string, width: number, measure: Measure = textWidthPx, lang: string | undefined = textLocale()): string[] {
+  const kept = lately.get(measure);
+  if (!kept) return linesOf(text, width, measure, lang);
+  const key = `${textLocale()}|${lang}|${width}|${text}`; // (the font, and so the widths, go by the first)
+  let lines = kept.get(key);
+  if (!lines) {
+    if (kept.size >= KEPT) kept.clear();
+    kept.set(key, (lines = linesOf(text, width, measure, lang)));
+  }
+  return [...lines];
+}
+
+function linesOf(text: string, width: number, measure: Measure, lang: string | undefined): string[] {
   const out: string[] = [];
   for (const paragraph of text.split('\n')) {
     // Chunks that never break inside: a word with the marks that open it, the punctuation that

@@ -121,6 +121,10 @@ the press), so the presentation does the smoothing, with no say over gameplay:
   and before the hero, only where the depth there is nearer (`GreaterDepth`), writing none. What the
   hero holds is no part of it, but draws after it as the body does (`Silhouette.over`), and so do
   effects (`renderOrder` 2 in `combat/visuals.ts`, `statusFx.ts`): a bolt before the hero shows whole.
+- **Armour** (`actors/outfit.ts`): the helm, coat, gloves and boots worn show on the body: a shape for plate,
+  leather and cloth, ornate from the middle of the tiers on, in the colours of the tier, the icon's too
+  (`loot/finish.ts`). What is worn comes by the sheet (`look.<slot>`), so guests, trial heroes and save-states
+  have it; a guest's scarf has its seat's colour. Look: `npm run anim -- sheet Idle --wear titan-helm,galeskin`.
 - **Weapons** (`actors/weapons.ts`): one mesh per weapon class (sword, axe, mace, sceptre,
   dagger, wand, staff in the right fist; a bow in the left, its string drawn to the right hand
   between a bow clip's `draw` frames and let go at its hit frame). Each is the engine library's

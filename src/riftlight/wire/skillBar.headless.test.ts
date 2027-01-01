@@ -7,6 +7,7 @@ import type { Item } from '../core/types';
 import { newSave, SaveStore } from '../game/save';
 import { type HeadlessRiftlight, headlessRiftlight, pointAtArt } from '../headless';
 import { emptySockets, STARTER_GEMS } from '../loot/sockets';
+import type { RealHero } from './hero';
 import type { RealLoot } from './loot';
 
 const T = 30_000;
@@ -94,6 +95,57 @@ describe('the skill bar is the sockets', () => {
       expect(held(), 'its gem in another slot').toBe(on);
       put(null);
       expect(held(), 'its gem taken out').toBe(0);
+      expect(engine.errors).toEqual([]);
+    },
+    T,
+  );
+
+  it(
+    'a bow’s skill with another weapon in hand: dimmed on the bar and the touch button, the skills window says what it needs, a press does nothing; the bot in town keeps its bow',
+    async () => {
+      const { rl, game, engine } = h;
+      rl.newRun({ slot: 2, seed: 31 });
+      rl.give({ levels: 15 });
+      const store = loot().store;
+      const thing = (uid: string, base: string, more: Partial<Item> = {}): Item => ({ uid, base, rarity: 'normal', level: 1, name: base, affixes: [], ...more });
+      const axe = thing('axe', 'woodsplitter', { rarity: 'magic', affixes: [{ id: 'local-phys-inc', tier: 0, mods: [{ stat: 'local.physical', kind: 'inc', value: 1 }] }] });
+      const hold = (weapon: Item, ...bag: Item[]) => {
+        rl.press('KeyG'); // (what changes in the windows is the hero's from their opening on)
+        rl.press('Escape');
+        store.setSkills(emptySockets().map((s, i) => (i ? s : { ...s, gem: gem('split-arrow', 1) })));
+        store.set({ ...store.state, equipment: { weapon }, inventory: { ...store.state.inventory, items: bag.map((item) => ({ item, x: 0, y: 0 })) } });
+        engine.step(2);
+      };
+      /** The bar's first slot, as the HUD and the touch button have it. */
+      const slot = () => game.touchFrame().skills.find((s) => s.slot === 0)!;
+      const line = () => {
+        rl.press('KeyG');
+        engine.step(1);
+        const lines = loot().ui!.skillLines(loot().ui!.numbers()[0]!).map((l) => l.text);
+        rl.press('Escape');
+        return lines.filter((l) => /^(DPS|Needs)/.test(l)).join();
+      };
+      const shots = () => {
+        rl.press('Digit1');
+        engine.step(60);
+        return { ...(game.hero as RealHero).hc.stats };
+      };
+      const bow = thing('bow', 'short-bow');
+      // in town between levels: whatever the axe hits for
+      hold(bow, axe);
+      rl.bot.town({ buy: false });
+      expect(store.state.equipment.weapon?.uid).toBe('bow');
+      await rl.enterDepth(1);
+      rl.dev.ai = false;
+      hold(axe);
+      expect([slot().usable, slot().needs]).toEqual([false, 'bow']);
+      expect(line()).toBe('Needs a bow');
+      const before = shots();
+      expect(shots(), 'pressed again: nothing').toEqual(before);
+      hold(bow);
+      expect([slot().usable, slot().needs]).toEqual([true, undefined]);
+      expect(line()).toMatch(/^DPS \d/);
+      expect(shots().casts, 'it shoots').toBe(before.casts + 1);
       expect(engine.errors).toEqual([]);
     },
     T,

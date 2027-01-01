@@ -141,8 +141,10 @@ export interface Roles {
   readonly tentacles: readonly (readonly string[])[];
   /** Body segments (serpent, centipede), front to back. */
   readonly segments: readonly string[];
-  /** The main mass that squashes (blob) / bobs (floater). */
+  /** The main mass that squashes (blob) / bobs (floater) / swings behind (a packrat's sack). */
   readonly mass: string | null;
+  /** Floppy ears, a joint each. */
+  readonly ears: { readonly R: string; readonly L: string } | null;
 }
 
 export type Locomotion = 'legs' | 'hop' | 'slither' | 'float' | 'blob';
@@ -167,6 +169,10 @@ export interface GaitDef {
   readonly hop?: number;
   /** Speed multiplier on the leg-length cadence (heavy bodies < 1, skittering ones > 1). */
   readonly pace?: number;
+  /** The body rocks from foot to foot by so much (deg): a waddle. */
+  readonly roll?: number;
+  /** How far the `mass` it carries swings and bounces behind its steps (0..1). */
+  readonly swing?: number;
 }
 
 /** What a body plan's grammar produces from genes and parts. */
@@ -307,6 +313,8 @@ export interface MonsterArchetypeDef extends ArchetypeDef {
   /** Skill roles; 'melee' resolves to bite/claw/weapon per body. */
   readonly skills: readonly string[];
   readonly brain: BrainParams;
+  /** A mind of its own (`mindOf`) instead of the utility brain every other archetype has. */
+  readonly mind?: 'hoarder';
   /** Pack size range. */
   readonly pack: readonly [number, number];
   /** Genome scale multiplier (swarm small, tank big). */

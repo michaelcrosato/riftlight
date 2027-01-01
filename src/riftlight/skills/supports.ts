@@ -100,7 +100,7 @@ export const SUPPORT_GEMS: readonly SupportGem[] = [
   s({ id: 'trap-damage', name: 'Trap and Mine Damage', description: 'Traps and mines hit much harder.', requires: ['trap'],
     mods: [more('damage', 0.35, ['trap'])], costMultiplier: 1.3, perLevel: [more('damage', 0.01, ['trap'])] }),
   s({ id: 'swift-traps', name: 'Swift Assembly', description: 'Traps arm faster and you throw them faster.', requires: ['trap'],
-    mods: [inc('cast.speed', 0.25), inc('trap.arm', -0.5)], costMultiplier: 1.1, perLevel: [inc('cast.speed', 0.01)] }),
+    mods: [inc('trap.speed', 0.25), inc('trap.arm', -0.5)], costMultiplier: 1.1, perLevel: [inc('trap.speed', 0.01)] }),
   // ---------------------------------------------------------------- minions
   s({ id: 'minion-damage', name: 'Minion Damage', description: 'Minions deal much more damage.', requires: ['minion'],
     mods: [more('damage', 0.35, ['minion'])], costMultiplier: 1.3, perLevel: [more('damage', 0.01, ['minion'])] }),

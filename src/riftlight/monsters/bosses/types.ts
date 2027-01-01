@@ -28,6 +28,11 @@ export interface BossDef extends Entry {
   /** The attack the fight is remembered by. */
   readonly signature: string;
   readonly enrage: { readonly after: number; readonly mods: readonly Mod[] };
+  /**
+   * Its life against what a boss of its depth has (1 unless it says): more where its arena lends the hero what
+   * fells it before its phases are seen (a pact, burning tar). docs/game/monsters.md has how long each lasts.
+   */
+  readonly toughness?: number;
   /** Arena: radius (m) and hazards the level should place for this fight. */
   readonly arena: { readonly radius: number; readonly hazards: readonly string[] };
   /** What it is and how to beat it: the advice the last sentence, which stands alone where there is room for no more (`BannerQueue`'s `boss`, the death recap). */

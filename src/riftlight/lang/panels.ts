@@ -97,7 +97,9 @@ export const PANELS: LineArea = {
     'panel.death.last': { one: 'The last {count} second', other: 'The last {count} seconds' },
     'panel.death.hint': '{boss}: {hint}',
     'panel.death.lost': 'Lost {xp} XP and {gold} gold',
+    'panel.death.won': 'Level won: nothing lost',
     'panel.button.return_to_town': 'Return to town',
+    'panel.button.to_portal': 'To the portal',
     // ---- level clear: the loot window
     'panel.loot.title': 'Level clear',
     'panel.loot.take_all': 'Take all',
@@ -167,7 +169,9 @@ export const PANELS: LineArea = {
     'panel.death.last': 'Heading on the death screen: what hurt the hero in their last seconds, rows under it, the damage at its right end.',
     'panel.death.hint': 'On the death screen: {boss} is a boss’s name, {hint} a line about beating it (monster.boss.*.flavour).',
     'panel.death.lost': 'What dying cost: {xp} experience points and {gold} gold.',
+    'panel.death.won': 'In its place where the hero fell after the boss was dead: no experience or gold is taken, and what lies on the floor is offered next.',
     'panel.button.return_to_town': 'Button: back to the town (after dying, or when a level is cleared).',
+    'panel.button.to_portal': 'In its place after a fall in a level whose boss was dead: on to the portal, where what lies on the floor can be taken along.',
     'panel.loot.title': 'Title of the window when the hero leaves a cleared level with items still on the ground.',
     'panel.loot.still_on_floor': 'Heading of the list of items left on the ground.',
     'panel.loot.nothing_left': 'When no item is left on the ground.',
@@ -178,6 +182,7 @@ export const PANELS: LineArea = {
   max: {
     ...Object.fromEntries(Object.keys(STATS).map((id) => [`panel.character.stat.${id}`, 18])),
     'panel.button.return_to_town': 18,
+    'panel.button.to_portal': 18,
     'panel.loot.take_all': 18,
     'panel.codex.bypass': 28,
     'panel.codex.exploit': 28,

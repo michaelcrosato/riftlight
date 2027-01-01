@@ -2,8 +2,8 @@
 // (Embers): a mechanic affix (with `brazier.selfIgnite` and `brazier.area` a brazier blast sets
 // the hero alight instead of hurting it, and reaches a monster outside the normal blast), an
 // aura's reservation on the mana globe's vitals, a real monster cursed with Vulnerability (rune
-// and tint) and an Arc totem casting in the level. The HUD and the frames stay in e2e. One engine
-// for the file, tests in order.
+// and tint) and an Arc totem casting in the level; then level 8 (Echoes): an echo of Discharge takes none
+// of the hero's charges. The HUD and the frames stay in e2e. One engine for the file, tests in order.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vector3 } from 'three/webgpu';
 import type { Mod } from '../core/mods';
@@ -120,6 +120,31 @@ describe('the build systems in a real level', () => {
       const totem = (g.level as LevelStage).world.actors.actors.find((x) => x.tags.includes('totem') && x.alive);
       expect(totem, 'an Arc totem').toBeTruthy();
       expect((totem!.brain as { casts?: number } | null)?.casts ?? 0, 'its casts').toBeGreaterThan(0);
+      expect(e.errors).toEqual([]);
+    },
+    T,
+  );
+
+  it(
+    'level 8: the echo of a Discharge comes two seconds later with the charges that one spent, and leaves the ones gained since',
+    async () => {
+      const { engine: e, game: g, rl } = h;
+      await rl.enterDepth(8);
+      rl.dev.ai = false;
+      const hero = g.hero as RealHero;
+      hero.hc.setSlots([{ skill: 'discharge' }]);
+      const { charges } = hero.actor;
+      const cast: [string, number][] = [];
+      const off = g.events.on('skill', ({ actor, skill, spent }) => void (actor === hero.actor && cast.push([skill, spent ?? 0])));
+      charges.gain('frenzy', 2);
+      hero.actor.mana = hero.actor.maxMana;
+      hero.hc.startSkill(hero.hc.slots[0]!, 0, ['Digit1']);
+      e.step(60);
+      charges.gain('power', 1);
+      e.step(120);
+      off();
+      expect(cast).toEqual([['discharge', 2], ['echo:discharge', 2]]);
+      expect(charges.count).toEqual({ endurance: 0, frenzy: 0, power: 1 });
       expect(e.errors).toEqual([]);
     },
     T,

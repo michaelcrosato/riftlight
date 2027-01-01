@@ -1,6 +1,5 @@
 import { Vector3 } from 'three/webgpu';
 import type { CharacterController } from '../../engine/physics/CharacterController';
-import type { Physics } from '../../engine/physics/Physics';
 import type { LayoutLike } from '../core/types';
 
 /**
@@ -137,10 +136,7 @@ export class ControllerMover implements Mover {
   private readonly footOffset: number;
 
   /** `controller` must be built with `speed: 1` (the wish is the velocity). */
-  constructor(
-    readonly controller: CharacterController,
-    private readonly physics?: Physics,
-  ) {
+  constructor(readonly controller: CharacterController) {
     const shape = controller.collider.shape as unknown as { halfHeight: number; radius: number };
     this.footOffset = shape.halfHeight + shape.radius;
     const t = controller.body.translation();
@@ -174,8 +170,6 @@ export class ControllerMover implements Mover {
   }
 
   dispose(): void {
-    if (!this.physics) return;
-    this.physics.world.removeCharacterController(this.controller.controller);
-    this.physics.remove(this.controller.body);
+    this.controller.dispose();
   }
 }

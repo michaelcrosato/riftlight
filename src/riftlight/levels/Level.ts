@@ -13,6 +13,9 @@ import { Rng } from '../core/rng';
 import { type ActorIndex, type ActorRef, refOf, type Vec } from '../core/saved';
 import { type Rank, SCALING } from '../core/scaling';
 import type { ActorLike, DamageType, GameEventBus, Hit, HitResult, LevelSpec } from '../core/types';
+import { EVENTS } from './events';
+import type { EventView, LevelEventDef, LevelEventRuntime, PlannedEvent } from './events/types';
+import { eventKinds } from './events/visuals';
 import { LEVEL_PARTICLES, LEVEL_SOUNDS } from './fx';
 import { buildGeometry, type LevelGeometry } from './layout/geometry';
 import { FLOOR, type Layout, VOID } from './layout/grid';
@@ -105,6 +108,8 @@ export interface LevelState {
   /** Hittable props (braziers, pylons) in `targets()` order. */
   readonly targets: readonly PropTargetState[];
   readonly mechanics: readonly { readonly id: string; readonly state: MechanicState }[];
+  /** What happens on the way, as far as it has come. */
+  readonly events: readonly { readonly id: string; readonly state: MechanicState }[];
 }
 
 export interface Level {
@@ -118,6 +123,12 @@ export interface Level {
   readonly mechanics: readonly { readonly def: LevelMechanicDef; readonly runtime: LevelMechanicRuntime }[];
   readonly encounters: readonly Encounter[];
   readonly features: readonly Feature[];
+  /** What happens on the way here (levels/events/), as it stands. */
+  events(): readonly EventView[];
+  /** The player takes what an event offers a hero who stands there (`EventView.offer`); false: it offers nothing now. */
+  takeEvent(id: string, hero: ActorLike): boolean;
+  /** One of each thing its events only draw later: their shaders are built with the level's. */
+  eventKinds(): Object3D[];
   /** Hero start and the exit (world, on the floor). */
   readonly start: Vector3;
   readonly exitPortal: ExitPortal;
@@ -201,6 +212,7 @@ class LevelRuntime implements Level {
   readonly nav: LevelNav;
   readonly geometry: LevelGeometry;
   readonly mechanics: { def: LevelMechanicDef; runtime: LevelMechanicRuntime }[] = [];
+  private readonly happenings: { event: PlannedEvent; def: LevelEventDef; runtime: LevelEventRuntime }[] = [];
   readonly encounters: Encounter[];
   readonly features: Feature[];
   readonly start: Vector3;
@@ -273,6 +285,13 @@ class LevelRuntime implements Level {
       const def = MECHANICS.get(id);
       this.mechanics.push({ def, runtime: def.install(this.mctx) });
     }
+    for (const event of plan.events) {
+      const def = EVENTS.get(event.id);
+      const stage = hooks.events ?? {};
+      const pack = (id: number) => this.encounters.find((e) => e.pack.id === id)?.actors ?? [];
+      const sees = (from: Vector3, to: Vector3) => this.nav.lineOfSight(from, to);
+      this.happenings.push({ event, def, runtime: def.install({ ...this.mctx, rng: new Rng(event.seed).fork('level'), event, stage, packs: plan.packs, pack, sees }) });
+    }
     this.applyTheme();
 
     this.offs.push(
@@ -289,6 +308,21 @@ class LevelRuntime implements Level {
 
   targets(): readonly ActorLike[] {
     return [...this.propTargets];
+  }
+
+  events(): readonly EventView[] {
+    return this.happenings.map((h) => h.runtime.view());
+  }
+
+  takeEvent(id: string, hero: ActorLike): boolean {
+    const h = this.happenings.find((x) => x.event.id === id);
+    if (!h?.runtime.take || !h.runtime.view().offer?.near) return false;
+    h.runtime.take(hero);
+    return true;
+  }
+
+  eventKinds(): Object3D[] {
+    return this.happenings.length ? [...eventKinds(this.start), ...this.happenings.flatMap((h) => h.runtime.kinds?.() ?? [])] : [];
   }
 
   timedBuffs(actor: ActorLike): { source: string; remaining: number }[] {
@@ -362,6 +396,7 @@ class LevelRuntime implements Level {
       }
     }
     for (const m of this.mechanics) m.runtime.update?.(dt);
+    for (const h of this.happenings) h.runtime.update(dt);
     this.marks.expire(this.time);
     // what a level gives is the party's: one who rises or joins meanwhile has what is left of it too
     const [first, ...rest] = this.party();
@@ -397,6 +432,7 @@ class LevelRuntime implements Level {
       layoutVersion: this.layout.version,
       targets,
       mechanics: this.mechanics.map((m) => ({ id: m.def.id, state: m.runtime.save() })),
+      events: this.happenings.map((h) => ({ id: h.event.id, state: h.runtime.save() })),
     };
   }
 
@@ -405,6 +441,8 @@ class LevelRuntime implements Level {
     const notSame = (what: string) => new Error(`Level.load: ${what} (not this level, or not built again with the same ids)`);
     if (s.encounters.length !== this.encounters.length) throw notSame(`${s.encounters.length} packs saved, ${this.encounters.length} built`);
     if (s.mechanics.length !== this.mechanics.length || s.mechanics.some((m, i) => m.id !== this.mechanics[i]!.def.id)) throw notSame(`mechanics ${s.mechanics.map((m) => m.id).join(', ')} saved, ${this.mechanics.map((m) => m.def.id).join(', ')} built`);
+    const kept = s.events ?? []; // (a state from before there were any has none)
+    if (kept.length !== this.happenings.length || kept.some((e, i) => e.id !== this.happenings[i]!.event.id)) throw notSame(`events ${kept.map((e) => e.id).join(', ')} saved, ${this.happenings.map((h) => h.event.id).join(', ')} built`);
     // everything it points at first (nothing changes when something is missing):
     // actors by id, the index first, then this level's own encounters (a corpse already gone from the index)
     const own = new Map<number, ActorLike>();
@@ -455,6 +493,7 @@ class LevelRuntime implements Level {
     });
     // the mechanics (Collapse puts its cells back), then the grid's version and the flow field on it
     s.mechanics.forEach((m, i) => this.mechanics[i]!.runtime.load(m.state, actors));
+    kept.forEach((e, i) => this.happenings[i]!.runtime.load(e.state, actors));
     this.layout.version = s.layoutVersion;
     this.nav.load(s.nav);
     // the portal
@@ -471,6 +510,7 @@ class LevelRuntime implements Level {
 
   dispose(): void {
     for (const m of this.mechanics) m.runtime.dispose?.();
+    for (const h of this.happenings) h.runtime.dispose?.();
     for (const off of this.offs) off();
     for (const h of this.lightHandles) h.release();
     for (const f of this.featureMeshes.values()) f.light?.release();

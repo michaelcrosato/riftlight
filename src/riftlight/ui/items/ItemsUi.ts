@@ -15,7 +15,8 @@
  * from a window's title bar closes the windows) and keys or a gamepad (a focus that steps
  * between cells and slots, in the window that last gained focus: confirm = click, X = right-click,
  * Y / V = Ctrl-click, tab = the next tab, back = put the held item back / close; the right stick
- * scrolls a tooltip taller than the screen). Every change is a pure
+ * scrolls a tooltip taller than the screen). The hero's two sets (docs/game/sets.md) are two tabs over
+ * the hands and in the skill panel's title bar; B or L3 changes them about here too. Every change is a pure
  * `loot/inventory` or `loot/sockets` operation committed to the ItemsStore; what is carried on the
  * cursor is a move (`loot/move.ts`), committed once nothing is in hand: until then the windows alone
  * show it, the store has everything where it was, and putting it back undoes the whole move.
@@ -47,13 +48,14 @@ import { compareEquip, type StatDelta } from '../../loot/compare';
 import { KEYS } from '../../game/controls';
 import { lang, t } from '../../lang';
 import { CURRENCY } from '../../loot/content';
-import { applyCurrency, craftBlocker } from '../../loot/craft';
+import { applyCurrency, craftBlocker, levelAfter } from '../../loot/craft';
 import { LOOT_SOUNDS } from '../../loot/data/sounds';
 import { itemClass, itemColour } from '../../loot/filter';
-import { addItem, emptyGrid, equip, findItem, findSpace, type Grid, gridOf, itemAt, itemSize, type LootState, removeItem, replaceItem, setGrid, STASH_TABS, transfer, unequip } from '../../loot/inventory';
+import { bagItem, emptyGrid, equip, findItem, findSpace, type Grid, gridOf, itemAt, itemSize, type LootState, removeItem, replaceItem, setGrid, setThings, settleHands, STASH_TABS, transfer, unequip } from '../../loot/inventory';
 import { baseOf, EQUIP_SLOTS, type EquipSlot, isEquipment, requiredLevel } from '../../loot/itemMods';
 import { again, finish, lay, lift, type Move, type Owned, type Place } from '../../loot/move';
 import { currencyDescription, currencyName, currencyShort, damageName, goldLabel, itemName, rarityName, type Reason, reasonText } from '../../loot/names';
+import { setOf } from '../../loot/sets';
 import { autoSocket, gemAt, gemProgress, isGem, setSocket, SKILL_SLOTS, skillNumbers, socketItem, SUPPORT_LINKS, supportApplies, type SkillNumbers } from '../../loot/sockets';
 import { askingPrice, buy, BUY_BACK, sell, sellPrice, type VendorKind } from '../../loot/vendor';
 import { type Verdict, verdict } from '../../loot/worth';
@@ -153,6 +155,7 @@ export type Target =
   | { kind: 'orb'; base: string }
   | { kind: 'bench' }
   | { kind: 'button'; id: 'skills' }
+  | { kind: 'set'; set: 1 | 2 }
   | { kind: 'panel' };
 
 /** A press: where and when, a touch's, moved, picked an item up; `scroll` the tooltip's scroll when it landed on a picked item's tooltip taller than the screen (a drag scrolls it). */
@@ -180,6 +183,8 @@ export interface ItemsUiOptions {
   depth?: () => number;
   /** The windows asked to close (their close box): the host closes them. */
   onClose?: () => void;
+  /** Change the hero's two sets about (`PanelHost.swapSets`); left out: the hero has one, and no tabs show. */
+  swap?: () => boolean | string;
   /** Titles for the left windows (the shell names its townsfolk). */
   titles?: Partial<Record<Exclude<LeftPanel, null>, string>>;
 }
@@ -695,6 +700,32 @@ export class ItemsUi {
     return { x: r.x + r.w - 17 - w, y: r.y + 3, w, h: 11 };
   }
 
+  /**
+   * The tab of set `n` in the window on `side`: over the hands in the inventory (they are the set's), in the
+   * title bar of the skill panel; `reach`: as far as a press on it goes (a finger's: no gap round it). Null where
+   * it shows none.
+   */
+  setTab(n: 1 | 2, side: 'left' | 'right', reach = false): Rect | null {
+    if (!this.opts.swap || (side === 'left' ? this.left !== 'skills' : !this.inventoryOpen || this.compact())) return null;
+    const w = ([1, 2] as const).map((i) => textWidth(t(`sets.${i}`)) + (this.tenFoot() ? 7 : 10));
+    const wide = w[0]! + 1 + w[1]!;
+    const hand = this.slotRect('weapon');
+    const r = this.leftRect();
+    const x = side === 'left' ? r.x + r.w - 17 - wide : Math.max(this.rightRect().x + 4, hand.x + Math.floor((hand.w - wide) / 2));
+    const y = side === 'left' ? r.y + 3 : hand.y - 14;
+    const tab = { x: n === 1 ? x : x + w[0]! + 1, y, w: w[n - 1]!, h: 11 };
+    return reach ? { x: tab.x - (n === 1 ? 3 : 0), y: y - 3, w: tab.w + (n === 1 ? 4 : 2), h: side === 'left' ? HEADER : 17 } : tab;
+  }
+
+  /** Which set's tab is at (x, y). */
+  private setAt(x: number, y: number, side: 'left' | 'right'): 1 | 2 | null {
+    const on = (n: 1 | 2) => {
+      const r = this.setTab(n, side, true);
+      return !!r && inside(r, x, y);
+    };
+    return on(1) ? 1 : on(2) ? 2 : null;
+  }
+
   /** The active socket (link −1) or a support link of a skill slot. */
   socketRect(slot: number, link: number): Rect {
     const r = this.leftRect();
@@ -764,6 +795,8 @@ export class ItemsUi {
       if (inside(r)) {
         if (inside(this.closeRect(r))) return { kind: 'close', panel: 'right' };
         if (!this.compact() && (this.left === null || this.left === 'skills') && inside(this.skillsButton())) return { kind: 'button', id: 'skills' };
+        const set = this.setAt(x, y, 'right');
+        if (set) return { kind: 'set', set };
         if (!this.compact()) for (const slot of EQUIP_SLOTS) if (inside(this.slotRect(slot))) return { kind: 'slot', slot };
         const g = this.inventoryGridOrigin();
         const gx = (x - g.x) / CELL;
@@ -777,6 +810,8 @@ export class ItemsUi {
       const r = this.leftRect();
       if (inside(r)) {
         if (inside(this.closeRect(r))) return { kind: 'close', panel: 'left' };
+        const set = this.setAt(x, y, 'left');
+        if (set) return { kind: 'set', set };
         if (this.left === 'stash') for (let i = 0; i < STASH_TABS; i++) if (inside(this.tabRect(i))) return { kind: 'tab', index: i };
         if (this.left === 'vendor') for (let i = 0; i < this.vendorTabs().length; i++) if (inside(this.tabRect(i))) return { kind: 'tab', index: i };
         if (this.left === 'skills') {
@@ -1093,7 +1128,7 @@ export class ItemsUi {
                     ? 'item.act.equip'
                     : null;
     // a price is on its button: the tooltip's may be scrolled out of view
-    const price = askingPrice(this.store.vendor.kind, item);
+    const price = askingPrice(this.store.vendor.kind, item, this.store.off);
     if (at.kind === 'vendor') acts.push({ id: 'use', label: t(use!, { gold: price }), ...(price > this.store.state.gold ? { short: true } : {}) });
     else if (use) acts.push({ id: 'use', label: t(use) });
     if (inBag && this.left === 'stash') acts.push({ id: 'quick', label: t('item.act.to_stash') });
@@ -1212,6 +1247,10 @@ export class ItemsUi {
         this.cycleTab(e.dir);
         return true;
       case 'key': {
+        if ((KEYS.swap as readonly string[]).includes(e.code)) {
+          this.swap();
+          return true;
+        }
         // X / Square and V / Triangle are the windows' own (a page key, H: the shell's)
         if (!['KeyX', 'PadX', 'KeyV', 'PadY'].includes(e.code)) return false;
         const cx = Math.floor(this.cursor.x);
@@ -1251,6 +1290,10 @@ export class ItemsUi {
     const grid = (g: Grid, o: { x: number; y: number }) => {
       for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) out.push({ x: o.x + x * CELL + 5, y: o.y + y * CELL + 5, uid: itemAt(g, x, y)?.item.uid ?? null });
     };
+    for (const side of ['left', 'right'] as const) for (const n of [1, 2] as const) {
+      const tab = this.setTab(n, side);
+      if (tab) add(tab);
+    }
     if (this.inventoryOpen) {
       if (!this.compact()) for (const s of EQUIP_SLOTS) add(this.slotRect(s), this.owned.state.equipment[s] ?? null);
       grid(this.owned.state.inventory, this.inventoryGridOrigin());
@@ -1375,6 +1418,22 @@ export class ItemsUi {
     if (sound) this.ctx.audio.play(sound);
   }
 
+  /** The set that is on. */
+  private setOn(): 1 | 2 {
+    return this.owned.state.second ? 2 : 1;
+  }
+
+  /**
+   * The other set on, as the host does it. Not with something in hand: it is where it was until it is laid
+   * down, and that may be in the set put away, out of sight.
+   */
+  private swap(): void {
+    if (!this.opts.swap) return;
+    if (this.held) return this.say({ id: 'item.say.hand_full' });
+    const why = this.opts.swap();
+    if (typeof why === 'string') this.say({ id: why });
+  }
+
   private closeWindows(side: 'right' | 'left'): void {
     if (this.opts.hosted) {
       if (this.opts.onClose) return this.opts.onClose();
@@ -1402,6 +1461,7 @@ export class ItemsUi {
       this.skillSlot = t.slot;
       return;
     }
+    if (t.kind === 'set') return void (t.set !== this.setOn() && this.swap());
     if (t.kind === 'orb') return this.benchOrb(t.base);
     if (this.applying) {
       this.applyAt(t, mods.shift);
@@ -1519,7 +1579,7 @@ export class ItemsUi {
   private buyAt(t: Target): void {
     const item = this.itemAtTarget(t);
     if (!item) return;
-    const r = buy(this.store.state, this.store.vendor.stock, item.uid, this.store.vendor.kind);
+    const r = buy(this.store.state, this.store.vendor.stock, item.uid, this.store.vendor.kind, this.store.off);
     if (!r.ok) return this.say(why(r.reason));
     this.store.vendor = { ...this.store.vendor, stock: r.value.stock };
     this.commit({ state: r.value.state }, 'loot-gold');
@@ -1533,7 +1593,7 @@ export class ItemsUi {
     const { sockets, displaced } = r.value;
     let inv = removeItem(s.inventory, item.uid);
     if (displaced) {
-      const a = addItem(inv, displaced);
+      const a = bagItem(inv, displaced);
       if (a.rest) return this.say(why({ id: 'inventory_full' }));
       inv = a.grid;
     }
@@ -1545,7 +1605,7 @@ export class ItemsUi {
   private unsocket(t: { slot: number; link: number }): void {
     const gem = gemAt(this.store.skills, t);
     if (!gem) return;
-    const a = addItem(this.store.state.inventory, gem);
+    const a = bagItem(this.store.state.inventory, gem);
     if (a.rest) return this.say(why({ id: 'inventory_full' }));
     this.commit({ state: { ...this.store.state, inventory: a.grid }, skills: setSocket(this.store.skills, t, null).sockets });
   }
@@ -1575,8 +1635,10 @@ export class ItemsUi {
     const held = this.held!;
     if (t.kind === 'vendor') {
       const { state, skills } = held.rest;
+      const whole = settleHands(state);
+      if (!whole.ok) return this.say(why(whole.reason));
       this.held = null;
-      this.sold(held.item, { state: { ...state, gold: state.gold + sellPrice(held.item) }, skills });
+      this.sold(held.item, { state: { ...whole.value, gold: state.gold + sellPrice(held.item) }, skills });
       return;
     }
     const at = this.placeAt(t, held.item);
@@ -1626,7 +1688,7 @@ export class ItemsUi {
   /** Apply one `orb` (an inventory stack) to `target` (in the bag or equipped). True when it worked. */
   private useOrb(orb: Item, target: Item): boolean {
     // what an orb rolls may ask for a higher level than the hero's: not on something they are wearing
-    if (Object.values(this.store.state.equipment).includes(target) && Math.floor(target.level * 0.8) > this.store.heroLevel) {
+    if (Object.values(this.store.state.equipment).includes(target) && levelAfter(CURRENCY.get(orb.base).action, target) > this.store.heroLevel) {
       this.say({ id: 'item.say.take_off_first' });
       return false;
     }
@@ -1767,6 +1829,21 @@ export class ItemsUi {
     return [...lines(sourceLabel('starter'), UI.text), ...lines(t('item.tip.damage', { type: damageName('physical'), min: of('weapon.physical.min'), max: of('weapon.physical.max') }), UI.dim), ...lines(t('item.tip.starter'), UI.dim)];
   }
 
+  /** What a set's tab says under the pointer: whether it is on, everything in it, and how to change to it. */
+  private setTip(n: 1 | 2): TipLine[] {
+    const on = n === this.setOn();
+    const set = setOf(this.owned, n);
+    const lines = (text: string, color: number): TipLine[] => wrap(text, this.tipW()).map((l) => ({ text: l, color, center: true }));
+    const gem = (it: Item) => t('item.skill.title', { name: itemName(it), level: it.gem!.level });
+    const inIt = [...[set.weapon, set.offhand].flatMap((it) => (it ? lines(itemName(it), itemColour(it)) : [])), ...set.skills.flatMap((s) => [...(s.gem ? lines(gem(s.gem), this.gemColour(s.gem)) : []), ...s.supports.flatMap((g) => (g ? lines(gem(g), UI.dim) : []))])];
+    return [
+      ...lines(t(on ? 'sets.tip.on' : 'sets.tip.away', { set: t(`sets.${n}`) }), on ? UI.title : UI.text),
+      { text: '', color: UI.panelEdge, sep: true },
+      ...(inIt.length ? inIt : lines(t('sets.tip.empty'), UI.dim)),
+      ...(on ? [] : lines(t('sets.tip.change'), UI.dim)),
+    ];
+  }
+
   /** The widest line of a tooltip, art pixels: a narrow screen's own width, so none runs off it. */
   private tipW(): number {
     return this.narrow ? Math.max(72, this.size.w - 12) : TIP_W;
@@ -1797,7 +1874,7 @@ export class ItemsUi {
     p.rect(x, y, w, h, highlight ? UI.panelEdge : 0x2a2f48);
     const gi = item.gem ? gemIcon(item.gem.id, item.gem.support) : null;
     if (gi) drawGemIcon(p, gi, x + 1, y + 1, w - 2, h - 2);
-    else drawIcon(p, baseOf(item).look ?? baseOf(item).slot, x + 1, y + 1, w - 2, h - 2, colour, CURRENCY.has(item.base) ? currencyShort(item.base) : undefined);
+    else drawIcon(p, baseOf(item), x + 1, y + 1, w - 2, h - 2, colour, CURRENCY.has(item.base) ? currencyShort(item.base) : undefined);
     outline(p, x, y, w, h, item.rarity === 'normal' && itemClass(item) === item.rarity ? UI.cellEdge : colour);
     if ((item.quantity ?? 1) > 1) shadowText(p, x + 1, y + 1, lang().formatNumber(item.quantity ?? 1), PALETTE.white);
     if (item.gem && h >= 16) shadowText(p, x + 1, y + h - 8, lang().formatNumber(item.gem.level), PALETTE.white);
@@ -1843,14 +1920,15 @@ export class ItemsUi {
         else if (this.starter(slot)) {
           // the sword the hero sets out with: in the hand, though no item
           p.rect(sr.x, sr.y, sr.w, sr.h, hot ? UI.panelEdge : 0x2a2f48);
-          drawIcon(p, SLOT_LOOK[slot], sr.x + 2, sr.y + 2, sr.w - 4, sr.h - 4, UI.panelHi);
+          drawIcon(p, SLOT_LOOK[slot], sr.x + 1, sr.y + 1, sr.w - 2, sr.h - 2, UI.panelHi);
         } else {
           // nothing worn: the piece's shape alone, dark
           const shape: Painter = { rect: (x, y, w, h) => p.rect(x, y, w, h, hot ? UI.panelEdge : EMPTY), text: () => 0 };
-          drawIcon(shape, SLOT_LOOK[slot], sr.x + 2, sr.y + 2, sr.w - 4, sr.h - 4, EMPTY);
+          drawIcon(shape, SLOT_LOOK[slot], sr.x + 1, sr.y + 1, sr.w - 2, sr.h - 2, EMPTY);
         }
         if (this.held && cur?.kind === 'slot' && cur.slot === slot) outline(p, sr.x - 1, sr.y - 1, sr.w + 2, sr.h + 2, this.dropColour(cur));
       }
+      this.drawSetTabs(p, 'right');
     }
     const g = this.inventoryGridOrigin();
     this.drawGrid(p, this.owned.state.inventory, g.x, g.y);
@@ -1874,6 +1952,7 @@ export class ItemsUi {
             ? (titles.bench ?? t('item.window.bench'))
             : (titles.skills ?? t('item.window.skills'));
     this.frame(p, r, title);
+    this.drawSetTabs(p, 'left');
     if (this.left === 'skills') return this.drawSkills(p, r);
     if (this.left === 'bench') return this.drawBench(p, r);
     if (this.left === 'stash') {
@@ -1902,6 +1981,18 @@ export class ItemsUi {
     }
     const g = this.leftGridOrigin();
     this.drawGrid(p, this.leftGrid()!, g.x, g.y);
+  }
+
+  /** The two sets' tabs: the one that is on lit, the other dim while there is nothing in it. */
+  private drawSetTabs(p: Painter, side: 'left' | 'right'): void {
+    for (const n of [1, 2] as const) {
+      const r = this.setTab(n, side);
+      if (!r) return;
+      const on = n === this.setOn();
+      const label = t(`sets.${n}`);
+      p.rect(r.x, r.y, r.w, r.h, on ? PALETTE.sand : PALETTE.slate);
+      p.text(r.x + Math.ceil((r.w - textWidth(label)) / 2), r.y + 2, label, on ? PALETTE.ink : setThings(setOf(this.owned, n)).length ? PALETTE.white : PALETTE.night);
+    }
   }
 
   private drawSkills(p: Painter, r: Rect): void {
@@ -1934,9 +2025,9 @@ export class ItemsUi {
       const mini = !this.tenFoot();
       if (n) {
         const cost = n.channel ? t('item.skill.row_channel', { cost: num(n.cost) }) : t(n.cooldown > 0 ? 'item.skill.row_cost_cooldown' : 'item.skill.row_cost', { cost: num(n.cost), cooldown: num(n.cooldown) });
-        rowText(p, tx, row.y, tw, mini, n.name, on ? PALETTE.white : PALETTE.mist, cost, PALETTE.sky);
+        rowText(p, tx, row.y, tw, mini, n.name, on ? PALETTE.white : PALETTE.mist, n.needs ? t(`item.skill.needs.${n.needs}`) : cost, n.needs ? PALETTE.red : PALETTE.sky);
         if (n.unsupported.length) p.rect(r.x + r.w - 5, row.y + 11, 2, 5, PALETTE.red);
-      } else rowText(p, tx, row.y, tw, mini, t('item.skill.empty'), PALETTE.slate);
+      } else rowText(p, tx, row.y, tw, mini, t('item.skill.empty'), UI.dim);
     }
     // details of the selected slot: a pocket `npm run combat -- dps`
     const top = r.y + HEADER + 2 + SKILL_SLOTS * 21 + 1;
@@ -1950,7 +2041,12 @@ export class ItemsUi {
    * them. `width` (art pixels) decides whether the gem's XP fits on the title line.
    */
   skillLines(n: SkillNumbers | null, width = 118, gem: Item | null = null): { text: string; color: number }[] {
-    if (!n) return [{ text: t('item.skill.slot_empty', { slot: this.skillSlot + 1 }), color: UI.dim }, { text: this.hint('item.skill.hint', 'PadX'), color: PALETTE.slate }];
+    if (!n) {
+      const { owned } = this;
+      // nothing on the bar at all, and the other set holds the skills: say where they are
+      const other = this.opts.swap && !owned.skills.some((s) => s.gem) && owned.state.away ? [{ text: t('sets.kept', { set: t(`sets.${this.setOn() === 1 ? 2 : 1}`) }), color: UI.text }] : [];
+      return [...(other.length ? other : [{ text: t('item.skill.slot_empty', { slot: this.skillSlot + 1 }), color: UI.dim }]), { text: this.hint('item.skill.hint', 'PadX'), color: UI.dim }];
+    }
     // the gem's XP toward its next level when it fits on the title line
     const prog = gem ? gemProgress(gem, this.store.heroLevel) : null;
     const name = { name: n.name, level: n.level };
@@ -1965,7 +2061,7 @@ export class ItemsUi {
     const out: { text: string; color: number }[] = [{ text: textWidth(withXp) <= width ? withXp : title, color: UI.title }];
     if (n.hit > 0) {
       out.push({ text: t('item.skill.hit', { hit: num(n.hit), type: n.types[0] ? damageName(n.types[0]) : '' }).trim(), color: PALETTE.white });
-      out.push({ text: t('item.skill.dps', { dps: num(n.dps), rate: num(n.hitsPerSecond) }), color: PALETTE.lime });
+      out.push(n.needs ? { text: t(`item.skill.needs.${n.needs}`), color: PALETTE.red } : { text: t('item.skill.dps', { dps: num(n.dps), rate: num(n.hitsPerSecond) }), color: PALETTE.lime });
     } else out.push({ text: t('item.skill.no_damage'), color: UI.dim });
     out.push({ text: n.channel ? t('item.skill.cost_channel', { cost: num(n.cost) }) : t(n.cooldown > 0 ? 'item.skill.cost_cooldown' : 'item.skill.cost', { cost: num(n.cost), cooldown: num(n.cooldown) }), color: PALETTE.sky });
     const time = num(n.castTime);
@@ -2132,6 +2228,8 @@ export class ItemsUi {
         return this.benchFrame();
       case 'button':
         return this.skillsButton();
+      case 'set':
+        return this.setTab(t.set, this.left === 'skills' && inside(this.leftRect(), Math.floor(this.cursor.x), Math.floor(this.cursor.y)) ? 'left' : 'right');
       case 'tab':
         return this.tabRect(t.index);
       case 'close':
@@ -2149,7 +2247,7 @@ export class ItemsUi {
     const t = this.held ? null : this.hit(Math.floor(this.cursor.x), Math.floor(this.cursor.y));
     if (!t) return null;
     const item = this.itemAtTarget(t);
-    if (!item) return t.kind === 'slot' ? { key: `empty|${t.slot}`, lines: () => this.emptyTip(t.slot) } : null;
+    if (!item) return t.kind === 'slot' ? { key: `empty|${t.slot}`, lines: () => this.emptyTip(t.slot) } : t.kind === 'set' && !this.lastTouch ? { key: `set|${t.set}`, lines: () => this.setTip(t.set) } : null;
     const touchOk = !this.lastTouch || this.cursorMode === 'pad' || item.uid === this.touchPick;
     return touchOk ? { key: `${item.uid}|${t.kind}`, lines: () => this.tipLines(item, t) } : null;
   }
@@ -2203,7 +2301,7 @@ export class ItemsUi {
   private tipLines(item: Item, at: Target): TipLine[] {
     const forSale = at.kind === 'vendor';
     const inInventory = at.kind === 'grid' && at.where === 'inventory';
-    const asked = askingPrice(this.store.vendor.kind, item);
+    const asked = askingPrice(this.store.vendor.kind, item, this.store.off);
     const price = forSale ? { kind: 'buy' as const, gold: asked, affordable: asked <= this.store.state.gold } : this.left === 'vendor' && inInventory ? { kind: 'sell' as const, gold: sellPrice(item) } : undefined;
     // the control that does it: on a touch screen hold, with the focus Square (X) on a pad or X on
     // the keys, else the right mouse button

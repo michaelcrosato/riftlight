@@ -349,12 +349,18 @@ export class LocalCoop {
     else {
       disposeRing(this.ring);
       this.ring = null;
+      this.host.hero().scarf?.(null);
     }
   }
 
   /** The run is over (another one, a trial, the player's own again after it): the guests stay, their heroes go with it. */
   rest(): void {
     for (const g of this.guests) g.drop();
+  }
+
+  /** Player 1 takes to their other set: what their copies cast and raised with the last one ends, as player 1's does (they have the new one with `refit`). */
+  shed(refilled = false): void {
+    for (const g of this.guests) if (!g.role) g.hero?.shed?.(refilled);
   }
 
   /** Player 1's level, skills, tree, gear or difficulty changed: every guest's hero follows, where it stands. */

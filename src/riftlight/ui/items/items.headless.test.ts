@@ -418,6 +418,65 @@ describe('riftlight items: loot, inventory, skills, vendor, crafting, stash', ()
   );
 
   it(
+    'an orb is used on what the hero wears unless what it rolls may ask for a higher level than theirs: at the highest level on everything, however deep it was found',
+    () => {
+      const { rl, game, engine } = h;
+      const s = loot().store;
+      const { state } = s;
+      const was = game.save.hero.level;
+      const helm = item({ uid: 'deep-helm', base: 'iron-hat', level: 300, rarity: 'magic', affixes: [] });
+      const use = (level: number) => {
+        s.set({ ...state, equipment: { helm }, inventory: { ...state.inventory, items: [{ item: item({ uid: 'bead', base: 'ember-bead' }), x: 0, y: 0 }] } });
+        game.save.hero.level = level;
+        expect(rl.press('KeyI').ui.join()).toBe('inventory');
+        ui().message = null;
+        click(ui().itemCenter('bead'), 2);
+        click(ui().slotCenter('helm'));
+        const out = [s.state.equipment.helm!.affixes.length, ui().message?.id];
+        ui().putBack();
+        rl.press('Escape');
+        return out;
+      };
+      expect(use(30)).toEqual([0, 'item.say.take_off_first']);
+      expect(use(100)).toEqual([1, 'item.say.orb_used']);
+      s.set(state);
+      game.save.hero.level = was;
+      expect([stack(), engine.errors]).toEqual([[], []]);
+    },
+    T,
+  );
+
+  it(
+    'the bow sold out of the hand, its quiver goes into the bag; a gem taken out of its socket finds the cell that two stacks of an orb can share',
+    () => {
+      const { rl, engine } = h;
+      const s = loot().store;
+      const { state, skills } = s;
+      const grid = state.inventory;
+      s.set({ ...state, equipment: { weapon: item({ uid: 'sold-bow', base: 'short-bow' }), offhand: item({ uid: 'its-quiver', base: 'hide-quiver' }) }, inventory: { ...grid, items: [] } });
+      expect(talkTo('ilsa')).toContain('vendor');
+      engine.step(1);
+      click(ui().slotCenter('weapon'));
+      expect(ui().held?.item.uid).toBe('sold-bow');
+      click(ui().cellCenter('left', 0, 0));
+      expect([ui().held, s.state.equipment, bag().map((p) => p.item.uid)]).toEqual([null, {}, ['its-quiver']]);
+      rl.press('Escape');
+      // every cell taken, two of them by shards that fit in one
+      const full = Array.from({ length: grid.w * grid.h }, (_, i) => ({ item: i < 2 ? item({ uid: `shard${i}`, base: 'kindling-shard', quantity: 1 }) : item({ uid: `ring${i}`, base: 'iron-ring' }), x: i % grid.w, y: Math.floor(i / grid.w) }));
+      const gem = item({ uid: 'out', base: 'skill-gem', gem: { id: 'cleave', level: 1, support: false } });
+      s.setSkills(skills.map((x, i) => (i ? x : { slot: 0, gem, supports: [null, null, null] })), { ...s.state, inventory: { ...grid, items: full } });
+      expect(rl.press('KeyG').ui.join()).toBe('skills');
+      engine.step(1);
+      click(ui().socketCenter(0, -1), 2);
+      expect([s.skills[0]!.gem, inBag('out')]).toEqual([null, true]);
+      rl.press('Escape');
+      s.setSkills(skills, state);
+      expect(engine.errors).toEqual([]);
+    },
+    T,
+  );
+
+  it(
     'an orb’s tooltip says how to use it on the device that drives the windows: right-click and click with the mouse, X then Enter with the keys’ focus, Square then Cross with the pad’s',
     () => {
       const { rl, engine } = h;

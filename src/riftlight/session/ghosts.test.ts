@@ -25,10 +25,12 @@ describe('ghost mode', () => {
       const theirs = ghosts(b).remotes.get(0)!;
       const hitters = new Set<unknown>();
       b.game.events.on('hit', ({ hit }) => void hitters.add(hit.source));
+      let shaken = 0;
       await r.frame(12 * 60, (c) => {
         if (c === a) botPlays(c);
         else {
           (c.game.hero.actor as Actor).iframes = 1;
+          shaken = Math.max(shaken, (c.game as unknown as { shakeStrength: number }).shakeStrength);
           if (theirs.hero!.began) began.push(theirs.hero!.began);
         }
       });
@@ -45,6 +47,7 @@ describe('ghost mode', () => {
       expect(a.game.session.kills).toBeGreaterThan(0);
       expect(b.game.level!.actors().includes(theirs.hero!.actor as never)).toBe(false);
       expect(hitters.has(theirs.hero!.actor)).toBe(false);
+      expect(shaken, 'nor does one shake the picture here').toBe(0);
       expect(b.game.round!.strips()).toEqual([]);
       for (const c of r.copies) {
         expect(c.client.stats).toMatchObject({ refused: 0, big: 0 });

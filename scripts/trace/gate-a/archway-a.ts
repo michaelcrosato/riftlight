@@ -1,4 +1,4 @@
-import type { Kit } from '../../../../riftlight/town/kit';
+import type { Kit } from '../../../src/riftlight/town/kit';
 
 /**
  * A stone archway: two rusticated pillars on plinths, impost caps, a semicircular ring of

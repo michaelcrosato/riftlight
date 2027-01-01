@@ -62,7 +62,7 @@ import { Engine, FocusList, langFor, MenuInput, PALETTE, THREE, toonMaterial, wi
 const { BoxGeometry, CylinderGeometry, Mesh, Vector3 } = THREE;
 
 /** Every word a line; `{key:action}` names the control in use. */
-const lang = langFor({ version: 1, language: 'en', lines: { 'help.walk': '{key:move}: walk, {key:use}: light a beacon', 'menu.resume': 'Resume', 'menu.settings': 'Settings', 'menu.restart': 'Restart' } });
+const lang = langFor({ version: 1, language: 'en', lines: { 'help.walk': '{key:move}: walk, {key:use}: light a beacon', 'menu.resume': 'Resume', 'menu.settings': 'Settings', 'menu.restart': 'Restart' }, names: ['Beacon Yard'], brief: 'Light four beacons.' });
 const ROWS = ['menu.resume', 'menu.settings', 'menu.restart'];
 const SPOTS = [[-6, -4], [6, -4], [-6, 4], [6, 4]];
 /** Touch: the stick, LIGHT, a pause button (each presses its key). */

@@ -225,7 +225,10 @@ function boundsOf(view: View, snaps: Snapshot[], travel: (frame: number) => numb
 export function renderSheet(model: Object3D, rig: RigSpec, def: ClipDef, clip: AnimationClip, options: SheetOptions = {}): SheetImage {
   const scale = options.scale ?? 64;
   const frames = options.frames ?? defaultFrames(def);
-  const views = (options.views ?? ['side', 'front', 'three', 'top']).map((v) => VIEWS[v]);
+  const views = (options.views ?? ['side', 'front', 'three', 'top']).map((v) => {
+    if (!Object.hasOwn(VIEWS, v)) throw new Error(`renderSheet: no view '${v}' (${Object.keys(VIEWS).join(', ')})`);
+    return VIEWS[v];
+  });
   const skeleton = options.skeleton ?? true;
   const trails = options.trails ?? true;
   const keyFrames = new Set(def.keys.map((k) => k[0]));

@@ -1,5 +1,5 @@
-import type { Kit, V3 } from '../../../../riftlight/town/kit';
-import type { PaletteColor } from '../../../palette';
+import type { Kit, V3 } from '../../../src/riftlight/town/kit';
+import type { PaletteColor } from '../../../src/engine/palette';
 
 /**
  * A wooden weapon rack holding three weapons: a sword (point down, hilt up), a spear and

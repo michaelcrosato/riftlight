@@ -16,13 +16,15 @@ has been done.
 | `attack`, `skill`, `dodge` | a monster within 8 to 10 m | used |
 | `pickup`, `wear`, `point` | an item near, gear in the bag to wear, a point to spend; no monster within 9 m | picked up, worn, spent |
 | `portal` | the way home is open | taken |
+| `ways` | home after the third level or a death, no way taken; Vex is marked (docs/game/sets.md) | the Trials board opened |
+| `swap` | the hero's other set of skills holds something; no monster within 9 m | changed to it |
 
 - **Never twice.** What a player has done goes into `SaveData.taught` (beside the bosses whose hint
   they have had, docs/game/ui.md) and from there into the profile
   (`game/save.ts`: docs/game/saves.md), so a new run by the same player starts with it, and an older
   one loaded has it too. A thing done
   before its line came up counts, so whoever knows the genre sees next to nothing. A save or a profile
-  with a level cleared and no `taught` knows it all.
+  with a level cleared and no `taught` knows all the first steps (`TAUGHT`), but not the later ones (`later`).
 - **Never for long.** A line that has been on screen for `ENOUGH` seconds counts as said, but for the
   way on (`way`: Vex, the portal), which stays until it is taken.
 - **Never in a 52in1 round or a trial**, whose hero is made for it: nothing shows, nothing is learnt.

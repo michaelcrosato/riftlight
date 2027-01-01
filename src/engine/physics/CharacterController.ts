@@ -56,6 +56,7 @@ export class CharacterController {
       RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y + this.footOffset, z),
     );
     this.collider = physics.world.createCollider(RAPIER.ColliderDesc.capsule(halfHeight, radius), this.body);
+    physics.tag(this.collider, 'character', 'noCamera'); // as PlatformerCharacter's: triggers meant for the player, and a camera behind them
 
     this.controller = physics.world.createCharacterController(0.02);
     this.controller.setUp({ x: 0, y: 1, z: 0 });
@@ -66,6 +67,12 @@ export class CharacterController {
     this.controller.setApplyImpulsesToDynamicBodies(true);
     this.controller.setCharacterMass(2);
     this.prevFeet.set(x, y, z);
+  }
+
+  /** Out of the physics world while the level goes on (an unload empties it anyway): the body, its collider and Rapier's controller. */
+  dispose(): void {
+    this.physics.world.removeCharacterController(this.controller);
+    this.physics.remove(this.body);
   }
 
   /** Feet position (bottom of the capsule), continuous world space. */

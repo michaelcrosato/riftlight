@@ -87,8 +87,10 @@ set the reach, whatever the delivery's own, and the brain starts it only within 
 
 `MonsterBrain` is a small utility AI: every `think` seconds it scores `approach` (to its place at a
 distance), `seek` (a wall hides its target: to them, by the way that leads there, till it sees them),
-`strafe`, `retreat`, `attack` (one per ready skill), `flee`, `leash` (lured too far, it goes home; where a
-wall holds it on the way, it settles), `wander` and `idle` and runs the best. It only talks to a
+`strafe`, `retreat`, `attack` (one per ready skill), `flee`, `leash` (lured too far, or left behind
+by everybody, it gives its target up and goes home by the way there is, `LevelNav.way`; frozen or thrown
+back, it goes on. Where nothing leads there, or it walks and comes no nearer, it settles awake and tries
+again after six seconds: nobody, a boss least of all, is left standing about for good), `wander` and `idle` and runs the best. It only talks to a
 **`MonsterBody`** (`brains/types.ts`): `actor` (ActorLike), `moveTo`, `stop`, `face`,
 `useSkill(id, target)`, `busy`, `cooldown`, and optional `teleport`, `telegraph`, `setGlow`,
 `setCondition`, `emit(MonsterEvent)`. A **`BrainWorld`** answers `enemies(of, r)`, `allies(of, r)` and
@@ -112,7 +114,9 @@ you with Enfeeble every 8 s). Conditional mods
 A `BossDef` is a boss-rank genome plus three **phases** (life thresholds 100 / 66 / 33 %, each
 with an attack rotation, a cadence, `onEnter` attacks and mods), a **signature** attack, an
 **enrage** timer and an arena (radius, hazards the level places). Signature attacks are boss
-modules (`BOSS_ATTACKS`): each plays a monster skill's clip and emits a
+modules (`BOSS_ATTACKS`): each borrows a monster skill, for its clip and the blow that comes with it (one
+of the boss's own element, or the bare motion, `gesture` and `beckon`, where the pattern is all there is:
+`attacks.headless.test.ts` holds each to what it deals and calls), and emits a
 `{ type: 'hazard', id: pattern, data: params }` event — `slamWave`, `spiral`, `charge`,
 `summon`, `hazard`, `gust`, `darkness`, `beam`, `nova`, `pull`, `echo`, `portal`, `quake`,
 `meteor`, `leap` — tagged with the mechanics they belong to. `BossBrain` runs the script on top
@@ -120,8 +124,7 @@ of the archetype brain: a signature every `cadence` s while it sees its target (
 to summons and comes round), enrage, and the phases one at a time (`advance`, which the unit asks at
 every blow and step: a frozen boss decides nothing; a roar, then each `onEnter` attack as soon as it can
 be shown). Its unit stages the pattern as the skill's blow lands (`MonsterUnit.fire` → `wire/hazards.ts`).
-An opening that calls adds calls as many as its pattern says; in the rotation the clip's own three come
-on top. `bossName(rng, tags)` → "Vorgath, the Emberhide".
+`bossName(rng, tags)` → "Vorgath, the Emberhide".
 
 | # | boss | body | signature (mechanic) |
 | --- | --- | --- | --- |
@@ -160,6 +163,11 @@ the modules tagged with those mechanics plus generic ones, three escalating phas
   weights, skill roles and brain numbers; new skills go in `MONSTER_SKILLS` with an `anim`
   from `ATTACK_ANIMS` (or a new template in `ACTIONS`, `anim/actions.ts`: keys over the
   poser, a `hit` frame and a `windup`).
+  One no level should pick by itself takes `weight: 0`, and with looks that must be known at sight
+  (`looks.ts`: `parts`, `palette`) is the same everywhere. What is no attack is an *antic* (the role
+  `antic`: a clip and its time), which only a mind of its own asks for: `mind` in the archetype,
+  `mindOf` (`brains/index.ts`), a `MonsterBrain` of its own kind with its state in `save` and `load`
+  (`brains/hoarder.ts`). `BrainWorld.escape` is the way out for one who runs (docs/game/events.md).
 - **An elite mod**: add an `EliteModDef` to `ELITE_MODS` (mods, glow, cost, `behaviour`);
   if it acts, add the hook to `ELITE_BEHAVIOURS` (it gets the host brain, the world, a
   scratch state and the behaviour's parameter after `:`).

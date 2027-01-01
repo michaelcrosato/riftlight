@@ -4,7 +4,7 @@ import type { Rng } from '../../core/rng';
 import { buildMonster } from '../build';
 import { generateGenome } from '../genome';
 import type { BuiltMonster } from '../types';
-import { attackSkill, BOSS_ATTACKS, MECHANIC_THEMES, type BossAttackDef } from './attacks';
+import { BOSS_ATTACKS, MECHANIC_THEMES, type BossAttackDef } from './attacks';
 import { DESIGNED_BOSSES } from './designed';
 import { BOSS_PHASES, bossName } from './names';
 import type { BossDef, BossPhase } from './types';
@@ -20,7 +20,7 @@ export const BOSSES = new Registry<BossDef>('bosses', DESIGNED_BOSSES);
 /** Every monster skill a boss's attacks play (so its genome builds those clips). */
 export function bossSkills(boss: BossDef): string[] {
   const ids = new Set<string>();
-  for (const p of boss.phases) for (const a of [...p.attacks, ...(p.onEnter ?? [])]) ids.add(attackSkill(BOSS_ATTACKS.get(a)));
+  for (const p of boss.phases) for (const a of [...p.attacks, ...(p.onEnter ?? [])]) ids.add(BOSS_ATTACKS.get(a).skill);
   return [...ids];
 }
 
@@ -78,7 +78,7 @@ export function generateBoss(rng: Rng, depth: number, mechanics: readonly string
   };
 }
 
-export { BOSS_ATTACKS, MECHANIC_THEMES, attackSkill, type BossAttackDef, type BossPattern } from './attacks';
+export { BOSS_ATTACKS, MECHANIC_THEMES, type BossAttackDef, type BossPattern } from './attacks';
 export { BOSS_PHASES, bossName, bossNameParts, EPITHETS } from './names';
 export { BossBrain, type BossBrainState } from './brain';
 export type { BossDef, BossPhase } from './types';

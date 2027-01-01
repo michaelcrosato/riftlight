@@ -58,9 +58,11 @@ export function rarityWeights(boost: number): Record<Rarity, number> {
   return { normal: RARITY_WEIGHTS.normal, magic: RARITY_WEIGHTS.magic * b, rare: RARITY_WEIGHTS.rare * pow(b, 1.5), unique: RARITY_WEIGHTS.unique * b * b };
 }
 
-export function rollRarity(rng: Rng, boost = 1): Rarity {
+/** A rarity by chance, `least` at the worst. */
+export function rollRarity(rng: Rng, boost = 1, least: Rarity = 'normal'): Rarity {
   const w = rarityWeights(boost);
-  return rng.weighted(RARITIES, (r) => w[r]);
+  const r = rng.weighted(RARITIES, (x) => w[x]);
+  return RARITIES.indexOf(r) < RARITIES.indexOf(least) ? least : r;
 }
 
 /** A short deterministic id. */
@@ -175,12 +177,51 @@ export interface RollOptions {
   rarity?: Rarity;
   /** See `rarityBoost(depth, itemRarity)`. Default 1. */
   rarityBoost?: number;
+  /** With `base`: a unique may be of any base of its line (`itemTier`): most tiers have none of their own. */
+  readonly kin?: boolean;
 }
 
-/** A random equipment base for `itemLevel`; bases 30+ levels under it are less likely. */
-export function rollBase(rng: Rng, itemLevel: number): ItemBase {
-  const pool = equipmentBases().filter((b) => b.level <= itemLevel);
-  return rng.weighted(pool, (b) => (b.weight ?? 1) * (itemLevel - b.level > 30 ? 0.35 : 1));
+/** How often an item is of each kind, and so how much of it each line of that kind has (`rollBase`). */
+const KINDS: Readonly<Record<string, number>> = { weapon: 37, armour: 34, shield: 6, quiver: 3, focus: 3, amulet: 6, ring: 8, belt: 4 };
+/** In a line, how much likelier the newest tier is than the one before it. */
+const NEWER = 2.5;
+
+/** The `line` of `base` (`lineOf`) and its place there, the lowest first: 0, 1, ... of `tiers`. */
+export function itemTier(base: ItemBase): { readonly line: string; readonly tier: number; readonly tiers: number } {
+  const { line } = lineOf(base);
+  const all = equipmentBases().filter((b) => lineOf(b).line === line).sort((a, b) => a.level - b.level);
+  return { line, tier: Math.max(0, all.findIndex((b) => b.id === base.id)), tiers: all.length };
+}
+
+/** What a base's tiers share: a weapon's class and hands, a piece of armour's slot and what it protects by, a shield; any ring, amulet or belt. */
+function lineOf(b: ItemBase): { kind: string; line: string } {
+  const has = (t: string) => b.tags?.includes(t) ?? false;
+  if (b.slot === 'weapon') return { kind: 'weapon', line: `${b.look}:${has('twohand')}` };
+  if (b.slot === 'offhand') return { kind: b.look!, line: `${b.look}:${['ar', 'ev', 'es'].filter(has).join()}` };
+  if (b.slot === 'helm' || b.slot === 'body' || b.slot === 'gloves' || b.slot === 'boots') return { kind: 'armour', line: `${b.slot}:${['ar', 'ev', 'es'].filter(has).join()}` };
+  return { kind: b.slot, line: b.slot };
+}
+
+/**
+ * A random equipment base at or under `itemLevel`: its kind and line first, so that more tiers of one make it no
+ * commoner, then a tier of it, the newest likeliest (of rings, amulets and belts, which are no tiers of each
+ * other, all but the long outgrown alike). `of`: only bases it takes (a slot's, say); there has to be one.
+ */
+export function rollBase(rng: Rng, itemLevel: number, of: (b: ItemBase) => boolean = () => true): ItemBase {
+  const lines = new Map<string, { kind: string; bases: ItemBase[] }>();
+  for (const b of equipmentBases()) {
+    if (b.level > itemLevel || !of(b)) continue;
+    const { kind, line } = lineOf(b);
+    const at = lines.get(line);
+    if (at) at.bases.push(b);
+    else lines.set(line, { kind, bases: [b] });
+  }
+  const all = [...lines.values()];
+  const share = (kind: string) => KINDS[kind]! / all.filter((l) => l.kind === kind).length;
+  const { kind, bases } = rng.weighted(all, (l) => share(l.kind));
+  const tiers = bases.sort((a, b) => b.level - a.level);
+  const jewel = kind === 'ring' || kind === 'amulet' || kind === 'belt';
+  return rng.weighted(tiers, (b) => (b.weight ?? 1) * (jewel ? (itemLevel - b.level > 30 ? 0.35 : 1) : pow(1 / NEWER, tiers.indexOf(b))));
 }
 
 /** Roll one item. Pure: same rng state → same item. */
@@ -193,7 +234,7 @@ export function rollItem(rng: Rng, opts: RollOptions): Item {
   }
   let rarity = opts.rarity ?? rollRarity(rng, opts.rarityBoost ?? 1);
   if (rarity === 'unique') {
-    const pool = UNIQUES.all().filter((u) => !u.boss && u.level <= itemLevel && (!opts.base || u.base === opts.base) && (u.weight ?? 1) > 0);
+    const pool = UNIQUES.all().filter((u) => !u.boss && u.level <= itemLevel && (!opts.base || u.base === opts.base || (opts.kin && itemTier(BASES.get(u.base)).line === itemTier(BASES.get(opts.base)).line)) && (u.weight ?? 1) > 0);
     if (pool.length) {
       const u = rng.weighted(pool, (x) => x.weight ?? 1);
       return { uid: rollUid(rng), base: u.base, rarity: 'unique', level: itemLevel, name: u.name, affixes: [], unique: u.id };
@@ -258,6 +299,8 @@ export interface DropOptions {
   boss?: string;
   /** The first time this player beats it: its trophy for sure. */
   first?: boolean;
+  /** The first thing among them is for sure, to wear, and of this rarity at least (a chest's own). */
+  least?: Rarity;
 }
 
 export interface Drops {
@@ -268,7 +311,8 @@ export interface Drops {
 /**
  * What a kill drops. Expected items = `DROPS.itemsPerKill × RANK[rank].drops × (1 +
  * itemQuantity)`; item level = `SCALING.monsterLevel(depth)`; rarity boost = depth ×
- * item rarity × rank. Bosses always drop at least one rare or better.
+ * item rarity × rank. Bosses always drop at least one rare or better, a chest one thing of
+ * its own rarity (`least`).
  */
 export function rollDrops(rng: Rng, opts: DropOptions): Drops {
   const rank = RANK[opts.rank];
@@ -277,7 +321,8 @@ export function rollDrops(rng: Rng, opts: DropOptions): Drops {
   const expected = DROPS.itemsPerKill * rank.drops * (1 + Math.max(0, opts.itemQuantity ?? 0));
   const count = Math.floor(expected) + (rng.chance(expected - Math.floor(expected)) ? 1 : 0);
   const items: Item[] = [];
-  for (let i = 0; i < count; i++) {
+  if (opts.least) items.push(rollItem(rng, { itemLevel, rarity: rollRarity(rng, boost, opts.least) }));
+  while (items.length < count) {
     const r = rng.next();
     if (r < DROPS.currencyShare) items.push(rollCurrency(rng, itemLevel));
     else if (r < DROPS.currencyShare + DROPS.gemShare) items.push(rollGem(rng, itemLevel));
@@ -293,5 +338,43 @@ export function rollDrops(rng: Rng, opts: DropOptions): Drops {
     const spread = rng.range(DROPS.goldSpread[0], DROPS.goldSpread[1]);
     gold = Math.max(1, Math.round(SCALING.gold(opts.depth) * rank.gold * spread * (1 + Math.max(0, opts.goldFind ?? 0))));
   }
+  return { items, gold };
+}
+
+/** What an event pays (levels/events/): things promised, where a kill's are by chance. */
+export interface Treasure {
+  /** An item for each, of this rarity at least. */
+  readonly items?: readonly Rarity[];
+  /** Orbs beside them, and gems. */
+  readonly orbs?: number;
+  readonly gems?: number;
+  /** Levels above what the level's own monsters drop. */
+  readonly above?: number;
+  /** Chance of a unique on top (more with increased rarity). */
+  readonly unique?: number;
+  /** Chance of the trophy only this gives (`UniqueDef.boss`), likewise. */
+  readonly trophy?: { readonly of: string; readonly chance: number };
+  /** Gold, in piles of a normal kill (`SCALING.gold`), and how many heaps it falls in. */
+  readonly gold?: number;
+  readonly heaps?: number;
+}
+
+/** A treasure at a depth, found by a hero with these find stats: its items, and its gold heap by heap. Pure: same rng → same treasure. */
+export function rollTreasure(rng: Rng, t: Treasure, at: Pick<DropOptions, 'depth' | 'itemRarity' | 'goldFind'>): { items: Item[]; gold: number[] } {
+  const find = 1 + Math.max(0, at.itemRarity ?? 0);
+  const itemLevel = SCALING.monsterLevel(at.depth) + (t.above ?? 0);
+  const boost = rarityBoost(at.depth, at.itemRarity ?? 0) * DROPS.rankRarity.rare;
+  const items = (t.items ?? []).map((least) => {
+    const rolled = rollRarity(rng, boost);
+    return rollItem(rng, { itemLevel, rarity: RARITIES.indexOf(rolled) > RARITIES.indexOf(least) ? rolled : least });
+  });
+  for (let i = 0; i < (t.orbs ?? 0); i++) items.push(rollCurrency(rng, itemLevel));
+  for (let i = 0; i < (t.gems ?? 0); i++) items.push(rollGem(rng, itemLevel));
+  if (t.unique && rng.chance(Math.min(0.5, t.unique * find))) items.push(rollItem(rng, { itemLevel, rarity: 'unique' }));
+  const trophy = t.trophy && UNIQUES.all().find((u) => u.boss === t.trophy!.of);
+  if (trophy && rng.chance(Math.min(0.5, t.trophy!.chance * find))) items.push(makeUnique(rng, trophy.id));
+  const heaps = t.gold ? Math.max(1, t.heaps ?? 1) : 0;
+  const each = (SCALING.gold(at.depth) * (t.gold ?? 0) * (1 + Math.max(0, at.goldFind ?? 0))) / Math.max(1, heaps);
+  const gold = Array.from({ length: heaps }, () => Math.max(1, Math.round(each * rng.range(DROPS.goldSpread[0], DROPS.goldSpread[1]))));
   return { items, gold };
 }

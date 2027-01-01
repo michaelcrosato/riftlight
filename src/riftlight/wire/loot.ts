@@ -28,16 +28,19 @@ import type { Mod } from '../core/mods';
 import { Rng } from '../core/rng';
 import type { GameEvents, Item, Rarity, SaveData } from '../core/types';
 import { filterTier, itemClass, LOOT_FILTERS } from '../loot/filter';
-import { rollDrops, rollItem } from '../loot/generate';
-import { allItems, findItem, INVENTORY_SIZE, isFull, type LootState, lootToSave, pickUp, removeItem, stow, tidy } from '../loot/inventory';
+import { rollDrops, rollItem, rollTreasure, type Treasure } from '../loot/generate';
+import { allItems, findItem, INVENTORY_SIZE, isFull, type LootState, lootToSave, pickUp, removeItem, type SkillSet, stow, tidy } from '../loot/inventory';
 import { EQUIP_SLOTS, equipmentMods, isEquipment, requiredLevel, sourceKey } from '../loot/itemMods';
 import { goldLabel, itemLabel } from '../loot/names';
-import { normalizeSockets, type SkillSocket, socketedGems } from '../loot/sockets';
+import type { Owned } from '../loot/move';
+import { fillSecond, swapSets } from '../loot/sets';
+import { addGemXp, normalizeSockets, type SkillSocket, socketedGems } from '../loot/sockets';
 import { ownedFromSave } from '../loot/stored';
 import { vendorStock, type VendorKind } from '../loot/vendor';
 import { type GroundDrop, WorldLoot as WorldLootSystem, type WorldLootState } from '../loot/world';
 import { t } from '../lang';
 import { type Drop, ITEM_GROUP, type KillInfo, type LegendAvoid, type LevelHandle, type LootPort, type Panel, type PanelHost, type ShellServices, type StageWorld, type WorldLoot } from '../game/ports';
+import { priceCut } from '../town/favours';
 import { ItemsStore } from '../ui/items/store';
 import { type ItemsViewState, ItemsUi, type LeftPanel } from '../ui/items/ItemsUi';
 import type { Rect, UiCanvas, UiEvent } from '../ui/kit';
@@ -148,10 +151,18 @@ export class RealLoot implements LootPort {
     // 1 (0.3 = 30% increased); read the sheet the same way when it doesn't
     const sheet = this.heroStats();
     const frac = (given: number | undefined, stat: string) => given ?? (sheet ? Math.max(-0.9, sheet.get(stat) - 1) : 0);
-    const d = rollDrops(rng, { depth: kill.depth, rank: kill.rank, itemRarity: frac(kill.itemRarity, 'item.rarity'), itemQuantity: frac(kill.itemQuantity, 'item.quantity'), goldFind: frac(kill.goldFind, 'gold.find'), ...(kill.boss ? { boss: kill.boss, first: (this.services?.deepest() ?? 0) < kill.depth } : {}) });
+    const d = rollDrops(rng, { depth: kill.depth, rank: kill.rank, itemRarity: frac(kill.itemRarity, 'item.rarity'), itemQuantity: frac(kill.itemQuantity, 'item.quantity'), goldFind: frac(kill.goldFind, 'gold.find'), ...(kill.boss ? { boss: kill.boss, first: (this.services?.deepest() ?? 0) < kill.depth } : {}), least: kill.least });
     const out: Drop[] = d.items.map((item) => ({ kind: 'item', item }));
     if (d.gold > 0) out.push({ kind: 'gold', amount: d.gold });
     return out;
+  }
+
+  rollTreasure(t: Treasure, depth: number, rng: Rng): Drop[] {
+    this.depth = depth;
+    const sheet = this.heroStats();
+    const frac = (stat: string) => (sheet ? Math.max(-0.9, sheet.get(stat) - 1) : 0);
+    const d = rollTreasure(rng, t, { depth, itemRarity: frac('item.rarity'), goldFind: frac('gold.find') });
+    return [...d.items.map((item): Drop => ({ kind: 'item', item })), ...d.gold.map((amount): Drop => ({ kind: 'gold', amount }))];
   }
 
   private worldLoot(): WorldLootSystem {
@@ -315,8 +326,7 @@ export class RealLoot implements LootPort {
   write(save: SaveData): void {
     const { state, skills } = this.store;
     const l = lootToSave(state);
-    save.hero.equipment = l.hero.equipment;
-    save.hero.inventory = l.hero.inventory;
+    Object.assign(save.hero, { ...l.hero, gold: save.hero.gold }); // (the shell's wallet is the one that counts)
     save.stash = l.stash;
     save.positions = l.positions;
     save.hero.skills = skills.map((x) => ({ ...x, supports: [...x.supports] }));
@@ -414,6 +424,37 @@ export class RealLoot implements LootPort {
     }
   }
 
+  sets(): { on: 1 | 2; other: boolean } {
+    const { second, away } = this.store.state;
+    return { on: second ? 2 : 1, other: !!away };
+  }
+
+  swapSets(): SaveData['hero']['skills'] {
+    return this.rearrange(swapSets(this.store));
+  }
+
+  fillSecond(set: SkillSet): SaveData['hero']['skills'] | null {
+    const r = fillSecond(this.store, set);
+    return r.ok ? this.rearrange(r.value) : null;
+  }
+
+  learn(xp: number, level: number): void {
+    const { state, skills } = this.store;
+    if (state.away) this.rearrange({ state: { ...state, away: { ...state.away, skills: addGemXp(state.away.skills, xp, level).sockets } }, skills });
+  }
+
+  /** The hero's things as the shell has them changed: it tells the hero itself. */
+  private rearrange({ state, skills }: Owned): SaveData['hero']['skills'] {
+    this.quiet++;
+    try {
+      this.store.setSkills(skills, state);
+      this.lastEquipment = state.equipment;
+    } finally {
+      this.quiet--;
+    }
+    return skills.map((x) => ({ ...x, supports: [...x.supports] }));
+  }
+
   give(rng: Rng, level: number, rarity: Rarity = 'rare'): Item | null {
     const item = rollItem(rng, { itemLevel: Math.max(1, level), rarity });
     const r = pickUp(this.store.state, item);
@@ -499,6 +540,7 @@ export class RealLoot implements LootPort {
   /** This visit's vendor stock: one per trip to town (`stats.runs`), every tab; what was sold last stays to be bought back. */
   private stock(host: PanelHost): void {
     const save = host.save();
+    this.store.off = priceCut(save);
     const visit = save.stats?.runs ?? 0;
     const depth = Math.max(1, save.deepest);
     const key = `${save.seed}:${visit}:${depth}`;
@@ -522,7 +564,7 @@ export class RealLoot implements LootPort {
     }
     if (!this.ui) {
       const ctx = this.ctx;
-      this.ui = new ItemsUi(ctx, this.store, { hosted: true, sheet: () => this.heroStats(), depth: () => (this.host?.save().deepest ?? 0) + 1, onClose: () => this.active?.host.close(), titles: titles() });
+      this.ui = new ItemsUi(ctx, this.store, { hosted: true, sheet: () => this.heroStats(), depth: () => (this.host?.save().deepest ?? 0) + 1, onClose: () => this.active?.host.close(), swap: () => this.active?.host.swapSets?.() ?? false, titles: titles() });
     }
     return this.ui;
   }
@@ -628,10 +670,11 @@ export class ItemsPanel implements Panel {
     if (this.loot.active === this) this.loot.itemsUi().talkOver(talk);
   }
 
-  /** Under the windows: select and back, and the controls that switch the stash's or the vendor's tabs (L1 R1, Q E, and a DualSense's swipes while they page: `touchpadSwipes`). */
+  /** Under the windows: select and back, the hero's other set, and the controls that switch the stash's or the vendor's tabs (L1 R1, Q E, and a DualSense's swipes while they page: `touchpadSwipes`). */
   legend(): LegendItem[] {
     const tabs = this.loot.active === this && this.loot.itemsUi().tabbed();
-    return [...menuLegend(), ...(tabs ? [{ actions: ['page_prev', 'page_next'] as const, touchpad: ['page_swipe_prev', 'page_swipe_next'] as const, label: t('legend.tabs') }] : [])];
+    const sets = this.view === 'inventory' || this.view === 'skills';
+    return [...menuLegend(), ...(sets ? [{ actions: ['swap'] as const, label: t('legend.sets') }] : []), ...(tabs ? [{ actions: ['page_prev', 'page_next'] as const, touchpad: ['page_swipe_prev', 'page_swipe_next'] as const, label: t('legend.tabs') }] : [])];
   }
 
   legendAt(w: number, avoid: readonly LegendAvoid[]): { x: number; y: number } | null {

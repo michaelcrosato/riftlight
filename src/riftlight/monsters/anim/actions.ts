@@ -342,6 +342,90 @@ export const ACTIONS: Readonly<Record<string, Builder>> = {
     const layers: Layer[] = [{ joint: sk.roles.root, channel: 'rz', amplitude: 5, period: 3 }];
     return bake(ctx, { name: 'Explode', frames: 30, keys, layers, fast: true, notes: 'Swells and shakes, bursts at f28 (the monster dies there).' }, { kind: 'attack', hit: 28, windup: [0, 28], feet: plantedFeet(sk) });
   },
+
+  // ---- antics: what a monster does that is no attack (skills of the role 'antic')
+
+  Rummage(ctx) {
+    const sk = ctx.skeleton;
+    const ps = new Poser(sk);
+    const { R } = sizes(sk);
+    /** Bent over whatever it is at, digging with one hand and the other, its behind wagging. */
+    const dig = (side: 1 | -1): Pose =>
+      P(ps.root([0.02 * side, -0.2 * R, 0], [6, 5 * side, 6 * side]), ps.spine(30, 4 * side), ps.neck(14), ps.head(16, 8 * side), ps.arm(side > 0 ? 'R' : 'L', -96, 6, 10), ps.arm(side > 0 ? 'L' : 'R', -40, 16, 84), ps.mass(0.05 * side, [0, 0, 0], [0, 0, -8 * side]), ps.ears(-8, 4, 10 * side), ps.tail(10, 20 * side), ps.jaw(0.2));
+    const keys: Key[] = [
+      [0, {}],
+      [7, dig(1), 'out'],
+      [11, dig(-1)],
+      [15, dig(1)],
+      [19, dig(-1)],
+      [23, dig(1)],
+      // up with a prize: a look at it, and over the shoulder with it
+      [30, P(ps.root([0, 0.01, 0.01]), ps.spine(-8), ps.neck(-10), ps.head(-14, 6, 10), ps.arm('L', -132, 10, 40), ps.arm('R', -30, 14, 50), ps.mass(-0.06), ps.ears(26), ps.jaw(0.5)), 'out'],
+      [38, P(ps.root([0, 0.01, 0]), ps.spine(-6), ps.neck(-8), ps.head(-10, -6, -10), ps.arm('L', -146, 14, 60), ps.arm('R', -28, 14, 50), ps.ears(20, 0, 8), ps.jaw(0.4))],
+      [42, P(ps.root([0, -0.03 * R, -0.01]), ps.spine(4, 10), ps.head(4, 20), ps.arm('L', -176, 24, 110), ps.arm('R', -28, 14, 50), ps.mass(0.16), ps.ears(-6, 10)), 'out'],
+      [52, {}],
+    ];
+    return bake(ctx, { name: 'Rummage', frames: 52, keys, grounded: legged(sk), fast: true, notes: 'Digs with both hands, holds the find up, over the shoulder with it at f42.' }, { kind: 'attack', hit: 42, windup: [0, 30], feet: plantedFeet(sk) });
+  },
+
+  Startle(ctx) {
+    const sk = ctx.skeleton;
+    const ps = new Poser(sk);
+    const { H, R } = sizes(sk);
+    const keys: Key[] = [
+      [0, {}],
+      [3, P(ps.root([0, -0.2 * R, 0]), ps.spine(10), ps.head(-6), ps.arms(-10, 12, 60), ps.mass(0.2), ps.ears(-20)), 'out'],
+      [7, P(ps.root([0, 0.24 * H, 0], [-6, 0, 0]), ps.spine(-14), ps.neck(-12), ps.head(-16), ps.arms(-150, 46, 20), ps.mass(-0.16), ps.ears(58), ps.wings(40, 0.8), ps.tail(30), ps.jaw(1)), 'out'],
+      [10, P(ps.root([0, 0.26 * H, 0], [-4, 0, 0]), ps.spine(-14), ps.neck(-12), ps.head(-16), ps.arms(-160, 50, 10), ps.mass(-0.1), ps.ears(66), ps.wings(44, 0.8), ps.tail(34), ps.jaw(1))],
+      [14, P(ps.root([0, -0.26 * R, 0], [4, 0, 0]), ps.spine(14), ps.neck(4), ps.head(-4), ps.arms(-60, 26, 50), ps.mass(0.26), ps.ears(-10, 20), ps.wings(6, 0.3), ps.jaw(0.6)), 'in'],
+      [20, {}],
+    ];
+    const feet = sk.legs.length ? tuckFeet(ctx, (_leg, f) => ramp(f, 3, 6, 11, 14) * 0.8) : undefined;
+    return bake(ctx, { name: 'Startle', frames: 20, keys, fast: true, notes: 'Jumps out of its skin: straight up, ears and arms in the air, and lands at f14 ready to run.' }, { kind: 'attack', hit: 14, windup: [0, 7], feet });
+  },
+
+  Puff(ctx) {
+    const sk = ctx.skeleton;
+    const ps = new Poser(sk);
+    const { R } = sizes(sk);
+    /** Doubled up, `k` of the way through a breath. */
+    const breath = (k: number): Pose => P(ps.root([0, (-0.24 + 0.1 * k) * R, 0], [8 - 4 * k, 0, 0]), ps.spine(30 - 16 * k), ps.neck(10 - 16 * k), ps.head(8 - 18 * k), ps.arm('L', -46, 8, 44 - 10 * k), ps.arm('R', -10, 4, 10), ps.mass(0.16 - 0.2 * k, [0, 0, 0], [4 - 8 * k, 0, 0]), ps.ears(-34 + 10 * k), ps.tail(-10), ps.jaw(0.5 + 0.5 * k));
+    const keys: Key[] = [[0, {}], [5, breath(0), 'out'], [11, breath(1)], [17, breath(0)], [23, breath(1)], [29, breath(0)], [35, breath(1)], [42, {}]];
+    return bake(ctx, { name: 'Puff', frames: 42, keys, grounded: legged(sk), fast: true, notes: 'Out of breath: doubled up, three great gasps.' }, { kind: 'attack', hit: 35, windup: [0, 29], feet: plantedFeet(sk) });
+  },
+
+  Tear(ctx) {
+    const sk = ctx.skeleton;
+    const ps = new Poser(sk);
+    const { R } = sizes(sk);
+    const scratch = (side: 1 | -1, lean: number): Pose =>
+      P(ps.root([0, -0.1 * R, 0.03], [4, 0, 5 * side]), ps.spine(lean, 10 * side), ps.neck(-6), ps.head(-4, -8 * side), ps.arm(side > 0 ? 'R' : 'L', -150, 8, 20), ps.arm(side > 0 ? 'L' : 'R', -62, 4, 30), ps.mass(0.06, [0, 0, 0], [0, 0, -9 * side]), ps.ears(14, 10, 12 * side), ps.tail(20, 24 * side), ps.jaw(0.6));
+    const keys: Key[] = [[0, {}], [5, scratch(1, 2), 'out']];
+    for (let i = 1; i <= 7; i++) keys.push([5 + i * 4, scratch(i % 2 ? -1 : 1, 2 + i)]);
+    // both hands in the gap, and apart
+    keys.push([36, P(ps.root([0, -0.06 * R, 0.05]), ps.spine(8), ps.neck(-8), ps.head(-6), ps.arms(-92, 62, 20), ps.mass(0.12), ps.ears(44), ps.jaw(1)), 'out'], [44, {}]);
+    return bake(ctx, { name: 'Tear', frames: 44, keys, grounded: legged(sk), fast: true, notes: 'Scratches at the air with both hands, faster and faster, and pulls it open at f36.' }, { kind: 'attack', hit: 36, windup: [0, 33], feet: plantedFeet(sk) });
+  },
+
+  Squeeze(ctx) {
+    const sk = ctx.skeleton;
+    const ps = new Poser(sk);
+    const { L, R } = sizes(sk);
+    /** Head first in a hole too small for what it carries: pushing with its legs, wriggling `side` to side, harder each time. */
+    const push = (side: 1 | -1, k: number): Pose =>
+      P(ps.root([0.03 * side * k, (-0.14 - 0.1 * k) * R, (0.3 + 0.16 * k) * L], [12 + 4 * k, 7 * side * k, 9 * side * k]), ps.spine(18), ps.neck(-4), ps.head(-6, 12 * side), ps.arms(-120, 10, 30), ps.mass(0.1 + 0.16 * k, [0, 0, 0], [-8, 0, -14 * side * k]), ps.ears(-10, 40, 14 * side), ps.tail(20, 30 * side), ps.jaw(0.5));
+    const keys: Key[] = [[0, {}], [8, P(ps.root([0, -0.1 * R, 0.34 * L], [12, 0, 0]), ps.spine(18), ps.arms(-120, 10, 30), ps.mass(0.3), ps.ears(0, 40)), 'out']];
+    for (let i = 0; i < 8; i++) keys.push([15 + i * 6, push(i % 2 ? -1 : 1, 0.35 + i * 0.09), 'inOut']);
+    keys.push(
+      // it gives: back for a run at it, and through
+      [63, P(ps.root([0, -0.2 * R, -0.1 * L], [-2, 0, 0]), ps.spine(4), ps.arms(-60, 20, 60), ps.mass(0.3), ps.ears(20), ps.jaw(0.2)), 'out'],
+      [67, P(ps.root([0, 0.06 * R, 0.9 * L], [20, 0, 0], 0.7), ps.spine(16), ps.arms(-160, 8, 10), ps.mass(-0.3), ps.ears(0, 60), ps.jaw(1)), 'in'],
+      [70, P(ps.root([0, 0.2 * R, 1.3 * L], [24, 0, 0], 0.06), ps.spine(16), ps.arms(-160, 8, 10), ps.mass(-0.3)), 'hold'],
+      [72, P(ps.root([0, 0.2 * R, 1.3 * L], [24, 0, 0], 0.06), ps.spine(16), ps.arms(-160, 8, 10), ps.mass(-0.3))],
+    );
+    const feet = sk.legs.length ? tuckFeet(ctx, (_leg, f) => ramp(f, 63, 67, 72, 73)) : undefined;
+    return bake(ctx, { name: 'Squeeze', frames: 72, keys, fast: true, notes: 'Into a hole too small for it: stuck, pushing and wriggling, then back a step and through at f67.' }, { kind: 'attack', hit: 67, windup: [0, 60], feet });
+  },
 };
 
 // ---------------------------------------------------------------- reactions

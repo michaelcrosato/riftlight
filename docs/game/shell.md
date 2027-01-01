@@ -22,6 +22,7 @@ title (town at dusk behind the logo) ─ Continue / New Run (slot) / Load·Impor
        └▶ level: name card "III · GALE" ─▶ fight ─▶ the boss dead = clear (time, autosave)
             ├▶ portal ─▶ loot window (what's still on the floor, the best first: take, to the stash, take all / leave) ─▶ town
             └▶ death ─▶ recap (killer, the last seconds' causes, what would have helped, penalty) ─▶ town
+               (the boss already dead: no penalty, and by the loot window)
 ```
 
 - **Stages swap inside the game**, not through `engine.loadGame`: the town is built once and
@@ -46,8 +47,8 @@ title (town at dusk behind the logo) ─ Continue / New Run (slot) / Load·Impor
 - **Camera**: the iso preset at 42° pitch (`RIFTLIGHT_OPTIONS`), zoom 1.08 in levels and 1.22
   in town (times the settings zoom; the wheel adjusts it), smooth follow with a lead of 22% of
   the way to the aim point (max 1.6 m), screen shake from `services.shake`. A screen taller
-  than wide zooms out (`CAMERA.portrait`, 0.8×) so the fight around the hero fits 124 art
-  pixels, and with touch controls on screen the target slides toward the camera so the hero
+  than wide zooms out (`CAMERA.portrait`, 0.8×) so the fight around the hero fits a phone's 120 to
+  130 art pixels, and with touch controls on screen the target slides toward the camera so the hero
   stands in the middle of the room left above them.
 - **On a controller** (`game/controls.ts`): Options pauses from any screen of play (closing an item
   window, the sheet, the codex or a townsperson's menu first) and resumes from the pause menu, as
@@ -118,7 +119,7 @@ unlocks. Views are `Panel`s drawn on the pixel HUD (`ui/kit.ts` `UiCanvas`) that
 pads alike; `PanelHost` gives them the save, gold, sounds and
 `changed('tree' | 'gear' | 'gold' | 'stash' | 'skills')`. `ShellServices.hero()` is the hero's
 actor (loot and the skill panel read its StatSheet). A panel may implement `fit(w, h)`: the
-layer tells it the room there is before reading `size` (a phone in portrait is 124 art pixels
+layer tells it the room there is before reading `size` (a phone in portrait is 120 to 130 art pixels
 wide) and clamps every panel to the screen; menus then put labels above their controls and the
 character sheet moves its explain column under the list. On a phone the codex is a list of
 tall rows that opens one entry at a time (with a back row), the death recap stacks its columns
@@ -149,15 +150,16 @@ which are input.
 | call | does |
 | --- | --- |
 | `state()` | screen, ui stack, depth, level time, cleared/exit/dead, hero (level, xp, gold, pools, position), monsters, loot, boss, difficulty, codex, session counters |
-| `newRun({slot, seed})`, `continueRun(slot?)`, `toTown()`, `toTitle()`, `await enterDepth(n)` | flow |
+| `newRun({slot, seed})`, `continueRun(slot?)`, `toTown()`, `toTitle()`, `await enterDepth(n, { events: ['hoarder'] })` | flow (`events`: what happens there on the way, docs/game/events.md) |
 | `step(n, intent?)`, `moveTo(x, z)`, `steer(x, z)`, `talkTo('vex')`, `interact()`, `press('Escape')`, `realtime()` | drive the hero and the menus (`steer` only returns one frame's intent; `realtime` hands time back to the render loop after `step`) |
 | `fight({skills})`, `collectGold()`, `pickupAll()`, `killAll()` | level helpers |
 | `spawn({archetype, plan, elite, rank, seed, x, z})`, `attack(id, 'slam')` | a monster of your choice, attacking when you say (docs/game/monsters.md *Test and look at an attack*) |
-| `give({xp, gold, items, levels})`, `setDifficulty({...})`, `dev` (god, ai, hitboxes), `setTimeOfDay(t)` (0 to 1; the town's clock stops there) | dev tools |
+| `give({xp, gold, items, levels, way})`, `setDifficulty({...})`, `dev` (god, ai, hitboxes), `setTimeOfDay(t)` (0 to 1; the town's clock stops there) | dev tools |
 | `hero(stat?, tags?)`, `actors()`, `loot()`, `log()` | inspect (`hero('damage')` returns `explain` sources) |
-| `ui.stack()`, `ui.open(id)`, `ui.close()`, `ui.widgets()`, `ui.click(id)`, `ui.hud()` | menus as data; the fixed HUD's rects and the touch controls |
+| `ui.stack()`, `ui.open(id)`, `ui.close()`, `ui.widgets()`, `ui.click(id)`, `ui.hud()` | menus as data (every window by name: `PANEL_IDS`); the fixed HUD's rects and the touch controls |
 | `save(slot)`, `load(slot)`, `exportSave(slot)`, `importSave(slot, json)`, `slots()` | saves |
 | `bot.run({maxFrames})`, `bot.start()`, `bot.advance(n)`, `bot.report()`, `bot.decide()`, `bot.town()` | the playtest bot (`town()`: its town visit) |
+| `swapSets()`, `ways()`, `takeWay(id)` | the hero's two sets and the ways to fight (docs/game/sets.md) |
 | `gems()`, `gearScore()` | socketed gems with level and XP; item power of what the hero wears |
 | `arcade.*`, `bestiary.*`, `photo.*` | the showcase: the arcade cabinet, the Hall of Beasts, photo mode (docs/game/showcase.md *Agent API*) |
 
@@ -204,7 +206,9 @@ skills that pay off, read from their tags (areas on 2+, novas on 3+, buffs for p
 gap closers, ranged skills from a distance), swings only with a clear line (no wall corner in
 between), gives up for a while on a monster it can't reach or can't hurt, walks to loot (not
 for ever: a full bag or a drop out of reach is left), follows grid BFS routes that go cell by
-cell after a corner stopped it, and walks into the portal once the level is clear. `npm run playtest -- 3 --runs 5 --film --gif` plays depth 3
+cell after a corner stopped it, takes part in what happens on the way (docs/game/events.md: after a
+Hoarder while nothing else is at it, a cursed chest while it is whole, and then in its ring, a captive's
+guards), and walks into the portal once the level is clear. `npm run playtest -- 3 --runs 5 --film --gif` plays depth 3
 five times and prints clear time, deaths, damage taken, kills, XP, gold, items and stuck events;
 JSON, filmstrip PNG (scene + HUD) and GIF land in `.scratch/playtest/`; `--record` adds each run's
 recording and trail (docs/engine/headless.md *Where two runs part ways*). It plays headless
@@ -219,7 +223,7 @@ tree functions the windows use, judging every choice on a clone of the hero's St
 (`loot/worth.ts` `evaluate`: log DPS of the bar, weighted by slot, with pack reach and mana sustain, plus log
 effective life against the depth's hits). It sockets better skill gems of the same role and the
 best fitting supports, equips upgrades slot by slot (level requirements, two hands, a melee main
-skill keeps a melee weapon), sells everything left in the bag, buys gems (honed ones too) and gear
+skill keeps a melee weapon, one that needs a bow its bow), sells everything left in the bag, buys gems (honed ones too) and gear
 the vendors have that beat what it wears, gambles surplus gold on its weakest slots (`GAMBLING`:
 at most 6 a visit, never below two gambles' worth of gold; it wears what beats its gear and sells
 the rest), and spends its passive points with the greedy `TreePlanner` (`tree/planner.ts`,

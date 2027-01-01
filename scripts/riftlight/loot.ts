@@ -11,6 +11,9 @@
 //        Render that item's tooltip to .scratch/loot/tooltip-<seed>.png (3x).
 //   uniques  List every unique (base, level, mods, flavour) and render them all to
 //            .scratch/loot/uniques.png.
+//   icons [words]
+//            Every base's icon (ui/items/itemArt.ts) as the bag draws it, a row a line of items, its tiers left to
+//            right, in the colours of a normal and a rare item, to .scratch/loot/icons.png (3x). `words`: only the lines they are in.
 //   stats    Every stat name loot and the passive tree put on a StatSheet (affix tiers,
 //            corruptions, bases, uniques, nodes, masteries), with where each comes from.
 //
@@ -20,7 +23,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Canvas, type RGB } from '../../src/engine/animation/raster';
 import type { Rank } from '../../src/riftlight/core/scaling';
-import type { Item, Rarity } from '../../src/riftlight/core/types';
+import type { Item, ItemBase, Rarity } from '../../src/riftlight/core/types';
 import type { Painter } from '../../src/riftlight/ui/items/paint';
 import { encodePng } from '../png.mjs';
 import { helpExit, noCommand } from '../manual.mjs';
@@ -33,12 +36,16 @@ const { Rng } = await import('../../src/riftlight/core/rng');
 const { SCALING } = await import('../../src/riftlight/core/scaling');
 const { AFFIXES, BASES, CORRUPTIONS, equipmentBases, UNIQUES } = await import('../../src/riftlight/loot/content');
 const { RARITY_COLOURS } = await import('../../src/riftlight/loot/filter');
-const { makeUnique, rarityBoost, rarityWeights, RARITIES, rollDrops, rollItem } = await import('../../src/riftlight/loot/generate');
+const { itemTier, makeUnique, rarityBoost, rarityWeights, RARITIES, rollDrops, rollItem } = await import('../../src/riftlight/loot/generate');
+const { itemSize } = await import('../../src/riftlight/loot/inventory');
 const { itemMods } = await import('../../src/riftlight/loot/itemMods');
 const { describeItemMods } = await import('../../src/riftlight/loot/stats');
 const { defaultTree } = await import('../../src/riftlight/tree/tree');
+const { drawIcon } = await import('../../src/riftlight/ui/items/icons');
 const { drawTooltip, measureTooltip, tooltipLines } = await import('../../src/riftlight/ui/items/tooltip');
 
+/** A bag's cell, in art pixels (ItemsUi). */
+const CELL = 10;
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
 const cmd = args[0] ?? '';
@@ -313,6 +320,47 @@ function uniques(): void {
   if (!json) console.log(`\n${all.length} uniques → ${file}`);
 }
 
+function icons(): void {
+  const words = args.slice(1).filter((a) => !a.startsWith('--'));
+  const lines = new Map<string, ItemBase[]>();
+  for (const b of [...equipmentBases()].sort((x, y) => x.level - y.level)) {
+    const { line } = itemTier(b);
+    if (words.length && !words.some((w) => `${line} ${b.id}`.includes(w))) continue;
+    (lines.get(line) ?? lines.set(line, []).get(line)!).push(b);
+  }
+  // the lines flow into columns, each as wide as its widest line
+  const scale = 3;
+  const box = (b: ItemBase) => {
+    const s = itemSize({ base: b.id } as Item);
+    return { w: s.w * CELL - 1, h: s.h * CELL - 1 };
+  };
+  const rows = [...lines.values()].map((list) => ({ list, w: list.length * 2 * (box(list[0]!).w + 2) + 8, h: Math.max(...list.map((b) => box(b).h)) + 4 }));
+  const tall = Math.max(360, ...rows.map((r) => r.h));
+  const placed: { row: (typeof rows)[number]; x: number; y: number }[] = [];
+  let [x, y, wide] = [3, 3, 0];
+  for (const row of rows) {
+    if (y + row.h > tall) [x, y, wide] = [x + wide, 3, 0];
+    placed.push({ row, x, y });
+    y += row.h;
+    wide = Math.max(wide, row.w);
+  }
+  const c = new Canvas((x + wide) * scale, (tall + 3) * scale);
+  const p = rasterPainter(c, scale);
+  for (const { row, x: x0, y: y0 } of placed)
+    row.list.forEach((b, i) =>
+      (['normal', 'rare'] as const).forEach((rarity, j) => {
+        const { w, h } = box(b);
+        const at = x0 + (i * 2 + j) * (w + 2);
+        p.rect(at, y0, w, h, 0x2a2f48);
+        drawIcon(p, b, at + 1, y0 + 1, w - 2, h - 2, RARITY_COLOURS[rarity]);
+      }),
+    );
+  const file = save('icons.png', c);
+  if (json) return console.log(JSON.stringify(Object.fromEntries([...lines].map(([line, list]) => [line, list.map((b) => b.id)])), null, 2));
+  for (const [line, list] of lines) console.log(`${line.padEnd(12)} ${list.map((b) => `${b.id} (${b.level})`).join(', ')}`);
+  console.log(`\n${[...lines.values()].flat().length} bases → ${file}`);
+}
+
 function stats(): void {
   /** stat → who emits it → where (a few examples each); `local.*` folds into the item first. */
   const seen = new Map<string, { loot: Set<string>; tree: Set<string> }>();
@@ -337,5 +385,5 @@ function stats(): void {
   console.log(`\n${rows.length} stat names (${rows.filter((r) => r.loot.length).length} from loot, ${rows.filter((r) => r.tree.length).length} from the tree)`);
 }
 
-const COMMANDS: Record<string, () => void> = { sim, roll, tooltip, uniques, stats };
+const COMMANDS: Record<string, () => void> = { sim, roll, tooltip, uniques, icons, stats };
 (COMMANDS[cmd] ?? (() => noCommand('loot', cmd, Object.keys(COMMANDS))))();

@@ -65,9 +65,12 @@ export function loadSettings(): Settings {
   return out;
 }
 
+/** Keep the settings. Nothing is written where nothing changed: a page only looked at leaves storage as it was. */
 export function storeSettings(s: Settings): void {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+    const text = JSON.stringify(s);
+    if (text === (localStorage.getItem(SETTINGS_KEY) ?? JSON.stringify(DEFAULT_SETTINGS))) return;
+    localStorage.setItem(SETTINGS_KEY, text);
   } catch {
     /* storage blocked: settings last for the session */
   }

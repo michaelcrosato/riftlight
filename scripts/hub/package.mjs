@@ -131,27 +131,27 @@ async function open(browser, query, options) {
 const COVERS = [
   // 0: the title, the cabinet's face
   ['0.jpg', null, null, 10],
-  // 1: a fight in a rift: the bot plays past the entrance's messages into the thick of it
+  // 1: a fight in a level with floor and walls to every edge (Echoes), the hero in armour: the bot plays past the entrance's messages into the thick of it
   [
     '1.jpg',
     async (depth) => {
       const rl = window.__RIFTLIGHT__;
       rl.newRun({ seed: 7 });
-      rl.give({ items: 6, levels: 6, gold: 500 });
+      rl.give({ items: 40, levels: 24, gold: 5000 });
       rl.bot.town();
       await rl.enterDepth(depth);
       rl.bot.start();
-      rl.bot.advance(60 * 6);
+      rl.bot.advance(60 * 7);
       for (let i = 0; i < 60 * 60; i += 10) {
         rl.bot.advance(10);
         const g = rl.game;
         if (!g.level || g.dead) break;
         const hero = g.hero.actor.position;
-        if (g.level.monsters().filter((m) => m.actor.alive && m.actor.position.distanceTo(hero) < 5).length >= 3) break;
+        if (g.level.monsters().filter((m) => m.actor.alive && m.actor.position.distanceTo(hero) < 6).length >= 5) break;
       }
       rl.bot.advance(6);
     },
-    3,
+    8,
   ],
   // 2: Emberfall, the town between rifts, in the evening: the hero crossing the plaza
   [

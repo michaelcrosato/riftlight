@@ -189,6 +189,11 @@ describe('what a level tells the player', () => {
     expect(said).toContain('Shrine of Fortune');
     expect(said).toContain('50% increased rarity of items found');
     expect(game.save.codex, 'a shrine is no rule of the codex').not.toContain('shrine');
+    // nor is what a level says of itself: a fall, its portal open
+    for (const event of ['fall', 'portalOpen']) game.events.emit('mechanic', { id: 'level', event } as never);
+    expect(game.save.codex).not.toContain('level');
+    game.events.emit('mechanic', { id: 'gale', event: 'gust' } as never);
+    expect(game.save.codex).toContain('gale');
   });
 
   it(
@@ -304,7 +309,8 @@ describe('what the town has to say about it', () => {
       game.returnToTown();
       rl.moveTo(at('vex').x, at('vex').z, { radius: 0.8 });
       expect(said().join(' ')).not.toMatch(/next door|came back/);
-      // a death, with a bag that holds no more
+      // a death, with a bag that holds no more (of a player who knows of the ways: the first one brings Vex's word of them, ways.headless.test.ts)
+      (game.save.taught ??= []).push('ways');
       await rl.enterDepth(1);
       seconds(0.5);
       const loot = game.ports.loot as RealLoot;

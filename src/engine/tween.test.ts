@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { EASE_NAMES, EASES, Tweens, ease } from './tween';
+import { EASES, Tweens, ease } from './tween';
 
 describe('eases', () => {
   it('start at 0 and end at 1', () => {
-    for (const name of EASE_NAMES) {
-      expect(EASES[name](0), name).toBeCloseTo(0, 6);
-      expect(EASES[name](1), name).toBeCloseTo(1, 6);
+    for (const [name, at] of Object.entries(EASES)) {
+      expect(at(0), name).toBeCloseTo(0, 6);
+      expect(at(1), name).toBeCloseTo(1, 6);
     }
   });
   it('clamp the input', () => {

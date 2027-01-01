@@ -85,6 +85,11 @@ function localeParts(code: string): [string, string] | [] {
   }
 }
 
+/** The languages a translations block has: a note in it, or an entry without lines, is none. */
+function translated(table: Translations): string[] {
+  return Object.keys(table).filter((code) => localeParts(code).length > 0 && typeof (table[code]?.lines ?? 0) === 'object');
+}
+
 /**
  * The language to show from `available`: the first wanted code (in order) that matches one in full,
  * then the same language in the same writing system, then the same language; else `fallback`. A
@@ -96,6 +101,7 @@ export function pickLanguage(available: readonly string[], wanted: readonly (str
   for (const want of wanted) {
     if (!want) continue;
     const [language, script] = localeParts(want);
+    if (!language) continue; // no language code at all: as if not asked for
     const hit =
       available.find((a) => a.toLowerCase() === want.toLowerCase()) ||
       available.find((a) => { const p = localeParts(a); return p[0] === language && p[1] === script; }) ||
@@ -226,7 +232,7 @@ export class Lang {
 
   /** The languages this game has: its own, then its translations. */
   get available(): string[] {
-    return [this.source.language, ...Object.keys(this.translations).filter((c) => c !== this.source.language)];
+    return [this.source.language, ...translated(this.translations).filter((c) => c !== this.source.language)];
   }
 
   /** Does the game have this line (in its own language)? */
@@ -342,7 +348,7 @@ export function pageLanguageSources(): LanguageSources {
  */
 export function langFor(source: LineList, sources: LanguageSources = pageLanguageSources(), translations: Translations | null = pageBlock<Translations>('game-translations')): Lang {
   const table = translations && typeof translations === 'object' && !Array.isArray(translations) ? translations : {};
-  const available = [source.language, ...Object.keys(table)];
+  const available = [source.language, ...translated(table)];
   const code = pickLanguage(available, [sources.asked, sources.saved, ...(sources.browser ?? [])], source.language);
   return new Lang(source, table, { code });
 }

@@ -34,7 +34,7 @@ other player has a pad of their own (`input.player(slot)`, which never drives pl
   level's combat world (monsters chase the nearest hero), with no save, inventory or loot of its
   own: what it kills is player 1's XP, gold and loot. It is refitted (`fitGuest`) at every stage and
   the moment any of those changes (`coop.refit`: a level or a gem gained, a window, the difficulty
-  menu). It reads its pad by player 1's rules (`guestIntent`: `readActions` for the attack, skills and dodge; the right stick's aim with
+  menu, player 1's other set of skills put on: docs/game/sets.md). It reads its pad by player 1's rules (`guestIntent`: `readActions` for the attack, skills and dodge; the right stick's aim with
   `AIM.assist`, else `autoAim` along the move), and enters each stage with player 1 and as they do
   (`enterAll`: up, whole, sheltered till they act, the camera there at once; a trial's start and its next
   stages too), beside them (`besideSpot`: seat 2 to the right, 3 to the left, 4 `COOP.below` (3.2 m) below:

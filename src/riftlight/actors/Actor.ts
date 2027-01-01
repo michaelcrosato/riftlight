@@ -487,8 +487,8 @@ export class Actor implements ActorLike {
 
   /** The killer side: called by the hit pipeline when this actor kills something. */
   onKill(): void {
-    // a trap's stand-in caster kills for its owner; a totem's kills count for both
-    if (this.owner && (this.tags.includes('proxy') || this.tags.includes('totem'))) {
+    // a minion's or a totem's kills count for whom it fights for as well; a trap's stand-in caster's for them alone
+    if (this.owner) {
       this.owner.onKill();
       if (this.tags.includes('proxy')) return;
     }
@@ -607,6 +607,21 @@ export class Actor implements ActorLike {
   die(killer: ActorLike | null = null, force = false): void {
     if (this.deadFor >= 0) return;
     if (this.puppet && !force) return;
+    this.end();
+    if (killer instanceof Actor) killer.onKill();
+    this.events?.emit('death', { actor: this });
+    this.events?.emit('kill', { target: this, killer, rank: this.rank, depth: this.depth });
+    if (this.death === 'ragdoll') this.fx.pop(this.impulse, this.rng);
+  }
+
+  /** It leaves the world: nobody's kill, no corpse, and no longer there to whoever points at it. */
+  leave(): void {
+    if (this.deadFor < 0) this.end();
+    this.gone = true;
+  }
+
+  /** All that was going on with it stops, and it is no longer alive. */
+  private end(): void {
     this.life = 0;
     this.deadFor = 0;
     this.velocity.set(0, 0, 0);
@@ -616,10 +631,6 @@ export class Actor implements ActorLike {
     this.statusFx?.dispose();
     this.statusFx = null;
     this.endMotion(true);
-    if (killer instanceof Actor) killer.onKill();
-    this.events?.emit('death', { actor: this });
-    this.events?.emit('kill', { target: this, killer, rank: this.rank, depth: this.depth });
-    if (this.death === 'ragdoll') this.fx.pop(this.impulse, this.rng);
   }
 
   // ------------------------------------------------------------------ simulation

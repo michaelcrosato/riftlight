@@ -16,7 +16,9 @@
 //
 // Options:
 //   --keys KeyD*60,Space*4,KeyW*30   hold each step for that many frames, in order (*90 alone: 90 frames
-//                                    holding nothing, the default). A step is a key's event.code (KeyD,
+//                                    holding nothing, the default). Codes joined by + are held together
+//                                    (KeyD+Space*10, PadLStick:1,0+PadA*10: a running jump). A code is a
+//                                    key's event.code (KeyD,
 //                                    Space, ArrowUp, Escape, ...), or on a fake standard pad (plugged in
 //                                    a frame before the first step, so the device in use turns pad and
 //                                    the prompts follow): a button (PadA, PadB, PadX, PadY, PadLB, PadRB,
@@ -124,42 +126,49 @@ const POINTER = new Set(['Mouse', 'MouseLeft', 'MouseRight', 'MouseMiddle']);
 const TRAVEL = 4;
 
 /**
- * --keys as steps: `{ kind, code, frames }`, with `stick` ([x, y], y up) or `at` ([x, y] in art
- * pixels). Commas part the steps and a stick's or a spot's two numbers. Exits 2 on anything else.
+ * --keys as steps: `{ holds, frames, said }`, what is held together (nothing: none) and for how long. A hold
+ * is `{ kind, code }`, with `stick` ([x, y], y up) or `at` ([x, y] in art pixels). Commas part the steps and a
+ * stick's or a spot's two numbers, a + what one step holds. Exits 2 on anything else.
  */
 function parseKeys(text) {
   const kinds = "a key's event.code (KeyD, Space, ArrowUp), a pad button (PadA ... PadTouchpad), the d-pad (PadUp, PadDown, PadLeft, PadRight), a stick (PadLStick:x,y, PadRStick:x,y) or the mouse (Mouse@x,y, MouseLeft@x,y)";
   const num = String.raw`(-?(?:\d+\.?\d*|\.\d+))`;
-  const step = new RegExp(String.raw`\s*([A-Za-z][A-Za-z0-9]*)?(?::${num},${num}|@${num},${num})?(?:\*(\d+))?\s*(?:,|$)`, 'y');
+  const part = new RegExp(String.raw`\s*([A-Za-z][A-Za-z0-9]*)?(?::${num},${num}|@${num},${num})?(?:\*(\d+))?\s*(,|\+|$)`, 'y');
   const steps = [];
-  for (let at = 0; at < text.length; ) {
-    step.lastIndex = at;
-    const m = step.exec(text);
-    if (!m || step.lastIndex === at) fail(`--keys: can't read "${text.slice(at)}": steps are CODE*FRAMES, parted by commas (${kinds})`);
-    at = step.lastIndex;
-    const [whole, code = null, sx, sy, px, py, n] = m;
-    const said = whole.replace(/\s*,?\s*$/, '').trim();
-    if (!said) continue; // an empty step (",,")
-    const frames = Math.max(1, Number(n) || 1);
+  let holds = [];
+  for (let at = 0, from = 0; at < text.length || holds.length; ) {
+    part.lastIndex = at;
+    const m = part.exec(text);
+    if (!m || (part.lastIndex === at && !holds.length)) fail(`--keys: can't read "${text.slice(at)}": steps are CODE*FRAMES, parted by commas (${kinds})`);
+    at = part.lastIndex;
+    const [, code = null, sx, sy, px, py, n, end] = m;
+    const said = text.slice(from, at).replace(/[\s,+]*$/, '').trim();
+    if (code === null ? end === '+' || holds.length : end === '+' && n) fail(`--keys: "${text.slice(from, at).trim()}": + joins what is held together, its frames last (KeyD+Space*10)`);
     if (sx !== undefined) {
       if (!STICKS.has(code)) fail(`--keys: "${said}": only a stick takes x,y after a colon (PadLStick:1,0)`);
       const stick = [Number(sx), Number(sy)];
       if (stick.some((v) => !(Math.abs(v) <= 1))) fail(`--keys: "${said}": a stick's x and y are each -1..1 (x right, y up)`);
-      steps.push({ kind: 'stick', code, stick, frames });
+      holds.push({ kind: 'stick', code, stick });
     } else if (px !== undefined) {
       if (!POINTER.has(code)) fail(`--keys: "${said}": only the mouse takes a spot after @ (Mouse@120,80, MouseLeft@120,80)`);
-      steps.push({ kind: 'pointer', code, at: [Number(px), Number(py)], frames });
-    } else if (code === null) steps.push({ kind: 'idle', code, frames });
-    else if (STICKS.has(code)) fail(`--keys: "${said}": say where the stick is held, ${code}:x,y (x right, y up, each -1..1: ${code}:1,0 is right)`);
-    else if (code === 'Mouse') fail(`--keys: "${said}": say where the mouse goes, Mouse@x,y in art pixels`);
-    else if (PAD_BUTTONS.has(code) || Object.hasOwn(DPAD, code)) steps.push({ kind: 'pad', code, frames });
-    else if (POINTER.has(code)) steps.push({ kind: 'pointer', code, at: null, frames });
-    else if (KEY_CODES.has(code)) steps.push({ kind: 'key', code, frames });
-    else fail(`--keys: "${code}" is not a code check.mjs can hold: ${kinds}`);
+      holds.push({ kind: 'pointer', code, at: [Number(px), Number(py)] });
+    } else if (code !== null) {
+      if (STICKS.has(code)) fail(`--keys: "${said}": say where the stick is held, ${code}:x,y (x right, y up, each -1..1: ${code}:1,0 is right)`);
+      if (code === 'Mouse') fail(`--keys: "${said}": say where the mouse goes, Mouse@x,y in art pixels`);
+      const kind = PAD_BUTTONS.has(code) || Object.hasOwn(DPAD, code) ? 'pad' : POINTER.has(code) ? 'pointer' : KEY_CODES.has(code) ? 'key' : null;
+      if (!kind) fail(`--keys: "${code}" is not a code check.mjs can hold: ${kinds}`);
+      holds.push({ kind, code });
+    }
+    if (holds.filter((h) => h.kind === 'pointer').length > 1) fail(`--keys: "${said}": the mouse is in one place, holding one button at most`);
+    if (end === '+') continue;
+    if (said) steps.push({ holds, frames: Math.max(1, Number(n) || 1), said }); // (not for an empty step, ",,")
+    holds = [];
+    from = at;
   }
-  return steps.length ? steps : [{ kind: 'idle', code: null, frames: 90 }];
+  return steps.length ? steps : [{ holds: [], frames: 90, said: '' }];
 }
 const keys = parseKeys(String(opts.keys ?? '*90'));
+const padPlays = keys.some((k) => k.holds.some((h) => h.kind === 'pad' || h.kind === 'stick'));
 
 const MIME = {
   '.html': 'text/html',
@@ -287,8 +296,8 @@ function engineDir(from) {
 }
 
 /**
- * Hold or let go of a --keys step (`parseKeys`) on the engine `e`; null plugs the fake pad in, at
- * rest. A pad button (the one `input.gamepadButtons` maps to its code), the d-pad and a stick are
+ * Hold or let go of what a --keys step holds (`parseKeys`) on the engine `e`; null plugs the fake pad in,
+ * at rest. A pad button (the one `input.gamepadButtons` maps to its code), the d-pad and a stick are
  * held on a fake standard pad, which stays connected (at rest between its steps), so
  * `input.device` turns pad as a player's would; a key code is held as a key. The mouse's steps
  * point here only headless (normalised device coordinates from art pixels); a page's are the
@@ -296,42 +305,42 @@ function engineDir(from) {
  * `check.mjs: ...` for a step the game can't take (a pad code it maps to no button, a spot off
  * its art).
  */
-function holdKey(e, step, down) {
+function holdKeys(e, holds, down) {
   const pad = { connected: true, mapping: 'standard', index: 0, id: 'check.mjs pad', axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })) };
-  if (step === null) return e.input.setGamepads([pad]);
-  if (step.kind === 'key') {
-    if (down && e.input.device === 'pad' && !step.code.startsWith('Pad')) e.input.noteDevice('keyboard'); // the player went from the pad to the keys
-    return e.input.setKey(step.code, down);
-  }
-  if (step.kind === 'pad') {
-    const dpadAt = { PadUp: 12, PadDown: 13, PadLeft: 14, PadRight: 15 }; // DPAD's (this runs in the page too)
-    const dpad = Object.hasOwn(dpadAt, step.code) ? dpadAt[step.code] : undefined;
-    const button = dpad ?? Number(Object.keys(e.input.gamepadButtons).find((i) => e.input.gamepadButtons[i] === step.code));
-    if (!Number.isInteger(button)) throw new Error(`check.mjs: no button of the pad presses ${step.code} in this game (input.gamepadButtons)`);
-    if (down) pad.buttons[button] = { pressed: true, value: 1 };
-    return e.input.setGamepads([pad]);
-  }
-  if (step.kind === 'stick') {
-    const i = step.code === 'PadLStick' ? 0 : 2;
-    if (down) [pad.axes[i], pad.axes[i + 1]] = [step.stick[0], -step.stick[1]]; // the browser's y points down
-    return e.input.setGamepads([pad]);
-  }
-  if (step.kind === 'pointer') {
-    const { width, height } = e.renderer.resolution;
-    if (step.at && down) {
-      const [x, y] = step.at;
-      if (x < 0 || y < 0 || x >= width || y >= height) throw new Error(`check.mjs: ${step.code}@${x},${y} is off the art (${width}×${height} pixels)`);
-      e.input.setPointer(((x + 0.5) / width) * 2 - 1, 1 - ((y + 0.5) / height) * 2);
-      e.input.noteDevice('keyboard'); // the mouse moved: keyboard and mouse are in use
+  let onPad = holds === null;
+  for (const hold of holds ?? []) {
+    if (hold.kind === 'key') {
+      if (down && e.input.device === 'pad' && !hold.code.startsWith('Pad')) e.input.noteDevice('keyboard'); // the player went from the pad to the keys
+      e.input.setKey(hold.code, down);
+    } else if (hold.kind === 'pad') {
+      const dpadAt = { PadUp: 12, PadDown: 13, PadLeft: 14, PadRight: 15 }; // DPAD's (this runs in the page too)
+      const dpad = Object.hasOwn(dpadAt, hold.code) ? dpadAt[hold.code] : undefined;
+      const button = dpad ?? Number(Object.keys(e.input.gamepadButtons).find((i) => e.input.gamepadButtons[i] === hold.code));
+      if (!Number.isInteger(button)) throw new Error(`check.mjs: no button of the pad presses ${hold.code} in this game (input.gamepadButtons)`);
+      onPad = true;
+      if (down) pad.buttons[button] = { pressed: true, value: 1 };
+    } else if (hold.kind === 'stick') {
+      const i = hold.code === 'PadLStick' ? 0 : 2;
+      onPad = true;
+      if (down) [pad.axes[i], pad.axes[i + 1]] = [hold.stick[0], -hold.stick[1]]; // the browser's y points down
+    } else {
+      const { width, height } = e.renderer.resolution;
+      if (hold.at && down) {
+        const [x, y] = hold.at;
+        if (x < 0 || y < 0 || x >= width || y >= height) throw new Error(`check.mjs: ${hold.code}@${x},${y} is off the art (${width}×${height} pixels)`);
+        e.input.setPointer(((x + 0.5) / width) * 2 - 1, 1 - ((y + 0.5) / height) * 2);
+        e.input.noteDevice('keyboard'); // the mouse moved: keyboard and mouse are in use
+      }
+      const bit = { MouseLeft: 1, MouseRight: 2, MouseMiddle: 4 }[hold.code] ?? 0;
+      if (bit) e.input.setButtons(down ? bit : 0);
     }
-    const bit = { MouseLeft: 1, MouseRight: 2, MouseMiddle: 4 }[step.code] ?? 0;
-    if (bit) e.input.setButtons(down ? bit : 0);
   }
+  if (onPad) e.input.setGamepads([pad]);
 }
 
 /**
  * `n` frames on the engine `e`, as a page runs them: what a frame leaves to do (a promise's callback, a
- * level to load) is done before the next. In the page too (passed to it as source, as `holdKey` is).
+ * level to load) is done before the next. In the page too (passed to it as source, as `holdKeys` is).
  */
 async function playFrames(e, n) {
   for (let i = 0; i < n; i++) {
@@ -429,24 +438,25 @@ async function runHeadless(file) {
   /** The game and the --keys from the start, on an engine of its own; where they end. */
   const play = async () => {
     engine = await boot(make());
-    if (keys.some((k) => k.kind === 'pad' || k.kind === 'stick')) {
-      holdKey(engine, null, true); // the pad plugged in a frame before it is used
+    if (padPlays) {
+      holdKeys(engine, null, true); // the pad plugged in a frame before it is used
       await playFrames(engine, 1);
     }
     for (const k of keys) {
-      if (k.kind === 'pointer' && k.at) {
+      const to = k.holds.find((h) => h.at)?.at;
+      if (to) {
         // the mouse travels there over TRAVEL frames, from where it was (else the top left corner)
         const { width, height } = engine.renderer.resolution;
         const p = engine.input.pointer;
         const from = p.over ? [((p.x + 1) / 2) * width - 0.5, ((1 - p.y) / 2) * height - 0.5] : [0, 0];
         for (let i = 1; i <= TRAVEL; i++) {
-          holdKey(engine, { kind: 'pointer', code: 'Mouse', at: from.map((v, j) => Math.max(0, v + ((k.at[j] - v) * i) / TRAVEL)) }, true);
+          holdKeys(engine, [{ kind: 'pointer', code: 'Mouse', at: from.map((v, j) => Math.max(0, v + ((to[j] - v) * i) / TRAVEL)) }], true);
           await playFrames(engine, 1);
         }
       }
-      holdKey(engine, k, true);
+      holdKeys(engine, k.holds, true);
       await playFrames(engine, k.frames);
-      holdKey(engine, k, false);
+      holdKeys(engine, k.holds, false);
       await playFrames(engine, 1); // let go for a frame, as in the page: a press made twice running is two
     }
     return engine.fingerprint();
@@ -672,38 +682,39 @@ try {
   // fake pad is plugged in a frame before it is first used (a pad seen for the first time with its
   // stick over is resting there, as a player's would be); the mouse is the browser's own (real
   // pointer events on what is at that spot: the canvas, the ⚙, the settings panel).
-  const run = (step, frames) =>
-    page.evaluate(async ({ step, frames, hold, play }) => {
+  const run = (holds, frames) =>
+    page.evaluate(async ({ holds, frames, hold, play }) => {
       const e = window.__PIXEL_ENGINE__;
-      const [holdKey, playFrames] = [hold, play].map((source) => new Function(`return ${source}`)());
+      const [holdKeys, playFrames] = [hold, play].map((source) => new Function(`return ${source}`)());
       try {
-        holdKey(e, step, true);
+        holdKeys(e, holds, true);
         await playFrames(e, frames);
-        holdKey(e, step, false);
+        holdKeys(e, holds, false);
         await playFrames(e, 1);
         return null;
       } catch (err) {
         try {
-          holdKey(e, step, false);
+          holdKeys(e, holds, false);
         } catch {
           /* a step the game can't take: nothing was held */
         }
         return err instanceof Error ? `${err.name}: ${err.message}` : String(err);
       }
-    }, { step, frames, hold: holdKey.toString(), play: playFrames.toString() });
-  if (keys.some((k) => k.kind === 'pad' || k.kind === 'stick')) await page.evaluate(({ hold }) => {
+    }, { holds, frames, hold: holdKeys.toString(), play: playFrames.toString() });
+  if (padPlays) await page.evaluate(({ hold }) => {
     const e = window.__PIXEL_ENGINE__;
     new Function(`return ${hold}`)()(e, null, true);
     e.step(1);
-  }, { hold: holdKey.toString() });
+  }, { hold: holdKeys.toString() });
   const mouseButton = { MouseLeft: 'left', MouseRight: 'right', MouseMiddle: 'middle' };
   let mouse = { x: 0, y: 0 }; // Playwright's mouse starts in the top left corner
   for (const k of keys) {
     let thrown;
-    if (k.kind === 'pointer') {
-      const spot = k.at ? await page.evaluate(artToPage, k.at) : null;
+    const pointer = k.holds.find((h) => h.kind === 'pointer');
+    if (pointer) {
+      const spot = pointer.at ? await page.evaluate(artToPage, pointer.at) : null;
       if (spot?.off) {
-        report.errors.push(`check: ${k.code}@${spot.off}`);
+        report.errors.push(`check: ${pointer.code}@${spot.off}`);
         break;
       }
       // the mouse travels there over TRAVEL frames, as a hand moves it: hover follows a pointer
@@ -720,15 +731,14 @@ try {
         });
       }
       if (spot) mouse = spot;
-      const button = mouseButton[k.code];
+      const button = mouseButton[pointer.code];
       if (button && !thrown) await page.mouse.down({ button });
-      thrown ??= await run({ kind: 'idle', code: null }, k.frames);
+      thrown ??= await run(k.holds.filter((h) => h !== pointer), k.frames);
       if (button) await page.mouse.up({ button });
-      thrown ??= await run({ kind: 'idle', code: null }, 0);
-    } else thrown = await run(k, k.frames);
+      thrown ??= await run([], 0);
+    } else thrown = await run(k.holds, k.frames);
     if (thrown) {
-      const said = k.kind === 'stick' ? `${k.code}:${k.stick}` : k.at ? `${k.code}@${k.at}` : (k.code ?? 'nothing');
-      report.errors.push(thrown.startsWith('Error: check.mjs: ') ? `check: ${thrown.slice('Error: check.mjs: '.length)}` : `game: ${thrown} (while holding ${said})`);
+      report.errors.push(thrown.startsWith('Error: check.mjs: ') ? `check: ${thrown.slice('Error: check.mjs: '.length)}` : `game: ${thrown} (while holding ${k.holds.length ? k.said.replace(/\*\d+$/, '') : 'nothing'})`);
       break;
     }
   }

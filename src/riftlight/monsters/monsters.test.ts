@@ -40,7 +40,6 @@ import {
   type MonsterEvent,
 } from '.';
 import { AIM_RANGE } from '../combat/tuning';
-import { attackSkill } from './bosses';
 import { NOTICES } from './brains/brain';
 import { auraMaterial } from './geometry';
 import { skinGlowMaterial, skinMaterial, skinOf, skinRegion } from './skin';
@@ -521,6 +520,40 @@ describe('brains', () => {
     expect(home.distanceTo(at)).toBeLessThan(0.2);
   });
 
+  it('on its way home and frozen at every turn, it goes on: only seconds it walked without coming nearer hold it', () => {
+    const hero = new FakeActor('hero', new Vector3(200, 0, 0));
+    const body = new FakeBody(new FakeActor('monster', new Vector3(25, 0, 0)));
+    const brain = new MonsterBrain({ body, archetype: 'skirmisher', skills: ['bite'], home: new Vector3() });
+    const w = world(hero, [brain]);
+    brain.alert(hero);
+    for (let i = 0; i < 90; i++) {
+      w.time += 3; // (nobody asks a frozen one: `Actor.stopped`)
+      brain.update(1 / 30, w);
+      body.actor.position.x -= 0.004; // (chilled to the bone: a few centimetres between two thinks)
+    }
+    expect(brain.state).toBe('leash');
+    expect(brain.home.length()).toBe(0);
+  });
+
+  it('on its way home and called back by its pack, then drawn off farther: the next way home begins afresh', () => {
+    const hero = new FakeActor('hero', new Vector3(200, 0, 0));
+    const at = [25, 0].map((x) => new FakeBody(new FakeActor('monster', new Vector3(x, 0, 0))));
+    const [far, near] = at.map((body) => new MonsterBrain({ body, archetype: 'skirmisher', skills: ['bite'], home: new Vector3() }));
+    const w = world(hero, [far!, near!]);
+    far!.alert(hero);
+    run([far!], [at[0]!], w, 1);
+    expect(far!.state).toBe('leash');
+    expect(far!.target).toBeNull();
+    new Pack([far!, near!], undefined, 100);
+    near!.alert(hero);
+    expect(far!.state).toBe('combat');
+    at[0]!.actor.position.set(60, 0, 0);
+    run([far!], [at[0]!], w, 2);
+    expect(far!.state).toBe('leash');
+    expect(far!.home.length()).toBe(0);
+    expect(at[0]!.actor.position.x).toBeLessThan(59);
+  });
+
   it('nobody notices from off the screen, however big it is and its eyes', () => {
     const hero = new FakeActor('hero', new Vector3(0, 0, 0));
     const sees = (d: number) => {
@@ -636,7 +669,7 @@ describe('bosses', () => {
     };
     for (const a of BOSS_ATTACKS.all()) {
       const { body, brain } = fresh();
-      const skill = MONSTER_SKILLS.get(attackSkill(a));
+      const skill = MONSTER_SKILLS.get(a.skill);
       const hurts = skill.delivery.kind !== 'summon'; // (rocks that fall after it show where themselves)
       expect(brain.fire(a.id), a.id).toBe(true);
       expect(body.telegraphs, `${a.id} plays ${skill.id}`).toBe(hurts || a.telegraph ? 1 : 0);

@@ -46,6 +46,13 @@ export const REFERENCE_APS = 1.4;
 export const REFERENCE_REACH = 1.6;
 /** Skill tags that name a weapon class: such skills need `weapon.<class>` (a flag from the equipped weapon). */
 export const WEAPON_CLASSES = ['bow', 'wand'] as const;
+export type NeededWeapon = (typeof WEAPON_CLASSES)[number];
+
+/** The weapon a skill with these tags can't be used without and whoever wears `stats` doesn't hold; null: nothing is missing. */
+export function missingWeapon(tags: readonly string[], stats: { has(flag: string): boolean }): NeededWeapon | null {
+  return WEAPON_CLASSES.find((c) => tags.includes(c) && !stats.has(`weapon.${c}`)) ?? null;
+}
+
 /**
  * The equipped weapon's class flags (loot/itemMods.ts) and the tag each adds to attack skills
  * (skills/build.ts), so `inc('damage', 0.2, ['axe'])` or `['twohand']` scope to attacks made

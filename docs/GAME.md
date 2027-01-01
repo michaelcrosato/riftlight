@@ -50,12 +50,14 @@ Folders are under `src/riftlight/`. Read only the topic file you need.
 | `monsters/` | genome → body → rig → procedural clips → archetype brain → elite mods; bosses | docs/game/monsters.md, docs/game/monster-parts.md |
 | `levels/` | layout generator, the 12 designed levels, rifts, encounters, the bypass guarantee | docs/game/levels.md |
 | `levels/themes/`, `levels/mechanics/` | themes, props and surfaces; the 12 mechanics | docs/game/mechanics.md |
+| `levels/events/`, `town/favours.ts` | what happens on the way: the Hoarder, the cursed chest, the captive | docs/game/events.md |
 | `tree/`, `ui/tree/` | the passive tree: generator, allocation, respec, view | docs/game/tree.md |
 | `loot/`, `ui/items/` | item bases, affixes, uniques, currency, drops, inventory, stash, vendors, filter | docs/game/loot.md |
 | `balance/` | the headless combat sim; the agent CLIs (`scripts/riftlight/`) | docs/game/balance.md |
 | `game/` | the `Riftlight` shell: flow, couch co-op, ports, difficulty, camera, music, `window.__RIFTLIGHT__`, the playtest bot | docs/game/shell.md (saves and settings: docs/game/saves.md) |
 | `game/` (snapshot) | save-states: `Riftlight.snapshot` / `restore` and every part's saved state | docs/game/save-states.md |
 | `ui/` | pixel HUD layout, gem icons, menus and panels, the look studio | docs/game/ui.md |
+| `loot/sets.ts`, `trials/ways.ts` | the hero's two sets of skills and weapons, one press apart; the ways of fighting trials teach, which fill the second | docs/game/sets.md |
 | `game/guide.ts`, `ending.ts` | the first steps a new player is shown, one line at a time; the ending after the twelfth level | docs/game/guide.md |
 | `game/touch.ts` | a phone: the action cluster, thumb-tall rows, swipes and taps, assists, 52in1's wake band | docs/game/touch.md |
 | `wire/` | the real ports: combat worlds, hero, levels, monsters, loot, sockets, tree | docs/game/wire.md |

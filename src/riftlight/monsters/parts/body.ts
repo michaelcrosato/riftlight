@@ -64,6 +64,21 @@ export const BACKS = [
     slab(c, 'sail', [[-0.45, 0], [0.45, 0], [0.32, 0.36], [0.1, 0.46], [-0.15, 0.42], [-0.38, 0.28]], 0.03, 'accent', [0, 0.02, 0], [1, 1, 1], { rot: [0, -90, 0] });
     [-0.3, 0, 0.3].forEach((z) => cyl(c, 'dark', [0, 0.22, z], [0.03, 0.44, 0.03]));
   }),
+  /** What sticks out of a packrat's sack (cosmetic): a crown, a candlestick, somebody's sword, coins about to fall. */
+  part('load.hoard', 'Other People’s Things', ['back'], ['default'], 0, [], (c) => {
+    lump(c, 'glow', [0, 0.02, 0], [0.5, 0.22, 0.5], { glow: true });
+    for (const [x, y, z, t] of [[0.2, 0.1, 0.16, 50], [-0.22, 0.08, 0.1, -60], [0.04, 0.14, 0.22, 74], [-0.08, 0.13, -0.2, 20]] as const) cyl(c, 'glow', [x, y, z], [0.2, 0.05, 0.2], { glow: true, rot: [t, t * 1.7, 0] });
+    // the crown, askew
+    cyl(c, 'glow', [-0.17, 0.24, -0.04], [0.34, 0.11, 0.34], { glow: true, rot: [12, 0, 26] });
+    for (const a of [0, 72, 144, 216, 288]) cone(c, 'glow', [-0.2 + Math.sin((a * Math.PI) / 180) * 0.14, 0.35 + Math.sin((a * Math.PI) / 180) * 0.06, -0.06 + Math.cos((a * Math.PI) / 180) * 0.14], [0.09, 0.16, 0.09], { glow: true, rot: [12, 0, 26] });
+    // the sword, hilt up
+    cyl(c, 'dark', [0.24, 0.4, -0.1], [0.07, 0.34, 0.07], { rot: [-14, 0, -24] });
+    box(c, 'bone', [0.19, 0.27, -0.07], [0.34, 0.07, 0.08], { rot: [-14, 0, -24] });
+    ball(c, 'accent', [0.31, 0.57, -0.14], [0.13, 0.13, 0.13]);
+    // the candlestick
+    cyl(c, 'bone', [0.05, 0.34, 0.12], [0.07, 0.42, 0.07], { rot: [16, 0, 6] });
+    cyl(c, 'bone', [0.03, 0.52, 0.17], [0.2, 0.05, 0.2], { rot: [16, 0, 6] });
+  }, { weight: 0, plans: ['packrat'] }),
 ];
 
 export const SHOULDERS = [

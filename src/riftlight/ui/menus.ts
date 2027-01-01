@@ -80,6 +80,8 @@ export interface MenuHost {
   lookStudio?(): void;
   /** Open the Trials board (trials/board.ts): optional, so other hosts can leave it out. */
   trials?(): void;
+  /** What its entry says while the board has something new for the player (`Riftlight.trialsCall`), or null. Optional. */
+  trialsCall?(): string | null;
   /** Open Engine World (the engine's tech demo), at one of its rooms: optional, so other hosts can leave it out. */
   engineWorld?(room?: string): unknown;
   /**
@@ -123,7 +125,7 @@ export function titleMenu(h: MenuHost): Menu {
       return w;
     },
     // a landscape phone: two columns of tiles under the logo, every entry in view (`MenuOptions.grid`)
-    { id: 'title', title: 'Riftlight', width: 130, footWidth: 280, onSound: sound(h), grid: true },
+    { id: 'title', title: 'Riftlight', width: 130, footWidth: 280, footer: () => h.notice?.() ?? '', footerColor: 'orange', onSound: sound(h), grid: true },
   );
 }
 
@@ -190,7 +192,7 @@ export function coopMenu(h: MenuHost): Menu {
       const w: Widget[] = [{ kind: 'label', id: 'seat1', label: t('menu.coop.you', { seat: 1 }), color: 'sand' }];
       for (let seat = 2; seat <= 4; seat++) {
         if (seats.includes(seat)) w.push({ kind: 'button', id: `leave${seat}`, label: t('menu.coop.leave', { seat }), onClick: () => h.couch?.()?.leave(seat), accent: 'plum', hint: t('menu.coop.leave.hint') });
-        else w.push({ kind: 'label', id: `seat${seat}`, label: t('menu.coop.free', { seat }), color: 'slate' });
+        else w.push({ kind: 'label', id: `seat${seat}`, label: t('menu.coop.free', { seat }), color: 'mist' });
       }
       w.push({ kind: 'gap', id: 'g' });
       if (couch && seats.length) w.push({ kind: 'label', id: 'plays', label: couch.plays(), color: 'sand' }, { kind: 'label', id: 'choose', label: t('menu.coop.choose'), color: 'mist' });
@@ -552,16 +554,20 @@ export function riftMenu(h: MenuHost): Menu {
     const done = list.filter((d) => !d.next).reverse(); // every one of them: the list scrolls
     const w: Widget[] = [];
     if (next) w.push({ kind: 'button', id: `depth${next.depth}`, label: next.title, value: t('menu.rift.new'), onClick: () => h.enterDepth(next.depth), accent: 'teal', hint: t('menu.rift.next.hint') });
-    if (h.trials) w.push({ kind: 'button', id: 'trials', label: t('menu.rift.trials'), onClick: () => h.trials!(), hint: t('menu.rift.trials.hint') });
-    if (done.length) w.push({ kind: 'label', id: 'cleared', label: t('menu.rift.cleared'), color: 'slate' });
+    const call = h.trialsCall?.();
+    if (h.trials) w.push({ kind: 'button', id: 'trials', label: t('menu.rift.trials'), ...(call ? { value: t('way.rift') } : {}), onClick: () => h.trials!(), hint: call ?? t('menu.rift.trials.hint') });
+    if (done.length) w.push({ kind: 'label', id: 'cleared', label: t('menu.rift.cleared'), color: 'mist' });
     for (const d of done) w.push({ kind: 'button', id: `depth${d.depth}`, label: d.title, value: d.best ? formatTime(d.best) : undefined, onClick: () => h.enterDepth(d.depth), hint: t('menu.rift.done.hint') });
     return w;
   };
-  // a deep run unlocks hundreds: nothing in the list changes while it is open but the language it is in
+  // a deep run unlocks hundreds: nothing in the list changes while it is open but the language it is in and
+  // what the Trials have for the player
   let said = lang();
+  let call = h.trialsCall?.();
   let rows = make();
   const now = () => {
-    if (said !== lang()) [said, rows] = [lang(), make()];
+    const calls = h.trialsCall?.();
+    if (said !== lang() || call !== calls) [said, call, rows] = [lang(), calls, make()];
     return rows;
   };
   return new Menu(now, { id: 'rift', title: t('menu.rift.title'), width: 280, onSound: sound(h) });
