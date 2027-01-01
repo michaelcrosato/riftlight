@@ -113,7 +113,7 @@ area can socket (`gemLevelCap(itemLevel)`), priced × their level. Her **gamble*
 unrevealed base per slot (two weapons, rolled as a drop is: `rollBase`) at the area's item level for `GAMBLE.price` normal kills'
 gold (`SCALING.gold(depth)`, ×1.5 for weapons and offhands), so the price follows income however
 deep the run goes; `buy` reveals it (`revealGamble`: seeded by its uid, rarity boost
-`GAMBLE.boost` = 6, about one in four rare or better, one in thirty a unique of that base's line). An unrevealed item is an `Item` with
+`GAMBLE.boost` = 6, about one in four rare or better, one in thirty to fifty a unique of that base's line). An unrevealed item is an `Item` with
 `gamble: { price }`; it never reaches a bag unrevealed.
 
 **In the world** (`world.ts`): `new WorldLoot(ctx, { events, rng, depth, hero, onPickup,

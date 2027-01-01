@@ -63,6 +63,8 @@ export interface MonsterBrainState {
   /** On its way home only: seconds since it last came nearer; the next place on the way (x, y, z) and the metres beyond it. */
   readonly strayed?: number;
   readonly via?: readonly number[];
+  /** Where it turned round on its way home to fight, while it does (x, y, z). */
+  readonly turned?: readonly number[];
   /** Held away from home only: where it belongs (x, y, z) and the time it tries again. */
   readonly astray?: readonly number[];
   readonly maxLife: number;
@@ -131,6 +133,8 @@ export class MonsterBrain implements BrainLike, EliteHost {
   private strayed = 0;
   /** The next place on the way there, and how many metres there are from that on. */
   private via: { at: Vector3; beyond: number } | null = null;
+  /** Where it turned round on its way home to fight: how far it goes after anybody counts from there, until it goes home again. */
+  private turned: Vector3 | null = null;
   /** Held somewhere else: where it belongs, and when it tries again to get there. */
   private astray: { home: Vector3; again: number } | null = null;
 
@@ -170,6 +174,7 @@ export class MonsterBrain implements BrainLike, EliteHost {
       home: this.home.toArray(),
       homeward: this.homeward,
       ...(this.strayed > 0 ? { strayed: this.strayed } : {}),
+      ...(this.turned ? { turned: this.turned.toArray() } : {}),
       ...(this.via ? { via: [...this.via.at.toArray(), this.via.beyond] } : {}),
       ...(this.astray ? { astray: [...this.astray.home.toArray(), this.astray.again] } : {}),
       maxLife: this.maxLife,
@@ -205,6 +210,7 @@ export class MonsterBrain implements BrainLike, EliteHost {
     this.home.fromArray(s.home);
     this.homeward = s.homeward;
     this.strayed = s.strayed ?? 0;
+    this.turned = s.turned ? new Vector3().fromArray(s.turned) : null;
     this.via = s.via ? { at: new Vector3().fromArray(s.via), beyond: s.via[3]! } : null;
     this.astray = s.astray ? { home: new Vector3().fromArray(s.astray), again: s.astray[3]! } : null;
     this.maxLife = s.maxLife;
@@ -218,6 +224,8 @@ export class MonsterBrain implements BrainLike, EliteHost {
   alert(target: ActorLike): void {
     if (this.state === 'dead') return;
     const was = this.state;
+    // struck on its way home, it turns round: nobody hits it for nothing
+    if (was === 'leash') this.turned = this.body.actor.position.clone();
     this.target = target;
     this.state = 'combat';
     this.thinkIn = 0;
@@ -270,7 +278,7 @@ export class MonsterBrain implements BrainLike, EliteHost {
     const fromHome = _v.copy(me).sub(this.home).length();
     // too far from home, or whom it was after has got away from it: home it goes
     const away = () => !!this.target && me.distanceTo(this.target.position) > NOTICES && !!world.lost?.(me);
-    if (this.state !== 'leash' && !p.rooted && p.leash > 0 && (fromHome > p.leash || away())) this.giveUp();
+    if (this.state !== 'leash' && !p.rooted && p.leash > 0 && ((this.turned ? me.distanceTo(this.turned) : fromHome) > p.leash || away())) this.giveUp();
     if (this.state === 'leash') {
       if (this.goesHome(world)) {
         add('leash', 1);
@@ -327,7 +335,7 @@ export class MonsterBrain implements BrainLike, EliteHost {
     this.state = 'leash';
     this.target = null;
     this.homeward = this.strayed = 0;
-    this.via = null;
+    this.via = this.turned = null;
   }
 
   /**

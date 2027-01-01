@@ -243,6 +243,21 @@ function offhandModel(look: OffhandLook, finish: Finish | null): { joint: 'HandL
   return { joint: 'HandL', object: w };
 }
 
+/** Take `o` off for good: what is its own goes with it, a geometry (`buildModel` keeps one of each model, but for the seeded ones) and a ghost's materials. */
+export function drop(o: Object3D | undefined): void {
+  o?.removeFromParent();
+  o?.traverse((x) => {
+    const { geometry, material } = x as Mesh;
+    if (geometry && !geometry.userData.shared) geometry.dispose();
+    freeOwn(material);
+  });
+}
+
+/** Free a material made for one body (`ghostly`), not one the scene shares. */
+export function freeOwn(material: Mesh['material'] | undefined): void {
+  for (const m of [material ?? []].flat()) if (m.userData.shared === false) m.dispose();
+}
+
 /** `o`, put on `model` now, is drawn as the rest of it is: in its place in the order (after its silhouette: `silhouette.ts`), with a shadow if it has one. */
 export function like(o: Object3D, model: Object3D): void {
   const body = model.getObjectByProperty('isMesh', true);
@@ -309,7 +324,7 @@ export class HeroWeapons {
         // the same holder, another body in it (the bow's string and arrow stay)
         const holder = this.meshes.get(kind)!;
         const was = kind === 'bow' ? [holder.getObjectByName('BowBody')!] : [...holder.children];
-        for (const o of was) o.removeFromParent();
+        for (const o of was) drop(o);
         const body = weaponModel(kind, finishPalette(kind, handFinish(kind, look)));
         like(body, this.model);
         this.made?.(body);
@@ -334,7 +349,7 @@ export class HeroWeapons {
       if (!at) return; // a model without that joint carries nothing there
       object.name = `offhand:${shown}`;
       this.change(() => {
-        this.offhands.get(shown)?.object.removeFromParent();
+        drop(this.offhands.get(shown)?.object);
         like(object, this.model);
         at.add(object);
         this.made?.(object);

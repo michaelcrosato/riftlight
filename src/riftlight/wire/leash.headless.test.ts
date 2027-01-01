@@ -84,6 +84,42 @@ describe('a boss that gives up the chase', () => {
     expect(t).toBeLessThan(180);
   }, T);
 
+  it('struck on its way, it turns round and fights from there, blow for blow; left alone, it goes home', async () => {
+    const s = await drawnOff(5);
+    const { h, hero, actor, boss, stage } = s;
+    h.engine.step(60);
+    expect(boss.brain.state).toBe('leash');
+    hero.shelter(0);
+    let fought = 0;
+    const SECONDS = 20;
+    for (let i = 0; i < SECONDS * 60; i++) {
+      actor.life = actor.maxLife;
+      // always eight metres behind it on its way, past the length of its leash from its place
+      const at = boss.actor.position;
+      const d = actor.position.distanceTo(at);
+      if (d > 8) put(actor, { x: actor.position.x + ((at.x - actor.position.x) * (d - 8)) / d, z: actor.position.z + ((at.z - actor.position.z) * (d - 8)) / d });
+      if (i % 30 === 0) boss.actor.takeHit({ source: actor, skill: 'test', tags: ['attack'], damage: { physical: boss.actor.maxLife * 0.001 }, crit: false });
+      h.engine.step(1);
+      if (boss.brain.state === 'combat') fought++;
+    }
+    expect(fought / 60 / SECONDS, 'of the time it is under fire').toBeGreaterThan(0.9);
+    // in a save-state too
+    const state = boss.brain.save();
+    expect(state.turned).toBeDefined();
+    boss.brain.load(structuredClone(state), (id) => (id === actor.id ? actor : null));
+    expect(boss.brain.save()).toEqual(state);
+    // the hero gone for good, farther off than it goes after anybody
+    const { width, height } = stage.layout;
+    const turned = { x: state.turned![0]!, z: state.turned![2]! };
+    const off = (c: { x: number; z: number }, from: { x: number; z: number }) => Math.hypot(c.x - from.x, c.z - from.z);
+    const far = Array.from({ length: width * height }, (_, i) => ({ x: (i % width) + 0.5, z: Math.floor(i / width) + 0.5 })).find((c) => stage.walkable(c.x, c.z, false) && off(c, turned) > boss.brain.params.leash + 8 && off(c, s.home) > 20)!;
+    expect(far, 'somewhere to go').toBeDefined();
+    put(actor, far);
+    hero.shelter(1e9);
+    expect(s.back(120)).toBeLessThan(120);
+    expect(boss.brain.home.distanceTo(s.home)).toBe(0);
+  });
+
   it('in a fight near its place and the hero off and away through half the level: it goes back, and does not push at a wall for good', async () => {
     const l = (open = await enterLevel(7));
     const { h, stage, actor } = l;

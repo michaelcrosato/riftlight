@@ -17,7 +17,7 @@ import type { ModelDef, Part, Prim } from '../../engine/model/types';
 import { PALETTE, type PaletteColor } from '../../engine/palette';
 import { toonMaterial } from '../../engine/render/toon';
 import { type ArmourLine, type Finish, FINISHES, readLook } from '../loot/finish';
-import { like } from './weapons';
+import { drop, freeOwn, like } from './weapons';
 
 export const WORN_SLOTS = ['helm', 'body', 'gloves', 'boots'] as const;
 export type WornSlot = (typeof WORN_SLOTS)[number];
@@ -267,7 +267,7 @@ export class Outfit {
     WORN_SLOTS.forEach((slot, i) => {
       if (this.worn[slot] === next[i]) return;
       this.worn[slot] = next[i]!;
-      for (const o of this.pieces[slot]) o.removeFromParent();
+      for (const o of this.pieces[slot]) drop(o);
       this.pieces[slot] = [];
       const look = readLook(next[i]!);
       if (!look) return;
@@ -285,7 +285,10 @@ export class Outfit {
       }
     });
     // the body under it: its own colours, then those of what is on it
-    for (const { mesh, material } of this.body.values()) [mesh.material, mesh.visible] = [material, true];
+    for (const { mesh, material } of this.body.values()) {
+      if (mesh.material !== material) freeOwn(mesh.material);
+      [mesh.material, mesh.visible] = [material, true];
+    }
     for (const slot of WORN_SLOTS) {
       const look = readLook(this.worn[slot]);
       if (!look) continue;

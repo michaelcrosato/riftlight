@@ -3,7 +3,7 @@
 // save-state and another player's ghost all have it.
 import { readFileSync } from 'node:fs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { Box3, type Material, type Mesh, type MeshToonNodeMaterial, type Object3D, Raycaster, Vector3 } from 'three/webgpu';
+import { Box3, type BufferGeometry, Material, type Mesh, type MeshToonNodeMaterial, type Object3D, Raycaster, Vector3 } from 'three/webgpu';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { PALETTE } from '../../engine/palette';
 import { HERO_RIG } from '../../game/hero';
@@ -197,12 +197,29 @@ describe('in the game', () => {
   it('on another player’s ghost everything is see-through, what it puts on later too', async () => {
     const model = await body();
     const outfit = new Outfit(model);
+    const hands = new HeroWeapons(model);
     ghostly(model);
-    outfit.made = (o) => ghostly(o);
-    for (const id of ['titan-helm', 'galeskin']) {
+    outfit.made = hands.made = (o) => ghostly(o);
+    // whatever it put on and took off again is freed: the materials made for it, and a quiver's geometry (each is its own)
+    const made = new Map<Material | BufferGeometry, boolean>();
+    const note = () => {
+      for (const m of meshes(model))
+        for (const x of [m.material as Material, m.geometry]) {
+          if ((x instanceof Material ? x.userData.shared !== false : x.userData.shared) || made.has(x)) continue;
+          made.set(x, false);
+          x.addEventListener('dispose', () => void made.set(x, true));
+        }
+    };
+    const quivers = equipmentBases().filter((b) => b.look === 'quiver');
+    for (const id of ['titan-helm', 'galeskin', 'iron-hat', 'simple-robe']) {
       const b = equipmentBases().find((x) => x.id === id)!;
       outfit.wear((s) => (s === b.slot ? lookOf(b) : 0));
+      hands.hold('quiver', lookOf(quivers[made.size % quivers.length]!));
+      note();
       expect(meshes(model).filter((m) => !(m.material as Material).transparent).map((m) => m.name), id).toEqual([]);
     }
+    const on = new Set(meshes(model).flatMap((m) => [m.material as Material, m.geometry] as (Material | BufferGeometry)[]));
+    const left = [...made].filter(([x, freed]) => !freed && !on.has(x));
+    expect([made.size > 20, left.length]).toEqual([true, 0]);
   });
 });
