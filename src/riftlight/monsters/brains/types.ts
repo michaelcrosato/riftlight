@@ -62,7 +62,7 @@ export interface BrainWorld {
   /** Game time in seconds. */
   readonly time: number;
   readonly rng: Rng;
-  /** Hostile actors within `radius` of `of` (usually just the hero), nearest first. */
+  /** Hostile actors within `radius` of `of` (usually just the hero), nearest first; not a hero who has just arrived and done nothing yet. */
   enemies(of: ActorLike, radius: number): readonly ActorLike[];
   /** Long shots and shells being aimed right now (their lines and circles on the floor): past `MOST_AIMED` nobody starts another. */
   aimed?(): number;
@@ -80,7 +80,7 @@ export interface BrainLike {
   onAllyDeath?(ally: BrainLike): void;
 }
 
-export type ActionId = 'idle' | 'wander' | 'approach' | 'strafe' | 'retreat' | 'attack' | 'flee' | 'leash';
+export type ActionId = 'idle' | 'wander' | 'approach' | 'seek' | 'strafe' | 'retreat' | 'attack' | 'flee' | 'leash';
 
 export interface Decision {
   readonly action: ActionId;

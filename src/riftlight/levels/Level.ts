@@ -549,6 +549,7 @@ class LevelRuntime implements Level {
       removeTarget: (t) => this.propTargets.delete(t),
       setCell: (x, z, v) => this.setCell(x, z, v),
       isWalkable: (x, z) => this.isWalkable(x, z),
+      wall: (from, to) => this.nav.wall(from, to, true),
       damage: (t, a, m, e) => this.damage(t, a, m, e),
       buff: (actor, source, mods, seconds) => this.buff(actor, source, mods, seconds),
     };

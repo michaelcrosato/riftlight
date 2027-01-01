@@ -34,9 +34,10 @@ one `Worlds` map (stage → `CombatWorld`).
   (`MonsterBody`) with a grid mover, driven by `MonsterBrain` / `BossBrain` with its pack. Life,
   damage, armour and accuracy follow depth (`progression.ts`, `WIRE_TUNING.monster`); a boss's
   life and damage land on a fixed budget whatever its parts (`bossBudget`). Wind-ups show a
-  telegraph that stays until the attack lands (projectiles and charges too), so every big hit
-  can be dodged; plain swings show a soft one. Boss patterns and level hazards are
-  `wire/hazards.ts`.
+  telegraph that stays until the attack lands (projectiles and charges too), where it was shown, so
+  every big hit can be dodged; plain swings show a soft one. Boss patterns and elites' hazards are
+  `wire/hazards.ts`, staged as the boss's blow lands; the numbers between a sign and its blow are
+  `WIRE_TUNING.warn`.
 - **Kills, XP and loot.** An actor dying emits `kill` `{ target, killer, rank, depth }` on the
   bus. The shell gives XP (× `xp.gain`); the level rolls drops through
   `LootPort.rollDrops(KillInfo)` (`KillInfo` carries the hero's `item.rarity`, `item.quantity`
@@ -53,7 +54,8 @@ one `Worlds` map (stage → `CombatWorld`).
 - **Telegraphs** (`combat/telegraph.ts`, `createTelegraph(shape, colour)`): a 2 px rim and a
   stippled sweep whose front meets the rim on the hit frame, blinking hot in the last 20%;
   coloured by damage type (`DAMAGE_WORLD_COLORS` in `core/types.ts`: rim + sweep per type), pixel-crisp at any
-  size (`fwidth`), transparent and drawn under actors. `{ zone: true }` is the calm look for
+  size (`fwidth`), transparent and drawn under actors. `{ cut: wallCut(wall, middle, size) }` leaves
+  out the floor a wall hides; `createWave` is a band rolling out. `{ zone: true }` is the calm look for
   lasting hazards; `tint(type)` recolours one once its attack is known.
 
 ## Wiring: loot, skills and the passive tree

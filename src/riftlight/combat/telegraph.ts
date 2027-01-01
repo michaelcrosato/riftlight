@@ -1,7 +1,8 @@
-import { type BufferGeometry, CircleGeometry, Group, type Material, Mesh, MeshBasicNodeMaterial, PlaneGeometry } from 'three/webgpu';
-import { abs, color, float, floor, fwidth, length, max, min, mod, positionGeometry, screenCoordinate, select, time } from 'three/tsl';
+import { type BufferGeometry, CircleGeometry, Group, type Material, Mesh, MeshBasicNodeMaterial, PlaneGeometry, RingGeometry, Vector3 } from 'three/webgpu';
+import { abs, color, float, floor, fwidth, length, max, min, mod, positionGeometry, screenCoordinate, select, time, uv } from 'three/tsl';
 import { PALETTE } from '../../engine/palette';
 import { DAMAGE_TYPES, DAMAGE_WORLD_COLORS, type DamageType } from '../core/types';
+import type { WallQuery } from './Combat';
 
 /** The decal's shape (a monster skill's `TelegraphSpec` fits). */
 export interface TelegraphShape {
@@ -25,6 +26,50 @@ function cachedGeometry(key: string, make: () => BufferGeometry): BufferGeometry
   return g;
 }
 
+/** How much of the way from a circle's middle (a cone's start) to its edge a wall leaves open, 0..1, toward (dx, dz) in the decal's own axes. */
+export type Cut = (dx: number, dz: number) => number;
+
+/** The `Cut` walls make in a circle of `size` metres round `middle`, or in a cone or a line that starts there, turned by `yaw`. */
+export function wallCut(wall: WallQuery, middle: Vector3, size: number, yaw = 0): Cut {
+  const [cos, sin] = [Math.cos(yaw) * size, Math.sin(yaw) * size];
+  const to = new Vector3();
+  return (x, z) => wall(middle, to.set(middle.x + x * cos + z * sin, middle.y, middle.z + z * cos - x * sin)) ?? 1;
+}
+
+/** Per point of a shape's edge, how much of the way to it lies open; null when no wall stands in it (the shared geometry serves). */
+function openWays(shape: BufferGeometry, cut: Cut): number[] | null {
+  const p = shape.attributes.position!;
+  const open = Array.from({ length: p.count - 1 }, (_, i) => Math.max(0, Math.min(1, cut(p.getX(i + 1), p.getZ(i + 1)))));
+  return open.some((k) => k < 1) ? open : null;
+}
+
+/** A circle or a cone cut by walls: geometry of its own, whose edge `draw` pulls in to where its walls are. */
+class CutShape {
+  readonly geometry: BufferGeometry;
+  private readonly edge: readonly (readonly [dx: number, dz: number, open: number])[];
+
+  constructor(whole: BufferGeometry, open: readonly number[]) {
+    const p = whole.attributes.position!;
+    this.geometry = whole.clone();
+    this.geometry.userData = {}; // (its own, not shared as the whole one is)
+    this.edge = open.map((k, i) => [p.getX(i + 1), p.getZ(i + 1), k] as const);
+    this.draw(1);
+  }
+
+  /** At `t` of its size (its mesh is scaled by that): an edge already at its wall stays there. */
+  draw(t: number): void {
+    const p = this.geometry.attributes.position!;
+    this.edge.forEach(([dx, dz, open], i) => {
+      const r = Math.min(1, open / t);
+      p.setXYZ(i + 1, dx * r, 0, dz * r);
+    });
+    p.needsUpdate = true;
+  }
+}
+
+/** Points on the edge of a shape cut by walls: a wall's corner shows within a few art pixels of where it is. */
+const CUT_POINTS = 96;
+
 /**
  * Telegraph decals for big attacks: a thin pixel rim on the floor showing exactly where the
  * hit lands, and a sweep that fills it from the centre (circles, cones) or the caster (lines)
@@ -39,6 +84,7 @@ function cachedGeometry(key: string, make: () => BufferGeometry): BufferGeometry
  * front. The last 20% of the wind-up blinks the rim white and fills the stipple in: dodge now.
  * Colours follow the damage type (`DAMAGE_WORLD_COLORS`, `core/types.ts`). Decals are transparent and never write
  * depth, so actors standing on them draw over them (no z-fighting, no decal over a body).
+ * `cut` keeps a circle or a cone off the floor a wall hides from its middle, where it does not hurt.
  * Materials are shared per shape × colour (a fixed small set: no shader builds mid-fight
  * after the first of each).
  */
@@ -147,25 +193,32 @@ function decalMaterial(shape: Shape, arc: number, role: Role, rim: number, fill:
   return m;
 }
 
-const circleGeometry = () => new CircleGeometry(1, 48).rotateX(-Math.PI / 2);
-/** A wedge centred on +Z (CircleGeometry's angle 0 is +X; after rotateX(−90°) angle −90° is +Z). */
-const coneGeometry = (arc: number) => () => new CircleGeometry(1, Math.max(8, Math.round((arc * 24) / Math.PI)), -Math.PI / 2 - arc / 2, arc).rotateX(-Math.PI / 2);
+const circleGeometry = (points = 48) => new CircleGeometry(1, points).rotateX(-Math.PI / 2);
+/** A wedge centred on +Z (CircleGeometry's angle 0 is +X; after rotateX(−90°) angle −90° is +Z), `points` to a full turn. */
+const coneGeometry = (arc: number, points = 48) => new CircleGeometry(1, Math.max(8, Math.round((arc * points) / (2 * Math.PI))), -Math.PI / 2 - arc / 2, arc).rotateX(-Math.PI / 2);
 const lineGeometry = () => new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
 
-export function createTelegraph(spec: TelegraphShape, tint: TelegraphColor = 'physical', scale = 1, o: { zone?: boolean } = {}): Telegraph {
+export function createTelegraph(spec: TelegraphShape, tint: TelegraphColor = 'physical', scale = 1, o: { zone?: boolean; cut?: Cut } = {}): Telegraph {
   const object = new Group();
   object.name = `Telegraph:${spec.shape}`;
   const size = spec.size * scale;
   const shape = spec.shape;
   const arc = shape === 'cone' ? ((spec.width ?? 90) * Math.PI) / 180 : 0;
   let geometry: BufferGeometry;
-  if (shape === 'circle') geometry = cachedGeometry('t:disc', circleGeometry);
-  else if (shape === 'cone') geometry = cachedGeometry(`t:wedge:${Math.round(spec.width ?? 90)}`, coneGeometry(arc));
+  if (shape === 'circle') geometry = cachedGeometry('t:disc', () => circleGeometry());
+  else if (shape === 'cone') geometry = cachedGeometry(`t:wedge:${Math.round(spec.width ?? 90)}`, () => coneGeometry(arc));
   else geometry = cachedGeometry('t:line', lineGeometry);
+  // where walls stand in it, a rim and a sweep of its own
+  let cuts: { readonly rim: CutShape; readonly fill: CutShape } | null = null;
+  if (o.cut && shape !== 'line') {
+    const whole = cachedGeometry(`t:cut:${shape === 'cone' ? Math.round(spec.width ?? 90) : 0}`, () => (shape === 'circle' ? circleGeometry(CUT_POINTS) : coneGeometry(arc, CUT_POINTS)));
+    const open = openWays(whole, o.cut);
+    if (open) cuts = { rim: new CutShape(whole, open), fill: new CutShape(whole, open) };
+  }
   let colors = colorsOf(tint);
   let hot = false;
-  const rim = new Mesh(geometry, decalMaterial(shape, arc, 'rim', colors.rim, colors.fill, false));
-  const fill = new Mesh(geometry, decalMaterial(shape, arc, 'fill', colors.rim, colors.fill, false));
+  const rim = new Mesh(cuts?.rim.geometry ?? geometry, decalMaterial(shape, arc, 'rim', colors.rim, colors.fill, false));
+  const fill = new Mesh(cuts?.fill.geometry ?? geometry, decalMaterial(shape, arc, 'fill', colors.rim, colors.fill, false));
   rim.name = 'TelegraphRim';
   fill.name = 'TelegraphSweep';
   const w = spec.width ?? 1;
@@ -192,7 +245,10 @@ export function createTelegraph(spec: TelegraphShape, tint: TelegraphColor = 'ph
     const t = o.zone ? 1 : Math.min(1, Math.max(0.02, p));
     last = t;
     if (shape === 'line') fill.scale.set(w, 1, size * t);
-    else fill.scale.setScalar(size * t);
+    else {
+      fill.scale.setScalar(size * t);
+      cuts?.fill.draw(t);
+    }
     // the last 20%: blink (every ~1/16 of the wind-up), then hold hot on the hit
     const h = !o.zone && t >= 0.8 && (t >= 0.97 || Math.floor(t * 32) % 2 === 0);
     if (h !== hot) paint(h);
@@ -206,6 +262,71 @@ export function createTelegraph(spec: TelegraphShape, tint: TelegraphColor = 'ph
       paint(hot);
       update(last);
     },
-    dispose: () => object.removeFromParent(),
+    dispose: () => {
+      object.removeFromParent();
+      cuts?.rim.geometry.dispose();
+      cuts?.fill.geometry.dispose();
+    },
+  };
+}
+
+/** A wave rolling over the ground: a band as wide as it says, cut where walls stop it. */
+export interface WaveDecal {
+  readonly mesh: Mesh;
+  /** From `inner` to `outer` metres of its middle; a way no longer open there shows none of it. */
+  set(inner: number, outer: number): void;
+  dispose(): void;
+}
+
+/** The wave's look: a bright front and back, and a dense stipple between them that leaves the floor to be read. */
+function waveMaterial(type: DamageType): Material {
+  const key = `wave:${type}`;
+  let m = materials.get(key);
+  if (m) return m;
+  m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
+  m.name = `telegraph-${key}`;
+  m.polygonOffset = true;
+  m.polygonOffsetFactor = -2;
+  m.userData.shared = true;
+  const across = uv().x; // 0 at its back, 1 at its front
+  const edge = across.greaterThan(0.84).or(across.lessThan(0.06));
+  m.colorNode = select(edge, color(HEX[type].rim), color(HEX[type].fill));
+  m.opacityNode = select(edge, float(1), select(stipple('checker'), float(0.85), float(0)));
+  materials.set(key, m);
+  return m;
+}
+
+/** A `WaveDecal` round `object.position`; `open`: the share of `far` metres that lies open each way out (`wallCut`). Its geometry is its own: `dispose` it. */
+export function createWave(type: DamageType, far: number, open: Cut): WaveDecal {
+  const geometry = new RingGeometry(0.5, 1, CUT_POINTS, 1).rotateX(-Math.PI / 2);
+  const mesh = new Mesh(geometry, waveMaterial(type));
+  mesh.name = 'Wave';
+  mesh.renderOrder = -2;
+  mesh.castShadow = mesh.receiveShadow = false;
+  mesh.frustumCulled = false; // it grows: its bounds would be the first ones
+  const p = geometry.attributes.position!;
+  const across = geometry.attributes.uv!;
+  // the ring's points run round its inner edge, then round its outer one
+  const n = CUT_POINTS + 1;
+  const ways = Array.from({ length: n }, (_, i) => {
+    const [dx, dz] = [p.getX(n + i), p.getZ(n + i)];
+    across.setXY(i, 0, 0);
+    across.setXY(n + i, 1, 0);
+    return [dx, dz, open(dx, dz) * far] as const;
+  });
+  return {
+    mesh,
+    set(inner, outer) {
+      ways.forEach(([dx, dz, end], i) => {
+        const [a, b] = [Math.min(inner, end), Math.min(outer, end)];
+        p.setXYZ(i, dx * a, 0, dz * a);
+        p.setXYZ(n + i, dx * b, 0, dz * b);
+      });
+      p.needsUpdate = true;
+    },
+    dispose() {
+      mesh.removeFromParent();
+      geometry.dispose();
+    },
   };
 }

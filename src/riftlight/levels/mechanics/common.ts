@@ -1,4 +1,5 @@
 import { BoxGeometry, type BufferGeometry, type Material, Mesh, OctahedronGeometry, PlaneGeometry, Vector3 } from 'three/webgpu';
+import { FEET } from '../../combat/footprint';
 import { StatSheet, type StatSheetState } from '../../core/mods';
 import type { Rng } from '../../core/rng';
 import { SCALING } from '../../core/scaling';
@@ -178,6 +179,15 @@ export function mechanicDamage(depth: number, base: number): number {
 /** Damage that kills-or-nearly-kills a normal monster of that depth (explosions, shatters). */
 export function monsterScaleDamage(depth: number, base: number): number {
   return Math.round(base * SCALING.monsterLife(depth));
+}
+
+/**
+ * Whether a blast at `at`, drawn `radius` wide, reaches `a`: nobody a wall stands before, a hero with
+ * their feet inside it, a monster with any of its body (the player's to blow up).
+ */
+export function inBlast(level: MechanicLevel, at: Vector3, radius: number, a: ActorLike): boolean {
+  const reach = radius + a.radius - (a.faction === 'hero' ? FEET : 0);
+  return Math.hypot(a.position.x - at.x, a.position.z - at.z) <= reach && level.wall(at, a.position) === null;
 }
 
 // ------------------------------------------------------------------ mechanic affixes

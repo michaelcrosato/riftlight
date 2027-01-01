@@ -4,6 +4,8 @@ import { Vector3 } from 'three/webgpu';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HUB_PACKETS } from '../../engine';
 import type { Actor } from '../actors/Actor';
+import { flat } from '../core/mods';
+import type { BrainWorld } from '../monsters';
 import type { MonsterUnit } from '../wire/monsters';
 import { ClientWorld, HostWorld, killStandings, versusScores } from './shared';
 import { botPlays, pictureOf, SMOOTH, type TestCopy, type TestRound, testRound } from './testCopies';
@@ -83,6 +85,25 @@ describe('a shared world', () => {
         expect(p.actor.position.distanceTo(u.actor.position), `monster ${u.actor.id}`).toBeLessThan(0.3);
         expect(p.actor.life / p.actor.maxLife).toBeCloseTo(u.actor.life / u.actor.maxLife, 2);
       }
+      sound(r);
+    },
+    T,
+  );
+
+  it(
+    'who has not moved yet is noticed by nobody, in the host’s copy too; each from their own first step',
+    async () => {
+      const r = await play({ mode: 'shared-world', play: 'co-op', players: 3 });
+      const [h, g] = r.copies as [TestCopy, TestCopy, TestCopy];
+      const mates = [1, 2].map((id) => host(h).remotes.get(id)!.hero!.actor);
+      const stage = h.game.stageNow() as unknown as { brainWorld: BrainWorld };
+      const noticed = () => [h.game.hero.actor, ...mates].map((a) => stage.brainWorld.enemies(units(h)[0]!.actor, 1e3).includes(a));
+      await r.frame(5 * 60); // longer than they can't be hurt
+      expect(noticed()).toEqual([false, false, false]);
+      const walk = { move: { x: 0, z: 1 }, aim: [0, 0, 0], attack: false, skill: -1, dodge: false };
+      await r.frame(20, (c) => void (c === g && c.engine.input.send({ rl: 'intent', intent: walk })));
+      await r.frame(40);
+      expect(noticed(), 'the one who stepped out').toEqual([false, true, false]);
       sound(r);
     },
     T,
@@ -207,6 +228,47 @@ describe('a shared world', () => {
   );
 
   it(
+    'a boss’s attack is the same on a guest’s copy: its sign lies where it lay, its waves come with the blow, and there they hurt that copy’s own hero, a phase begun as at the host’s',
+    async () => {
+      const r = await play({ mode: 'shared-world', play: 'co-op', players: 2 });
+      const [h, g] = r.copies as [TestCopy, TestCopy];
+      for (const c of [h, g]) c.game.dev.ai = false; // nothing else moves
+      const [boss, twin] = [h, g].map((c) => units(c).find((u) => u.rank === 'boss')!) as [MonsterUnit, MonsterUnit];
+      const own = g.game.hero.actor as Actor;
+      r.as(g, () => g.game.hero.snap!(twin.actor.position.clone().add(new Vector3(0, 0, 2)), 0));
+      g.game.hero.shelter!(0); // arrived a while ago
+      own.stats.set('test', [flat('evasion', -1e9), flat('mass', 1e6)]);
+      await r.frame(10, safe);
+      const waves = (c: TestCopy) => (c.game.stageNow() as unknown as { hazards: { save(): { effects: { kind: string }[] } } }).hazards.save().effects.some((e) => e.kind === 'rings');
+      const hits: string[] = [];
+      g.game.events.on('hit', ({ target, result, hit }) => void (target === own && result.total > 0 && hits.push(hit.skill ?? '')));
+      expect(r.as(h, () => boss.attack('quake-slam', h.game.hero.actor))).toBe(true);
+      const shown = boss.liveTelegraph!.footprint();
+      let sign: typeof shown | null = null;
+      let early = false;
+      await r.frame(100, (c) => {
+        own.iframes = 0;
+        if (c !== g) return safe(c);
+        const t = twin.liveTelegraph;
+        if (t) sign ??= t.footprint();
+        early ||= !hits.length && waves(g);
+      });
+      expect(sign, 'shown there').not.toBeNull();
+      expect(sign!.size).toBeCloseTo(shown.size, 2);
+      expect(Math.hypot(sign!.x - shown.x, sign!.z - shown.z)).toBeLessThan(0.02);
+      expect(early, 'no wave before the blow').toBe(false);
+      expect([...new Set(hits)].sort()).toEqual(['hazard', 'slam']);
+      // a phase the host's boss begins begins there
+      r.as(h, () => strike(h, boss.actor, 0.5));
+      await r.frame(30, safe);
+      expect([boss.phase, twin.phase]).toEqual([1, 1]);
+      expect(twin.actor.life / twin.actor.maxLife).toBeCloseTo(boss.actor.life / boss.actor.maxLife, 2);
+      sound(r);
+    },
+    T,
+  );
+
+  it(
     'any seat hosts: the boss’s fall to a guest is a team win, and what a minion or a push into the void kills is its hero’s',
     async () => {
       const r = await play({ mode: 'shared-world', play: 'co-op', players: 3, host: 1 });
@@ -224,7 +286,7 @@ describe('a shared world', () => {
       });
       expect(host(h).kills.get(2)).toBe(2);
       const boss = alive(h).find((u) => u.rank === 'boss')!.actor;
-      r.as(h, () => boss.takeHit({ source: mate, tags: ['test'], damage: { chaos: 1e9 }, crit: false }));
+      r.as(h, () => boss.die(mate));
       await r.frame(60, safe);
       expect(r.hub.finished).toMatchObject({ won: true, standings: [[2], [0, 1]], scores: { 0: 0, 1: 0, 2: 3 } });
       expect(r.hub.endReason).toBe('finished');
@@ -244,7 +306,8 @@ describe('a shared world', () => {
       r.as(h, () => {
         for (const u of prey) u.actor.takeHit({ source: mate, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
         boss.takeHit({ source: mate, tags: ['test'], damage: { chaos: boss.maxLife * 0.2 }, crit: false });
-        strike(h, boss, 1e4);
+        strike(h, boss, 1e4); // all its life and more, but a blow stops at its next phase
+        boss.die(h.game.hero.actor);
       });
       await r.frame(30, safe);
       expect(host(h).bossKiller).toBe(0);

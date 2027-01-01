@@ -13,11 +13,13 @@ import { levelSpec } from '../levels/rift';
 import type { RealLoot } from './loot';
 import type { Level } from '../levels/Level';
 import { LevelNav } from '../levels/nav';
+import type { Footprint } from '../combat/footprint';
 import type { LevelStage } from './levels';
 import type { RealHero } from './hero';
 import { onTarget, type MonsterUnit } from './monsters';
-import { WIRE_TUNING } from './tuning';
 import { MONSTER_SKILLS } from '../monsters';
+import { NOTICES } from '../monsters/brains/brain';
+import { enterLevel } from './testLevel';
 import { buildSkill } from '../skills/build';
 import type { ResolvedSkill } from '../skills/types';
 
@@ -135,7 +137,7 @@ describe('arriving in a level', () => {
           const room = Math.max(...plan.layout.roomCells(p.room).map((c) => far(c.x, c.z)).filter(Number.isFinite));
           const start = { x: plan.layout.start.x + 0.5, z: plan.layout.start.z + 0.5 };
           const nav = new LevelNav(plan.layout);
-          const seen = (at: { x: number; z: number }) => Math.hypot(at.x - start.x, at.z - start.z) < QUIET && nav.lineOfSight(start, at);
+          const seen = (at: { x: number; z: number }) => Math.hypot(at.x - start.x, at.z - start.z) < QUIET && (nav.lineOfSight(start, at) || nav.lineOfSight(at, start));
           const loud = near < QUIET - 6 || p.members.some(seen);
           // (packs keep off the way through, and a trap may have the last corner: a few cells are no place for one)
           const way = pathCorridor(plan.layout, 0);
@@ -170,6 +172,35 @@ describe('arriving in a level', () => {
   );
 
   it(
+    'nobody notices a hero who has come in and done nothing yet, however long they stand there; the first step ends it',
+    async () => {
+      expect(NOTICES, 'past the quiet round the entrance nobody notices anyone').toBeLessThan(QUIET);
+      // entrances that packs with big eyes stand in plain view of, and one whose first room is all in view
+      for (const [seed, depth] of [[5, 3], [11, 9], [1, 24], [11, 18]] as const) {
+        h?.engine.dispose();
+        const { h: g, stage, actor } = await enterLevel(depth, 2 * depth, seed);
+        h = g;
+        const awake = () => stage.units().filter((u) => u.brain.state === 'combat').length;
+        for (let i = 0; i < 10; i++) {
+          g.engine.step(60);
+          expect(awake(), `seed ${seed}, depth ${depth}, ${i + 1} s`).toBe(0);
+        }
+        if (depth !== 18) continue;
+        // one that stands in the open nine metres off waits for the first step too
+        const { nav } = stage;
+        const at = stage.layout.rooms.flatMap((r) => stage.layout.roomCells(r.id)).map((c) => new Vector3(c.x + 0.5, 0, c.z + 0.5)).find((c) => c.distanceTo(actor.position) > 8 && c.distanceTo(actor.position) < 10 && nav.lineOfSight(c, actor.position))!;
+        const u = stage.spawn(3, at, 'normal', { archetype: 'sniper' }) as MonsterUnit;
+        g.engine.step(60);
+        expect(u.brain.state).toBe('idle');
+        g.rl.step(5, { move: { x: 0, z: 1 } });
+        g.engine.step(30);
+        expect(u.brain.state).toBe('combat');
+      }
+    },
+    T,
+  );
+
+  it(
     'what the level does by itself leaves the sleeping alone: a minute at Stormspire’s entrance costs nobody their life',
     async () => {
       const { stage, h: g } = await enter(6);
@@ -186,14 +217,18 @@ describe('arriving in a level', () => {
 describe('a monster’s attack', () => {
   const as = (delivery: ResolvedSkill['delivery']) => ({ delivery, castTime: 1 }) as ResolvedSkill;
   it('lands on what its telegraph shows, to where someone’s feet stand and no further', () => {
-    const circle = { kind: 'circle' as const, radius: 2, length: undefined, width: undefined };
+    const circle: Footprint = { kind: 'circle', x: 0, z: 0, dx: 0, dz: 1, size: 2, width: 90 };
     expect(onTarget(as({ kind: 'slam', radius: 9, delay: 0 }), circle, 1, 1).delivery).toMatchObject({ radius: 1.65 });
     expect(onTarget(as({ kind: 'nova', radius: 0.5 }), circle, 1, 1).delivery).toMatchObject({ radius: 1.65 });
-    const line = { kind: 'line' as const, radius: 8, length: 16, width: 2.3 };
+    expect(onTarget(as({ kind: 'curse', radius: 3 }), circle, 1, 1).delivery).toMatchObject({ radius: 1.65 });
+    // a charge stops with its nose at the line's end, as fast as ever
+    const line: Footprint = { kind: 'line', x: 0, z: 0, dx: 0, dz: 1, size: 17.15, width: 2.3 };
     const dash = onTarget(as({ kind: 'dash', distance: 8, hitWidth: 9 }), line, 1, 1);
-    expect(dash.castTime).toBe(2); // twice as far, as fast
-    expect((dash.delivery as { distance: number; hitWidth: number }).distance).toBe(16);
+    expect(dash.castTime).toBeCloseTo(2);
+    expect((dash.delivery as { distance: number }).distance).toBeCloseTo(16);
     expect((dash.delivery as { hitWidth: number }).hitWidth).toBeCloseTo(1);
+    // a shot starts half a metre ahead of who shoots it
+    expect(onTarget(as({ kind: 'projectile', speed: 20, count: 1, spread: 0, pierce: 1, chain: 0, range: 40 }), line, 1, 1, 9).delivery).toMatchObject({ range: 8.5 });
   });
   it('with none reaches from the edge of its body: a brute as well as a beetle', () => {
     const reach = (body: number, scale: number) => (onTarget(as({ kind: 'strike', range: 1, arc: 90 }), null, body, scale).delivery as { range: number }).range - body;
@@ -233,7 +268,7 @@ describe('a monster’s attack', () => {
     'a mender knits the worst hurt of its pack, never itself, and does nothing while nobody is hurt',
     async () => {
       const { stage, actor, hero, h: g } = await enter(3);
-      hero.shelter(1e6);
+      hero.shelter(0);
       for (const m of stage.monsters()) (m.actor as Actor).gone = true;
       g.engine.step(2);
       const near = (x: number, z: number) => actor.position.clone().add(new Vector3(x, 0, z));
@@ -242,6 +277,7 @@ describe('a monster’s attack', () => {
       const [a, b] = [put(2, 2.5, 0, 'tank'), put(3, 2.5, -1, 'tank')];
       for (const u of [mender, a, b]) u.actor.stats.set('test', [flat('life', 1e5)]);
       for (const u of [mender, a, b]) u.actor.life = u.actor.maxLife;
+      mender.brain.alert(actor);
       const share = (u: MonsterUnit) => u.actor.life / u.actor.maxLife;
       const keep = (n: number) => {
         for (let i = 0; i < n; i++) {
@@ -309,40 +345,6 @@ describe('a monster’s attack', () => {
           expect(touched, `${archetype}: ${stays ? 'stood in it' : 'stepped out'}`).toBe(stays);
         }
       }
-    },
-    T,
-  );
-
-  it(
-    'a boss stands fast for a moment as each phase begins, so none is over before it is seen',
-    async () => {
-      const { stage, actor, h: g } = await enter(6);
-      const boss = stage.units().find((u) => u.rank === 'boss')!;
-      boss.brain.alert(actor);
-      const a = boss.actor;
-      const strike = () => {
-        const was = a.life;
-        a.takeHit({ source: actor, tags: ['test'], damage: { chaos: a.maxLife * 0.02 }, crit: false });
-        return (was - a.life) / a.maxLife;
-      };
-      const wait = (seconds: number) => {
-        for (let i = 0; i < seconds * 60; i++) {
-          actor.iframes = 1;
-          g.engine.step(1);
-        }
-      };
-      wait(0.5);
-      const plain = strike();
-      a.life = a.maxLife * 0.6; // into its second phase
-      wait(0.2);
-      expect(boss.phase).toBe(1);
-      const { less, seconds } = WIRE_TUNING.monster.steeled;
-      expect(strike()).toBeCloseTo(plain * (1 - less), 4);
-      expect(stage.boss()!.steeled, 'its bar says so').toBe(true);
-      wait(seconds + 0.2);
-      expect(strike()).toBeGreaterThan(plain * 0.9);
-      expect(stage.boss()!.steeled).toBe(false);
-      expect(boss.phase).toBe(1);
     },
     T,
   );

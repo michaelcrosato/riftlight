@@ -11,7 +11,7 @@ import { HeroController, type HeroControllerState, type InputLike, type SlotSpec
 import { AILMENTS } from '../combat/ailments';
 import { CHARGE_TYPES, CHARGES } from '../combat/charges';
 import type { Mod, StatSheet } from '../core/mods';
-import type { GameEvents, SaveData } from '../core/types';
+import type { ActorLike, GameEvents, SaveData } from '../core/types';
 import { EventBus } from '../core/events';
 import type { ActorIndex } from '../core/saved';
 import type { BuffView, FlaskView, HeroFactory, HeroIntent, HeroPort, ShellServices, SkillSlotView, StageWorld, Vitals } from '../game/ports';
@@ -56,6 +56,11 @@ export function slotsFromSave(save: SaveData['hero'], level: number, sheet: Stat
 }
 
 export { levelMods, starterWeapon } from './progression';
+
+/** Heroes who have just come into a level and done nothing yet (`RealHero.shelter`): nobody notices them. */
+const ARRIVED = new WeakSet<ActorLike>();
+/** Whether `a` is a hero who has just arrived and not moved. */
+export const justArrived = (a: ActorLike): boolean => ARRIVED.has(a);
 
 const X = new Vector3(1, 0, 0);
 const Z = new Vector3(0, 0, 1);
@@ -121,6 +126,7 @@ export interface RealHeroState {
   readonly level: number;
   readonly sockets: SaveData['hero']['skills'];
   readonly grace: number;
+  readonly arrived: boolean;
   readonly sources: readonly (readonly [string, readonly Mod[]])[];
   readonly owned: ReturnType<CombatWorld['save']> | null;
 }
@@ -216,6 +222,7 @@ export class RealHero implements HeroPort {
   }
 
   follow(began: number, life: number): void {
+    if (began) this.acted();
     this.hc.follow(began);
     if (this.actor.alive) this.actor.life = Math.max(1, this.actor.maxLife * life);
   }
@@ -315,6 +322,7 @@ export class RealHero implements HeroPort {
     stage.root.add(this.object);
     this.mover.stage = stage;
     this.hc.teleport([at.x, stage.groundY(at.x, at.z), at.z]);
+    this.shelter(0); // (the shell says so where a hero arrives)
     this.actor.facing = facing;
     this.actor.impulse.set(0, 0, 0);
     this.actor.stats.setCondition('inDark', false); // the stage says so, if it has dark corners
@@ -340,9 +348,9 @@ export class RealHero implements HeroPort {
       a.iframes = Math.max(a.iframes, 0.1);
       a.life = Math.max(a.life, a.maxLife * 0.5);
     }
+    if (ARRIVED.has(a) && (intent.attack || intent.dodge || intent.skill >= 0 || !!intent.held || Math.hypot(intent.move.x, intent.move.z) > 0.1)) this.acted();
     if (this.grace > 0) {
-      const acts = intent.attack || intent.dodge || intent.skill >= 0 || !!intent.held || Math.hypot(intent.move.x, intent.move.z) > 0.1;
-      this.grace = acts ? 0 : this.grace - dt;
+      this.grace -= dt;
       if (this.grace > 0) a.iframes = Math.max(a.iframes, 2 * dt);
     }
     if (intent.flask && a.alive && a.flask!.drink()) this.drank();
@@ -426,6 +434,7 @@ export class RealHero implements HeroPort {
       level: this.level,
       sockets: structuredClone(this.sockets),
       grace: this.grace,
+      arrived: ARRIVED.has(this.actor),
       sources: [...this.sources],
       owned: this.owned && this.world === this.owned ? this.owned.save() : null,
     };
@@ -456,6 +465,8 @@ export class RealHero implements HeroPort {
     this.level = s.level;
     this.sockets = s.sockets;
     this.grace = s.grace;
+    if (s.arrived) ARRIVED.add(this.actor);
+    else ARRIVED.delete(this.actor);
     this.sources.clear();
     for (const [k, v] of s.sources) this.sources.set(k, v);
     // the town's world (the hero's own): combat's actors first, the hero through them, the world last
@@ -474,6 +485,17 @@ export class RealHero implements HeroPort {
 
   shelter(seconds: number): void {
     this.grace = seconds;
+    if (seconds > 0) ARRIVED.add(this.actor);
+    else ARRIVED.delete(this.actor);
+  }
+
+  get sheltered(): number {
+    return ARRIVED.has(this.actor) ? Math.max(this.grace, 1e-6) : 0; // (nobody notices it for as long as it does nothing)
+  }
+
+  /** Its first deed in a level: from now on it is noticed, and can be hurt. */
+  private acted(): void {
+    this.shelter(0);
   }
 
   flask(): FlaskView {

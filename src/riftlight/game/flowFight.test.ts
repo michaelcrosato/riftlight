@@ -38,8 +38,8 @@ describe('Riftlight flow: depth 1 cleared, back to town', () => {
       expect(boss, 'a boss spawned on level 1').not.toBeNull();
       const fight = rl.fight({ skills: false, maxFrames: 60 * 150 });
       const rs = fight.state;
-      const first = kills[0];
-      expect(first?.byHero, 'a monster died to the hero').toBe(true);
+      const first = kills.find((k) => k.byHero); // (a bomber may have blown itself up before)
+      expect(first, 'a monster died to the hero').toBeDefined();
       expect(first!.xp > 0 || first!.level > 1, `XP rose (${first?.name}: xp ${first?.xp}, level ${first?.level})`).toBe(true);
       expect(kills.filter((k) => !k.add).length, 'every death was a kill event').toBe(rs.monsters.killed);
       expect(kills.find((k) => k.rank === 'boss')?.name, 'the boss died too').toBe(boss!.name);

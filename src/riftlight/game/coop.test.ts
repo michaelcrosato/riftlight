@@ -15,6 +15,7 @@ import { currentRiftlightApi, type HeadlessRiftlight, headlessRiftlight, hudText
 import { t } from '../lang';
 import { overlaps } from '../ui/layout';
 import { project, worldBox } from '../ui/world';
+import { justArrived } from '../wire/hero';
 import type { LevelStage } from '../wire/levels';
 import { COOP } from './coop';
 import { cameraBasis } from './controls';
@@ -340,6 +341,26 @@ describe('couch co-op', () => {
     expect(game.coop.zoom(), 'no farther than its cap').toBe(COOP.zoomOut);
     engine.step(1);
     expect(second.actor.position.distanceTo(game.hero.actor.position), 'and the leash brings it back').toBeLessThan(COOP.beside + 0.2);
+    expect(engine.errors).toEqual([]);
+  });
+
+  it('into a level together: who comes in beside player 1 is as unnoticed and as safe, till they do something', async () => {
+    const { rl, game, engine } = h;
+    await rl.enterDepth(1);
+    engine.step(5);
+    expect(game.coop.guests.length).toBe(2);
+    for (const hero of [game.hero, ...game.coop.guests.map((g) => g.hero!)]) expect(hero.sheltered).toBeGreaterThan(3);
+    // nobody has touched a pad for longer than they can't be hurt, and a third guest comes in
+    engine.step(300);
+    game.coop.join(3);
+    await settle();
+    const all = [game.hero, ...game.coop.guests.map((g) => g.hero!)];
+    expect(all.map((hero) => justArrived(hero.actor))).toEqual([true, true, true, true]);
+    all[1]!.fixedUpdate(1 / 60, { move: { x: 1, z: 0 }, aim: new Vector3(), attack: false, skill: -1, dodge: false });
+    expect(all.map((hero) => justArrived(hero.actor)), 'the one who stepped out').toEqual([true, false, true, true]);
+    game.coop.leave(4);
+    rl.toTown();
+    engine.step(5);
     expect(engine.errors).toEqual([]);
   });
 

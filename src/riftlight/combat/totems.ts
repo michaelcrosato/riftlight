@@ -6,7 +6,7 @@ import { Actor, type ActorWorld, type Brain } from '../actors/Actor';
 import { saveSkill } from '../skills/saved';
 import type { ResolvedSkill } from '../skills/types';
 import type { Combat } from './Combat';
-import { AIM_RANGE } from './deliveries/slam';
+import { AIM_RANGE } from './tuning';
 import { EffectBase, type CastContext, type EffectState, vec } from './deliveries/types';
 import { StatQuery } from './stats';
 import { glow, ringDecal } from './visuals';

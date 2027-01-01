@@ -86,6 +86,27 @@ describe('Actor', () => {
     expect(sum('fire') + sum('physical')).toBeCloseTo(a.counters.damageTaken, 5);
     expect(hits.at(-1), 'the last one is the killing blow').toMatchObject({ killed: true });
   });
+  it('a floor under its life holds against a blow, a cull and what burns it, and never gives life back', () => {
+    const a = monster([0, 0, 0], { life: 1000, 'life.regen': 0 });
+    a.floor = 600;
+    let died = 0;
+    const m = new ActorManager();
+    m.add(a);
+    m.events.on('death', () => void died++);
+    expect(a.takeHit(hit({ damage: { chaos: 5000 } })).killed).toBe(false);
+    expect(a.life).toBe(600);
+    a.life = 650;
+    a.applyAilment({ id: 'ignite', magnitude: 4000, duration: 1 }, null);
+    steps(m, 30);
+    expect(a.life).toBe(600);
+    a.ailments.length = 0;
+    a.life = 50; // (set below it: it stays, and no blow takes it)
+    a.takeHit(hit({ damage: { chaos: 10 }, cull: 0.1 }));
+    expect([a.life, died]).toEqual([50, 0]);
+    a.floor = 0;
+    expect(a.takeHit(hit({ damage: { chaos: 10 }, cull: 0.1 })).killed).toBe(true);
+    expect(died).toBe(1);
+  });
   it('chill slows movement and actions, freeze stops them', () => {
     const a = monster([0, 0, 0], { life: 1000 });
     a.takeHit(hit({ damage: { cold: 400 } }));

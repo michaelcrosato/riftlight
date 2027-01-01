@@ -24,6 +24,8 @@ export const ACTOR_BASE: Readonly<Record<string, number>> = {
   'freeze.threshold': 1,
 };
 
+/** Metres from its caster an aimed area (a meteor, a shell, a hex) can land. */
+export const AIM_RANGE = 12;
 /** Seconds a "recently" condition lasts. */
 export const RECENTLY = 4;
 /** Below this fraction of life the actor is on `lowLife`. */

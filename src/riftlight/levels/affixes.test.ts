@@ -103,7 +103,7 @@ describe('Embers: brazier affixes', () => {
     const m = r.monster(b.x + dx, b.z);
     const target = r.level.targets().find((t) => Math.hypot(t.position.x - b.x, t.position.z - b.z) < 0.1)!;
     target.takeHit({ source: r.hero, tags: ['attack'], damage: { physical: 1 }, crit: false });
-    r.step(0.3);
+    r.step(0.7); // its fuse burns first
     return { monster: lost(m), hero: lost(r.hero), ignited: r.hero.stats.hasCondition('ignited') };
   };
   it('`brazier.damage` and `explosion.damage` make blasts hit monsters harder', () => {
@@ -128,7 +128,7 @@ describe('Embers: brazier affixes', () => {
     expect(fire.every((m) => m.visible)).toBe(true);
     const target = r.level.targets().find((t) => Math.hypot(t.position.x - b.x, t.position.z - b.z) < 0.1)!;
     target.takeHit({ source: r.hero, tags: ['attack'], damage: { physical: 1 }, crit: false });
-    r.step(0.3);
+    r.step(0.7); // its fuse burns first
     expect(fire.filter((m) => m.visible).map((m) => m.name)).toEqual([]);
     r.step(18);
     expect(fire.every((m) => m.visible)).toBe(true);

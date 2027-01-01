@@ -1,10 +1,13 @@
 import { type Mesh, type Object3D, Vector3 } from 'three/webgpu';
 import type { Actor } from '../../actors/Actor';
 import type { Vec } from '../../core/saved';
+import { covers } from '../footprint';
 import { StatQuery } from '../stats';
 import { projectileMesh, ringDecal } from '../visuals';
 import { EffectBase, type CastContext, type CombatEffect, type EffectState, v3, vec } from './types';
 
+/** Metres ahead of its caster a shot starts. */
+export const MUZZLE = 0.5;
 /** Height projectiles fly at. */
 export const FLY_HEIGHT = 1.05;
 /** How far a chain or homing projectile looks for its next target. */
@@ -95,7 +98,7 @@ class Projectiles extends EffectBase {
       return;
     }
     const p = c.caster.position;
-    const origin = new Vector3(p.x + c.dir.x * 0.5, p.y + FLY_HEIGHT, p.z + c.dir.z * 0.5);
+    const origin = new Vector3(p.x + c.dir.x * MUZZLE, p.y + FLY_HEIGHT, p.z + c.dir.z * MUZZLE);
     for (const dir of fan(c.dir, d.count, d.count > 1 ? d.spread : 0)) {
       this.spawn(origin, dir, d.range / d.speed, d.pierce, d.chain, d.fork ?? 0, new Set());
     }
@@ -153,7 +156,7 @@ class Projectiles extends EffectBase {
       const reach = s.prev.distanceTo(s.pos) / 2 + 0.8;
       let target: Actor | null = null;
       for (const a of c.combat.actors.query(mid, reach, this.near)) {
-        if (!a.alive || !c.caster.hostileTo(a) || s.hit.has(a.id)) continue;
+        if (!a.alive || !c.caster.hostileTo(a) || s.hit.has(a.id) || (c.opts.within && !covers(c.opts.within, a.position, a.radius))) continue;
         if (segmentDistance(a.position, s.prev, s.pos) <= a.radius + 0.2) {
           target = a;
           break;

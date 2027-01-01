@@ -182,6 +182,7 @@ export class LocalCoop {
     if (!hero) return;
     if (!this.guests.includes(guest)) return hero.dispose();
     guest.hero = hero;
+    hero.shelter?.(this.host.hero().sheltered ?? 0); // as unnoticed as player 1
     guest.ring = seatRing(hero, guest.color);
     this.placeRing(guest);
   }
@@ -229,6 +230,7 @@ export class LocalCoop {
       this.host.fitGuest(g.hero);
       this.host.enterStage(g.hero, this.host.besideSpot(at, g.seat), facing);
       g.hero.restore();
+      g.hero.shelter?.(this.host.hero().sheltered ?? 0);
       g.down = null;
       g.hero.object.visible = true;
       this.placeRing(g);

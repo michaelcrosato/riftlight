@@ -231,7 +231,7 @@ const fight: Rig['script'] = (r, f) => {
     const near = stage.units().find((u) => !u.boss && u.actor.alive && u.actor.position.distanceTo(hero.position) < 14);
     near?.actor.takeHit({ source: hero, tags: ['attack', 'spell'], damage: { fire: near.actor.maxLife * 0.6 }, crit: false, ailments: { ignite: 1 } });
   }
-  if (f === 560 && boss) stage.spawn(4242, boss.actor.position.clone().add(new Vector3(1.5, 0, 0)), 'magic');
+  if (f === 680 && boss) stage.spawn(4242, boss.actor.position.clone().add(new Vector3(1.5, 0, 0)), 'magic');
   if (f === 170 && boss) stage.spawnAdds(boss, { count: 3, mode: 'split', scale: 0.6, at: boss.actor.position.clone() });
 };
 
@@ -241,7 +241,7 @@ describe('level save-states: monsters and hazards', () => {
     const a = await build(depth, fight);
     const units = (r: Rig) => r.stage.units();
     // mid-fight: past the first phase, adds alive, a telegraph winding up, hazards staged
-    until(a, (r) => r.frame >= 600 && quiet(r) && (bossOf(r)?.phase ?? 0) >= 1 && units(r).some((u) => u.add && u.actor.alive) && units(r).some((u) => u.liveTelegraph && u.liveTelegraph.remaining > 0.2) && r.stage.hazards.count >= 1);
+    until(a, (r) => r.frame >= 600 && quiet(r) && (bossOf(r)?.phase ?? 0) >= 1 && units(r).some((u) => u.add && u.actor.alive) && units(r).some((u) => !u.add && !u.initial) && units(r).some((u) => u.liveTelegraph && u.liveTelegraph.remaining > 0.2) && r.stage.hazards.count >= 1);
     const m1 = take(a);
     expect(m1.units.units.some((e) => e.made?.add), 'adds made since the build').toBe(true);
     expect(m1.units.units.some((e) => e.made && !e.made.add), 'a dev spawn').toBe(true);
@@ -270,7 +270,7 @@ describe('level save-states: monsters and hazards', () => {
       const far = [...near].reverse().find((u) => u.actor.position.distanceTo(h) > 24)!;
       const [m1, m2, m3] = near;
       const at = (dx: number, dz: number) => h.clone().add(new Vector3(dx, 0, dz));
-      const hz = (id: BossPattern, data: Record<string, number | string>): MonsterEvent => ({ type: 'hazard', id, at: h.clone(), data: { delay: 0.6, ...data } });
+      const hz = (id: BossPattern, data: Record<string, number | string>): MonsterEvent => ({ type: 'hazard', id, at: h.clone(), data: { wait: 0.6, ...data } });
       return [
         [boss, hz('slamWave', { rings: 3, speed: 6, gap: 1.2, damage: 'physical' })],
         [boss, hz('slamWave', { rings: 2, speed: 4, gap: 2, slow: 0.5 })],
@@ -289,7 +289,7 @@ describe('level save-states: monsters and hazards', () => {
         [boss, hz('hazard', { hazard: 'ice', radius: 5, duration: 3 })],
         [boss, hz('hazard', { hazard: 'thorns', lines: 3, length: 4, duration: 2 })],
         [boss, hz('hazard', { hazard: 'other' })],
-        [far, hz('spiral', { arms: 3, shots: 36, turn: 0.4, damage: 'fire', delay: 0.2 })],
+        [far, hz('spiral', { arms: 3, shots: 36, turn: 0.4, damage: 'fire', wait: 0.2 })],
         [m1!, { type: 'summon', at: m1!.actor.position.clone(), count: 2, archetype: 'swarm', scale: 0.8 }],
         [m1!, { type: 'nova', at: at(1, 0), radius: 3, damage: 'fire', ailment: 'ignite' }],
         [m1!, { type: 'aura', radius: 4, effect: 'chill', on: true }],
@@ -306,6 +306,7 @@ describe('level save-states: monsters and hazards', () => {
     };
     const script: Rig['script'] = (r, f) => {
       if (f === 2) for (const [u, e] of events(r)) r.stage.hazards.handle(u, e);
+      if (f === 20) bossOf(r)!.attack('mud-wave', r.hero); // winding up at the first moment, its waves to come with the blow
       if (f === 4) for (const u of r.stage.units().filter((x) => !x.boss && x.actor.alive).slice(0, 2)) u.actor.takeHit({ source: r.hero, tags: ['spell'], damage: { chaos: 1e9 }, crit: false });
     };
     const a = await build(depth, script, { ai: false });
@@ -316,6 +317,7 @@ describe('level save-states: monsters and hazards', () => {
     const staged = ['adds', 'beams', 'darkness', 'echo', 'gust', 'portal', 'prop', 'pull', 'rings', 'strike', 'strikeNear', 'zone'].map((op) => `later:${op}`);
     for (const k of [...staged, 'aura', 'beams', 'pull', 'strike', 'zone', 'spiral']) expect(kinds(m1).has(k), k).toBe(true);
     expect(m1.units.units.filter((e) => e.made?.add).length, 'summoned, split and cloned adds').toBeGreaterThanOrEqual(5);
+    expect(m1.units.units.some((e) => e.state.act?.then?.id === 'slamWave'), 'a pattern that waits for its blow').toBe(true);
     await same(a, m1, 150, () => build(depth, script, { ai: false }));
     // the staged work done: rings rolling, darkness, a spiral mid-way, zones, beams, pulls
     const b = await build(depth, script, { ai: false });
