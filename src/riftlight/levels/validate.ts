@@ -18,7 +18,7 @@ import { loadPacksSync } from '../nodePacks';
  *    nothing sits on a solid cell;
  *  - **mechanics**: known, mutually compatible, each with something in the level to play it by
  *    (`LevelMechanicDef.element`), and the name matches;
- *  - **build time**: plan + geometry under `maxMs` (default 1500 ms; tools warn above 500).
+ *  - **build time**: plan + geometry under `maxMs` of work (`worked`) (default 1500 ms; tools warn above 500).
  */
 export interface LevelReport {
   readonly depth: number;
@@ -114,12 +114,20 @@ export function validatePlan(plan: LevelPlan, buildMs: number, maxMs = 1500): Le
   };
 }
 
+/**
+ * Milliseconds this thread has worked, for a check on how long something takes to build: the time a busy
+ * machine keeps it waiting is left out where the runtime can tell (Node); elsewhere the clock.
+ */
+export function worked(): number {
+  const used = (globalThis as { process?: { threadCpuUsage?: () => { user: number; system: number } } }).process?.threadCpuUsage?.();
+  return used ? (used.user + used.system) / 1000 : performance.now(); // real time: timing the checks
+}
+
 /** Plan + build geometry + validate one spec (node: the props' pack models come from `public/packs/` first). */
 export function validateSpec(spec: LevelSpec, maxMs?: number): { plan: LevelPlan; report: LevelReport } {
   loadPacksSync();
-  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now(); // real time: timing the checks
+  const t0 = worked();
   const plan = planLevel(spec);
   buildGeometry(plan);
-  const ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0; // real time: timing the checks
-  return { plan, report: validatePlan(plan, ms, maxMs) };
+  return { plan, report: validatePlan(plan, worked() - t0, maxMs) };
 }

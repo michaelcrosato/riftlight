@@ -24,7 +24,7 @@ import { StatQuery } from '../combat/stats';
 import { Rng } from '../core/rng';
 import { SCALING, type Rank } from '../core/scaling';
 import type { Item } from '../core/types';
-import { validateSpec } from '../levels/validate';
+import { validateSpec, worked } from '../levels/validate';
 import { levelSpec } from '../levels/rift';
 import { AFFIXES, BASES } from '../loot/content';
 import { AFFIX_LIMITS, rarityBoost, rollDrops, rollItem } from '../loot/generate';
@@ -183,9 +183,9 @@ export function endlessCheck(depths: readonly number[], o: EndlessOptions = {}):
     // the level
     let level: EndlessDepth['level'];
     if (o.levels !== false) {
-      const t = now();
+      const t = worked();
       const { report } = validateSpec(spec, budget.level);
-      const ms = now() - t;
+      const ms = worked() - t;
       level = { ok: report.ok, ms: Math.round(ms), rooms: report.stats.rooms ?? '?', monsters: report.stats.monsters ?? '?' };
       for (const p of report.problems) problems.push(`level: ${p}`);
     }
@@ -196,9 +196,9 @@ export function endlessCheck(depths: readonly number[], o: EndlessOptions = {}):
     for (const rank of ['normal', 'magic', 'rare'] as Rank[]) {
       const g = generateGenome(new Rng(seed).fork(`endless:${depth}:${rank}`), { depth, rank, tags: tags.length ? tags : undefined, archetype: spec.archetypes?.[0], budget: genomeBudget(depth, rank) });
       for (const e of validateGenome(g)) problems.push(`${rank} genome: ${e}`);
-      const t = now();
+      const t = worked();
       const m = buildMonster(g);
-      const ms = now() - t;
+      const ms = worked() - t;
       if (ms > budget.monster) problems.push(`${rank} monster built in ${ms.toFixed(0)} ms (budget ${budget.monster})`);
       if (!m.skills.length) problems.push(`${rank} monster has no skills`);
       const s = monsterScale(m.stats, depth, false);
@@ -212,9 +212,9 @@ export function endlessCheck(depths: readonly number[], o: EndlessOptions = {}):
     let bossRow = { name: spec.boss ? 'designed' : '-', life: 0, damage: 0, ms: 0 };
     if (boss) {
       for (const e of validateGenome(boss.genome)) problems.push(`boss genome: ${e}`);
-      const t = now();
+      const t = worked();
       const bm = buildBoss(boss);
-      const ms = now() - t;
+      const ms = worked() - t;
       if (ms > budget.boss) problems.push(`boss built in ${ms.toFixed(0)} ms (budget ${budget.boss})`);
       if (boss.phases.length < 1) problems.push('boss has no phases');
       const s = monsterScale(bm.stats, depth, true);
