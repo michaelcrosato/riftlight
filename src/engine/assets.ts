@@ -163,7 +163,7 @@ export function loadPack(url: string, opts: { readonly into?: ModelCatalog; read
 /**
  * The packs a site carries (`public/packs/index.json`, written by the importers): each pack's
  * id, title, file (relative to the index), how many models and textures it holds, its licence
- * and author. Load one with `loadPack(new URL(entry.file, indexUrl))`, or `packs/<file>`.
+ * and author. Load one with `loadPack(new URL(entry.file, indexUrl).href)`, or `packs/<file>`.
  */
 export async function loadPackIndex(url = 'packs/index.json'): Promise<PackIndex> {
   return parsePackIndex(await readJson(url, 'pack index'), `pack index ${url}`);

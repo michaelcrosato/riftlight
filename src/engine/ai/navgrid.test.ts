@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Rng } from '../random';
 import { NavGrid } from './navgrid';
 
 const MAZE = [
@@ -150,5 +151,75 @@ describe('NavGrid', () => {
     const out: [number, number] = [0, 0];
     expect(nav.flowDirection(-25, -25, out)).toBe(true);
     expect(nav.flowDistance(-25, -25)).toBeGreaterThan(30);
+  });
+
+  it('past the end of a short row is a wall, whatever the map calls one', () => {
+    const nav = NavGrid.fromRows(['...', 'XX', '...'], { blocked: 'X', origin: [0, 0, 0] });
+    expect(nav.isOpen(2, 1)).toBe(false);
+    expect(nav.path([2.5, 0, 0.5], [2.5, 0, 2.5])).toBeNull();
+  });
+
+  /** Random maps (`walls`: how much of them) and two walkable points in each: cell centres, corners, anywhere. */
+  function* pairs(cell: number, count: number, walls: number): Generator<[NavGrid, number, number, number, number]> {
+    const rng = new Rng(7);
+    for (let k = 0; k < count; k++) {
+      const nav = new NavGrid(9, 8, { cell, origin: [-0.7, 0, 0.3] });
+      nav.open.forEach((_, i) => (nav.open[i] = rng.next() < walls ? 0 : 1));
+      const at = (n: number) => (rng.pick([0, 0.5, rng.next()]) + rng.int(1, n - 2)) * cell;
+      const p = [nav.ox + at(9), nav.oz + at(8), nav.ox + at(9), nav.oz + at(8)] as const;
+      if (nav.walkable(p[0], p[1]) && nav.walkable(p[2], p[3])) yield [nav, ...p];
+    }
+  }
+
+  it('sight is the same from both ends, through corners and along walls too', () => {
+    const corner = NavGrid.fromRows(['.#', '..'], { origin: [0, 0, 0] });
+    expect(corner.lineOfSight(0.5, 0.5, 1.5, 1.5)).toBe(false); // (as a path's step: not past a corner)
+    expect(corner.lineOfSight(1.5, 1.5, 0.5, 0.5)).toBe(false);
+    let seen = 0;
+    let n = 0;
+    for (const cell of [1, 0.3])
+      for (const [nav, ax, az, bx, bz] of pairs(cell, 3000, 0.3))
+        for (const r of [0, 0.3]) {
+          const see = nav.lineOfSight(ax, az, bx, bz, r);
+          expect(nav.lineOfSight(bx, bz, ax, az, r), `${ax},${az} to ${bx},${bz}, radius ${r}`).toBe(see);
+          n++;
+          seen += +see;
+        }
+    expect(seen / n).toBeGreaterThan(0.1);
+    expect(seen / n).toBeLessThan(0.9);
+  });
+
+  it('a body walks straight only where all the ground it covers is open', () => {
+    const wall = NavGrid.fromRows(['.......', '.......', '...#...', '.......', '.......'], { cell: 0.25, origin: [0, 0, 0] });
+    const a: [number, number, number] = [0.375, 0, 0.625];
+    const b: [number, number, number] = [1.375, 0, 0.625];
+    expect(wall.lineOfSight(a[0], a[2], b[0], b[2], 0.3)).toBe(false); // the wall is between its two sides
+    const way = wall.path(a, b)!;
+    for (let i = 0; i + 1 < way.length; i++) expect(wall.lineOfSight(way[i]![0], way[i]![2], way[i + 1]![0], way[i + 1]![2])).toBe(true);
+    let free = 0;
+    const r = 0.3;
+    for (const [nav, ax, az, bx, bz] of pairs(0.25, 2000, 0.06)) {
+      const l = Math.hypot(bx - ax, bz - az);
+      if (l < 0.5 || !nav.lineOfSight(ax, az, bx, bz, r)) continue;
+      free++;
+      // (a corner may reach half a cell in over an end, where the body already is)
+      for (let u = 0.125; u <= l - 0.125; u += 0.03)
+        for (let v = -r + 1e-6; v <= r; v += 0.03) {
+          const x = ax + ((bx - ax) * u - (bz - az) * v) / l;
+          const z = az + ((bz - az) * u + (bx - ax) * v) / l;
+          expect(nav.walkable(x, z), `${ax},${az} to ${bx},${bz} at ${x},${z}`).toBe(true);
+        }
+    }
+    expect(free).toBeGreaterThan(100);
+  });
+
+  it('a flow target with no floor near it keeps the last one, and the field still follows the map', () => {
+    const nav = NavGrid.fromRows(['.....'], { origin: [0, 0, 0] });
+    expect(nav.flowTo(400, 0.5), 'nothing to go to yet').toBe(false);
+    nav.flowTo(4.5, 0.5);
+    nav.setOpen(1, 0, false);
+    expect(nav.flowTo(400, 0.5)).toBe(true);
+    expect(nav.flowDistance(3.5, 0.5)).toBe(1);
+    expect(nav.flowDistance(0.5, 0.5), 'the way is shut').toBe(Infinity);
   });
 });

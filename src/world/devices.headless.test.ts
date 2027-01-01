@@ -970,3 +970,63 @@ it(
   },
   WORLD_T,
 );
+
+it(
+  'a panel left open names the controls of the device the player takes up: the menu\'s rows, a guide\'s words, where the page stands',
+  async () => {
+    const shown = () => hudTexts(engine).map((t) => t.text).join(' ');
+    try {
+      keyboard();
+      await w.goto('workshop', { instant: true });
+      w.open('pause');
+      engine.step(1);
+      const row = () => menuLabels().filter((l) => /How it works|Go to a room/.test(l));
+      expect(row()).toEqual(['How it works (H)', 'Go to a room (G)']);
+      engine.input.noteDevice('pad');
+      engine.step(1);
+      expect(row()).toEqual(['How it works (R3)', 'Go to a room (Create)']);
+      engine.input.noteDevice('touch');
+      engine.step(1);
+      expect(row()).toEqual(['How it works (?)', 'Go to a room (GO)']);
+      w.close();
+      keyboard();
+      w.open('guide');
+      engine.step(1);
+      const page = shell.layer.top!.panel as Reader;
+      expect(page.jump('Try this')).toBe(true);
+      expect(shown()).toContain('SCROLL THE LIST WITH Q AND E');
+      const at = page.offset;
+      engine.input.noteDevice('pad');
+      expect(shown()).toContain('SCROLL THE LIST WITH L1 AND R1');
+      expect(Math.abs(page.offset - at), 'not back at its top').toBeLessThan(60);
+    } finally {
+      w.close();
+      keyboard();
+    }
+  },
+  WORLD_T,
+);
+
+it(
+  'a room\'s guide read from another room names that room\'s controls, not those of the one on screen',
+  async () => {
+    /** What a guide says of its controls: everything but the pads and the sliders, which are there once the room is. */
+    const words = (id: string) => w.guide(id).join('\n').replace(/## The pads[\s\S]*?(?=\n## )/, '').replace(/## Tweak it live[\s\S]*?(?=\n## )/, '');
+    try {
+      for (const device of ['keyboard', 'pad', 'touch'] as const) {
+        engine.input.noteDevice(device);
+        for (const [id, from] of [['workshop', 'atrium'], ['gallery', 'workshop'], ['rewind', 'gallery']] as const) {
+          await w.goto(from, { instant: true });
+          const away = words(id);
+          await w.goto(id, { instant: true });
+          expect(away.replace(/\n+/g, '\n'), `${id} from ${from}, ${device}`).toBe(words(id).replace(/\n+/g, '\n'));
+        }
+      }
+      await w.goto('atrium', { instant: true });
+      expect(w.guide('workshop')).toContain('- Scroll the list with DRAG DOWN and DRAG UP; < and > change shelf');
+    } finally {
+      keyboard();
+    }
+  },
+  WORLD_T,
+);

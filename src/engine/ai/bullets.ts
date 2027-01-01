@@ -26,8 +26,10 @@ export class BulletPool {
   readonly team: Uint8Array;
   /** A small number games use for the look (colour, size). */
   readonly kind: Uint8Array;
-  /** 1 once a bullet has been grazed (counted by `graze`), so each counts once. */
+  /** What `graze` knows of a bullet: 0 never near, 1 near now (it may hit yet), 2 done with (counted; set it for one that is to count no more). */
   readonly grazed: Uint8Array;
+  /** Near misses that ended, at a wall or their life's end, before `graze` saw them leave (enemy, player): its next call counts them. */
+  private readonly ended: [number, number] = [0, 0];
   /** Live bullets are 0 .. alive − 1 (dead ones are swapped to the end). */
   alive = 0;
   /** Bullets that hit a wall last step (x, z pairs), for sparks. */
@@ -88,6 +90,13 @@ export class BulletPool {
 
   clear(): void {
     this.alive = 0;
+    this.ended.fill(0);
+  }
+
+  /** A bullet ends without a hit. */
+  private end(i: number): void {
+    if (this.grazed[i] === 1) this.ended[this.team[i]!]!++;
+    this.kill(i);
   }
 
   /** Move every bullet; ones whose life runs out or that hit a wall (`open(x, z)` false) die. */
@@ -98,10 +107,10 @@ export class BulletPool {
       const x = (this.state[k] = this.state[k]! + this.state[k + 2]! * dt);
       const z = (this.state[k + 1] = this.state[k + 1]! + this.state[k + 3]! * dt);
       this.life[i] = this.life[i]! - dt;
-      if (this.life[i]! <= 0) this.kill(i);
+      if (this.life[i]! <= 0) this.end(i);
       else if (open && !open(x, z)) {
         this.sparks.push(x, z);
-        this.kill(i);
+        this.end(i);
       }
     }
   }
@@ -132,26 +141,28 @@ export class BulletPool {
     }
     return n;
   }
+
   /**
-   * Grazes: bullets of `team` within `r` of (x, z) not counted before. Each bullet grazes
-   * once (shoot-'em-ups score the near misses); call it after the hit test, so a bullet that
-   * hits is gone and never grazes.
+   * Near misses (shoot-'em-ups score them): bullets of `team` that came within `r` of (x, z) and are
+   * gone from there, or ended, since the last call, each once. Not while one is still near: it may hit
+   * yet. Call it every step, after the hit test has killed the bullets that hit.
    */
   graze(x: number, z: number, r: number, team: Team): number {
-    let n = 0;
     const t = team === 'player' ? 1 : 0;
+    let n = this.ended[t];
+    this.ended[t] = 0;
     for (let i = 0; i < this.alive; i++) {
-      if (this.team[i] !== t || this.grazed[i]) continue;
+      if (this.team[i] !== t || this.grazed[i] === 2) continue;
       const dx = this.state[i * 4]! - x;
       const dz = this.state[i * 4 + 1]! - z;
-      if (dx * dx + dz * dz < r * r) {
-        this.grazed[i] = 1;
+      if (dx * dx + dz * dz < r * r) this.grazed[i] = 1;
+      else if (this.grazed[i]) {
+        this.grazed[i] = 2;
         n++;
       }
     }
     return n;
   }
-
 }
 
 export type Pattern = 'aimed' | 'fan' | 'ring' | 'spiral' | 'wave' | 'burst';

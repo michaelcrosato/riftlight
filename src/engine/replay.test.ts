@@ -330,6 +330,10 @@ describe('recording and replaying input', () => {
     expect(recordingProblem({ ...ok, view: { width: 0, height: 0, dpr: 2 } }), 'a hidden page records 0×0').toBeNull();
     expect(recordingProblem({ ...ok, view: { width: 960, height: 540, dpr: 0 } })).toMatch(/view/);
     expect(recordingProblem({ ...ok, view: { width: 960 } as never })).toMatch(/view/);
+    const turned = { width: 844, height: 390, dpr: 3, base: { width: 480, height: 270 } };
+    expect(recordingProblem({ ...ok, view: turned, frames: [{ dt: 0.01, view: turned }] })).toBeNull();
+    expect(recordingProblem({ ...ok, view: { ...turned, base: { width: 480 } } as never })).toMatch(/view/);
+    expect(recordingProblem({ ...ok, frames: [{ dt: 0.01, view: null as never }] })).toMatch(/frame 0: view/);
   });
 });
 

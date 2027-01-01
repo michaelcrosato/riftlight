@@ -1,5 +1,6 @@
 import { warnOnce } from './names';
 import { KEY_CODES, meantCode } from './keyCodes';
+import type { RecordedView } from './framing';
 
 /**
  * Standard-mapping gamepad buttons → the codes they press: `Pad*` codes, one scheme for every
@@ -333,6 +334,8 @@ const CLAIM_S = 0.25;
 export interface InputFrame {
   /** Real seconds this frame lasted (game time follows from it). */
   dt: number;
+  /** What it was framed for, when that is not what the frame before was: a phone turned, a window resized, another pixel size. */
+  view?: RecordedView;
   /** Keys held, keyboard and gamepad buttons together, sorted. */
   held?: string[];
   /** Keys pressed since the frame before (a tap can be pressed and not held). */
@@ -1441,11 +1444,12 @@ export class Input {
 
   /** The input as data, between frames (`engine.snapshot()`): `setState` puts it back, and the next frame reads what it would have read. */
   state(): InputState {
-    const padHeld = [...this.padHeld].filter((c) => !this.held.has(c)).sort();
+    const held = new Set([...this.held, ...this.carried]); // (carried: the next frame that runs holds them, and nothing reads before it)
+    const padHeld = [...this.padHeld].filter((c) => !held.has(c)).sort();
     const next = this.made();
     const { x, y } = this.analog;
     return {
-      held: [...this.held, ...padHeld].sort(),
+      held: [...held, ...padHeld].sort(),
       ...(padHeld.length ? { padHeld } : {}),
       queued: [...this.queued].map(([code, t]) => [code, this.now - t] as const),
       pointer: [this.pointer.x, this.pointer.y, this.pointer.over ? 1 : 0, this.pointer.touch ? 1 : 0],

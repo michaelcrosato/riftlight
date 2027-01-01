@@ -17,7 +17,8 @@ centred on the origin like `kit.map`; `fromRows` closes '#' and ' ' unless told 
 `path` is A* with diagonal moves that never cut a corner (octile distance as the heuristic),
 smoothed so it turns only where a wall is in the way; a target inside a wall goes to the
 nearest open cell that can be reached, of the 8 nearest within 4 cells (else null). `lineOfSight`
-walks the cells under a segment (a DDA; `radius` tests a body that wide), and `castWall` is the
+walks the cells under a segment (a DDA; `radius` tests all the ground a body that wide covers),
+the same from both ends: a line through a wall's corner is blocked, and `castWall` is the
 same walk, so a vision cone drawn with it shows exactly what `lineOfSight` would see.
 `flowTo` fills the grid with walking distances to one target (Dijkstra, rebuilt only when the
 target changes cell or `setOpen` changes the grid), and `flowDirection` is then a lookup per

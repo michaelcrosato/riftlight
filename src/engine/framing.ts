@@ -59,6 +59,14 @@ export interface Viewport {
   readonly dpr: number;
 }
 
+/**
+ * What a recorded frame was framed for (`Recording.view`, `InputFrame.view`): the viewport, and the art
+ * size asked of it (`View.baseResolution`: a player's pixel size; missing in recordings from before it was kept).
+ */
+export interface RecordedView extends Viewport {
+  readonly base?: Resolution;
+}
+
 /** A phone: a viewport whose short side is under this many CSS pixels (`touchScale`). */
 export const PHONE_SHORT_SIDE = 500;
 

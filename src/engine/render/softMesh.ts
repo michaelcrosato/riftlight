@@ -4,7 +4,7 @@
  * instanced box per segment, one draw call). Both use toon materials, so they shade, outline
  * and filter like everything else.
  *
- *   const flag = clothGrid({ ... });
+ *   const flag = clothGrid({ width: 2, height: 1.2, cols: 12, rows: 8, origin: [0, 3, 0], pin: 'left' });
  *   const mesh = new SoftMesh(flag, toonMaterial(PALETTE.red));   // double-sided copy
  *   scene.add(mesh);
  *   // per frame (after flag.step): mesh.sync();

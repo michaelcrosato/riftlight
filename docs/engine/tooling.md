@@ -6,7 +6,8 @@
   resolves with the engine once `Engine.start` has finished (`__PIXEL_ENGINE__` and the handles a
   game sets in `Game.ready` exist by then: `__RIFTLIGHT__`, `__WORLD__`, `__ARCADE__`,
   `__LOOTLAB__`; the labs set theirs just after) and rejects with the reason a start failed.
-  `step()` before it throws; during a later `loadGame` it runs 0 frames.
+  `step()` before it throws; during a later `loadGame`, or work given to `hold`, it runs 0 frames
+  (`engine.waiting`, `state().waiting`: `'load'`, `'hold'` or null): let promises run until it is null.
 - `window.__PIXEL_ENGINE__.state()`: backend, mode, resolution, aspect, framing, frame
   count, fps, maxFps, quality, GPU errors and recoveries, camera, player target, game speed,
   hitstop, the screen effects (transition, progress, flash, rings) and game status.

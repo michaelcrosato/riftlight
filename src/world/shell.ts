@@ -40,11 +40,11 @@ import {
 } from '../engine';
 import { HERO_MODEL } from '../game/hero';
 import { MENU_BINDINGS, ndcToArt, Pointer } from '../riftlight/game/controls';
-import { inside, miniWidth, type Rect, UiCanvas, type UiEvent, wrap } from '../riftlight/ui/kit';
+import { inside, miniWidth, type Rect, UiCanvas, type UiEvent, wrap, wrapParts } from '../riftlight/ui/kit';
 import { UiLayer } from '../riftlight/ui/layer';
 import { HeldPresses } from '../riftlight/showcase/held';
 import { moveInput, Visitor } from '../riftlight/showcase/visitor';
-import { controlText, keyText, SHELL_PAD, touchStates, WORLD_CONTROLS, WORLD_KEYS, type WorldAction, worldTouchLayout } from './controls';
+import { controlsOf, controlText, keyText, SHELL_PAD, touchStates, WORLD_CONTROLS, WORLD_KEYS, type WorldAction, worldTouchLayout } from './controls';
 import { type KitHost, type Label, type Pad, RoomKit } from './kit/RoomKit';
 import type { Knob, RoomDef, RoomLogic, RoomRuntime, Vec3 } from './types';
 import { fieldGuide, guidePanel, pauseMenu, roomsMenu, tweakMenu } from './ui/panels';
@@ -209,9 +209,9 @@ export class WorldShell {
     return this.cardTime > 0 && !this.cinematic;
   }
 
-  /** `{key:action}` in the World's words, for the device in use. */
-  keys(text: string): string {
-    return keyText(this.engine, text);
+  /** `{key:action}` in the World's words, for the device in use: as the room on screen has them, or `def`'s (a room read about from elsewhere). */
+  keys(text: string, def?: RoomDef): string {
+    return keyText(this.engine, text, def && controlsOf(def));
   }
 
   /** True while the UI owns the keys (a panel is open or a room is changing). */
@@ -350,7 +350,7 @@ export class WorldShell {
   openRooms(): void {
     const current = this.room?.def.id ?? '';
     this.layer.open(
-      roomsMenu(registry, current, this.visited, (id) => void this.goto(id), () => this.layer.close('rooms'), (text) => this.keys(text)),
+      roomsMenu(registry, current, this.visited, (id) => void this.goto(id), () => this.layer.close('rooms'), (text, def) => this.keys(text, def)),
       { modal: true, onClose: () => this.unfreeze() },
     );
     this.freeze();
@@ -371,14 +371,14 @@ export class WorldShell {
         atrium: () => void this.leave(),
         reset: () => void this.reset(),
         riftlight: () => this.toRiftlight(),
-      }, { guide: this.tag('guide'), tweak: this.tag('tweak'), rooms: this.tag('rooms'), card: this.engine?.controls.device === 'keyboard' ? this.tag('card') : '' }, this.cardTime > 0),
+      }, () => ({ guide: this.tag('guide'), tweak: this.tag('tweak'), rooms: this.tag('rooms'), card: this.engine?.controls.device === 'keyboard' ? this.tag('card') : '' }), this.cardTime > 0),
       { modal: true, onClose: () => this.unfreeze() },
     );
     this.freeze();
   }
 
   openGlossary(): void {
-    this.layer.open(fieldGuide((s) => this.keys(s), this.engine?.controls.device === 'touch'), { modal: false, dock: 'right', dim: false });
+    this.layer.open(fieldGuide((s) => this.keys(s), () => this.engine?.controls.device === 'touch'), { modal: false, dock: 'right', dim: false });
   }
 
   showCard(seconds = 14): void {
@@ -675,12 +675,12 @@ export class WorldShell {
 
   /**
    * A room's line of HUD text (what it counts, the state it is in: `RoomRuntime.hudLine`), at
-   * `lineTop`, wrapped to the screen's width (a phone held upright has 130 columns). Returns its top.
+   * `lineTop`, wrapped to the screen's width between its ` · ` parts (a phone held upright has 130 columns). Returns its top.
    */
   hudLine(text: string, color: HudColor): number {
     const hud = this.engine?.hud;
     if (!hud) return 0;
-    const rows = wrap(text, hud.width - 8);
+    const rows = wrapParts(text, hud.width - 8);
     const top = this.lineTop(Math.max(0, ...rows.map((r) => hud.measure(r).width)), rows.length);
     rows.forEach((r, i) => hud.text(4, top + i * 9, r, { color }));
     return top;
@@ -705,11 +705,12 @@ export class WorldShell {
     const def = room.def;
     // top-right: where you are
     const w = wing(def.wing);
-    const title = def.title.toUpperCase();
     if (this.cardTime <= 0 && !this.layer.top) {
       const { y } = this.titleRect(def);
-      ui.text(ui.w - 4, y, title, { align: 'right', color: 'white' });
-      ui.mini(ui.w - 4, y + 9, w.title.toUpperCase(), w.color, 'right', 'ink');
+      const right = ui.w - this.margin;
+      const rows = this.titleRows(def);
+      rows.forEach((r, i) => ui.text(right, y + i * 9, r, { align: 'right', color: 'white' }));
+      ui.mini(right, y + rows.length * 9, w.title.toUpperCase(), w.color, 'right', 'ink');
     }
     const device = this.engine?.controls.device ?? 'keyboard';
     this.cardRect = this.cardTime > 0 && !this.layer.top ? this.drawCard(def, device) : null;
@@ -738,11 +739,22 @@ export class WorldShell {
     return total;
   }
 
+  /** Art pixels the title and the card keep from the screen's edge: fewer where there are few (a phone held upright with chunky pixels: 69 to 90). */
+  private get margin(): number {
+    return this.ui.w < 100 ? 1 : 4;
+  }
+
+  /** The room's title in rows that fit `width` (the screen's): one, but on such a phone. */
+  private titleRows(def: RoomDef, width = this.ui.w - 2 * this.margin): string[] {
+    return wrap(def.title.toUpperCase(), width);
+  }
+
   /** Where the room's title and its wing go (top right). A room's panel along the top keeps clear of it (`RoomRuntime.hudTop`). */
   titleRect(def: RoomDef): Rect {
     const ui = this.ui;
-    const w = Math.max(ui.measure(def.title.toUpperCase()), miniWidth(wing(def.wing).title.toUpperCase()));
-    return { x: ui.w - 4 - w, y: 4, w, h: 16 };
+    const rows = this.titleRows(def);
+    const w = Math.max(...rows.map((r) => ui.measure(r)), miniWidth(wing(def.wing).title.toUpperCase()));
+    return { x: ui.w - this.margin - w, y: 4, w, h: 7 + rows.length * 9 };
   }
 
   /**
@@ -762,31 +774,34 @@ export class WorldShell {
    */
   private drawCard(def: RoomDef, device: InputDevice): Rect {
     const ui = this.ui;
-    const x = 4;
+    const x = this.margin;
     const y = 4;
+    const pad = x + 2; // between its frame and its words
     const about = this.keys(def.about).toUpperCase();
     const layout = (w: number) => {
-      const inner = w - 12;
+      const inner = w - 2 * pad;
+      const title = this.titleRows(def, inner);
+      const head = 17 + title.length * 9; // the title and its wing, over the paragraph
       const tries = def.try.slice(0, 2).map((t) => wrap(`- ${this.keys(t)}`.toUpperCase(), inner));
       // clear of a phone's controls under the card; at most half the screen on a phone (the room
       // stays in view under it) unless only more holds a summary; a tall screen gets it all
       const floor = this.floor(x, x + w) - 42;
-      const rows = (bottom: number) => Math.max(3, Math.floor((bottom - y) / 9));
-      return { w, ...cardLines(about, tries, inner, rows(Math.min(ui.h - 60, Math.max(ui.h * 0.5, 120), floor)), rows(Math.min(ui.h - 60, floor))) };
+      const rows = (bottom: number) => Math.max(3, Math.floor((bottom - y - head + 26) / 9));
+      return { w, title, head, ...cardLines(about, tries, inner, rows(Math.min(ui.h - 60, Math.max(ui.h * 0.5, 120), floor)), rows(Math.min(ui.h - 60, floor))) };
     };
     // a column, wider (a phone held sideways) only where the column holds not even a summary whole
-    const column = layout(Math.min(204, ui.w - 8));
+    const column = layout(Math.min(204, ui.w - 2 * x));
     const wide = !column.whole && ui.w - 8 > 204 ? layout(Math.min(336, ui.w - 8)) : null;
-    const { w, lines } = wide?.whole ? wide : column;
-    const h = 28 + lines.length * 9 + 14;
+    const { w, title, head, lines } = wide?.whole ? wide : column;
+    const h = head + 2 + lines.length * 9 + 14;
     const wg = wing(def.wing);
     ui.panel(x, y, w, h, 'ink', wg.color);
-    ui.text(x + 6, y + 6, def.title.toUpperCase(), { color: wg.color });
-    ui.mini(x + 6, y + 16, wg.title.toUpperCase(), 'slate');
-    lines.forEach((l, i) => ui.text(x + 6, y + 26 + i * 9, l, { color: l.startsWith('- ') ? 'white' : 'mist' }));
+    title.forEach((t, i) => ui.text(x + pad, y + 6 + i * 9, t, { color: wg.color }));
+    ui.mini(x + pad, y + head - 10, wg.title.toUpperCase(), 'slate');
+    lines.forEach((l, i) => ui.text(x + pad, y + head + i * 9, l, { color: l.startsWith('- ') ? 'white' : 'mist' }));
     // a pad hides it in the menu: Options, then its room card row (`card`'s pad is the menu's)
     const foot: [WorldAction, string][] = device === 'touch' ? [['card', 'TO HIDE'], ['guide', 'HOW IT WORKS']] : [['guide', 'HOW IT WORKS'], ['card', 'HIDE']];
-    this.promptRow(x + 6, y + h - 11, foot, w - 12, 'sand');
+    this.promptRow(x + pad, y + h - 11, foot, w - 2 * pad, 'sand');
     return { x, y, w, h };
   }
 
@@ -823,14 +838,18 @@ export class WorldShell {
         nearest = p.label;
       }
     }
-    for (const l of room.kit.labels) {
-      if (!l.visible || l === nearest) continue;
-      this.drawLabel(l, near, camera, l.small);
-    }
+    // a small label on another's plate reads as neither (a phone held upright: pads side by side): the nearer one
+    // stays, the other goes a row lower or higher, or is left out
+    const plates: Rect[] = [];
+    const away = (l: Label) => l.at.distanceToSquared(near);
+    const shown = room.kit.labels.filter((l) => l.visible && l !== nearest);
+    for (const l of shown.filter((x) => x.small).sort((a, b) => away(a) - away(b))) this.drawLabel(l, near, camera, true, plates);
+    for (const l of shown) if (!l.small) this.drawLabel(l, near, camera, false);
     if (nearest) this.drawLabel(nearest, near, camera, false);
   }
 
-  private drawLabel(l: Label, near: Vector3, camera: Camera, small: boolean): void {
+  /** `plates`: where the small ones are already; another keeps off them. */
+  private drawLabel(l: Label, near: Vector3, camera: Camera, small: boolean, plates: Rect[] = []): void {
     if (!l.always && near.distanceTo(l.at) > l.range) return;
     const v = this.tmp.copy(l.at).project(camera);
     if (v.z > 1 || v.x < -1.1 || v.x > 1.1 || v.y < -1.1 || v.y > 1.1) return;
@@ -842,8 +861,14 @@ export class WorldShell {
       // on an ink plate (at 3×5 a shadow fills the letters), no wider than a pad: its neighbours' stay clear
       const rows = wrapText(text, SMALL_LABEL, miniWidth);
       const w = Math.max(...rows.map(miniWidth));
-      const top = y - 2 - (rows.length - 1) * 3;
-      ui.rect(x - Math.floor(w / 2) - 2, top - 2, w + 4, rows.length * 6 + 3, 'ink');
+      const h = rows.length * 6 + 3;
+      const at = (down: number) => ({ x: x - Math.floor(w / 2) - 2, y: y - 4 - (rows.length - 1) * 3 + down * (h - 1), w: w + 4, h });
+      const covers = (a: Rect) => plates.some((p) => a.x + 2 < p.x + p.w && p.x + 2 < a.x + a.w && a.y + 2 < p.y + p.h && p.y + 2 < a.y + a.h); // (their margins may meet)
+      const plate = [0, 1, -1].map(at).find((a) => !covers(a));
+      if (!plate) return;
+      plates.push(plate);
+      const top = plate.y + 2;
+      ui.rect(plate.x, plate.y, plate.w, plate.h, 'ink');
       rows.forEach((r, i) => ui.mini(x, top + i * 6, r, l.color === 'white' ? 'mist' : l.color, 'center'));
     } else {
       // kept on screen: a label wider than the screen (a phone in portrait) wraps, one near an edge slides in
@@ -886,7 +911,7 @@ export class RoomGame implements Game {
     private readonly covered = false,
   ) {
     this.name = `Engine World: ${def.title}`;
-    this.controls = def.controls ? { ...WORLD_CONTROLS, ...def.controls } : WORLD_CONTROLS;
+    this.controls = controlsOf(def);
     this.assets = [...(def.hero === false ? [] : [HERO_MODEL]), ...(def.assets ?? [])];
     this.spawnAt = def.spawn ?? [0, 0, 0];
     this.spawnFacing = def.facing ?? 0;
@@ -1097,7 +1122,7 @@ function roomRuntime(game: RoomGame): RoomRuntime {
  * tries (each wrapped already), at most `max` of them (`all`). Where that doesn't hold them all (a
  * phone), what goes goes whole (`whole`): the tries that fit after a short summary (the paragraph's
  * words before its first colon, or its first sentence), then as many of its sentences as still fit,
- * in `max` rows, else in `most` with a try or more; never a sentence cut short but as a last resort.
+ * in `max` rows, else in `most` with a try or more, else the summary alone or as many of its phrases as fit.
  */
 function cardLines(about: string, tries: readonly (readonly string[])[], inner: number, max: number, most = max): { lines: string[]; all: boolean; whole: boolean } {
   const lines = (text: string, n: number) => [...wrap(text, inner), ...(n ? ['', ...tries.slice(0, n).flat()] : [])];
@@ -1117,9 +1142,12 @@ function cardLines(about: string, tries: readonly (readonly string[])[], inner: 
   };
   const short = summary(max) ?? (most > max ? summary(most) : null);
   if (short) return { lines: short, all: false, whole: true };
-  const cut = all.slice(0, max); // the last resort
-  while (cut.at(-1) === '') cut.pop();
-  return { lines: cut, all: false, whole: false };
+  // no row for a try (chunky pixels on a phone held upright: 11 letters a line): the summary, or its first phrases
+  const rows = Math.max(max, most);
+  const phrases = head.split(/(?<=,)\s+/);
+  let alone = lines(head, 0);
+  for (let k = phrases.length - 1; k > 0 && alone.length > rows; k--) alone = lines(phrases.slice(0, k).join(' ').replace(/,$/, '...'), 0);
+  return { lines: alone.slice(0, rows), all: false, whole: false };
 }
 
 /**

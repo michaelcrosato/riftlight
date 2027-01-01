@@ -270,6 +270,20 @@ describe('Gamepad', () => {
     input.dispose();
   });
 
+  it('a save-state taken before the first frame of a level has the keys still down from the one before', () => {
+    const a = new Input(null);
+    a.setKey('KeyD', true);
+    a.beginFrame(1, 1 / 60, []);
+    a.endFrame();
+    a.reset();
+    const b = new Input(null);
+    b.setState(JSON.parse(JSON.stringify(a.state())), 0);
+    for (const input of [a, b]) {
+      input.beginFrame(1 / 60, 1 / 60, []);
+      expect([input.isDown('KeyD'), input.wasPressed('KeyD'), input.consumePress('KeyD')]).toEqual([true, false, false]);
+    }
+  });
+
   it('release() centres a stick still leaning until it goes back inside its deadzone: a run held into a menu never steps it', () => {
     const input = new Input(target());
     const frame = (i: number, axes: number[]) => {

@@ -6,7 +6,7 @@
  * longer fit, and their neighbours in turn. A cell left with no options is a contradiction: it
  * starts over with the next seed.
  *
- *   const tiles = patternTiles([{ pattern: ['#.#', '#.#', '#.#'] }, ...]); // rotations made for you
+ *   const tiles = patternTiles([{ pattern: ['#.#', '#.#', '#.#'] }, { pattern: ['###', '...', '###'] }]); // rotations made for you
  *   const wfc = new Wfc(tiles, 12, 8, { seed: 3, border: '###', connected: true });
  *   wfc.run();                       // or wfc.step() once a frame to watch it collapse
  *   wfc.result[x + y * 12];          // a tile index per cell

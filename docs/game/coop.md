@@ -97,8 +97,7 @@ other player has a pad of their own (`input.player(slot)`, which never drives pl
   them (`coop.save`, `load`: docs/game/save-states.md), each back in their seat on their own pad, and
   sends home whoever plays now. Where a guest about to leave the screen is put depends on the viewport
   (`COOP.edge`, the camera's zoom: a phone held upright shows less across), as the HUD's layout and
-  pointer aim do: a recording keeps the viewport the level began with (`Recording.view`) and a
-  headless replay frames for it, but a page resized or turned mid-level is not followed, so from
-  there a replay can put a guest elsewhere (docs/engine/headless.md). `rl.state().coop` lists the guests. Tested headless in
+  pointer aim do: a recording keeps the viewport, turned or resized on the way too, and a headless
+  replay frames for it (docs/engine/headless.md). `rl.state().coop` lists the guests. Tested headless in
   `game/coop.test.ts` (a two-pad clear of depth 1 and its replay) and in a page at 1920×1080 by
   the riftlight e2e suite (`runRiftlightCouch`).

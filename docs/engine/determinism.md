@@ -26,7 +26,7 @@ start: the seed, the game's name, the game time it began at, what the level befo
 input its setup reads, `InputStart`: the device in use, a gamepad connected, the pointer, the pads
 that had joined; and the camera's zoom and turn, `camera`) and each frame's input (held keys, with
 gamepad and mouse buttons as keys, presses, sticks, triggers, pointer, wheel, gamepad connected, the
-device used last, touch, button presses and releases with where the pointer was, commands, `dt`),
+device used last, touch, the view where it changed, button presses and releases with where the pointer was, commands, `dt`),
 only what changed, whether a pause before the frame dropped the presses still waiting (`drop`), and
 whether promise callbacks ran before it.
 
@@ -34,7 +34,7 @@ whether promise callbacks ran before it.
 const rec = engine.recording()!;                                  // plain JSON: save it, attach it to a bug
 await engine.replay(rec, () => engine.loadGame(new Level1()));    // seed and time restored, every frame replayed
 engine.fingerprint();                                             // hash of game time, physics (bodies, colliders), ctx.random, Game.fingerprint
-rec.view;                                                         // the viewport it ran on: { width, height, dpr }
+rec.view;                                                         // the viewport it ran on and the art size asked of it: { width, height, dpr, base }; a frame has its own where they changed (a phone turned)
 rec.density;                                                      // a phone's touch density (touchDensity), if it framed with one
 rec.touch;                                                        // the page had touch controls (a headless replay has them: prompts, a HUD around them)
 ctx.input.send({ kind: 'load', data: store.load(slot) });         // data from the page: delivered (and recorded) next frame
@@ -86,8 +86,8 @@ the game still wants the result.
 What a replay can't reproduce: anything a game takes from outside `ctx.input` and its frames (DOM
 events it listens to itself, a model that finishes loading mid-play, the wall clock, engine hotkeys
 pressed while recording, calls a test makes between frames). The pointer is recorded where it was on
-the canvas, so what it pointed at in the world replays only with the same camera: the same view size
-(`renderer.resolution`) and the same preset (a level that uses one of its own passes it to
+the canvas, so what it pointed at in the world replays only with the same camera: the same view
+(headless frames for the recording's, a page warns when its own differs) and the same preset (a level that uses one of its own passes it to
 `loadGame`). A game that swaps stages inside one `Game` has one recording for all of them, from its
 `setup`. Without `Game.fingerprint`, `fingerprint()` leaves out the game's own state outside physics
 and forks of `ctx.random`. `recordingProblem(v)` says why a value is not a recording.
@@ -114,7 +114,7 @@ engine.recording()!.from === snap;       // the recording starts again from it: 
 
 A snapshot (`src/engine/snapshot.ts`) is the engine's part of a running level (game time, the
 clock's speed and hitstop, `ctx.random`, the fixed step's accumulator, the whole Rapier world as
-Rapier's own snapshot with the collider tags, conveyor belts and force fields' `enabled` beside
+Rapier's own snapshot with the collider tags, conveyor belts and force fields beside
 it, the camera rig, the shake, the mood, and the input as the next frame would have read it: what is held,
 presses still queued with their age, what was pressed, clicked and moved since the last frame, the touch
 stick, the pointer, the device used last, data sent and not yet delivered) and the game's own, from

@@ -8,6 +8,7 @@
  * no save-states (`Game.snapshot`), or one that refuses every time (a couch game), keeps its level
  * from the start, up to `EngineOptions.record` frames.
  */
+import type { RecordedView } from './framing';
 import type { InputFrame, SnapshotMemory } from './input';
 import type { Recording } from './replay';
 import type { Snapshot } from './snapshot';
@@ -94,6 +95,8 @@ export type Head = Omit<Recording, 'format' | 'frames' | 'truncated' | 'from' | 
 export class Recorder {
   /** What the last frame held, for the next to leave out what did not change (`Input.snapshot`). */
   last: SnapshotMemory = { ...FULL_FRAME };
+  /** What the last frame was framed for (null: the next one says it in full). */
+  private view: RecordedView | null;
   /** One or two stretches of frames, the second going on where the first ends, each from a start of its own. */
   private parts: { readonly head: Head; readonly tape: Tape }[];
   private truncated = false;
@@ -105,6 +108,7 @@ export class Recorder {
     private readonly limit: number,
   ) {
     this.parts = [{ head, tape: new Tape() }];
+    this.view = head.view ?? null;
   }
 
   /** What the recording says, as it began. */
@@ -123,7 +127,10 @@ export class Recorder {
     return !this.truncated;
   }
 
-  add(frame: InputFrame): void {
+  /** The next frame, framed for `view` (which it says if that is not what the one before was). */
+  add(frame: InputFrame, view = this.view): void {
+    const last = this.view;
+    if (view && (view.width !== last?.width || view.height !== last.height || view.dpr !== last.dpr || view.base?.width !== last.base?.width || view.base?.height !== last.base?.height)) frame.view = this.view = view;
     this.parts.at(-1)!.tape.push(frame);
   }
 
@@ -148,6 +155,7 @@ export class Recorder {
     this.parts = [...(this.truncated ? [] : this.parts.slice(-1)), { head, tape: new Tape() }];
     this.truncated = false;
     this.last = { ...FULL_FRAME };
+    this.view = null;
   }
 
   /** A replay of `frames` ended here: they are the recording, and what comes next goes on from them. */
@@ -155,6 +163,7 @@ export class Recorder {
     this.parts = [{ head: this.head, tape: new Tape(frames) }];
     this.truncated = truncated;
     this.last = { ...FULL_FRAME };
+    this.view = null;
   }
 
   recording(): Recording {

@@ -122,7 +122,7 @@ describe('touch density on a phone (EngineOptions.touchDensity)', () => {
     phone.step(2);
     const rec = JSON.parse(JSON.stringify(phone.recording())) as Recording;
     phone.dispose();
-    expect([rec.density, rec.view]).toEqual([2, viewport]);
+    expect([rec.density, rec.view]).toEqual([2, { ...viewport, base: { width: 480, height: 270 } }]);
     const tool = await Engine.headless(new Still()); // npm run replay: no touch option
     await tool.replay(rec, () => tool.loadGame(new Still()));
     expect(tool.renderer.resolution).toEqual({ width: 422, height: 195 });

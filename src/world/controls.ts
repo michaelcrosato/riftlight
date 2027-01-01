@@ -20,7 +20,7 @@
  * (the Time Lab's rewind, the Gallery's shelves, the car) are here too, so their prompts follow
  * the device like the shell's.
  */
-import type { ControlTable, Engine, TouchButton, TouchButtonState } from '../engine';
+import { controlName, type ControlTable, type Engine, type TouchButton, type TouchButtonState } from '../engine';
 import { touchLayout } from '../riftlight/game/touch';
 import { lang } from '../riftlight/lang';
 import type { Box } from '../riftlight/ui/layout';
@@ -155,10 +155,20 @@ export function touchStates(own: Readonly<Record<string, TouchButtonState | unde
   return out;
 }
 
-/** The control that does `action` on the device in use, named as `{key:action}` names it (in the game's language when it has the name). */
-export function controlText(engine: Engine | null, action: string): string {
-  if (!engine) return (WORLD_CONTROLS as ControlTable)[action]?.key ?? action;
-  return engine.controls.label(action, lang());
+/** A room's controls: the World's, with the room's own names (`RoomDef.controls`). */
+export function controlsOf(def: { readonly controls?: ControlTable }): ControlTable {
+  return { ...WORLD_CONTROLS, ...def.controls };
+}
+
+/**
+ * The control that does `action` on the device in use, named as `{key:action}` names it (in the game's
+ * language when it has the name): in `table` (another room's, `controlsOf`), else in the room on screen.
+ */
+export function controlText(engine: Engine | null, action: string, table?: ControlTable): string {
+  if (!engine) return (table ?? (WORLD_CONTROLS as ControlTable))[action]?.key ?? action;
+  const { controls } = engine;
+  const control = table?.[action];
+  return control ? controlName(control, controls.device, controls.style, lang()) : controls.label(action, lang());
 }
 
 /**
@@ -166,7 +176,7 @@ export function controlText(engine: Engine | null, action: string): string {
  * rewind" → "Hold R to rewind", "Hold L2 to rewind", "Hold REWIND to rewind"). The World stays
  * English (docs/WORLD.md); the names of keys and buttons are the game's lines.
  */
-export function keyText(engine: Engine | null, text: string): string {
+export function keyText(engine: Engine | null, text: string, table?: ControlTable): string {
   // a label in capitals has its tags in capitals too ({KEY:ROOMS})
-  return /\{key:/i.test(text) ? text.replace(/\{key:([a-z_]+)\}/gi, (_, a: string) => controlText(engine, a.toLowerCase())) : text;
+  return /\{key:/i.test(text) ? text.replace(/\{key:([a-z_]+)\}/gi, (_, a: string) => controlText(engine, a.toLowerCase(), table)) : text;
 }

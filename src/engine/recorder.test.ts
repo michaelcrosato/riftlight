@@ -23,6 +23,7 @@ describe('Tape', () => {
         ...(r.chance(0.2) ? { commands: [{ rl: 'intent', 7: any(), 3: [any(), { at: null, on: true }], word: `"0", ${r.int(0, 9)}` }, 0, 'x', []] } : {}),
         ...(r.chance(0.3) ? { pads: [[1, ['PadA'], any(), any(), any(), any(), any(), any()], [3, [], 0, 0, 0, 0, 0, 0]] } : {}),
         ...(r.chance(0.2) ? { sync: true, drop: [] } : {}),
+        ...(r.chance(0.1) ? { view: { width: 390, height: 844, dpr: 3, base: { width: 480, height: 270 } } } : {}),
       };
     };
     const frames: InputFrame[] = [{ dt: 0 }];

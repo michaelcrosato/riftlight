@@ -14,7 +14,8 @@ another agent*):
   `base: './'`, so a game's own `assets/x.glb` resolves next to its page.
   Imported packs are never inlined: they ship as `packs/<id>.json` (`scripts/bundle.mjs`), and
   a game loads only the ones it uses (`loadPack`).
-- `GUIDE.md` (docs/GUIDE.md, stamped with the version and build): the manual. Its fenced
+- `GUIDE.md` (docs/GUIDE.md, stamped with the version and build): the manual. A table at its top sends
+  a reader to the sections (the other guides' too) a task needs. Its fenced
   blocks `js <name>` are whole games: `quickstart` becomes the kit's `game.js` (+ `index.html`),
   the others `examples/<name>.html`; its section 5 names every game page of the kit (its own Cliff
   Run and the other guides'). `src/guide.test.ts` checks that they import only real exports, that
@@ -79,7 +80,8 @@ another agent*):
   a new folder or file of the engine needs its place there), generated
   from the TypeScript program (`scripts/bundle/api.mjs`), nothing cut: whole docs (a member's
   later paragraphs indented under its bullet), whole types (no `... 4 more ...`), each type called
-  what the kit exports it as (`src/bundle-api.test.ts`). Mark a public member that games
+  what the kit exports it as (`src/bundle-api.test.ts`). `src/examples.test.ts` compiles the examples in
+  those doc comments, and the guides' snippets, against the engine: one that can't be copied fails. Mark a public member that games
   shouldn't use `/** @internal */`: it leaves API.md and the `.d.ts`.
 - `pixel-engine.d.ts` + `types/`: declarations (`stripInternal`); a strict TypeScript game
   typechecks against them (the `bundle` e2e suite does it).
@@ -100,8 +102,9 @@ another agent*):
   gives `Engine.start` (it runs with just enough of a page to get there; one that needs more plays
   with the engine's own, and a warning), plays the `--keys` frames, then the same again in a fresh
   game, and writes `report.json`; exit 1 on an error or a second run that ends elsewhere (no
-  pictures: those need the browser). Both ways a press is let go for a frame before the next, and a
-  level the game goes on to loads before the next frame (`src/bundle-check.test.ts`).
+  pictures: those need the browser). Both ways a press is let go for a frame before the next, a level
+  the game goes on to, or work it gave `engine.hold`, is done before the next frame, and the report says
+  how many `frames` ran and in which step a run `stopped`, whatever broke (`src/bundle-check.test.ts`).
 - `CHANGELOG.md`, `README.md` (generated: what is where, sizes, token estimates, where newer
   versions are) and `manifest.json` (version, build, every file with its bytes, and `latest`,
   `releases` and `source`: the newest release's zip, every release and the repository, from

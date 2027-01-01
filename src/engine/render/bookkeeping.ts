@@ -357,12 +357,22 @@ export function keepBooks(renderer: WebGPURenderer): Bookkeeping {
  */
 function holdNoBuffers(half: WebGLHalf): void {
   /** What holds the buffer of a record, by its id: each lets go of it. */
-  const holders = new Map<number | string, (() => void)[]>();
-  const heldBy = (records: readonly GLRecord[], letGo: () => void): void => {
-    for (const id of new Set(records.map((r) => r.baseId ?? r.id!))) {
+  const holders = new Map<number | string, Set<() => void>>();
+  /** `free` with the first of `records`' buffers to go: then the others know nothing of it (they may live on, and what it keeps with them). */
+  const heldBy = (records: readonly GLRecord[], free: () => void): void => {
+    const ids = new Set(records.map((r) => r.baseId ?? r.id!));
+    const letGo = (): void => {
+      for (const id of ids) {
+        const all = holders.get(id);
+        all?.delete(letGo);
+        if (all?.size === 0) holders.delete(id);
+      }
+      free();
+    };
+    for (const id of ids) {
       const all = holders.get(id);
-      if (all) all.push(letGo);
-      else holders.set(id, [letGo]);
+      if (all) all.add(letGo);
+      else holders.set(id, new Set([letGo]));
     }
   };
 
@@ -371,7 +381,7 @@ function holdNoBuffers(half: WebGLHalf): void {
     const vao = createVao.call(this, attributes);
     const key = this._getVaoKey(attributes);
     heldBy(attributes.map((a) => this.get(a)), () => {
-      if (this.vaoCache[key] !== vao) return; // gone with another of its buffers
+      if (this.vaoCache[key] !== vao) return;
       delete this.vaoCache[key];
       delete this.get(attributes).vaoGPU;
       if (this.state.currentVAO === vao) this.state.resetVertexState();
@@ -398,9 +408,7 @@ function holdNoBuffers(half: WebGLHalf): void {
   const destroy = half.destroyAttribute;
   half.destroyAttribute = function (a) {
     const { id, baseId, buffers } = this.get(a);
-    const held = baseId ?? id!;
-    for (const letGo of holders.get(held) ?? []) letGo();
-    holders.delete(held);
+    for (const letGo of holders.get(baseId ?? id!) ?? []) letGo();
     destroy.call(this, a);
     for (const buffer of buffers ?? []) this.gl.deleteBuffer(buffer); // (of a pair three deletes the one in use; twice is once)
   };

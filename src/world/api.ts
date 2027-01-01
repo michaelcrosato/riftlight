@@ -75,7 +75,7 @@ export const worldApi = {
     const def = id ? roomById(id) : shell.room?.def;
     if (!def) return [];
     const isCurrent = shell.room?.def === def;
-    const blocks = guideBlocks(def, isCurrent ? shell.room!.kit.pads : [], isCurrent ? (shell.room!.logic.knobs ?? []) : [], (s) => shell.keys(s));
+    const blocks = guideBlocks(def, isCurrent ? shell.room!.kit.pads : [], isCurrent ? (shell.room!.logic.knobs ?? []) : [], (s) => shell.keys(s, def));
     return blocks.map((b) => (b.kind === 'h' ? `## ${b.text}` : b.kind === 'code' ? `[${b.title}] ${b.file}\n${b.src}` : b.kind === 'gap' ? '' : b.kind === 'li' ? `${b.bullet ?? '-'} ${b.text}` : b.text));
   },
 };

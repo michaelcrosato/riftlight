@@ -43,6 +43,22 @@ describe('docs/GUIDE.md', () => {
     expect([...new Set([...guide.matchAll(/examples\/([a-z0-9-]+)\.html/g)].map((m) => m[1]!))].sort()).toEqual(pages.sort());
   });
 
+  it('sends a reader to headings that are there, by task', () => {
+    const rows = [...guide.slice(0, guide.indexOf('\n## ')).matchAll(/^\| (?!To |---)(.+) \| (.+) \|$/gm)];
+    expect(rows.length).toBeGreaterThan(8);
+    for (const [, task, where] of rows) {
+      const places = [
+        ...[...where!.matchAll(/\*([^*]+)\*/g)].map((m) => [guide, `### ${m[1]}`] as const),
+        ...[...where!.matchAll(/(?:`([A-Z]+)\.md` )?sections? ([\d, -]+)/g)].flatMap(([, file, list]) => {
+          const text = file ? read(`docs/GUIDE-${file}.md`) : guide;
+          return list!.split(',').filter((n) => n.trim()).flatMap((n) => n.split('-').map((of) => [text, `## ${of.trim()}. `] as const));
+        }),
+      ];
+      expect(places.length || /`ASSETS\.md`/.test(where!), task).toBeTruthy();
+      for (const [text, heading] of places) expect(text, `${task}: ${heading}`).toContain(`\n${heading}`);
+    }
+  });
+
   it('every game imports only names pixel-engine.js exports, and starts the engine', () => {
     for (const { name, code } of blocks) {
       const imports = [...code.matchAll(/^import\s*\{([^}]*)\}\s*from\s*'([^']+)';/gm)];

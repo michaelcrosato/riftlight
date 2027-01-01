@@ -217,7 +217,7 @@ and a look system (filters per layer). This folder is everything a game needs.
 
 Read in this order:
 
-1. \`GUIDE.md\` (~${Math.round(tokens(join(out, 'GUIDE.md')) / 1000)}k tokens): how to host a game, the mental model, a complete game, recipes, the rules and common mistakes. Read it whole.
+1. \`GUIDE.md\` (~${Math.round(tokens(join(out, 'GUIDE.md')) / 1000)}k tokens): how to host a game, the mental model, a complete game, recipes, the rules and common mistakes. Its first table says which sections your task needs.
 2. \`CONTROLS.md\` (~${Math.round(tokens(join(out, 'CONTROLS.md')) / 1000)}k tokens): the standard every game meets (controller first, prompts for the device in use, touch, 52in1's settings and sessions), with two games. Read it whole before you write the controls.
 3. \`API.md\` (~${Math.round(tokens(join(out, 'API.md')) / 1000)}k tokens): every export with its signature and doc. Search it; don't read it whole.
 4. \`game.js\`: the guide's quick start, a complete game. Edit it into yours.

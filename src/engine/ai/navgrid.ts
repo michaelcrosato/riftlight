@@ -6,7 +6,7 @@
  *
  *   const nav = NavGrid.fromRows(['#########', '#...#...#', '#.#...#.#', '#########'], { cell: 1, origin: [-4.5, 0, -2] });
  *   const path = nav.path([-3, 0, -1], [3, 0, -1]);       // world points, corners only
- *   nav.flowTo(hero.x, hero.z);                            // once when the target changes cell
+ *   nav.flowTo(hero.feet.x, hero.feet.z);                  // once when the target changes cell
  *   nav.flowDirection(x, z, out);                          // per agent per step
  *   nav.lineOfSight(ax, az, bx, bz);                       // walls block, open cells don't
  */
@@ -127,7 +127,11 @@ export class NavGrid {
     const w = Math.max(...rows.map((r) => r.length));
     const nav = new NavGrid(w, rows.length, o);
     const blocked = o.blocked ?? '# ';
-    for (let r = 0; r < rows.length; r++) for (let c = 0; c < w; c++) nav.open[r * w + c] = blocked.includes(rows[r]![c] ?? '#') ? 0 : 1;
+    for (let r = 0; r < rows.length; r++)
+      for (let c = 0; c < w; c++) {
+        const ch = rows[r]![c];
+        nav.open[r * w + c] = ch === undefined || blocked.includes(ch) ? 0 : 1;
+      }
     return nav;
   }
 
@@ -277,19 +281,21 @@ export class NavGrid {
   // ------------------------------------------------------------------ line of sight
 
   /**
-   * Can you see (or walk straight) from a to b? Walks the cells under the segment (a DDA);
-   * `radius` > 0 also tests two lines offset sideways (a body that wide fits).
+   * Can you see (or walk straight) from a to b, the same both ways? Walks the cells under the
+   * segment (a DDA); `radius` > 0 tests all the ground a body that wide covers on its way. A line
+   * exactly through a corner needs both cells beside it open, as a path's diagonal step does.
    */
   lineOfSight(ax: number, az: number, bx: number, bz: number, radius = 0): boolean {
-    if (radius > 0) {
-      const dx = bx - ax;
-      const dz = bz - az;
-      const l = Math.hypot(dx, dz) || 1;
-      const px = (-dz / l) * radius;
-      const pz = (dx / l) * radius;
-      return this.ray(ax + px, az + pz, bx + px, bz + pz) && this.ray(ax - px, az - pz, bx - px, bz - pz);
+    // lines at most a cell apart across the body's width: no closed cell fits between two of them
+    const n = radius > 0 ? Math.ceil(radius / this.cell) : 0;
+    const l = Math.hypot(bx - ax, bz - az) || 1;
+    for (let i = -n; i <= n; i++) {
+      const off = n ? ((i / n) * radius) / l : 0;
+      const px = -(bz - az) * off;
+      const pz = (bx - ax) * off;
+      if (!this.ray(ax + px, az + pz, bx + px, bz + pz)) return false;
     }
-    return this.ray(ax, az, bx, bz);
+    return true;
   }
 
   /**
@@ -301,9 +307,9 @@ export class NavGrid {
     return this.walk(ax, az, (dx / l) * max, (dz / l) * max) * max;
   }
 
-  /** Grid DDA: true if every cell the segment crosses is open. */
+  /** Every cell the segment crosses is open, its two ends' own cells included. */
   private ray(ax: number, az: number, bx: number, bz: number): boolean {
-    return this.walk(ax, az, bx - ax, bz - az) >= 1;
+    return this.walkable(bx, bz) && this.walk(ax, az, bx - ax, bz - az) >= 1;
   }
 
   /**
@@ -311,6 +317,7 @@ export class NavGrid {
    * a fraction of d (0 when a is in one), or 1 when there is none.
    */
   private walk(ax: number, az: number, dx: number, dz: number): number {
+    const EPS = 1e-9; // rounding: borders this close along the segment are crossed at once
     let col = this.col(ax);
     let row = this.row(az);
     const stepC = Math.sign(dx);
@@ -319,19 +326,23 @@ export class NavGrid {
     const tDeltaR = dz !== 0 ? Math.abs(this.cell / dz) : Infinity;
     let tMaxC = dx !== 0 ? Math.abs((this.ox + (col + (stepC > 0 ? 1 : 0)) * this.cell - ax) / dx) : Infinity;
     let tMaxR = dz !== 0 ? Math.abs((this.oz + (row + (stepR > 0 ? 1 : 0)) * this.cell - az) / dz) : Infinity;
-    let t = 0; // where the current cell begins along the segment
+    if (!this.isOpen(col, row)) return 0;
     for (let guard = 0; guard < this.width + this.height + 4; guard++) {
-      if (!this.isOpen(col, row)) return t;
-      if (Math.min(tMaxC, tMaxR) > 1) return 1; // the segment ends in this cell
-      if (tMaxC < tMaxR) {
-        t = tMaxC;
+      const t = Math.min(tMaxC, tMaxR);
+      if (t >= 1 - EPS) return 1; // it ends in this cell, or on its border
+      const c = tMaxC - t < EPS;
+      const r = tMaxR - t < EPS;
+      // through a corner: which side it is nearer to is rounding, so both must be open (one it starts on is its own)
+      if (c && r && t > EPS && !(this.isOpen(col + stepC, row) && this.isOpen(col, row + stepR))) return t;
+      if (c) {
         tMaxC += tDeltaC;
         col += stepC;
-      } else {
-        t = tMaxR;
+      }
+      if (r) {
         tMaxR += tDeltaR;
         row += stepR;
       }
+      if (!this.isOpen(col, row)) return t;
     }
     return 1;
   }
@@ -340,12 +351,12 @@ export class NavGrid {
 
   /**
    * A flow field toward the world point (x, z): the walking distance from every cell to it.
-   * Rebuilt only when the target changes cell or the grid changed (`version`). Returns
-   * whether it was rebuilt.
+   * Rebuilt only when the target changes cell or the grid changed (`version`); a target with no
+   * open cell near it (off the map) keeps the last one. Returns whether it was rebuilt.
    */
   flowTo(x: number, z: number): boolean {
-    const target = this.openNear(x, z)[0];
-    if (target === undefined) return false;
+    const target = this.openNear(x, z)[0] ?? this.flowTarget;
+    if (target < 0) return false;
     if (target === this.flowTarget && this.flowVersion === this.version) return false;
     this.flowTarget = target;
     this.flowVersion = this.version;

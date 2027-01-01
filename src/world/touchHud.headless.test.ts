@@ -9,13 +9,15 @@
 // desktop window: inside the screen, clear of the controls, its paragraph in whole sentences (or
 // the words before its colon) and its tries whole, one at least. The frames stay in the e2e suite
 // `world`. One engine for the file (the shell is one per process).
+import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { type Engine, hudPlace, type Recording } from '../engine';
+import { type Engine, hudPlace, type Recording, type Viewport } from '../engine';
 import { HeadlessView } from '../engine/render/headlessView';
 import { touchStates, worldTouchLayout } from './controls';
 import { type worldApi, worldGame } from './index';
 import { shell } from './shell';
-import { headlessWorld, roomApi, roomGame, WORLD_T } from './testWorld';
+import { headlessWorld, hudTexts, release, roomApi, roomGame, stick, WORLD_T } from './testWorld';
+import { miniWidth } from '../riftlight/ui/kit';
 import type { Menu } from '../riftlight/ui/menu';
 
 let engine: Engine;
@@ -35,6 +37,20 @@ const PHONES = [
   { width: 802, height: 294, dpr: 2.75 },
 ];
 
+const DESKTOP: Viewport = { width: 1280, height: 720, dpr: 1 };
+/** The same with the player's pixels chunky on some, and on a folding phone's outer screen: 69 to 87 columns upright, the narrowest there are. */
+const VIEWS: readonly { readonly viewport: Viewport; readonly chunky: boolean }[] = [
+  ...PHONES.map((viewport) => ({ viewport, chunky: false })),
+  ...[PHONES[0]!, { width: 360, height: 800, dpr: 2.625 }, { width: 344, height: 882, dpr: 2.5 }, PHONES[2]!].map((viewport) => ({ viewport, chunky: true })),
+];
+
+/** Engine World on `viewport`, its pixels fine or chunky as the player's setting has them (Tweak's *Pixel size*); how a failure names it. */
+function look(viewport: Viewport, chunky = false): string {
+  (engine.renderer as HeadlessView).setViewport(viewport);
+  engine.settings.set({ pixelSize: chunky ? 'chunky' : undefined });
+  return `${viewport.width}x${viewport.height} (${engine.hud.width}x${engine.hud.height})`;
+}
+
 interface Box {
   what: string;
   x: number;
@@ -42,6 +58,8 @@ interface Box {
   w: number;
   h: number;
 }
+/** Words, not a panel behind them. */
+const lettered = (b: Box) => !/^a \d+x\d+ panel$/.test(b.what);
 const overlaps = (a: Omit<Box, 'what'>, b: Omit<Box, 'what'>) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /** The phone's controls this room shows, in art pixels, from their data on the page's viewport (CSS px). */
@@ -104,8 +122,8 @@ it(
   async () => {
     const amiss: string[] = [];
     let drawn = 0;
-    for (const viewport of PHONES) {
-      (engine.renderer as HeadlessView).setViewport(viewport);
+    for (const { viewport, chunky } of VIEWS) {
+      const on = look(viewport, chunky);
       for (const r of w.rooms()) {
         await w.goto(r.id, { instant: true });
         engine.input.noteTouch();
@@ -118,17 +136,23 @@ it(
           engine.step(1);
         }
         expect(w.state().card).toBe(false);
-        const at = `${r.id} at ${viewport.width}x${viewport.height} (${engine.hud.width}x${engine.hud.height})`;
-        const pads = [...controls(), { what: 'the room\'s title', ...shell.titleRect(roomGame(engine).def) }];
+        const at = `${r.id} at ${on}`;
+        const title = { what: 'the room\'s title', ...shell.titleRect(roomGame(engine).def) };
+        if (title.x < 0 || title.x + title.w > engine.hud.width) amiss.push(`${at}: its title off the screen ${JSON.stringify(title)}`);
+        const shown = hudTexts(engine).filter((t) => t.y < title.y + title.h && overlaps(t, title)).map((t) => t.text);
+        if (!flat(shown.join('')).includes(flat(r.title.toUpperCase()))) amiss.push(`${at}: its title reads ${JSON.stringify(shown)}`);
+        const pads = [...controls(), title];
         expect(pads.length, `${at}: the joystick and the buttons`).toBeGreaterThan(5);
         const boxes = roomHud();
         drawn += boxes.length;
         for (const b of boxes) {
           if (b.x < 0 || b.y < 0 || b.x + b.w > engine.hud.width || b.y + b.h > engine.hud.height) amiss.push(`${at}: ${b.what} off the screen (${b.x},${b.y} ${b.w}x${b.h})`);
+          for (const c of boxes) if (c !== b && lettered(b) && lettered(c) && overlaps(b, c)) amiss.push(`${at}: ${b.what} over ${c.what}`);
           for (const c of pads) if (overlaps(b, c)) amiss.push(`${at}: ${b.what} (${b.x},${b.y} ${b.w}x${b.h}) under ${c.what} (${c.x},${c.y} ${c.w}x${c.h})`);
         }
       }
     }
+    look(PHONES[0]!);
     expect(amiss).toEqual([]);
     expect(drawn, 'the rooms drew their lines').toBeGreaterThan(30);
     expect(engine.state().errors).toEqual([]);
@@ -196,20 +220,21 @@ function card(): { rect: Box; texts: Box[] } | null {
 }
 
 it(
-  'every room\'s card fits a phone held upright and sideways and a desktop window: inside the screen and clear of the controls, its paragraph in whole sentences (or the words before its colon), its tries whole, one at least',
+  'every room\'s card fits a phone held upright and sideways and a desktop window: inside the screen and clear of the controls, its paragraph in whole sentences (or the words before its colon), its tries whole, one at least but where chunky pixels leave no row (there its first phrases will do)',
   async () => {
     const amiss: string[] = [];
     let summaries = 0;
     try {
-      for (const [viewport, phone] of [...PHONES.map((p) => [p, true] as const), [{ width: 1280, height: 720, dpr: 1 }, false] as const]) {
-        (engine.renderer as HeadlessView).setViewport(viewport);
+      for (const { viewport, chunky } of [...VIEWS, { viewport: DESKTOP, chunky: false }]) {
+        const on = look(viewport, chunky);
+        const phone = viewport !== DESKTOP;
         engine.controls.touch = phone; // a desktop: a mouse and a keyboard, no touch controls
         for (const r of w.rooms()) {
           await w.goto(r.id, { instant: true });
           if (phone) engine.input.noteTouch();
           else engine.input.noteDevice('keyboard');
           engine.step(5);
-          const at = `${r.id}'s card at ${viewport.width}x${viewport.height} (${engine.hud.width}x${engine.hud.height})`;
+          const at = `${r.id}'s card at ${on}`;
           const drawn = card();
           if (!drawn) {
             amiss.push(`${at}: not shown`);
@@ -219,7 +244,7 @@ it(
           if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > engine.hud.width || rect.y + rect.h > engine.hud.height) amiss.push(`${at}: off the screen ${JSON.stringify(rect)}`);
           for (const c of shell.touchBoxes()) if (overlaps(rect, c)) amiss.push(`${at}: ${JSON.stringify(rect)} over a control ${JSON.stringify(c)}`);
           for (const b of drawn.texts) if (b.x < rect.x || b.y < rect.y || b.x + b.w > rect.x + rect.w || b.y + b.h > rect.y + rect.h) amiss.push(`${at}: ${b.what} over its edge`);
-          // its body: the rows under the title and the wing, over the footer's prompts
+          // its body: the rows under the title (three at most) and the wing, over the footer's prompts
           const body = drawn.texts.filter((b) => b.y >= rect.y + 26 && b.y < rect.y + rect.h - 12).map((b) => b.what);
           const first = body.findIndex((l) => l.startsWith('- '));
           const def = roomGame(engine).def;
@@ -228,12 +253,12 @@ it(
           // whole: its first sentences (all of them, or fewer), or the words before the first one's colon
           const sentences = about.split(/(?<=[.!?])\s+/);
           const colon = sentences[0]!.search(/:\s/);
-          const whole = [...sentences.map((_, k) => sentences.slice(0, k + 1).join(' ')), ...(colon > 0 ? [`${sentences[0]!.slice(0, colon)}.`] : [])].map(flat);
+          const whole = [...sentences.map((_, k) => sentences.slice(0, k + 1).join(' ')), ...(colon > 0 ? [`${sentences[0]!.slice(0, colon)}.`] : []), ...(chunky ? [...about.matchAll(/,/g)].map((m) => `${about.slice(0, m.index)}...`) : [])].map(flat);
           if (!whole.includes(shown)) amiss.push(`${at}: its paragraph cut short: ${body.slice(0, first < 0 ? undefined : first).join(' ')}`);
           if (shown !== flat(about)) summaries += phone ? 1 : 0;
           const tries = def.try.slice(0, 2).map((t) => `- ${shell.keys(t)}`.toUpperCase());
           const bullets = first < 0 ? [] : body.slice(first).reduce<string[]>((out, row) => (row.startsWith('- ') ? [...out, row] : [...out.slice(0, -1), `${out.at(-1)} ${row}`]), []);
-          if (!bullets.length || bullets.some((b, i) => flat(b) !== flat(tries[i] ?? ''))) amiss.push(`${at}: its tries ${JSON.stringify(bullets)}, not whole ones of ${JSON.stringify(tries)}`);
+          if ((!bullets.length && !chunky) || bullets.some((b, i) => flat(b) !== flat(tries[i] ?? ''))) amiss.push(`${at}: its tries ${JSON.stringify(bullets)}, not whole ones of ${JSON.stringify(tries)}`);
         }
       }
     } finally {
@@ -393,4 +418,63 @@ it(
     expect(engine.state().errors).toEqual([]);
   },
   240_000,
+);
+
+it(
+  'Bullet Hell shows all of its floor on every phone and desktop: its camera stays put, so a hero run into any corner, past the pads too, is in the picture',
+  async () => {
+    const view = engine.renderer as HeadlessView;
+    try {
+      for (const viewport of [...PHONES, { width: 1280, height: 720, dpr: 1 }, { width: 768, height: 1024, dpr: 2 }]) {
+        view.setViewport(viewport);
+        await w.goto('bullets', { instant: true });
+        if (viewport.width < 500) engine.input.noteTouch();
+        engine.step(60); // the camera is there
+        roomApi(w).patterns([]);
+        for (const [x, z] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 0]] as const) {
+          stick(engine, x, z);
+          engine.step(150); // five walls, and so every corner
+          const [hx, hy, hz] = w.state().hero!.at;
+          for (const dy of [0, 1.6]) {
+            const at = new Vector3(hx, hy! + dy, hz).project(engine.camera.camera);
+            expect(Math.max(Math.abs(at.x), Math.abs(at.y)), `${viewport.width}x${viewport.height}, at ${hx}, ${hz}`).toBeLessThan(1);
+            // on a phone held upright, over the line of counts and the thumbs too
+            if (viewport.height > viewport.width && viewport.width < 500) for (const b of [...roomHud(), ...controls()]) expect(((1 - at.y) / 2) * engine.hud.height, `${viewport.width}x${viewport.height}, at ${hx}, ${hz}: ${b.what}`).toBeLessThan(b.y);
+          }
+        }
+        release(engine);
+      }
+    } finally {
+      release(engine);
+      view.setViewport(PHONES[0]!);
+    }
+  },
+  WORLD_T,
+);
+
+it(
+  'pads side by side on a narrow screen never write their labels over one another: they go a row lower or higher',
+  async () => {
+    look(PHONES[0]!);
+    await w.goto('bullets', { instant: true });
+    engine.step(60);
+    const ui = shell.ui;
+    const own = ui.mini;
+    const seen: Box[] = [];
+    ui.mini = function (this: typeof ui, x, y, text, ...more) {
+      const wide = miniWidth(text);
+      seen.push({ what: text, x: x - Math.floor(wide / 2), y, w: wide, h: 5 });
+      return own.call(ui, x, y, text, ...more);
+    };
+    try {
+      engine.step(1);
+    } finally {
+      delete (ui as Partial<typeof ui>).mini; // the prototype's again
+    }
+    const pads = new Set(roomGame(engine).kit.pads.map((p) => p.def.label));
+    const labels = seen.filter((b) => pads.has(b.what));
+    expect(labels.length, 'and they make room for each other').toBeGreaterThan(5);
+    for (const a of labels) for (const b of labels) expect(a !== b && overlaps(a, b), `${a.what} and ${b.what}`).toBe(false);
+  },
+  WORLD_T,
 );

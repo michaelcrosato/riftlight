@@ -244,7 +244,7 @@ export function loadPack(url: string, opts: { readonly into?: ModelCatalog; read
           ...wrap(clean(def.about), width, 2).map((text) => ({ text, color: 'sand' as PaletteColor })),
           { text: clean(exhibit.line).slice(0, width), color: 'mist' },
           ...(pack ? [{ text: clean(sourceOf(def)).slice(0, width), color: 'slate' as PaletteColor }] : []),
-          { text: hint(), color: 'slate' },
+          ...wrap(hint(), width, 2).map((text) => ({ text, color: 'slate' as PaletteColor })),
         ];
         const lh = 9;
         const panelW = Math.max(...lines.map((l) => hud.measure(l.text).width)) + 8;
