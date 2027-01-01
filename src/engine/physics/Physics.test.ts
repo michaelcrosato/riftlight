@@ -51,6 +51,19 @@ describe('Physics lifecycle', () => {
     expect(Math.abs(rider.linvel().x)).toBeLessThan(0.05);
   });
 
+  it('says in each fixed step how much of the frame is still to come, so a long frame’s steps have a moment each', async () => {
+    const physics = await Physics.create();
+    let time = 0;
+    const moments: number[] = [];
+    for (const dt of [1 / 60, 1 / 60, 0.2, 0.25, 1 / 144, 1 / 144, 1 / 144]) {
+      time += dt;
+      physics.update(dt, () => moments.push(time - physics.left));
+    }
+    expect(moments.length).toBe(30);
+    for (const [i, at] of moments.entries()) if (i) expect(at - moments[i - 1]!).toBeCloseTo(1 / 60, 9);
+    expect(moments.at(-1)).toBeLessThanOrEqual(time);
+  });
+
   it('castBall: how far a ball gets, past sensors and the tags it is told to ignore', async () => {
     const p = await Physics.create();
     const ignore = ['ghost'];

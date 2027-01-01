@@ -10,14 +10,15 @@
  */
 import { fileURLToPath } from 'node:url';
 import { Engine, type EngineOptions, type Game, type HeadlessOptions, hudPlace, type HubResult, HubSession, LocalHub, type Viewport } from '../engine';
-import { nodeAssets, settle } from '../engine/node';
+import { nodeAssets, settle, stepUntil } from '../engine/node';
 
 export { settle, stepUntil } from '../engine/node';
 import { Riftlight, RIFTLIGHT_OPTIONS } from './index';
 import { type RiftlightApi } from './game/api';
 import { SaveStore } from './game/save';
 import { PlaytestBot } from './game/bot';
-import { TRIAL_LIMIT, type TrialSpec } from './trials/types';
+import { Couch } from './game/testCouch';
+import { TRIAL_LIMIT, type TrialResult, type TrialSpec } from './trials/types';
 
 /** Where the site's assets live, whatever the working directory. */
 export const PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
@@ -194,4 +195,43 @@ export function trialPlayer(r: HeadlessRiftlight): () => void {
     const it = bot.decide({ hero: r.game.hero, level, loot: r.game.ports.loot.ground(), frame: frames });
     r.engine.input.send({ rl: 'intent', intent: { ...it, aim: it.aim.toArray() } });
   };
+}
+
+/**
+ * Trial `m` from the board with `seats` at one couch (docs/game/coop.md), on `seed`, to its end: `decent`,
+ * player 1 plays as `playTrial` has it and every guest as the playtest bot; `idle`, nobody touches their
+ * pad. `each`: before each frame of it. Its result, and the game as it stands then (dispose its engine).
+ */
+export async function playParty(m: TrialSpec, o: { seats: number; seed: number; how: 'decent' | 'idle'; each?: (h: HeadlessRiftlight, frame: number) => void }): Promise<HeadlessRiftlight & { result: TrialResult }> {
+  const h = await headlessRiftlight({ seed: 1 });
+  const { game, engine, rl } = h;
+  const couch = new Couch(h);
+  rl.newRun({ seed: 1 });
+  engine.step(4);
+  couch.plug(0).tap(0, 'PadY');
+  for (let i = 1; i < o.seats; i++) {
+    couch.plug(i);
+    engine.step(5);
+    await couch.join(i);
+  }
+  engine.input.send({ rl: 'trial', id: m.id, seed: o.seed });
+  engine.step(1);
+  await stepUntil(engine, () => !!game.round?.playing, { what: `the party of ${o.seats} at ${m.id}`, max: 2000 });
+  const play = o.how === 'decent' ? trialPlayer(h) : null;
+  if (play)
+    for (const { hero } of game.coop.guests) {
+      const bot = new PlaytestBot();
+      const step = hero!.fixedUpdate.bind(hero!);
+      let frame = 0;
+      hero!.fixedUpdate = (dt, intent) => step(dt, ++frame > REACT && hero!.actor.alive && game.level ? bot.decide({ hero: hero!, level: game.level, loot: [], frame }) : intent);
+    }
+  const { round } = game;
+  for (let f = 0; f < (TRIAL_LIMIT[m.kind] + 4) * 60 && round!.outcome === null; f++) {
+    play?.();
+    o.each?.(h, f);
+    engine.step(1);
+    await settle();
+  }
+  if (!round!.result) throw new Error(`playParty: ${m.id} never ended`);
+  return { ...h, result: round!.result };
 }

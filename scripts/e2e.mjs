@@ -112,7 +112,9 @@
 //                 own on another origin (scripts/e2e-hub-companion.mjs), on a desktop and a phone:
 //                 settings and volumes, the wake band (no control of any of the page's games in it on
 //                 small phones), the DualSense; and a game night's round, hushed under the hub's cards
-//                 until it starts.
+//                 until it starts. And where there is no WebGPU, as on most TVs (scripts/e2e-hub-webgl.mjs):
+//                 three's WebGL half draws the town, a fight and another level as WebGPU does, with no
+//                 shader error, and comes back from a lost context.
 // world           Engine World in the page (scripts/e2e-world.mjs): every room renders, the GPU rooms'
 //                 readbacks, the gallery's and workshop's pictures, a pointer on the canvas, the
 //                 sandbox's localStorage, live play recorded and replayed. The rooms' gameplay, the

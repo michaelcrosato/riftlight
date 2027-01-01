@@ -11,6 +11,7 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { WEBGPU_ARGS } from './browser.mjs';
+import { withoutWebGpu } from './e2e-hub-webgl.mjs';
 
 /** What the Worker adds to a game page (52in1's cloudflare/worker.js, `COMPANION`). */
 export const COMPANION = '<script src="/lib/hub/companion.js"></script>';
@@ -115,12 +116,13 @@ export function hubSide(hushed = false) {
 /** A game frame's allow on 52in1 (its frames.js `FRAME_ALLOW`, without the microphone). */
 const FRAME_ALLOW = 'fullscreen; autoplay; gamepad; pointer-lock; accelerometer; gyroscope; magnetometer; xr-spatial-tracking; screen-wake-lock; clipboard-write; midi';
 
-/** The page of the hub's own that frames the game (`?game=` its address): the frame fills it, as a game fills 52in1's. */
+/** The page of the hub's own that frames the game (`?game=` its address, `&name=` the words for its companion in the frame's name): the frame fills it, as a game fills 52in1's. */
 export const HUB_PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>52in1</title>
 <style>html, body { margin: 0; height: 100%; background: #000; overflow: hidden; } iframe { display: block; width: 100%; height: 100%; border: 0; }</style>
 <body><script>(${hubSide})(false);
 const frame = document.createElement('iframe');
 frame.title = 'riftlight';
+frame.name = new URLSearchParams(location.search).get('name') ?? '';
 frame.allow = '${FRAME_ALLOW}';
 document.body.append(frame);
 frame.src = new URLSearchParams(location.search).get('game');
@@ -513,17 +515,18 @@ export async function runCompanion({ exe, root, dir, port, check }) {
   await mkdir(new URL('games/', dir), { recursive: true });
   await mkdir(new URL('lib/hub/', dir), { recursive: true });
   await writeFile(new URL('games/riftlight.html', dir), served);
-  await copyFile(new URL('scripts/hub/companion.js', root), new URL('lib/hub/companion.js', dir));
+  for (const f of ['companion.js', 'webgpu-webgl.js']) await copyFile(new URL(`scripts/hub/${f}`, root), new URL(`lib/hub/${f}`, dir));
   await writeFile(new URL('companion.html', dir), HUB_PAGE);
   const first = served.indexOf('<script');
   check(first === served.indexOf(COMPANION) && first < served.indexOf('<script>/*! aihub-session'), `the page as 52in1's Worker serves it: the companion its first script, before the session client`);
   const out = new URL('.scratch/e2e/', root);
   await mkdir(out, { recursive: true });
+  // (the quality given: `auto` steps down after seconds of a software renderer's frames, and the page
+  // stands still for its new shaders just where a stick is nudged for a third of a second)
+  const wall = (query, name = '') => `http://localhost:${port}/companion.html?name=${name}&game=${encodeURIComponent(`http://127.0.0.1:${port}/games/riftlight.html${query}${query ? '&' : '?'}quality=low`)}`;
+  await withoutWebGpu({ exe, wall, out, check });
   const browser = await chromium.launch({ executablePath: exe, headless: true, args: WEBGPU_ARGS });
   try {
-    // (the quality given: `auto` steps down after seconds of a software renderer's frames, and the page
-    // stands still for its new shaders just where a stick is nudged for a third of a second)
-    const wall = (query) => `http://localhost:${port}/companion.html?game=${encodeURIComponent(`http://127.0.0.1:${port}/games/riftlight.html${query}${query ? '&' : '?'}quality=low`)}`;
     await onTheWall(browser, wall('?lang=en'), check, { shot: fileURLToPath(new URL('hub-companion-desktop.png', out)) });
     await onTheWall(browser, wall('?lang=en'), check, { phone: true, shot: fileURLToPath(new URL('hub-companion-phone.png', out)) });
     const games = await readFile(new URL('src/games.ts', root), 'utf8');

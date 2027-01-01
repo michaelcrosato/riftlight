@@ -566,7 +566,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     on('death', ({ actor }) => {
       if (this.hero && actor === this.hero.actor && !this.dead) this.onHeroDeath();
       const guest = this.coop?.guestOf(actor);
-      if (guest) this.ctx.input.player(guest.slot).rumble(RUMBLE.death); // a hit or a poison's last tick
+      if (!guest) return;
+      this.ctx.input.player(guest.slot).rumble(RUMBLE.death); // a hit or a poison's last tick
+      this.round?.guestFell(guest.seat);
     });
     on('mechanic', ({ id, event }) => (id === 'shrine' ? this.blessed(event) : id === 'event' ? this.happened(event) : this.unlockCodex(id)));
     on('landed', ({ item, loud }) => {
@@ -959,7 +961,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     // something on the way, dealt by the run's own count of levels (a round has none: levels/events/deal.ts)
     const met = this.save.events ?? { visits: 0 };
     const events = this.round ? [] : (asked ?? dealEvents(this.save.seed, met, plain));
-    const spec = { ...plain, ...(only ? { only } : {}), ...(events.length ? { events } : {}) };
+    const spec: LevelSpec = { ...plain, ...(only ? { only } : {}), ...(events.length ? { events } : {}), ...(this.round?.mode === 'shared-world' ? { spoils: false } : {}) }; // (a drop there is no one's)
     const rule = spec.mechanics.find((m) => !this.save.codex?.includes(m)); // (asked before it is built: some speak up as they are laid out, and are in the codex from then on)
     this.rng = new Rng(this.save.seed).fork(`level:${d}:${this.save.stats?.runs ?? 0}`);
     this.fx = this.rng.fork('presentation');
@@ -1281,12 +1283,14 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const stage = this.stageNow();
     const rng = this.rng.fork('trial:gold');
     const from = this.hero.actor.position;
+    const heroes = this.party().map((h) => h.actor.position);
     const amount = Math.max(1, Math.round((target * 2) / piles));
     for (let i = 0, tries = 0; i < piles && tries < piles * 40; tries++) {
       const a = rng.range(0, Math.PI * 2);
       const r = rng.range(2.5, 13);
       const at = new Vector3(from.x + Math.sin(a) * r, level.start.y, from.z + Math.cos(a) * r);
       if (stage && (!stage.walkable(at.x, at.z, false) || stage.wall?.(from, at))) continue;
+      if (heroes.some((p) => Math.hypot(p.x - at.x, p.z - at.z) < 2.5)) continue; // (nobody has any but by going for it, a couch's guests neither)
       this.ports.loot.spawn([{ kind: 'gold', amount }], at, level, rng.fork(`${i}`));
       i++;
     }
@@ -1680,6 +1684,11 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       this.feedLine(itemLabel(r.item), l.color);
     }
     return true;
+  }
+
+  /** The gold in reach of whoever stands: it flies to them a little each frame, and in a round is walked over. */
+  private gatherGold(dt: number): void {
+    if (this.level && !this.dead) this.takeGold(goldReached(this.ports.loot, this.party().filter((h) => h.actor.alive).map((h) => h.actor.position), dt, !this.round));
   }
 
   /** Take gold off the ground, all of `piles` in one chink and one line. Returns how much. */
@@ -2250,6 +2259,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     }
     this.coop.fixedUpdate(dt);
     this.level?.fixedUpdate(dt, this.hero);
+    // a round's gold may be its score: taken on the step it is walked over, before the round counts, whatever this page's frames
+    if (this.round) this.gatherGold(dt);
     this.round?.fixedUpdate(dt, intent);
     if (this.botIntent?.interact) this.interactQueued = true;
   }
@@ -3254,7 +3265,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       level.update(dt, this.hero);
       if (!this.cleared && !this.dead) this.levelTime += dt;
       const p = this.hero.actor.position;
-      if (!this.dead) this.takeGold(goldReached(this.ports.loot, this.party().filter((h) => h.actor.alive).map((h) => h.actor.position), dt, !this.round));
+      if (!this.round) this.gatherGold(dt);
       if (!this.cleared && level.exitOpen) this.onClear();
       const end = this.end.update(dt, p.distanceTo(level.exit));
       if (end === 'card') this.clearTold();
@@ -3437,8 +3448,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     // opened, a guest's hero came (a tick or two after it joined) or went, the screen turned
     // (`stripHeroes`); they stay put as the heroes move
     const s = this.stripHeroes;
-    const seats = this.coop.guests.filter((g) => g.hero).map((g) => g.seat).join();
-    if (!this.coop.guests.length) this.stripHeroes = null;
+    const shared = this.round?.mode === 'shared-world'; // (the other players' strips, off this player's hero)
+    const seats = shared ? 'round' : this.coop.guests.filter((g) => g.hero).map((g) => g.seat).join();
+    if (!this.coop.guests.length && !shared) this.stripHeroes = null;
     else if (!s || s.seats !== seats || s.w !== ui.w || s.h !== ui.h) {
       const boxes = this.heroBoxes(cam);
       if (boxes?.length) this.stripHeroes = { seats, w: ui.w, h: ui.h, boxes };

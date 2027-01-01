@@ -28,7 +28,8 @@ describe('after the end of a round', () => {
       r.hub.timeUp();
       const last = r.copies.map((c) => c.engine.recording()!.frames.length);
       const live: string[][] = r.copies.map(() => []);
-      for (let f = 0; f < 60; f++) {
+      // (a shared world is over once every copy has the host's last word)
+      for (let f = 0, past = 0; past < 60; f++, past += r.hub.endReason ? 1 : 0) {
         // the map is a round's one key that is not the hero's
         await r.frame(1, (c) => {
           for (const key of ['Tab', 'KeyD']) c.engine.input.setKey(key, f % 2 === 0 && c.game.round!.phase === 'ended');

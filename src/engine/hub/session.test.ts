@@ -606,6 +606,28 @@ describe('packets: what may be lost', () => {
     }
   });
 
+  it.each([60, 15, 5, 4])('a page drawing %i frames a second, its steps a frame’s at once, sends thirty packets a second all the same, each step once; the last one is no weight where a stream says something', async (fps) => {
+    const { hub, copies } = await round('ghost', 2);
+    hub.start();
+    hub.advance(3000);
+    const before = hub.client(0).stats.sent;
+    let n = 0;
+    for (let t = 0; t < 10 * 120; t++) {
+      if (t % (120 / Math.min(30, fps)) === 0) for (let i = 0; i < 30 / Math.min(30, fps); i++) copies[0]!.session.step({ n: ++n });
+      copies[0]!.session.pump(); // the timer, and other frames
+      hub.advance(1000 / 120);
+    }
+    expect((hub.client(0).stats.sent - before) / 10).toBeGreaterThanOrEqual(29.7);
+    expect((hub.client(0).stats.sent - before) / 10).toBeLessThanOrEqual(30.3);
+    expect(hub.client(0).stats.refused).toBe(0);
+    expect(messages(copies[1]!.engine.commands).map((d) => d.n)).toEqual([...Array(n).keys()].map((i) => i + 1));
+    const bytes = hub.client(0).stats.bytes;
+    const off = copies[0]!.session.stream(() => 1);
+    play(hub, [copies[0]!], 1, () => {});
+    expect((hub.client(0).stats.bytes - bytes) / 30, 'the stream alone').toBeLessThan(40);
+    off();
+  });
+
   it('steps too many for a packet wait for the next, whole and in order', async () => {
     const { hub, copies } = await round('shared-world', 2);
     hub.start();
@@ -898,6 +920,85 @@ describe('the last word', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('a shared world’s end', () => {
+  /** A round of `n` on a line as poor as the harness's, or worse; the host's session first. */
+  async function world(n: number, options: { latencyMs?: number; loss?: number; server?: boolean } = {}) {
+    const hub = new LocalHub({ mode: 'shared-world', players: n, latencyMs: 150, jitterMs: 50, loss: 0.05, ...options });
+    const ids = [...hub.players.map((p) => p.id), ...(hub.serverId === null ? [] : [hub.serverId])];
+    const copies = await Promise.all(
+      ids.map(async (id) => {
+        const session = (await HubSession.join({ mode: 'shared-world', seats: [1, 4], client: hub.client(id), autoFlush: false, clock: () => hub.now }))!;
+        const engine = fakeEngine();
+        session.attach(engine);
+        return { id, session, engine };
+      }),
+    );
+    hub.start();
+    hub.advance(3100);
+    const run = (ms: number) => {
+      for (let t = 0; t < ms && !hub.endReason; t += 8) {
+        for (const c of copies) c.session.pump();
+        hub.advance(8);
+      }
+    };
+    const host = copies.find((c) => c.session.isHost)!;
+    const heard = (c: (typeof copies)[number]) => events(c.engine.commands).flatMap((e) => (e.type === 'message' ? [e.data] : e.type === 'end' ? ['end'] : []));
+    return { hub, copies, host, others: copies.filter((c) => c !== host), run, heard };
+  }
+  const ranked = { standings: [[0], [1]] };
+
+  it.each([false, true])('what was sent before the finish, and its last word, are on every copy before the end is (a server hosts: %s)', async (server) => {
+    const { hub, host, others, run, heard } = await world(server ? 2 : 3, { server });
+    host.session.send({ fell: 7 });
+    const at = hub.now;
+    expect(host.session.finish({ standings: [[0, 1, ...(server ? [] : [2])]] }, { last: { over: true } })).toBe(true);
+    expect([host.session.hasReported, hub.endReason]).toEqual([true, null]);
+    run(5000);
+    expect(hub.endReason).toBe('finished');
+    for (const c of others) expect(heard(c)).toEqual([{ fell: 7 }, { over: true }, 'end']);
+    expect(hub.now - at, 'there and back on the line').toBeGreaterThan(200);
+    expect(hub.now - at).toBeLessThanOrEqual(2050);
+    expect(hub.problems).toEqual([]);
+  });
+
+  it('goes on for as long as it should be seen, alone too; with nothing to say it is over at once', async () => {
+    const seen = await world(1);
+    seen.host.session.finish({ standings: [[0]] }, { last: { over: true }, least: 1200 });
+    seen.run(1150);
+    expect(seen.hub.endReason).toBeNull();
+    seen.run(100);
+    expect(seen.hub.endReason).toBe('finished');
+    const plain = await world(2);
+    plain.host.session.finish(ranked);
+    expect(plain.hub.endReason).toBe('finished');
+  });
+
+  it('waits for nobody who cannot answer: two seconds at most, and not for one who leaves', async () => {
+    const deaf = await world(2, { loss: 0 });
+    deaf.others[0]!.session.dispose(); // its page hangs
+    deaf.host.session.finish(ranked, { last: 1 });
+    deaf.run(1900);
+    expect(deaf.hub.endReason).toBeNull();
+    deaf.run(200);
+    expect(deaf.hub.endReason).toBe('finished');
+    const left = await world(2, { loss: 0 });
+    left.others[0]!.session.dispose();
+    left.host.session.finish(ranked, { last: 1 });
+    left.run(400);
+    left.hub.leave(1);
+    left.run(20);
+    expect(left.hub.endReason).toBe('finished');
+    // time was called, and the host's page, hidden, only says so now: it still counts
+    const late = await world(2, { loss: 0 });
+    late.others[0]!.session.dispose();
+    late.hub.timeUp();
+    late.run(3200);
+    late.host.session.finish(ranked, { last: 1, least: 1500 });
+    late.run(1000);
+    expect([late.hub.finished?.standings, late.hub.endReason]).toEqual([ranked.standings, 'finished']);
   });
 });
 

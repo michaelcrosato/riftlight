@@ -197,6 +197,15 @@ export class Physics {
   }
 
   /**
+   * In `fixedUpdate`: seconds of this frame still to be stepped after this step. A long frame plays several
+   * steps and `ctx.time` is its end in all of them: this step's own moment is `ctx.time - physics.left`
+   * (what another copy of the game is told a pose was of).
+   */
+  get left(): number {
+    return Math.max(0, this.accumulator - FIXED_DT);
+  }
+
+  /**
    * The physics as data, between frames (`engine.snapshot()`): the fixed step's clock and the
    * whole Rapier world, exact. Bodies and colliders keep their handles across `setState`: a game
    * finds its own again with `world.getRigidBody(handle)` / `getCollider(handle)`; bound meshes

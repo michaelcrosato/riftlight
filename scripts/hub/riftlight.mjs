@@ -65,8 +65,8 @@ export const CATALOGUE = {
  */
 export const TAGS = ['3d', 'pixel art', 'low-poly', 'isometric', 'combat', 'boss fights', 'action-rpg', 'dungeon crawler', 'loot', 'procedural', 'fantasy', 'co-op', 'versus', 'race', 'touch', 'gamepad'];
 
-/** The card before a round draws each control on a row of its own, keys first (at most 80 characters). */
-const HOWTO = 'WASD to move; click to attack; 1–4 for skills; Space to dodge';
+/** The card before a round draws each control on a row of its own, keys first (at most 80 characters): all a player gets, as no guide speaks in a round. */
+const HOWTO = 'WASD to move; click to attack; 1–4 for skills; Space to dodge; 5 to heal';
 
 /** What the hub's card says, per mode's word (goal at most 60 characters, controls 80): what decides the round, as the game scores it (src/riftlight/session/card.test.ts). */
 export const CARD = {

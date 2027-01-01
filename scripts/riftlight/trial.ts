@@ -2,16 +2,18 @@
 // (docs/game/trials.md).
 //
 //   npm run trial -- list [kind]                    every trial: where, who plays it, its goal, its 52in1 tag
-//   npm run trial -- check [id|kind ...] [--seeds 6] [--jobs n] [--json]
+//   npm run trial -- check [id|kind ...] [--seats 1] [--seeds 6] [--jobs n] [--json]
 //                                                   play each as a decent player (the playtest bot; a run
 //                                                   to a spot or for gold) and idle, on the hub's seeds 1 to
-//                                                   n, and judge it: exit 1 when one is wrong
-//   npm run trial -- play <id> [--seed 1] [--idle]  one run: its result, and how the score rose
+//                                                   n, and judge it: exit 1 when one is wrong. --seats 2
+//                                                   to 4: from the board, by a couch of so many
+//   npm run trial -- play <id> [--seats 1] [--seed 1] [--idle]  one run: its result, and how the score rose
 //
 // A trial suits when the decent player reaches its goal on every seed with at least 25% of the time
 // left and on average at most 70% (80% in the longer kinds: a person on a first try takes two or
 // three times as long as the bot, and has the way to find), and standing still reaches it on none.
-// Where the goal is to make the most, the bot makes 1.2 to 2.5 times the target. Tune one with its
+// Where the goal is to make the most, the bot makes 1.2 to 2.5 times the target. A couch may be quicker than
+// that, and may miss it once in six (four have to stand where one had), but never idle. Tune one with its
 // set-up only (src/riftlight/trials/table.ts: hero, level, tuning, back, packs, seconds).
 import { fork } from 'node:child_process';
 import { availableParallelism } from 'node:os';
@@ -52,9 +54,21 @@ interface Run {
   errors: string[];
 }
 
+/** How many play: one, as 52in1 opens a trial; or a couch, from the board. */
+const seats = Number(flag('seats', '1'));
+if (![1, 2, 3, 4].includes(seats)) {
+  console.error('trial: --seats is 1 to 4');
+  process.exit(2);
+}
+
 /** One run in this process. */
 async function run(id: string, seed: number, how: 'decent' | 'idle'): Promise<Run> {
-  const { headlessTrial, playTrial } = await import('../../src/riftlight/headless');
+  const { headlessTrial, playParty, playTrial } = await import('../../src/riftlight/headless');
+  if (seats > 1) {
+    const { result, game, engine } = await playParty(TRIALS.get(id), { seats, seed, how });
+    const v = game.hero.vitals();
+    return { won: result.won ?? null, score: result.score, target: result.target, seconds: result.seconds, life: Math.max(0, v.life / v.maxLife), errors: [...engine.errors] };
+  }
   const r = await headlessTrial(TRIALS.get(id), { seed });
   const result = await playTrial(r, how);
   const v = r.game.hero.vitals();
@@ -87,7 +101,7 @@ if (args[0] === 'list') {
     while (next < jobs.length) {
       const j = jobs[next++]!;
       const r = await new Promise<Run>((resolve) => {
-        const child = fork(self, ['run', j.x.id, String(j.seed), j.how], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+        const child = fork(self, ['run', j.x.id, String(j.seed), j.how, '--seats', String(seats)], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
         let got: Run | null = null;
         let said = '';
         child.stderr!.on('data', (d) => (said += String(d)));
@@ -108,12 +122,12 @@ if (args[0] === 'list') {
     if (errors.length) problems.push(`errors: ${errors[0]}`);
     if (x.aim.is === 'gold') {
       const made = decent.map((r) => r.score / r.target);
-      if (Math.min(...made) < 1.2 || Math.max(...made) > 2.5) problems.push(`the bot makes ${range(made, 2)} × the target`);
+      if (Math.min(...made) < 1.2 || (seats === 1 && Math.max(...made) > 2.5)) problems.push(`the bot makes ${range(made, 2)} × the target`);
       if (idle.some((r) => r.score >= r.target)) problems.push('idle makes the target');
     } else {
       const lost = decent.filter((r) => !r.won).length;
-      if (lost) problems.push(`the decent player misses it on ${lost} of ${seeds.length}`);
-      else if (x.aim.is !== 'survive') {
+      if (lost > (seats > 1 ? seeds.length / 6 : 0)) problems.push(`the decent player misses it on ${lost} of ${seeds.length}`);
+      else if (x.aim.is !== 'survive' && seats === 1) {
         const spare = decent.map((r) => 1 - r.seconds / x.seconds);
         if (Math.min(...spare) < 0.25) problems.push(`too tight: ${Math.round(Math.min(...spare) * 100)}% of the time left at worst`);
         if (spare.reduce((a, b) => a + b, 0) / spare.length > (x.kind === 'moment' ? 0.7 : 0.8)) problems.push(`too easy: ${Math.round((spare.reduce((a, b) => a + b, 0) / spare.length) * 100)}% of the time left`);

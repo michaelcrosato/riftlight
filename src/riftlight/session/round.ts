@@ -44,6 +44,9 @@ export function roundDepth(round: number): number {
   return ROUND_DEPTHS[(Math.max(1, Math.floor(round)) - 1) % ROUND_DEPTHS.length]!;
 }
 
+/** Seconds the boss is seen to fall before the round can end with it: the hub's end stills the picture where it stands. */
+export const FALL_SECONDS = 1.2;
+
 /** Seconds a trial played from the board shows how it went before the board has it. */
 const SHOWN = 2.6;
 
@@ -63,6 +66,8 @@ interface TrialTime {
 /** What a round needs of the game shell (the `Riftlight` implements it). */
 export interface RoundHost extends TrialHost {
   readonly ctx: GameContext;
+  /** The couch guests who play along here, by seat (2 to 4). */
+  readonly coop: { readonly seats: readonly number[] };
   /** Start a run on `seed` with the hero at `level`, then enter `depth` with the hero at `seat`'s place (0: the start itself; resolves when the level is built). */
   startRound(seed: number, depth: number, level: number, seat: number): Promise<void>;
   /** Kills, deaths and gold picked up in this level. */
@@ -163,6 +168,8 @@ export class SessionRound {
   readonly modes: RoundMode[] = [];
   private lastShown = -1;
   private reported = false;
+  /** Racing alone or with ghosts: seconds until the hub hears of the boss's fall (the last result in ends the round). */
+  private fallen: number | null = null;
 
   constructor(
     readonly session: HubSession,
@@ -245,13 +252,14 @@ export class SessionRound {
       const shown = Math.ceil(this.countdown);
       if (shown !== this.lastShown) {
         this.lastShown = shown;
-        const goal = this.trial ? trialGoal(this.trial.spec) : t('round.clear_the_rift');
+        const goal = this.trial ? [trialGoal(this.trial.spec), ...(this.together ? [t('trial.together')] : [])].join('\n') : t('round.clear_the_rift');
         this.host.banner(shown > 0 ? String(shown) : t('round.go'), shown > 0 && !this.trial ? t('round.get_ready') : goal, shown > 0 ? 1.05 : 1.2); // each number until the next replaces it
         if (shown > 0) this.host.ctx.audio.play('rl.bark', { volume: 0.5 });
       }
     }
     if (this.playing) {
       this.progress();
+      if (this.fallen !== null && (this.fallen -= dt) <= 0) this.report(true);
       if (this.respawnIn !== null) {
         this.respawnIn -= dt;
         if (this.respawnIn <= 0) {
@@ -356,12 +364,22 @@ export class SessionRound {
     if (this.playing && this.respawnIn === null) this.respawnIn = RESPAWN_SECONDS;
   }
 
+  /** To hold out is for everyone who plays here: idle heroes would else stand about as decoys while the one who counts is left alone. */
+  private get together(): boolean {
+    return this.trial?.spec.aim.is === 'survive' && this.host.coop.seats.length > 0;
+  }
+
+  /** The couch guest in `seat` fell: they rise again, but what everyone was to hold out is missed. */
+  guestFell(seat: number): void {
+    if (this.together && this.playing && this.outcome === null) this.finishTrial(this.trial!, false, `${t('trial.fell', { seat })}\n${t('trial.together')}`);
+  }
+
   /** The boss fell: this player's round is over (parallel and ghost report their time). A trial's own goal says when it is over. */
   cleared(): void {
     if (this.clearedAt !== null || !this.playing || this.trial) return;
     this.clearedAt = this.session.time();
     this.phase = 'over';
-    if (this.mode !== 'shared-world') this.report(true);
+    if (this.mode !== 'shared-world') this.fallen = FALL_SECONDS;
     else for (const m of this.modes) m.cleared?.();
   }
 
@@ -382,9 +400,10 @@ export class SessionRound {
   /**
    * The trial is over for this player: reached (`won`), or not. Reported once, a miss too, at the
    * hub's time then (with none, its game time): how far they got, out of the score that reaches the
-   * goal, and what it counts (the session protocol's *The goal*).
+   * goal, and what it counts (the session protocol's *The goal*). `why`: what the banner says of it
+   * (default: the goal).
    */
-  private finishTrial(run: TrialRun, won: boolean): void {
+  private finishTrial(run: TrialRun, won: boolean, why = trialGoal(run.spec)): void {
     if (this.outcome !== null) return;
     this.outcome = won ? 'cleared' : 'failed';
     this.phase = 'over';
@@ -396,7 +415,7 @@ export class SessionRound {
     this.reportTrial(run, this.result);
     // already open: the last result in ends the round at once, and the end stills the game (its
     // banner too), so one still opening would stay shut, its words never shown
-    this.host.banner(most ? t('trial.time_up') : won ? t('round.moment_cleared') : t('round.moment_failed'), trialGoal(spec), 3, BANNER_OPENS);
+    this.host.banner(most ? t('trial.time_up') : won ? t('round.moment_cleared') : t('round.moment_failed'), why, 3, BANNER_OPENS);
     if (won) this.host.ctx.audio.play('rl.clear');
   }
 
@@ -427,7 +446,7 @@ export class SessionRound {
       if (this.outcome !== null) return;
       const time = this.timeCalledAt(this.trial, at);
       this.reportTrial(this.trial, this.trialResult(this.trial, this.lasted(this.trial, time, APART), time)); // no frame to play its last moment in
-    } else if (this.mode !== 'shared-world') this.session.result(this.roundResult(false));
+    } else if (this.mode !== 'shared-world') this.report(this.clearedAt !== null);
     else if (this.clearedAt === null) for (const m of this.modes) m.timeUp?.();
   }
 
@@ -467,8 +486,10 @@ export class SessionRound {
       for (const m of this.modes) m.leave?.(e.id);
     } else if (e.type === 'time-up') {
       if (this.trial) this.timeCalled(this.trial, e.graceMs, e.at);
-      else if (this.mode !== 'shared-world') this.report(false);
-      else if (this.clearedAt === null) for (const m of this.modes) m.timeUp?.();
+      else if (this.mode !== 'shared-world') {
+        if (this.clearedAt === null) this.host.banner(t('trial.time_up'), '', 3, BANNER_OPENS);
+        this.report(this.clearedAt !== null);
+      } else if (this.clearedAt === null) for (const m of this.modes) m.timeUp?.();
     } else if (e.type === 'end') {
       this.phase = 'ended';
       for (const m of this.modes) m.end?.();

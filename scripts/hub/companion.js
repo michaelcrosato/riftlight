@@ -15,7 +15,7 @@
  *
  * Messages carry `hubFrame`. From the hub (only the window around this one is
  * listened to): 'pads' { want }, 'hush' { on }, 'settings' { settings },
- * 'ds-input' { gyro, accel, touches }. The hub can also request one-shot
+ * 'ds-input' { gyro, accel, touches }, 'cover' { on }. The hub can also request one-shot
  * launch milestones with 'launch' { on, supportsPlay }. The replies are
  * 'launch-input' and, in supporting games, 'launch-play', with no payload.
  * Separately, 'activity' { on } asks for game phases and input edges
@@ -31,7 +31,13 @@
  * starts (a source node's start(), a media element's play()) says which
  * context or element is the game's; a context it asks to resume while hushed
  * is resumed once the hush lifts. A game night's round page (?aihub=1) starts
- * hushed, since it loads under the cards, until the hub says otherwise.
+ * hushed, since it loads under the cards, until the hub says otherwise. On a
+ * phone or a tablet a game on the wall is hushed while its page is out of sight.
+ *
+ * While something of the hub's lies over the game ('cover': Settings, a
+ * question, a card, its bar in a controller's hands), the keys and the
+ * controller are the hub's: the game hears no key pressed, holds no pointer,
+ * and sees every controller at rest.
  *
  * The player's settings (ui/frames.js sends them, and again on every change),
  * which the game reads as window.AIHubSettings (lib/hub/catalogue.md,
@@ -39,7 +45,8 @@
  * reach every game without a change to it: the master volume, as a gain in
  * front of each Web Audio context's speakers and on each audio and video
  * element; and the vibration, scaling every rumble the game asks of a
- * controller. The rest the game applies: its music and its other sounds by
+ * controller, and dropping those and a phone's own once it is off. The rest the
+ * game applies: its music and its other sounds by
  * the music and effects volumes, its voice features only once the
  * microphone is allowed (micLater: allowed after this game was opened, so it
  * reaches the game once it is opened again). The last settings are kept on the games' address
@@ -71,7 +78,9 @@
  * the hub names the frame with it, and from its first line the game's
  * localStorage is that, its own alone, and not the one the browser has every
  * game share, which Safari empties as it closes. What the game writes is told
- * to the hub ('save' { g, n, data }), which keeps it. When the hub is about to
+ * to the hub ('save' { g, n, data }), which keeps it, and says 'save-own'
+ * { since } where the game goes on here though it was opened in another tab
+ * since. When the hub is about to
  * take the page away ('save-now'), the game hears what a page hears then a
  * moment early, while the hub can still hear the game ('saved' { g }). A
  * session's page (?aihub=1) is never named so.
@@ -252,8 +261,10 @@
    * opened, and `by` when the one was that the hub last heard of, for the `n`th
    * time. A key it says nothing of is looked for in the shared storage, and
    * kept from then on, which brings over what the game stored before the hub
-   * kept it; not with `bare`, once the player has started over. What the game
-   * writes goes there too, where there is room, as it always did.
+   * kept it; not with `bare`, once the player has started over, nor with
+   * `alone`, for a game first played on this device since then: what is there
+   * under its keys is another game's. What the game writes goes there too, where
+   * there is room, and one that is alone writes over nothing but its own.
    *
    * The keys that hold the player's progress (`names`, the game's hub:saves)
    * are held closer, as the browser may be shared: they are looked for there
@@ -310,7 +321,7 @@
       });
     };
     /** Whether the shared storage has a word in what `key` is: never on the hub's own keys, nor on the player's progress. */
-    var isShared = function (key) { return !kept.bare && key.slice(0, 7) !== 'ai-hub:' && !named(key); };
+    var isShared = function (key) { return !kept.bare && !kept.alone && key.slice(0, 7) !== 'ai-hub:' && !named(key); };
     var inShared = function (key) {
       try {
         return isShared(key) ? shared.getItem(key) : null;
@@ -325,10 +336,12 @@
       own[key] = value;
       list = null;
     };
-    /** ... and in the shared storage, where there is room. */
-    var share = function (key, value) {
+    /** ... and in the shared storage, where there is room. `was` is what the game had under `key` before. */
+    var share = function (key, value, was) {
       if (kept.account && named(key)) return;
       try {
+        var there = kept.alone ? shared.getItem(key) : null;
+        if (there !== null && there !== was) return;
         if (value === null) shared.removeItem(key);
         else shared.setItem(key, value);
       } catch (e) {
@@ -403,14 +416,16 @@
       if (used + key.length + value.length - (own[key] == null ? 0 : key.length + own[key].length) > MOST) {
         throw new win.DOMException("Failed to execute 'setItem' on 'Storage': Setting the value of '" + key + "' exceeded the quota.", 'QuotaExceededError');
       }
+      var was = own[key];
       put(key, value);
-      share(key, value);
+      share(key, value, was);
       changed(key);
     };
     var remove = function (key) {
-      if (look(key) === null) return;
+      var was = look(key);
+      if (was === null) return;
       put(key, null);
-      share(key, null);
+      share(key, null, was);
       changed(key);
     };
     /** Its own alone, and nothing of the shared storage's, where other games' saves lie. */
@@ -426,7 +441,7 @@
     if (kept.first) {
       var found = {};
       sharedKeys().forEach(function (key) {
-        if (named(key) && key.slice(0, 7) !== 'ai-hub:') found[key] = shared.getItem(key);
+        if (!kept.alone && named(key) && key.slice(0, 7) !== 'ai-hub:') found[key] = shared.getItem(key);
       });
       if (!kept.theirs) {
         for (var old in found) if (!(old in own)) {
@@ -502,13 +517,15 @@
         going = true;
         tell();
         try {
-          win.name = words + 'hub-save:' + JSON.stringify({ g: kept.g, since: since, by: by, n: n, bare: kept.bare, account: kept.account, names: names, again: true, data: own });
+          win.name = words + 'hub-save:' + JSON.stringify({ g: kept.g, since: since, by: by, n: n, bare: kept.bare, alone: kept.alone, account: kept.account, names: names, again: true, data: own });
         } catch (e) {
           /* LEFT has what the hub did not hear */
         }
       },
       /** It stayed after all (a leaving called off, a page come back to). */
       stayed: function () { going = false; },
+      /** The storage is this page's from `at` on, later than another tab's that was opened meanwhile. */
+      mine: function (at) { since = Math.max(since, Number(at) || 0); },
       /** The hub is about to take the page away: the game hears it now, as from a browser, and saves. */
       last: function () {
         going = true;
@@ -1017,7 +1034,13 @@
   var seenMedia = [];
   var heldContexts = new Map();
   var heldMedia = new Set();
+  // What has played out, was stopped or closed is let go as the next comes: the browser can free nothing that is kept here,
+  // and Chrome plays only so many audio elements of a page at once. Played again, it is back on the list.
   var remember = function (list, thing) {
+    for (var i = list.length - 1; i >= 0; i--) {
+      var one = list[i];
+      if (one.ended || (one.paused && !one.autoplay) || (one.context || one).state === 'closed') list.splice(i, 1);
+    }
     if (thing && list.indexOf(thing) === -1) list.push(thing);
   };
   function holdContext(ctx) {
@@ -1109,7 +1132,7 @@
       gain.gain.value = master;
       connect.call(gain, ctx.destination);
       masters.set(ctx, gain);
-      gains.push(gain);
+      remember(gains, gain);
     }
     return gain;
   }
@@ -1215,6 +1238,13 @@
       Haptic.pulse = function (value, duration) {
         if (rumble <= 0) return Promise.resolve(true);
         return pulse.call(this, Number(value) * rumble, duration);
+      };
+    }
+    // A phone's own has no strength to scale: it is on or off.
+    var phone = navigatorProto && typeof navigatorProto.vibrate === 'function' ? navigatorProto.vibrate : null;
+    if (phone) {
+      navigatorProto.vibrate = function () {
+        return rumble <= 0 || phone.apply(this, arguments);
       };
     }
   } catch (e) {
@@ -1395,6 +1425,36 @@
       },
     });
   }
+
+  /* --- something of the hub's over the game -------------------------------- */
+
+  var covered = false;
+  /** The buttons down as it went, by pad and button (the one that closed it among them): up for the game until they have come up. */
+  var down = {};
+  var unheard = function (e) { e.stopImmediatePropagation(); };
+  function cover(on) {
+    if (on === covered) return;
+    covered = on;
+    down = {};
+    ['keydown', 'keypress'].forEach(function (type) { win[on ? 'addEventListener' : 'removeEventListener'](type, unheard, true); });
+    if (on) return void (win.document.pointerLockElement && win.document.exitPointerLock());
+    pads().forEach(function (p) {
+      p.buttons.forEach(function (b, i) { if (b.pressed) down[p.index + ':' + i] = true; });
+    });
+  }
+  /** `p` as the game may see it: at rest while it is covered, and after that without the buttons still down since. */
+  function seen(p) {
+    if (!p || !(covered || Object.keys(down).length)) return p;
+    var buttons = Array.prototype.map.call(p.buttons, function (b, i) {
+      if (!b.pressed) delete down[p.index + ':' + i];
+      return covered || down[p.index + ':' + i] ? { pressed: false, touched: false, value: 0 } : b;
+    });
+    var axes = covered ? Array.prototype.map.call(p.axes, function () { return 0; }) : p.axes;
+    return new Proxy(p, {
+      get: function (real, key) { return key === 'buttons' ? buttons : key === 'axes' ? axes : Reflect.get(real, key); },
+    });
+  }
+
   if (typeof browserPads === 'function' && typeof Proxy === 'function' && typeof Reflect === 'object') {
     try {
       var was = Object.getOwnPropertyDescriptor(padsAt, 'getGamepads');
@@ -1404,11 +1464,12 @@
         writable: true,
         value: function getGamepads() {
           var list = browserPads.apply(this, arguments);
-          if (!aiming() || !list) return list;
+          var aims = aiming() && !covered;
+          if (!list || !(aims || covered || Object.keys(down).length)) return list;
           var out = [];
-          var done = false;
+          var done = !aims;
           for (var i = 0; i < list.length; i++) {
-            var p = list[i];
+            var p = seen(list[i]);
             if (!done && p && p.connected && p.mapping === 'standard' && DUALSENSE.test(p.id)) {
               done = true;
               out.push(aimed(p));
@@ -1585,6 +1646,8 @@
       if (wantPads && !raf) raf = win.requestAnimationFrame(tick);
     } else if (m.hubFrame === 'hush') hush(Boolean(m.on));
     else if (m.hubFrame === 'save-now' && storage) storage.last();
+    else if (m.hubFrame === 'save-own' && storage) storage.mine(m.since);
+    else if (m.hubFrame === 'cover') cover(Boolean(m.on));
     else if (m.hubFrame === 'settings') {
       apply(m.settings, true);
       settle();

@@ -61,8 +61,8 @@ describe('the card', () => {
       kill(r, host, 4);
       strike(r, host, boss(host), 0.9);
       strike(r, host, boss(host), 1e4, mate);
-      await r.frame(30, safe);
-      expect(r.hub.finished).toMatchObject({ scores: { 0: 4 + 45, 1: 1 + 5 }, standings: [[0], [1]] });
+      await r.end(safe);
+      expect(r.hub.finished).toMatchObject({ scores: { 0: 4 + 45, 1: 1 + 5 }, standings: [[0], [1]], stats: { 0: { Kills: 4, 'Boss points': 45 }, 1: { Kills: 1, 'Boss points': 5 } } });
       expect(r.hub.problems).toEqual([]);
     },
     T,
@@ -76,7 +76,7 @@ describe('the card', () => {
         const r = (open = await testRound({ mode: 'shared-world', play: 'co-op', players: 2 }));
         if (slain) strike(r, r.copies[0]!, boss(r.copies[0]!), 1e4);
         else r.hub.timeUp();
-        await r.frame(30, safe);
+        await r.end(safe);
         expect(r.hub.finished!.won).toBe(slain);
         r.dispose();
         open = null;

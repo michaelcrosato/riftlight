@@ -17,7 +17,7 @@ import type { RoundMode } from './round';
 
 /**
  * One step of a hero between copies: [t, move x, move z, aim x, aim z, began, held, life, x, y, z,
- * facing]. `t` is the sender's game time, `began` and `held` as in `HeroPort.began` and
+ * facing]. `t` is the sender's game time at that step, `began` and `held` as in `HeroPort.began` and
  * `HeroIntent.held`, `life` in thousandths (-1: down).
  */
 export type HeroStep = readonly [number, number, number, number, number, number, number, number, number, number, number, number];
@@ -89,7 +89,8 @@ export class HeroFeed {
   fixedUpdate(intent: HeroIntent): void {
     if (this.shell.hero.began) this.began = this.shell.hero.began;
     if (++this.steps % EVERY) return;
-    this.send(intent);
+    const { ctx } = this.shell;
+    this.send(intent, ctx.time - ctx.physics.left); // (a slow page plays many steps in a frame: each at its own moment)
   }
 
   /** Before play: where our hero stands, ten times a second (nothing moves; the clocks are matched by then). */
@@ -97,11 +98,11 @@ export class HeroFeed {
     this.wait += dt;
     if (this.wait < 0.1) return;
     this.wait = 0;
-    this.send(IDLE);
+    this.send(IDLE, this.shell.ctx.time);
   }
 
-  private send(intent: HeroIntent): void {
-    this.session.step({ h: heroStep(this.shell.ctx.time, intent, this.shell.hero, this.began, this.shell.dead) });
+  private send(intent: HeroIntent, t: number): void {
+    this.session.step({ h: heroStep(t, intent, this.shell.hero, this.began, this.shell.dead) });
     this.began = 0;
   }
 }

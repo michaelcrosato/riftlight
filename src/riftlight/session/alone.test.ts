@@ -33,7 +33,7 @@ describe('one player alone in each online mode that names 1', () => {
             for (let i = 0; i < n; i++) {
               h.engine.step(1);
               hub.advance(1000 / 60);
-              session.flush();
+              session.pump();
               await settle();
             }
           };

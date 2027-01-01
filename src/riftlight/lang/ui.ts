@@ -18,6 +18,7 @@ const ROUND: LineArea = {
     'round.stat.kills': 'Kills',
     'round.stat.deaths': 'Deaths',
     'round.stat.depth': 'Depth',
+    'round.stat.boss': 'Boss points',
     'round.moment_cleared': 'Cleared!',
     'round.moment_failed': 'Failed',
     'round.moment_left': { one: '{count} second left', other: '{count} seconds left' },
@@ -32,12 +33,13 @@ const ROUND: LineArea = {
     'round.cleared_in': 'Under "Rift cleared": how long it took, as 1:23.',
     'round.stat.kills': 'A number’s name on the results after a round with friends: monsters this player killed. At most 16 letters.',
     'round.stat.deaths': 'A number’s name on the results after a round with friends: how often this player’s hero fell. At most 16 letters.',
+    'round.stat.boss': 'A number’s name on the results after a round of versus with friends, beside "Kills": the points (0 to 50) this player got for how much of the boss’s life they took. At most 16 letters.',
     'round.stat.depth': 'A number’s name on the results after a round with friends: which level of the dungeon the round was. At most 16 letters.',
     'round.moment_cleared': 'Big banner when the player meets a moment’s goal (a few seconds of play against friends). Very short.',
     'round.moment_failed': 'Big banner when the player’s hero falls or time runs out in a moment. Very short.',
     'round.moment_left': 'At the top of the screen during a moment: seconds left to meet its goal (3 to 30). One short line across a phone held upright: at most 17 letters besides the number.',
   },
-  max: { 'round.go': 8, 'round.kills': 24, 'round.stat.kills': 16, 'round.stat.deaths': 16, 'round.stat.depth': 16, 'round.moment_cleared': 16, 'round.moment_failed': 16, 'round.moment_left': 17 },
+  max: { 'round.go': 8, 'round.kills': 24, 'round.stat.kills': 16, 'round.stat.deaths': 16, 'round.stat.depth': 16, 'round.stat.boss': 16, 'round.moment_cleared': 16, 'round.moment_failed': 16, 'round.moment_left': 17 },
 };
 
 export const UI: LineArea = {

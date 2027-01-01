@@ -39,7 +39,7 @@ other player has a pad of their own (`input.player(slot)`, which never drives pl
   (`enterAll`: up, whole, sheltered till they act, the camera there at once; a trial's start and its next
   stages too), beside them (`besideSpot`: seat 2 to the right, 3 to the left, 4 `COOP.below` (3.2 m) below:
   no hero hides another; on floor one can walk to, clear of walls and pits (`COOP.body`), where no one
-  else stands, so a corridor has them round player 1). It rises beside player 1 `COOP.rise` (5) s after it falls. Player 1's death is the
+  else stands, so a corridor has them round player 1). It rises beside player 1 `COOP.rise` (5) s after it falls. (A trial to hold out is missed by then: docs/game/trials.md.) Player 1's death is the
   run's, as always (the recap, then town with everyone). Monsters stay as for one player.
 - **Roles** (`game/roles.ts`): a guest plays a copy of player 1's build, or one of three of the trials'
   ready-made heroes (docs/game/trials.md), a job each beside whatever player 1 does: the **warden** (club,

@@ -74,6 +74,8 @@ export type Faction = 'hero' | 'monster' | 'neutral';
 /** One hit, before mitigation. Amounts per damage type. */
 export interface Hit {
   readonly source: ActorLike | null;
+  /** Whose doing a hit without a source is (who struck the brazier that blew): theirs to answer for, but no blow of theirs. */
+  readonly owed?: ActorLike | null;
   readonly skill?: string;
   /** Tags of the skill/delivery: 'attack', 'spell', 'melee', 'projectile', 'area', 'fire', ... */
   readonly tags: readonly string[];
@@ -437,6 +439,8 @@ export interface LevelSpec {
   readonly only?: readonly (number | 'boss')[];
   /** What happens on the way (levels/events/), dealt to this visit of the level and no other. */
   readonly events?: readonly LevelEventSpec[];
+  /** False: nothing in it drops anything (a shared world: the score is kills, a drop is no one's). Where a chest would stand is a shrine. */
+  readonly spoils?: boolean;
 }
 
 /** An event a level was dealt: its kind (`EVENTS`) and the seed of its place and all that is random in it. */

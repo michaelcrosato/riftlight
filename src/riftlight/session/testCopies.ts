@@ -22,6 +22,8 @@ export interface TestRound {
   readonly copies: readonly TestCopy[];
   /** `n` frames of every copy and of the hub's clock; `each` first, for a copy's own input. */
   frame(n?: number, each?: (copy: TestCopy, f: number) => void): Promise<void>;
+  /** Frames until the hub has ended the round and every copy has read it (three seconds at most: a round that is decided ends inside them). */
+  end(each?: (copy: TestCopy, f: number) => void): Promise<void>;
   /** Run `fn` as copy `c` (what it makes gets that copy's ids). */
   as<R>(c: TestCopy, fn: () => R): R;
   dispose(): void;
@@ -81,6 +83,11 @@ export async function testRound(o: LocalHubOptions & { start?: boolean }): Promi
       hub.advance(1000 / 60);
     }
   };
+  const end = async (each?: (copy: TestCopy, f: number) => void): Promise<void> => {
+    for (let f = 0; f < 180 && !hub.endReason; f++) await frame(1, each);
+    if (!hub.endReason) throw new Error('testRound: the round did not end');
+    await frame(2, each);
+  };
   const dispose = (): void => {
     for (const c of copies) c.engine.dispose();
   };
@@ -96,7 +103,7 @@ export async function testRound(o: LocalHubOptions & { start?: boolean }): Promi
     dispose();
     throw e;
   }
-  return { hub, copies, frame, as, dispose };
+  return { hub, copies, frame, end, as, dispose };
 }
 
 /** The playtest bot plays copy `c` this frame, by recorded input (`each` of `TestRound.frame`). */

@@ -66,10 +66,18 @@ export const EMBERS: LevelMechanicDef = {
       reach: number;
       sign: Telegraph | null;
       chain: number;
+      /** The hero who set the chain off; null: a monster (a bomber beside it), or a rival in another copy. */
+      by: ActorLike | null;
       relight: number;
       puff: number;
     }
     const braziers: Brazier[] = [];
+    /** A brazier burns, or stands cold. */
+    const burn = (b: Brazier, on: boolean) => {
+      b.lit = on;
+      for (const f of b.flames) f.visible = on;
+      b.light?.update({ intensity: on ? b.intensity : 0 });
+    };
     /** The circle a brazier's blast will cover, filling as its fuse burns. */
     const show = (b: Brazier) => {
       b.sign?.dispose();
@@ -82,8 +90,9 @@ export const EMBERS: LevelMechanicDef = {
       b.sign.update(1 - b.fuse / FUSE);
       level.root.add(b.sign.object);
     };
-    /** Something sets a brazier off, the `chain`th in a row. */
-    const ignite = (b: Brazier, chain: number) => {
+    /** `by` sets a brazier off, the `chain`th in a row. */
+    const ignite = (b: Brazier, chain: number, by: ActorLike | null) => {
+      b.by = by;
       b.fuse = FUSE;
       b.reach = BLAST_RADIUS * Math.sqrt(heroScale(level.hero(), 'brazier.area'));
       b.chain = chain;
@@ -98,10 +107,13 @@ export const EMBERS: LevelMechanicDef = {
       const flames = fireMeshes(p.root);
       const g = p.glow!;
       const light = level.light({ position: [e.x + g.offset[0], g.offset[1], e.z + g.offset[2]], color: g.color, intensity: g.intensity, radius: g.radius, flicker: 'brazier', name: 'brazier' });
-      const b: Brazier = { at, target: null!, flames, light, intensity: g.intensity, lit: true, fuse: -1, reach: 0, sign: null, chain: 0, relight: 0, puff: level.rng.range(0, 1) };
-      b.target = new PropTarget('brazier', new Vector3(e.x, 0, e.z), 0.45, () => {
+      const b: Brazier = { at, target: null!, flames, light, intensity: g.intensity, lit: true, fuse: -1, reach: 0, sign: null, chain: 0, by: null, relight: 0, puff: level.rng.range(0, 1) };
+      const n = braziers.length;
+      b.target = new PropTarget('brazier', new Vector3(e.x, 0, e.z), 0.45, ({ source }) => {
         if (!b.lit || b.fuse >= 0) return false;
-        ignite(b, 0);
+        const root = (source as { root?: ActorLike } | null)?.root ?? source; // a minion's summoner for the minion
+        const by = level.everyone().find((h) => h === root) ?? null;
+        if (level.decide('embers', [n, 0], by)) ignite(b, 0, by);
         return true;
       });
       level.addTarget(b.target);
@@ -111,10 +123,8 @@ export const EMBERS: LevelMechanicDef = {
     /** Who burns harmlessly (`brazier.selfIgnite`), and the seconds they still do. */
     const burning = new Map<ActorLike, number>();
     const explode = (b: Brazier) => {
-      b.lit = false;
+      burn(b, false);
       b.relight = RELIGHT;
-      for (const f of b.flames) f.visible = false;
-      b.light?.update({ intensity: 0 });
       b.sign?.dispose();
       b.sign = null;
       const hero = level.hero();
@@ -131,18 +141,18 @@ export const EMBERS: LevelMechanicDef = {
           continue;
         }
         const amount = a.faction === 'hero' ? mechanicDamage(depth, 18) : monsterScaleDamage(depth, 34) * mult;
-        level.damage(a, { fire: amount }, 'embers', { knockback: 9, from: b.at, ailments: { ignite: 0.5 } });
+        level.damage(a, { fire: amount }, 'embers', { knockback: 9, from: b.at, ailments: { ignite: 0.5 }, owed: b.by });
       }
       level.light({ position: b.at, color: 0xffb060, intensity: 16, radius: 9 * area, lifetime: 0.45, fadeIn: 0.02, fadeOut: 0.3, priority: 3, name: 'blast' });
       level.burst('ember-blast', b.at, { scale: area });
       level.sound('ember-boom', { pitch: -b.chain });
       level.emit('embers', b.chain ? 'chain' : 'explode', b.at);
-      if (b.chain > 0 && hero) level.buff(hero, 'mechanic:embers:chain', [inc('xp.gain', 0.1 * b.chain), inc('damage', 0.05 * b.chain, ['fire'])], 8);
+      if (b.chain > 0) level.buff(level.everyone().find((h) => h === b.by) ?? null, 'mechanic:embers:chain', [inc('xp.gain', 0.1 * b.chain), inc('damage', 0.05 * b.chain, ['fire'])], 8);
       // Light the fuse of every brazier in reach.
-      for (const o of braziers) {
-        if (o === b || !o.lit || o.fuse >= 0) continue;
-        if (o.at.distanceTo(b.at) <= CHAIN_RADIUS * area) ignite(o, b.chain + 1);
-      }
+      braziers.forEach((o, i) => {
+        if (o === b || !o.lit || o.fuse >= 0 || o.at.distanceTo(b.at) > CHAIN_RADIUS * area) return;
+        if (level.decide('embers', [i, b.chain + 1], b.by)) ignite(o, b.chain + 1, b.by);
+      });
     };
 
     return {
@@ -162,9 +172,7 @@ export const EMBERS: LevelMechanicDef = {
           } else if (!b.lit) {
             b.relight -= dt;
             if (b.relight <= 0) {
-              b.lit = true;
-              for (const f of b.flames) f.visible = true;
-              b.light?.update({ intensity: b.intensity });
+              burn(b, true);
               level.emit('embers', 'relight', b.at);
             }
           } else if (hero && hero.position.distanceToSquared(b.at) < 196) {
@@ -176,11 +184,17 @@ export const EMBERS: LevelMechanicDef = {
           }
         }
       },
+      told([i, chain], by) {
+        const b = braziers[i!];
+        if (!b) return;
+        burn(b, true); // (where the host is it burns again already)
+        ignite(b, chain!, by);
+      },
       save() {
-        return { burning: [...burning].map(([a, left]) => [a.id, left]), braziers: braziers.map((b) => ({ lit: b.lit, fuse: b.fuse, reach: b.reach, chain: b.chain, relight: b.relight, puff: b.puff })) };
+        return { burning: [...burning].map(([a, left]) => [a.id, left]), braziers: braziers.map((b) => ({ lit: b.lit, fuse: b.fuse, reach: b.reach, chain: b.chain, relight: b.relight, puff: b.puff, by: b.by?.id ?? null })) };
       },
       load(raw, actors) {
-        const s = raw as { burning: [number, number][]; braziers: Pick<Brazier, 'lit' | 'fuse' | 'reach' | 'chain' | 'relight' | 'puff'>[] };
+        const s = raw as { burning: [number, number][]; braziers: (Pick<Brazier, 'lit' | 'fuse' | 'reach' | 'chain' | 'relight' | 'puff'> & { by?: number | null })[] };
         sameCount('embers: braziers', s.braziers, braziers);
         burning.clear();
         for (const [id, left] of s.burning) {
@@ -189,9 +203,8 @@ export const EMBERS: LevelMechanicDef = {
         }
         s.braziers.forEach((x, i) => {
           const b = braziers[i]!;
-          Object.assign(b, x);
-          for (const f of b.flames) f.visible = b.lit;
-          b.light?.update({ intensity: b.lit ? b.intensity : 0 });
+          Object.assign(b, x, { by: actors(x.by ?? null) });
+          burn(b, x.lit);
           show(b);
         });
       },

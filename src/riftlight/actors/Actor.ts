@@ -230,7 +230,9 @@ export class Actor implements ActorLike {
    * ailments and never kill it: its owner's word sets its life and its death.
    */
   puppet = false;
-  /** Who hit it last (a minion's or a totem's owner), and when: a fall into a void is their kill. */
+  /** Nothing touches it any more: what was fought for is decided (`LevelStage.settle`). */
+  settled = false;
+  /** Who hit it last (a minion's or a totem's owner, whoever struck the brazier that blew), and when: what then ends it with nobody's blow is their kill (`LevelStage.owes`). */
   lastHit: { by: Actor; at: number } | null = null;
   /** Hit-stop: frames of frozen movement and animation left. */
   hitStop = 0;
@@ -526,9 +528,10 @@ export class Actor implements ActorLike {
   // ------------------------------------------------------------------ hits
 
   takeHit(hit: Hit): HitResult {
-    if (!this.alive) return { total: 0, byType: {}, crit: hit.crit, killed: false, ailments: [] };
+    if (!this.alive || this.settled) return { total: 0, byType: {}, crit: hit.crit, killed: false, ailments: [] };
     const by = hit.source instanceof Actor ? hit.source.root : null;
-    if (by) this.lastHit = { by, at: this.time };
+    const from = by ?? (hit.owed instanceof Actor ? hit.owed.root : null);
+    if (from) this.lastHit = { by: from, at: this.time };
     if (this.puppet) {
       // another copy owns it: the hit shows here and takes nothing
       if (this.iframes <= 0) this.fx.flash(hit.crit ? 0.12 : 0.08);
@@ -614,7 +617,10 @@ export class Actor implements ActorLike {
     if (this.deadFor >= 0) return;
     if (this.puppet && !force) return;
     this.end();
-    if (killer instanceof Actor) killer.onKill();
+    if (killer instanceof Actor) {
+      this.lastHit = { by: killer.root, at: this.time };
+      killer.onKill();
+    }
     this.events?.emit('death', { actor: this });
     this.events?.emit('kill', { target: this, killer, rank: this.rank, depth: this.depth });
     if (this.death === 'ragdoll') this.fx.pop(this.impulse, this.rng);
