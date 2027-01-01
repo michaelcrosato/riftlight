@@ -84,8 +84,8 @@ the hub's page speaks to it by postMessage (`hubFrame`): to the game `pads` {wan
   are the engine's buses (`engine.hubSettings`).
 - **The wake band.** A touch, or the mouse, in the top 90 CSS px brings the hub's bar back (`wake`).
   On a touch page no control sits there, in any of the file's games (docs/engine/touch.md *In 52in1*),
-  nor any tap target of Riftlight's HUD (docs/game/touch.md), and a finger landing there is the hub's:
-  it neither swings, held, nor taps anything (`Riftlight.inWake`).
+  nor any tap target of Riftlight's HUD (docs/game/touch.md), and a finger landing there in play is the
+  hub's: it neither swings, held, nor taps anything (`Riftlight.inWake`). Only a menu's rows take a tap there.
 - **The DualSense.** Its motion and touches come as `ds-input` once the game reads them (`ds-want`).
 
 **Checking it**: the `hub` e2e suite, after the harness (`scripts/e2e-hub-companion.mjs`), serves
