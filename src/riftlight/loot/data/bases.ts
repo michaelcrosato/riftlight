@@ -101,42 +101,45 @@ export const WEAPON_BASES: readonly ItemBase[] = [
 const shield = offhand('shield');
 export const OFFHAND_BASES: readonly ItemBase[] = [
   offhand('shield', 'ev')({ id: 'buckler', name: 'Buckler', level: 1, base: { evasion: 18, block: 0.2 } }),
+  offhand('shield', 'ev')({ id: 'scouts-targe', name: "Scout's Targe", level: 24, base: { evasion: 90, block: 0.22 } }),
+  offhand('shield', 'ev')({ id: 'duskwing-targe', name: 'Duskwing Targe', level: 46, base: { evasion: 210, block: 0.24 }, implicit: [inc('move.speed', 0.04)] }),
   offhand('shield', 'ar')({ id: 'kite-shield', name: 'Kite Shield', level: 10, base: { armour: 40, block: 0.24 } }),
-  offhand('shield', 'es')({ id: 'spirit-shield', name: 'Spirit Shield', level: 20, base: { es: 22, block: 0.22 }, implicit: [inc('damage', 0.1, ['spell'])] }),
   offhand('shield', 'ar')({ id: 'tower-shield', name: 'Tower Shield', level: 34, base: { armour: 130, block: 0.26 }, implicit: [flat('life', 20)] }),
+  offhand('shield', 'ar')({ id: 'riftgate-bulwark', name: 'Riftgate Bulwark', level: 60, base: { armour: 300, block: 0.28 }, implicit: [flat('life', 45)] }),
+  offhand('shield', 'es')({ id: 'spirit-shield', name: 'Spirit Shield', level: 20, base: { es: 22, block: 0.22 }, implicit: [inc('damage', 0.1, ['spell'])] }),
+  offhand('shield', 'es')({ id: 'halo-shield', name: 'Halo Shield', level: 44, base: { es: 54, block: 0.24 }, implicit: [inc('damage', 0.16, ['spell'])] }),
   shield({ id: 'mirrored-shield', name: 'Mirrored Shield', level: 50, base: { armour: 120, es: 34, block: 0.25 }, tags: ['ar', 'es'], implicit: [flat('res.fire', 0.06), flat('res.cold', 0.06), flat('res.lightning', 0.06)] }),
   offhand('quiver')({ id: 'hide-quiver', name: 'Hide Quiver', level: 1, base: {}, implicit: [flat('added.physical.min', 1, ['attack', 'projectile']), flat('added.physical.max', 4, ['attack', 'projectile'])] }),
+  offhand('quiver')({ id: 'feathered-quiver', name: 'Feathered Quiver', level: 13, base: {}, implicit: [inc('crit.chance', 0.25, ['projectile'])] }),
   offhand('quiver')({ id: 'serrated-quiver', name: 'Serrated Quiver', level: 25, base: {}, implicit: [flat('bleed.chance', 0.15, ['projectile'])] }),
   offhand('quiver')({ id: 'stormfletch-quiver', name: 'Stormfletch Quiver', level: 48, base: {}, implicit: [inc('projectile.speed', 0.25), inc('attack.speed', 0.06, ['projectile'])] }),
   offhand('focus', 'es')({ id: 'twig-focus', name: 'Twig Focus', level: 2, base: { es: 12 }, implicit: [inc('cast.speed', 0.04)] }),
+  offhand('focus', 'es')({ id: 'amber-focus', name: 'Amber Focus', level: 15, base: { es: 22 }, implicit: [inc('cast.speed', 0.06)] }),
   offhand('focus', 'es')({ id: 'lens-focus', name: 'Lens Focus', level: 30, base: { es: 38 }, implicit: [inc('cast.speed', 0.08)] }),
+  offhand('focus', 'es')({ id: 'star-focus', name: 'Star Focus', level: 52, base: { es: 66 }, implicit: [inc('cast.speed', 0.1)] }),
 ];
 
+/** One line of armour, its tiers in order: [id, name, level, what it protects by, implicit]. */
+const line = (slot: ItemBase['slot'], def: 'ar' | 'ev' | 'es', tiers: readonly (readonly [id: string, name: string, level: number, value: number, ...implicit: ItemBase['implicit']])[]): ItemBase[] =>
+  tiers.map(([id, name, level, value, ...implicit]) => armour(slot, def)({ id, name, level, base: { [{ ar: 'armour', ev: 'evasion', es: 'es' }[def]]: value }, implicit }));
+
+/**
+ * Armour in six tiers a line: a new one every ten levels or so through the campaign, two more in the deep rifts,
+ * each about half as good again as the one before it (the weapons' step).
+ */
 export const ARMOUR_BASES: readonly ItemBase[] = [
-  armour('helm', 'ar')({ id: 'iron-hat', name: 'Iron Hat', level: 1, base: { armour: 14 } }),
-  armour('helm', 'ar')({ id: 'great-helm', name: 'Great Helm', level: 30, base: { armour: 92 } }),
-  armour('helm', 'ev')({ id: 'leather-cap', name: 'Leather Cap', level: 1, base: { evasion: 14 } }),
-  armour('helm', 'ev')({ id: 'hunter-hood', name: 'Hunter Hood', level: 28, base: { evasion: 88 } }),
-  armour('helm', 'es')({ id: 'circlet', name: 'Circlet', level: 3, base: { es: 8 } }),
-  armour('helm', 'es')({ id: 'riftseer-crown', name: 'Riftseer Crown', level: 32, base: { es: 36 }, implicit: [inc('light.radius', 0.1)] }),
-  armour('body', 'ar')({ id: 'plate-vest', name: 'Plate Vest', level: 1, base: { armour: 24 } }),
-  armour('body', 'ar')({ id: 'full-plate', name: 'Full Plate', level: 34, base: { armour: 190 } }),
-  armour('body', 'ev')({ id: 'padded-jacket', name: 'Padded Jacket', level: 1, base: { evasion: 24 } }),
-  armour('body', 'ev')({ id: 'shadow-coat', name: 'Shadow Coat', level: 30, base: { evasion: 170 } }),
-  armour('body', 'es')({ id: 'simple-robe', name: 'Simple Robe', level: 2, base: { es: 16 } }),
-  armour('body', 'es')({ id: 'starweave-vestment', name: 'Starweave Vestment', level: 36, base: { es: 76 } }),
-  armour('gloves', 'ar')({ id: 'iron-gauntlets', name: 'Iron Gauntlets', level: 1, base: { armour: 8 } }),
-  armour('gloves', 'ar')({ id: 'ember-gauntlets', name: 'Ember Gauntlets', level: 30, base: { armour: 70 } }),
-  armour('gloves', 'ev')({ id: 'rawhide-gloves', name: 'Rawhide Gloves', level: 1, base: { evasion: 8 } }),
-  armour('gloves', 'ev')({ id: 'gale-wraps', name: 'Gale Wraps', level: 28, base: { evasion: 66 } }),
-  armour('gloves', 'es')({ id: 'wool-gloves', name: 'Wool Gloves', level: 2, base: { es: 6 } }),
-  armour('gloves', 'es')({ id: 'conjurer-gloves', name: 'Conjurer Gloves', level: 32, base: { es: 26 } }),
-  armour('boots', 'ar')({ id: 'iron-greaves', name: 'Iron Greaves', level: 1, base: { armour: 8 } }),
-  armour('boots', 'ar')({ id: 'warden-boots', name: 'Warden Boots', level: 30, base: { armour: 70 } }),
-  armour('boots', 'ev')({ id: 'rawhide-boots', name: 'Rawhide Boots', level: 1, base: { evasion: 8 } }),
-  armour('boots', 'ev')({ id: 'stalker-boots', name: 'Stalker Boots', level: 28, base: { evasion: 66 } }),
-  armour('boots', 'es')({ id: 'wool-shoes', name: 'Wool Shoes', level: 2, base: { es: 6 } }),
-  armour('boots', 'es')({ id: 'riftwalker-slippers', name: 'Riftwalker Slippers', level: 32, base: { es: 26 }, implicit: [inc('move.speed', 0.04)] }),
+  ...line('helm', 'ar', [['iron-hat', 'Iron Hat', 1, 14], ['barbute', 'Barbute', 11, 32], ['visored-sallet', 'Visored Sallet', 20, 56], ['great-helm', 'Great Helm', 30, 92], ['cinder-helm', 'Cinder Helm', 45, 165], ['titan-helm', 'Titan Helm', 62, 285]]),
+  ...line('helm', 'ev', [['leather-cap', 'Leather Cap', 1, 14], ['ranger-hat', 'Ranger Hat', 10, 30], ['wolf-hood', 'Wolf Hood', 19, 54], ['hunter-hood', 'Hunter Hood', 28, 88], ['gloamveil', 'Gloamveil', 44, 160], ['stormcrest', 'Stormcrest', 61, 275]]),
+  ...line('helm', 'es', [['circlet', 'Circlet', 3, 8], ['silver-circlet', 'Silver Circlet', 13, 15], ['moon-tiara', 'Moon Tiara', 22, 24], ['riftseer-crown', 'Riftseer Crown', 32, 36, inc('light.radius', 0.1)], ['starglass-diadem', 'Starglass Diadem', 47, 58, inc('light.radius', 0.1)], ['oracles-halo', "Oracle's Halo", 63, 92, inc('light.radius', 0.1)]]),
+  ...line('body', 'ar', [['plate-vest', 'Plate Vest', 1, 24], ['ring-mail', 'Ring Mail', 12, 64], ['half-plate', 'Half Plate', 22, 115], ['full-plate', 'Full Plate', 34, 190], ['bastion-plate', 'Bastion Plate', 48, 330], ['ruinforged-plate', 'Ruinforged Plate', 64, 560]]),
+  ...line('body', 'ev', [['padded-jacket', 'Padded Jacket', 1, 24], ['studded-leather', 'Studded Leather', 11, 60], ['brigandine', 'Brigandine', 20, 106], ['shadow-coat', 'Shadow Coat', 30, 170], ['nightfeather-coat', 'Nightfeather Coat', 46, 310], ['galeskin', 'Galeskin', 62, 530]]),
+  ...line('body', 'es', [['simple-robe', 'Simple Robe', 2, 16], ['acolytes-robe', "Acolyte's Robe", 13, 30], ['runed-robe', 'Runed Robe', 24, 50], ['starweave-vestment', 'Starweave Vestment', 36, 76], ['aurora-vestment', 'Aurora Vestment', 49, 122], ['hollow-star-raiment', 'Hollow Star Raiment', 64, 190]]),
+  ...line('gloves', 'ar', [['iron-gauntlets', 'Iron Gauntlets', 1, 8], ['splint-gauntlets', 'Splint Gauntlets', 12, 23], ['knuckled-gauntlets', 'Knuckled Gauntlets', 21, 42], ['ember-gauntlets', 'Ember Gauntlets', 30, 70], ['pylon-grips', 'Pylon Grips', 46, 125], ['colossus-fists', 'Colossus Fists', 62, 215]]),
+  ...line('gloves', 'ev', [['rawhide-gloves', 'Rawhide Gloves', 1, 8], ['archers-gloves', "Archer's Gloves", 11, 22], ['lynx-gloves', 'Lynx Gloves', 20, 40], ['gale-wraps', 'Gale Wraps', 28, 66], ['duskhide-gloves', 'Duskhide Gloves', 45, 120], ['whisper-wraps', 'Whisper Wraps', 61, 205]]),
+  ...line('gloves', 'es', [['wool-gloves', 'Wool Gloves', 2, 6], ['silk-gloves', 'Silk Gloves', 12, 11], ['glyph-gloves', 'Glyph Gloves', 22, 17], ['conjurer-gloves', 'Conjurer Gloves', 32, 26], ['mirrorweave-gloves', 'Mirrorweave Gloves', 47, 42], ['voidtouch-gloves', 'Voidtouch Gloves', 63, 66]]),
+  ...line('boots', 'ar', [['iron-greaves', 'Iron Greaves', 1, 8], ['splint-greaves', 'Splint Greaves', 11, 23], ['soldiers-sabatons', "Soldier's Sabatons", 21, 42], ['warden-boots', 'Warden Boots', 30, 70], ['basalt-treads', 'Basalt Treads', 45, 125], ['gravewell-sabatons', 'Gravewell Sabatons', 62, 215]]),
+  ...line('boots', 'ev', [['rawhide-boots', 'Rawhide Boots', 1, 8], ['trail-boots', 'Trail Boots', 10, 22], ['lynx-boots', 'Lynx Boots', 19, 40], ['stalker-boots', 'Stalker Boots', 28, 66], ['duskhide-boots', 'Duskhide Boots', 44, 120, inc('move.speed', 0.04)], ['windrunners', 'Windrunners', 61, 205, inc('move.speed', 0.06)]]),
+  ...line('boots', 'es', [['wool-shoes', 'Wool Shoes', 2, 6], ['silk-slippers', 'Silk Slippers', 13, 11], ['glyph-slippers', 'Glyph Slippers', 23, 17], ['riftwalker-slippers', 'Riftwalker Slippers', 32, 26, inc('move.speed', 0.04)], ['mirrorweave-slippers', 'Mirrorweave Slippers', 47, 42, inc('move.speed', 0.05)], ['comet-striders', 'Comet Striders', 63, 66, inc('move.speed', 0.06)]]),
 ];
 
 export const JEWELLERY_BASES: readonly ItemBase[] = [
@@ -144,15 +147,23 @@ export const JEWELLERY_BASES: readonly ItemBase[] = [
   jewel('amulet')({ id: 'amber-amulet', name: 'Amber Amulet', level: 8, base: {}, implicit: [inc('damage', 0.08)] }),
   jewel('amulet')({ id: 'lapis-amulet', name: 'Lapis Amulet', level: 16, base: {}, implicit: [flat('mana', 25)] }),
   jewel('amulet')({ id: 'lantern-amulet', name: 'Lantern Amulet', level: 30, base: {}, implicit: [inc('light.radius', 0.15), flat('res.chaos', 0.07)] }),
+  jewel('amulet')({ id: 'onyx-amulet', name: 'Onyx Amulet', level: 42, base: {}, implicit: [flat('res.fire', 0.08), flat('res.cold', 0.08), flat('res.lightning', 0.08)] }),
+  jewel('amulet')({ id: 'riftglass-amulet', name: 'Riftglass Amulet', level: 56, base: {}, implicit: [inc('damage', 0.18)] }),
   jewel('ring')({ id: 'iron-ring', name: 'Iron Ring', level: 1, base: {}, implicit: [flat('added.physical.min', 1, ['attack']), flat('added.physical.max', 4, ['attack'])] }),
   jewel('ring')({ id: 'ruby-ring', name: 'Ruby Ring', level: 5, base: {}, implicit: [flat('res.fire', 0.2)] }),
   jewel('ring')({ id: 'sapphire-ring', name: 'Sapphire Ring', level: 5, base: {}, implicit: [flat('res.cold', 0.2)] }),
   jewel('ring')({ id: 'topaz-ring', name: 'Topaz Ring', level: 5, base: {}, implicit: [flat('res.lightning', 0.2)] }),
-  jewel('ring')({ id: 'prism-ring', name: 'Prism Ring', level: 24, base: {}, implicit: [flat('res.fire', 0.08), flat('res.cold', 0.08), flat('res.lightning', 0.08)] }),
+  jewel('ring')({ id: 'moonstone-ring', name: 'Moonstone Ring', level: 14, base: {}, implicit: [flat('energy.shield', 12)] }),
   jewel('ring')({ id: 'gold-ring', name: 'Gold Ring', level: 20, base: {}, implicit: [inc('item.rarity', 0.12)] }),
+  jewel('ring')({ id: 'prism-ring', name: 'Prism Ring', level: 24, base: {}, implicit: [flat('res.fire', 0.08), flat('res.cold', 0.08), flat('res.lightning', 0.08)] }),
+  jewel('ring')({ id: 'amethyst-ring', name: 'Amethyst Ring', level: 36, base: {}, implicit: [flat('res.chaos', 0.14)] }),
+  jewel('ring')({ id: 'twin-sun-band', name: 'Twin Sun Band', level: 50, base: {}, implicit: [inc('attack.speed', 0.05), inc('cast.speed', 0.05)] }),
   jewel('belt')({ id: 'leather-belt', name: 'Leather Belt', level: 1, base: {}, implicit: [flat('life', 20)] }),
   jewel('belt')({ id: 'heavy-belt', name: 'Heavy Belt', level: 10, base: {}, implicit: [flat('armour', 40)] }),
   jewel('belt')({ id: 'chain-belt', name: 'Chain Belt', level: 22, base: {}, implicit: [flat('energy.shield', 15)] }),
+  jewel('belt')({ id: 'studded-girdle', name: 'Studded Girdle', level: 35, base: {}, implicit: [flat('life', 50)] }),
+  jewel('belt')({ id: 'plated-girdle', name: 'Plated Girdle', level: 48, base: {}, implicit: [flat('armour', 150)] }),
+  jewel('belt')({ id: 'starbelt', name: 'Starbelt', level: 58, base: {}, implicit: [flat('energy.shield', 45)] }),
 ];
 
 /** Every equippable base (gems and currency have their own registries). */

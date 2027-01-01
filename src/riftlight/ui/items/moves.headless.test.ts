@@ -68,7 +68,8 @@ describe('things moved by hand in the item windows', () => {
         const shelves = () => [...Object.values({ ...store.stocks, [store.vendor.kind]: store.vendor.stock }).flat(), ...gone];
         const count = { swaps: 0, held: 0, sales: 0, closed: 0, meanwhile: 0, sets: 0 };
         let all: string[] = [];
-        for (let step = 0; step < 700; step++) {
+        // (on until it has met all there is to meet)
+        for (let step = 0; step < 700 || (step < 3000 && Math.min(...Object.values(count)) <= 5); step++) {
           const was = sold();
           let did: string;
           if (!loot().active) {

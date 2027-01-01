@@ -52,7 +52,10 @@ T stash, U vendor, Alt filter).
 - Affix count: magic 1–2 (at most 1 prefix + 1 suffix), rare 4–6 (50/35/15%; at most 3 + 3).
 - Tiers: a tier is open once `itemLevel ≥ tier.level`; weight = `0.85^index × ramp`, with
   `ramp = clamp((itemLevel − tier.level + 4) / 16, 0.25, 1)`, so fresh tiers are rare and
-  weaker tiers stay common. Bases more than 30 levels under the item level drop at 0.35×.
+  weaker tiers stay common.
+- Bases (`rollBase`): the kind first (`KINDS`: 37% weapons, 34% armour at any level), a line of it, then a
+  tier of that line, each 2.5 times as likely as the one before it; so a new tier makes its line better, not
+  commoner. Rings, amulets and belts are no tiers of each other: all alike, those outgrown by 30 levels at 0.35×.
 - Drops per kill: `0.22 × RANK.drops × (1 + item.quantity)` items at item level
   `SCALING.monsterLevel(depth)`; 22% currency, 6% gems, the rest equipment; bosses always
   drop a rare or better. Gold: 25% of normal kills (every elite), `SCALING.gold(depth) ×

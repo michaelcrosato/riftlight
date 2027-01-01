@@ -5,13 +5,14 @@ import { StatQuery } from '../combat/stats';
 import { flat, inc, type Mod, StatSheet } from '../core/mods';
 import { Rng } from '../core/rng';
 import { SCALING } from '../core/scaling';
-import type { Item, Rarity, SaveData } from '../core/types';
+import type { Item, ItemBase, Rarity, SaveData } from '../core/types';
 import { buildSkill } from '../skills/build';
 import { CLUSTERS } from '../tree/data/clusters';
 import { compareEquip, cloneSheet } from './compare';
 import { AFFIXES, affixFits, BASES, CORRUPTIONS, CURRENCY, equipmentBases, GEMS, UNIQUES } from './content';
 import { annul, applyCurrency, augment, chaos, corrupt, craftBlocker, divine, exalt, regal, scour, transmute } from './craft';
 import { bestFirst, filterTier } from './filter';
+import { rollBase } from './generate';
 import { reasonText } from './names';
 import {
   AFFIX_LIMITS,
@@ -623,5 +624,42 @@ describe('loot filter', () => {
       gear('normal', 1),
     ];
     for (let i = 0; i < 50; i++) expect(rng.shuffle([...inOrder]).sort(bestFirst)).toEqual(inOrder);
+  });
+});
+
+describe('item bases', () => {
+  it('every line of armour has a new tier at least every eighteen levels, each clearly better than the last', () => {
+    for (const slot of ['helm', 'body', 'gloves', 'boots'] as const)
+      for (const def of ['ar', 'ev', 'es']) {
+        const tiers = equipmentBases().filter((b) => b.slot === slot && b.tags?.includes(def)).sort((a, b) => a.level - b.level);
+        const worth = tiers.map((b) => Number(b.base!.armour ?? b.base!.evasion ?? b.base!.es));
+        expect(tiers.length, `${slot} ${def}`).toBeGreaterThanOrEqual(6);
+        expect(tiers[0]!.level, `${slot} ${def}`).toBeLessThanOrEqual(3);
+        for (let i = 1; i < tiers.length; i++) {
+          expect(tiers[i]!.level - tiers[i - 1]!.level, tiers[i]!.id).toBeLessThanOrEqual(18);
+          expect(worth[i]! / worth[i - 1]!, tiers[i]!.id).toBeGreaterThan(1.3);
+          expect(worth[i]! / worth[i - 1]!, tiers[i]!.id).toBeLessThan(3);
+        }
+      }
+  });
+
+  it('drop as much of every kind at any level, and the newest tier of a line most', () => {
+    const at = (level: number) => {
+      const rng = new Rng(`bases:${level}`);
+      return Array.from({ length: 6000 }, () => rollBase(rng, level));
+    };
+    const share = (list: readonly ItemBase[], of: (b: ItemBase) => boolean) => list.filter(of).length / list.length;
+    const worn = (b: ItemBase) => ['helm', 'body', 'gloves', 'boots'].includes(b.slot);
+    for (const level of [3, 14, 35, 70]) {
+      const drops = at(level);
+      expect(share(drops, worn), `armour at ${level}`).toBeCloseTo(0.34, 1);
+      expect(share(drops, (b) => b.slot === 'weapon'), `weapons at ${level}`).toBeCloseTo(0.37, 1);
+      expect(drops.every((b) => b.level <= level)).toBe(true);
+    }
+    const coats = at(70).filter((b) => b.slot === 'body' && b.tags?.includes('ar'));
+    const of = (id: string) => coats.filter((b) => b.id === id).length;
+    expect(of('ruinforged-plate')).toBeGreaterThan(1.6 * of('bastion-plate'));
+    expect(of('bastion-plate')).toBeGreaterThan(1.3 * of('full-plate'));
+    expect(of('plate-vest')).toBeLessThan(coats.length * 0.05);
   });
 });

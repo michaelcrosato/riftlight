@@ -177,10 +177,40 @@ export interface RollOptions {
   rarityBoost?: number;
 }
 
-/** A random equipment base for `itemLevel`; bases 30+ levels under it are less likely. */
+/** How often an item is of each kind, and so how much of it each line of that kind has (`rollBase`). */
+const KINDS: Readonly<Record<string, number>> = { weapon: 37, armour: 34, shield: 6, quiver: 3, focus: 3, amulet: 6, ring: 8, belt: 4 };
+/** In a line, how much likelier the newest tier is than the one before it. */
+const NEWER = 2.5;
+
+/** What a base's tiers share: a weapon's class and hands, a piece of armour's slot and what it protects by, a shield; any ring, amulet or belt. */
+function lineOf(b: ItemBase): { kind: string; line: string } {
+  const has = (t: string) => b.tags?.includes(t) ?? false;
+  if (b.slot === 'weapon') return { kind: 'weapon', line: `${b.look}:${has('twohand')}` };
+  if (b.slot === 'offhand') return { kind: b.look!, line: `${b.look}:${['ar', 'ev', 'es'].filter(has).join()}` };
+  if (b.slot === 'helm' || b.slot === 'body' || b.slot === 'gloves' || b.slot === 'boots') return { kind: 'armour', line: `${b.slot}:${['ar', 'ev', 'es'].filter(has).join()}` };
+  return { kind: b.slot, line: b.slot };
+}
+
+/**
+ * A random equipment base at or under `itemLevel`: its kind and line first, so that more tiers of one make it no
+ * commoner, then a tier of it, the newest likeliest (of rings, amulets and belts, which are no tiers of each
+ * other, all but the long outgrown alike).
+ */
 export function rollBase(rng: Rng, itemLevel: number): ItemBase {
-  const pool = equipmentBases().filter((b) => b.level <= itemLevel);
-  return rng.weighted(pool, (b) => (b.weight ?? 1) * (itemLevel - b.level > 30 ? 0.35 : 1));
+  const lines = new Map<string, { kind: string; bases: ItemBase[] }>();
+  for (const b of equipmentBases()) {
+    if (b.level > itemLevel) continue;
+    const { kind, line } = lineOf(b);
+    const at = lines.get(line);
+    if (at) at.bases.push(b);
+    else lines.set(line, { kind, bases: [b] });
+  }
+  const all = [...lines.values()];
+  const share = (kind: string) => KINDS[kind]! / all.filter((l) => l.kind === kind).length;
+  const { kind, bases } = rng.weighted(all, (l) => share(l.kind));
+  const tiers = bases.sort((a, b) => b.level - a.level);
+  const jewel = kind === 'ring' || kind === 'amulet' || kind === 'belt';
+  return rng.weighted(tiers, (b) => (b.weight ?? 1) * (jewel ? (itemLevel - b.level > 30 ? 0.35 : 1) : pow(1 / NEWER, tiers.indexOf(b))));
 }
 
 /** Roll one item. Pure: same rng state → same item. */
