@@ -550,7 +550,29 @@ export class Combat {
     return n;
   }
 
+  /**
+   * `hero` leaves this fight for good (a couch guest or another player goes home), and all that answers
+   * to it goes along: what it, its minions, totems and traps cast ends, their repeats are never cast,
+   * what it raised falls, and nothing makes its casts again (`wire`).
+   */
+  dismiss(hero: Actor): void {
+    const its = (a: Actor): boolean => a.root === hero;
+    for (let i = this.effects.length - 1; i >= 0; i--) {
+      const e = this.effects[i]!;
+      if (!its(e.caster)) continue;
+      e.dispose();
+      this.effects.splice(i, 1);
+    }
+    for (let i = this.queue.length - 1; i >= 0; i--) if (its(this.queue[i]!.caster)) this.queue.splice(i, 1);
+    for (const a of this.made.keys()) if (its(a)) a.die(null);
+    this.standIns = this.standIns.filter((p) => !its(p.actor));
+    this.wirings.delete(hero);
+  }
+
+  /** The stage goes, and its fight with it, unheard. */
   dispose(): void {
+    for (const off of this.off) off();
+    this.off.length = 0;
     for (const e of this.effects) e.dispose();
     this.effects.length = 0;
     this.queue.length = 0;
@@ -560,8 +582,7 @@ export class Combat {
     this.standIns = [];
     this.ghosts.clear();
     this.flashes = [];
-    for (const off of this.off) off();
-    this.off.length = 0;
+    this.wirings.clear();
     this.root.removeFromParent();
   }
 

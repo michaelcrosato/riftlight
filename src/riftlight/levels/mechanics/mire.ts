@@ -102,15 +102,16 @@ export const MIRE: LevelMechanicDef = {
             }
             continue;
           }
-          if (!hero || Math.hypot(hero.position.x - p.at.x, hero.position.z - p.at.z) > 0.9) continue;
+          const on = level.heroes().find((h) => Math.hypot(h.position.x - p.at.x, h.position.z - p.at.z) <= 0.9);
+          if (!on) continue;
           st.chain = t < st.hasteUntil ? st.chain + 1 : 0;
           const chain = st.chain;
-          const last = (HASTE + chain) * heroScale(hero, 'haste.duration');
+          const last = (HASTE + chain) * heroScale(on, 'haste.duration');
           st.hasteUntil = t + last;
           p.recharge = RECHARGE;
           p.rune.visible = false;
           p.light?.update({ intensity: 0 });
-          level.buff(hero, 'mechanic:mire:haste', [inc('move.speed', 0.5 + 0.1 * Math.min(chain, 5)), inc('attack.speed', 0.15)], last);
+          level.buff(on, 'mechanic:mire:haste', [inc('move.speed', 0.5 + 0.1 * Math.min(chain, 5)), inc('attack.speed', 0.15)], last);
           level.burst('haste', [p.at.x, 0.3, p.at.z]);
           level.sound('haste', { pitch: Math.min(chain, 7) });
           level.emit('mire', chain ? 'hasteChain' : 'haste', p.at);

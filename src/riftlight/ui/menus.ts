@@ -68,6 +68,8 @@ export interface MenuHost {
    * Settings shows a finger's assists. Optional: a host without it has none.
    */
   readonly touchControls?: boolean;
+  /** What the pause menu has to say under its entries (player 1's controller is gone), or null. Optional. */
+  notice?(): string | null;
   /** The controls of the device in use (ui/controlsPage.ts): optional, so other hosts can leave it out. */
   controlsPage?(): void;
   /** Out of the level and home, what was found kept; null outside a level: no entry then. Optional. */
@@ -85,7 +87,7 @@ export interface MenuHost {
    * may join; null while nobody may (a 52in1 round, the showcase): no Couch co-op entry then.
    * Optional: hosts without it have no Couch co-op menu.
    */
-  couch?(): { readonly seats: readonly number[]; leave(seat: number): void } | null;
+  couch?(): { readonly seats: readonly number[]; leave(seat: number): void; plays(): string } | null;
   /**
    * Opening the level's map, where a touch page's corner map takes no tap (52in1 on a phone held
    * sideways too short for one below the hub's wake band: it is drawn in the band, whose taps are
@@ -172,7 +174,7 @@ export function pauseMenu(h: MenuHost): Menu {
       ...(h.homeward?.() ? [{ kind: 'button' as const, id: 'town', label: t('menu.pause.town'), onClick: () => h.openMenu(askMenu(h, { title: t('menu.pause.town'), loses: t('menu.ask.town'), no: t('menu.ask.town.no'), yes: t('menu.pause.town'), act: () => h.homeward?.()?.() })), hint: t('menu.pause.town.hint') }] : []),
       { kind: 'button', id: 'quit', label: t('menu.pause.quit'), onClick: () => h.saveAndQuit(), accent: 'plum' },
     ],
-    { id: 'pause', title: t('menu.pause.title'), width: 140, onBack: () => h.resume(), onSound: sound(h), grid: true },
+    { id: 'pause', title: t('menu.pause.title'), width: 140, footer: () => h.notice?.() ?? '', footerColor: 'orange', onBack: () => h.resume(), onSound: sound(h), grid: true },
   );
 }
 
@@ -191,6 +193,7 @@ export function coopMenu(h: MenuHost): Menu {
         else w.push({ kind: 'label', id: `seat${seat}`, label: t('menu.coop.free', { seat }), color: 'slate' });
       }
       w.push({ kind: 'gap', id: 'g' });
+      if (couch && seats.length) w.push({ kind: 'label', id: 'plays', label: couch.plays(), color: 'sand' }, { kind: 'label', id: 'choose', label: t('menu.coop.choose'), color: 'mist' });
       // how to join, while anyone may (never in a 52in1 round or the showcase)
       if (couch) w.push({ kind: 'label', id: 'join', label: seats.length >= 3 ? t('menu.coop.full') : t('menu.coop.join'), color: 'cyan' });
       return w;

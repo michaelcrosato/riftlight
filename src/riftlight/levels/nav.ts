@@ -17,6 +17,8 @@ import { type Cell, FLOOR, findPath, type Layout, MinHeap, N8, WALL } from './la
 /** `LevelNav.save`: the flow field's target and counters. */
 export interface NavState {
   readonly target: number;
+  /** The other heroes' cells (left out with one hero). */
+  readonly more?: readonly number[];
   readonly built: boolean;
   readonly rebuilds: number;
   readonly radius: number;
@@ -30,7 +32,7 @@ export class LevelNav {
   private readonly dist: Float32Array;
   private readonly heap = new MinHeap();
   private target = -1;
-  /** More targets (a shared world's other heroes): the field leads to the nearest. Not saved: set each frame. */
+  /** More targets (a couch's guests, a shared world's other heroes): the field leads to the nearest. */
   private more: number[] = [];
   private builtFor = -1;
   private builtMore = '';
@@ -144,8 +146,13 @@ export class LevelNav {
 
   /** Rebuild the field if the target cell(s) or the grid changed. Call once per frame. */
   update(): void {
-    if (this.target < 0 || (this.target === this.builtFor && this.more.join() === this.builtMore && this.version === this.layout.version)) return;
+    if (this.target < 0 || this.built) return;
     this.build();
+  }
+
+  /** The field is up to date with its targets and the grid. */
+  private get built(): boolean {
+    return this.target >= 0 && this.target === this.builtFor && this.more.join() === this.builtMore && this.version === this.layout.version;
   }
 
   /** Path distance (metres) from a world position to the target; Infinity if unreachable/out of reach. */
@@ -204,13 +211,14 @@ export class LevelNav {
    * the grid (`built`), and the counters. The field itself is made again from them.
    */
   save(): NavState {
-    return { target: this.target, built: this.target >= 0 && this.target === this.builtFor && this.version === this.layout.version, rebuilds: this.rebuilds, radius: this.radius };
+    return { target: this.target, ...(this.more.length ? { more: [...this.more] } : {}), built: this.built, rebuilds: this.rebuilds, radius: this.radius };
   }
 
   /** Back to `save()` on the same layout (its cells as they were then): a field that was up to date is built now, one that wasn't on the next read, as before. */
   load(s: NavState): void {
     this.radius = s.radius;
     this.target = s.target;
+    this.more = [...(s.more ?? [])];
     this.builtFor = -1;
     this.version = -1;
     if (s.built) this.build();

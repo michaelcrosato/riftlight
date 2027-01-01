@@ -137,6 +137,8 @@ export interface MechanicLevel extends LevelRuntimeContext {
   /** Seconds since the level started. */
   time(): number;
   hero(): ActorLike | null;
+  /** Every hero standing who is played here, player 1's first (a couch's guests too): who sets a mechanic off, whom it pays. */
+  heroes(): readonly ActorLike[];
   /** Whether a mechanic that hurts by itself (arcs on a timer, thorns underfoot) may hurt `actor`: a hero, or a monster that has met one. Set off by the hero, it hurts whoever is there. */
   awake(actor: ActorLike): boolean;
   // ---- services
@@ -159,7 +161,7 @@ export interface MechanicLevel extends LevelRuntimeContext {
    * `hooks.applyHit` when the game has a combat pipeline. Returns what the hit did.
    */
   damage(target: ActorLike, amounts: Partial<Record<DamageType, number>>, mechanic: string, extra?: { knockback?: number; from?: Vector3; ailments?: Partial<Record<string, number>> }): HitResult | null;
-  /** A timed stat source on an actor (expires by itself; re-applying refreshes it). */
+  /** A timed stat source on an actor (expires by itself; re-applying refreshes it); on a hero, on all of `heroes`: what a level gives is the party's. */
   buff(actor: ActorLike, source: string, mods: readonly Mod[], seconds: number): void;
 }
 

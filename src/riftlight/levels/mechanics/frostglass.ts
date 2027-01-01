@@ -110,10 +110,9 @@ export const FROSTGLASS: LevelMechanicDef = {
     const offKill = level.events.on('kill', ({ target, killer }) => {
       if (target.faction !== 'monster') return;
       if (onIce(target)) return shatterOnce(target);
-      const hero = level.hero();
-      // the killer may be the hero, or one of its minions / totems / traps
-      const mine = !!hero && !!killer && (killer === hero || (killer as { owner?: unknown }).owner === hero);
-      const chance = mine ? heroFlat(hero, 'shatter.chance') : 0;
+      // the killer may be a hero, or one of its minions / totems / traps
+      const by = level.heroes().find((h) => !!killer && (killer === h || (killer as { owner?: unknown }).owner === h));
+      const chance = by ? heroFlat(by, 'shatter.chance') : 0;
       if (chance > 0 && affixRng.chance(Math.min(1, chance))) shatterOnce(target);
     });
     const offHit = level.events.on('hit', ({ target, result }) => {

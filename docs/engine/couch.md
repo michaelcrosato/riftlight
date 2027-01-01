@@ -36,16 +36,24 @@ for (const slot of ctx.input.joinedNow) seat(slot); // the pads that joined this
   a frame that runs: a press while the render loop is paused (the settings panel) or a level loads
   joins nobody, then or later (`beginFrame`'s `runs`). Turn `joinWith` on only where a join is
   meant (a co-op menu; a hub while player 1 is on a pad: player 1 on the keyboard picking a pad up
-  must not join by mistake). One controller the browser sees twice (a virtual pad beside the real
-  one: DS4Windows or Steam Input without HidHide, every press on both, the virtual pad's a few
-  milliseconds late) never joins its own twin: while player 1 is on a pad, a join press within
-  `TWIN_SECONDS.window` (50 ms) of the same press on player 1's pad in use, before or after it, or
-  while player 1's pad holds that code, does not join. So a join waits `TWIN_SECONDS.wait` (33 ms)
-  while player 1 is on a pad, the pad driving nothing meanwhile; with player 1 on the keyboard it
-  joins at once. Both are timed by the frames' `dt` (two polls of the wait at 60 fps, four at the
-  120 fps setting), a poll at least; that is game time, so slow motion (`timeScale`) and a hitstop
-  lengthen them. The joins are recorded, so a replay never times them. A game
-  removes a pad that leaves with `joined.delete(slot)`; it then drives player 1 again.
+  must not join by mistake). A game removes a pad that leaves with `joined.delete(slot)`; it then
+  drives player 1 again.
+- **Player 1 keeps their place.** While player 1 is on a pad and others may join, a pad that hasn't
+  drives nothing: a newcomer's stick neither moves player 1 nor makes the newcomer's pad player 1's,
+  so Cross joins whatever came before it. While player 1's pad is gone (unplugged, its battery flat)
+  nobody joins: the next pad used is player 1's, whether another or the same one under another
+  number, as a browser may list it (on the keyboard or a touch screen player 1 misses none). A joined
+  pad that is gone reads `connected` false (recorded) and keeps its slot: back in that slot it plays
+  on, and a game may let another join in its place (Riftlight's `LocalCoop.join`).
+- **Twins.** One controller the browser sees twice (a virtual pad beside the real one: DS4Windows or
+  Steam Input without HidHide, every press on both, the virtual pad's a few milliseconds late) never
+  joins its own twin: while player 1 is on a pad, a join press within `TWIN_SECONDS.window` (50 ms) of
+  the same press on player 1's pad in use, before or after it, or on a pad that has just shown up
+  while player 1's holds that code, does not join. So a join waits `TWIN_SECONDS.wait` (33 ms) while
+  player 1 is on a pad, the pad driving nothing meanwhile; with player 1 on the keyboard it joins at
+  once. Both are timed by the frames' `dt` (two polls of the wait at 60 fps, four at the 120 fps
+  setting), a poll at least; that is game time, so slow motion (`timeScale`) and a hitstop lengthen
+  them. The joins are recorded, so a replay never times them.
 - **Recorded**: every joined pad on its own as `InputFrame.pads` (`PadFrame`: slot, held codes,
   sticks, triggers; left out while no joined pad changed), their presses as `padPressed`, and the
   joins as `join`, so a replay reads every player exactly and joins the same pads at the same frames

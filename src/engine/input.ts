@@ -803,11 +803,15 @@ export class Input {
    * its press reaches anything: a pad that has not joined and is not player 1's pad in use (the pad
    * is `device` and it is `padIndex`). The press that joins reads as up until let go, and the slot
    * is in `joinedNow` for that frame (recorded). Null: nobody joins. Only on a poll whose frame runs
-   * (not paused, not loading: `beginFrame`'s `runs`). While player 1 is on a pad, a press within
-   * `TWIN_SECONDS.window` of the same press on player 1's pad (either first), or while player 1's
-   * pad holds that code, is that controller's twin and never joins; so a join waits
-   * `TWIN_SECONDS.wait`, its pad driving nothing meanwhile (timed by the frames' `dt`: as long at
-   * 120 fps as at 60).
+   * (not paused, not loading: `beginFrame`'s `runs`).
+   *
+   * While player 1 is on a pad, another that may join drives nothing until it does: a newcomer's
+   * stick neither moves player 1 nor makes the newcomer's pad player 1's. With player 1's pad gone
+   * (unplugged, its battery flat) nobody joins: the next pad used is player 1's, whatever its number
+   * (the browser may list the same pad under another one). A press within `TWIN_SECONDS.window` of the
+   * same press on player 1's pad (either first), or on a pad that has just shown up while player 1's
+   * holds that code, is that controller's twin and never joins; so a join waits `TWIN_SECONDS.wait`
+   * (timed by the frames' `dt`: as long at 120 fps as at 60).
    */
   joinWith: readonly string[] | null = null;
   /** Pads that joined this frame (`joinWith`; recorded, replayed). */
@@ -1859,17 +1863,20 @@ export class Input {
     const at: TwinAt = { poll: this.polls, t: this.pollTime };
     /** Polls and seconds since `then`. */
     const since = (then: TwinAt) => ({ polls: at.poll - then.poll, t: at.t - then.t });
-    const joining = this.padPlayers && !!this.joinWith && !this._playing && runs;
+    // (player 1's pad gone, nobody joins: the next one used is player 1's)
+    const onPad = this._device === 'pad';
+    const joining = this.padPlayers && !!this.joinWith && !this._playing && runs && !(onPad && !padAt(list, this._padIndex));
     if (!joining) this.dropJoinHolds();
     /** Player 1 is on a pad: a join press near the same press on it is its twin (one controller seen twice), never a join (`TWIN_SECONDS`). */
-    const twins = joining && this._device === 'pad';
+    const twins = joining && onPad;
     /** The join codes player 1's pad in use went down on in this poll, and those it holds. */
     const first = twins ? this.joinPressed(list, this._padIndex, seen) : null;
     for (const c of first?.pressed ?? []) this.firstDown.set(c, at);
-    const twin = (c: string) => {
+    /** `c` going down now is player 1's own press seen twice: theirs went down with it, or the pad has just shown up (`was`: what the poll before saw of it) and they hold it. */
+    const twin = (c: string, was: PadSeen | undefined) => {
       const then = this.firstDown.get(c);
       if (!first) return false;
-      if (first.held.has(c)) return true;
+      if (!was && first.held.has(c)) return true;
       if (!then) return false;
       const d = since(then);
       return d.polls <= 1 || d.t < TWIN_SECONDS.window - TWIN_SLACK;
@@ -1945,7 +1952,7 @@ export class Input {
         } else if (joining && !this.joined.has(index) && !(this._device === 'pad' && this._padIndex === index)) {
           // a join code that went down in this poll (not held from before)
           const fresh = this.joinWith!.filter((c) => padDown.has(c) && !pad.buttons.some((_, i) => this.gamepadButtons[i] === c && was?.buttons[i]));
-          if (fresh.length && !fresh.some(twin)) {
+          if (fresh.length && !fresh.some((c) => twin(c, was))) {
             if (!twins) this.join(index, own, padDown);
             else {
               this.joinHold.set(index, { codes: fresh, at });
@@ -1969,8 +1976,9 @@ export class Input {
         codes,
       };
       seenNow.set(index, now);
-      // a player of its own, or one whose join waits: it never drives the merged input (player 1's)
-      if (this.joined.has(index) || this.joinHold.has(index)) continue;
+      // a player of its own, or one who may become one (player 1 has their pad: a newcomer's stick
+      // neither moves player 1 nor makes the newcomer's pad player 1's): it never drives the merged input
+      if (this.joined.has(index) || this.joinHold.has(index) || (twins && index !== this._padIndex)) continue;
       for (const c of padDown) down.add(c);
       for (const c of padFresh) fresh.add(c);
       for (const c of padChord) chordHeld.add(c);
@@ -2073,8 +2081,7 @@ export class Input {
    */
   private joinPressed(list: readonly (GamepadLike | null)[], index: number, seen: ReadonlyMap<number, PadSeen>): { pressed: Set<string>; held: Set<string> } {
     const out = { pressed: new Set<string>(), held: new Set<string>() };
-    const n = list.findIndex((p, k) => !!p && p.connected !== false && (Number.isInteger(p.index) ? p.index : k) === index);
-    const pad = n >= 0 ? list[n] : null;
+    const pad = padAt(list, index);
     if (!pad || !this.joinWith) return out;
     const was = seen.get(index);
     pad.buttons.forEach((b, i) => {
@@ -2215,6 +2222,11 @@ const KNOWN_CODES: ReadonlySet<string> = new Set([
   ...Object.values(TOUCHPAD_KEYS),
   ...Object.values(VOICE_KEYS),
 ]);
+
+/** The pad the browser lists as number `index` (its own `index`; its place in the list without one), or null: none there. */
+function padAt(list: readonly (GamepadLike | null)[], index: number): GamepadLike | null {
+  return list.find((p, k) => !!p && p.connected !== false && (Number.isInteger(p.index) ? p.index : k) === index) ?? null;
+}
 
 /** The pads that joined (`Input.joined`): `seat` hears each as it does, whoever adds it. */
 class Seats extends Set<number> {

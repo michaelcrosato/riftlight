@@ -220,6 +220,8 @@ export interface HeroPort {
   setLevel(level: number): void;
   /** Mod sources from other systems (tree, gear, difficulty), replaced wholesale by key. */
   setMods(source: string, mods: readonly Mod[]): void;
+  /** What the best on its bar deals one foe a second, on paper: with what it is and wears, not what the moment has put on it. */
+  power?(): number;
   /** Full life, mana and shield; clear ailments (town entry, respawn). */
   restore(): void;
   /** Full life, mana and shield, all else going on as it is; nothing for one who is down (a level-up). */
@@ -242,7 +244,8 @@ export interface HeroPort {
   setSkills?(skills: SaveData['hero']['skills']): void;
   /** The hero as data and back (save-states, docs/game/save-states.md): a port without them can't be in a snapshot. */
   saveState?(): unknown;
-  loadState?(state: unknown, actors: ActorIndex): void;
+  /** `others` loads who else plays in a stage this hero brings the world of (the town's couch guests), before that world's fight goes on. */
+  loadState?(state: unknown, actors: ActorIndex, others?: (actors: ActorIndex) => void): void;
   /** Why a saved state can't be loaded (null: it fits); a restore asks before it changes anything. */
   fits?(state: unknown): string | null;
   dispose(): void;

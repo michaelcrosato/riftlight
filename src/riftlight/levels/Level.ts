@@ -344,18 +344,24 @@ class LevelRuntime implements Level {
       this.revealTimer -= dt;
       if (this.revealTimer <= 0) {
         this.revealTimer = 0.25;
-        this.reveal(hero.position, 9);
+        for (const h of this.party()) this.reveal(h.position, 9);
       }
     }
     for (const m of this.mechanics) m.runtime.update?.(dt);
-    // Expire timed buffs.
+    this.expireBuffs();
+    this.animate();
+    this.applyEnv();
+  }
+
+  /** Timed buffs end: their time is up, or who had one has left (a couch guest gone home). */
+  private expireBuffs(): void {
+    if (!this.buffs.size) return;
+    const here = this.ctx.actors();
     for (const [k, b] of this.buffs) {
-      if (b.until > this.time) continue;
+      if (b.until > this.time && here.includes(b.actor)) continue;
       b.actor.stats.remove(b.source);
       this.buffs.delete(k);
     }
-    this.animate();
-    this.applyEnv();
   }
 
   save(): LevelState {
@@ -365,6 +371,7 @@ class LevelRuntime implements Level {
       if (!(t instanceof PropTarget)) throw new Error(`Level.save: target ${t.id} is not a PropTarget, and only props are kept`);
       return t.save();
     });
+    const here = this.ctx.actors();
     return {
       time: this.time,
       cleared: this.cleared,
@@ -373,7 +380,7 @@ class LevelRuntime implements Level {
       boss: refOf(this.boss),
       encounters: this.encounters.map((e) => ({ spawned: e.spawned, actors: e.actors.map(refOf) })),
       ranks: [...this.ranks],
-      buffs: [...this.buffs.values()].map((b) => [refOf(b.actor), b.source, b.until] as const),
+      buffs: [...this.buffs.values()].filter((b) => here.includes(b.actor)).map((b) => [refOf(b.actor), b.source, b.until] as const),
       opened: [...this.openedFeatures].map((f) => this.features.indexOf(f)),
       lastSafe: this.lastSafe.toArray(),
       revealTimer: this.revealTimer,
@@ -483,6 +490,13 @@ class LevelRuntime implements Level {
     return null;
   }
 
+  /** The heroes standing who are played here (never one another copy of a 52in1 round owns), the player's own first. */
+  private party(): readonly ActorLike[] {
+    const own = (h: ActorLike) => h.alive && !(h as { puppet?: boolean }).puppet;
+    const hero = this.hero();
+    return this.ctx.heroes?.().filter(own) ?? (hero ? [hero] : []);
+  }
+
   private light(o: LightRequestOptions): LightHandle | null {
     return this.ctx.lights?.request(o) ?? null;
   }
@@ -533,6 +547,7 @@ class LevelRuntime implements Level {
       elementsOf: (id) => byMechanic.get(id) ?? [],
       time: () => this.time,
       hero: () => this.hero(),
+      heroes: () => this.party(),
       awake: (a) => a.faction !== 'monster' || (this.hooks.awake?.(a) ?? true),
       light: (o) => this.light(o),
       burst: (preset, at, o) => {
@@ -556,8 +571,11 @@ class LevelRuntime implements Level {
   }
 
   private buff(actor: ActorLike, source: string, mods: readonly Mod[], seconds: number): void {
-    actor.stats.set(source, mods);
-    this.buffs.set(`${actor.id}:${source}`, { actor, source, until: this.time + seconds });
+    const party = this.party();
+    for (const a of party.includes(actor) ? party : [actor]) {
+      a.stats.set(source, mods);
+      this.buffs.set(`${a.id}:${source}`, { actor: a, source, until: this.time + seconds });
+    }
   }
 
   /** Runtime grid change (Collapse): nav follows via layout.version; colliders too. */

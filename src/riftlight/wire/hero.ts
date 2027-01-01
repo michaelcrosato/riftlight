@@ -10,14 +10,17 @@ import { Silhouette } from '../actors/silhouette';
 import { HeroController, type HeroControllerState, type InputLike, type SlotSpec } from '../actors/HeroController';
 import { AILMENTS } from '../combat/ailments';
 import { CHARGE_TYPES, CHARGES } from '../combat/charges';
-import type { Mod, StatSheet } from '../core/mods';
+import { type Mod, StatSheet } from '../core/mods';
 import type { ActorLike, GameEvents, SaveData } from '../core/types';
 import { EventBus } from '../core/events';
 import type { ActorIndex } from '../core/saved';
 import type { BuffView, FlaskView, HeroFactory, HeroIntent, HeroPort, ShellServices, SkillSlotView, StageWorld, Vitals } from '../game/ports';
 import { conditionName } from '../lang/modLines';
+import { skillDps } from '../balance/dps';
+import type { Defender } from '../combat/damage';
 import { socketsToSlots } from '../loot/sockets';
 import { SKILLS, SUPPORTS } from '../skills';
+import { buildSkill } from '../skills/build';
 import { loadSkill } from '../skills/saved';
 import type { ResolvedSkill } from '../skills/types';
 import { skillIcon } from './icons';
@@ -62,6 +65,8 @@ const ARRIVED = new WeakSet<ActorLike>();
 /** Whether `a` is a hero who has just arrived and not moved. */
 export const justArrived = (a: ActorLike): boolean => ARRIVED.has(a);
 
+/** Whom `RealHero.power` counts blows on: no armour, no resistance, and it outlives them. */
+const NOBODY: Defender = { stats: new StatSheet(), life: 1e9, maxLife: 1e9, es: 0, shock: 0 };
 const X = new Vector3(1, 0, 0);
 const Z = new Vector3(0, 0, 1);
 
@@ -299,13 +304,12 @@ export class RealHero implements HeroPort {
     const prev = this.world;
     let world = this.phantom ? undefined : this.worlds.get(stage);
     if (prev && prev !== world) {
-      prev.removeHero(this.actor);
       if (prev === this.owned) {
         // the town's world (or the boot one) goes with the hero
         prev.dispose();
         this.worlds.forget(prev);
         this.owned = null;
-      }
+      } else prev.removeHero(this.actor);
     }
     if (!world) {
       // a stage without its own world (the town), or a phantom anywhere: the hero brings one. A
@@ -317,7 +321,7 @@ export class RealHero implements HeroPort {
     }
     this.world = world;
     this.stage = stage;
-    world.addHero(this.actor);
+    world.addHero(this.actor, () => [this.hc.basic, ...this.hc.slots]);
     this.hc.attach(world.combat);
     stage.root.add(this.object);
     this.mover.stage = stage;
@@ -387,6 +391,9 @@ export class RealHero implements HeroPort {
       const same = !!s && !!spec && s.id === spec.skill && s.level === (spec.level ?? 1) && JSON.stringify(s.supports) === JSON.stringify(spec.supports ?? []);
       if (!same && (s || spec)) this.hc.setSlot(i, spec);
     });
+    // an aura whose gem has left the bar goes with it: nothing there could turn it off, or give its mana back
+    const combat = this.world?.combat;
+    for (const e of [...(combat?.effects ?? [])]) if (e.kind === 'aura' && e.caster === this.actor && !this.hc.slots.some((s) => s?.id === e.skill)) combat!.stop(this.actor, e.skill);
   }
 
   setMods(source: string, mods: readonly Mod[]): void {
@@ -402,6 +409,27 @@ export class RealHero implements HeroPort {
     if (levels) {
       this.setSkills(this.sockets);
     }
+  }
+
+  /**
+   * As the combat tools count it (`skillDps`), between what it does to one foe and to three: the best it
+   * casts by hand, and beside that whatever fights by itself (skeletons, a totem).
+   */
+  power(): number {
+    const sheet = new StatSheet(T.base);
+    sheet.set('level', levelMods(this.level));
+    if (this.actor.stats.hasSource('starter')) sheet.set('starter', starterWeapon());
+    for (const [source, mods] of this.sources) sheet.set(source, mods);
+    let [hand, alone] = [0, 0];
+    for (const spec of [{ skill: this.hc.basic.id }, ...slotsFromSave({ skills: this.sockets } as SaveData['hero'], this.level, sheet)] as (SlotSpec | null)[]) {
+      if (!spec) continue;
+      const s = buildSkill(spec.skill, spec.supports ?? [], sheet, { level: spec.level });
+      const { total, pack } = skillDps(sheet, s, NOBODY, 3).dps;
+      const deals = Math.sqrt(total * pack);
+      if (s.placement === 'totem' || s.delivery.kind === 'summon') alone += deals;
+      else hand = Math.max(hand, deals);
+    }
+    return hand + alone;
   }
 
   /** The starter sword stays until some gear source brings weapon damage. */
@@ -460,8 +488,8 @@ export class RealHero implements HeroPort {
     return null;
   }
 
-  /** Back to `saveState()` in the stage it was in (`enter` it first). */
-  loadState(s: RealHeroState, actors: ActorIndex): void {
+  /** Back to `saveState()` in the stage it was in (`enter` it first); `others` fight in the same world, which goes on last. */
+  loadState(s: RealHeroState, actors: ActorIndex, others?: (actors: ActorIndex) => void): void {
     this.level = s.level;
     this.sockets = s.sockets;
     this.grace = s.grace;
@@ -479,6 +507,7 @@ export class RealHero implements HeroPort {
     }
     this.hc.load(s.hc, index);
     this.mover.load(s.mover);
+    others?.(index);
     own?.load(s.owned!, index);
     this.hc.model.position.copy(this.mover.position);
   }
@@ -560,6 +589,7 @@ export class RealHero implements HeroPort {
   dispose(): void {
     this.light?.release();
     this.light = null;
+    this.actor.die(null, true); // for good: nothing goes on chasing it
     this.world?.removeHero(this.actor);
     this.owned?.dispose();
     this.hc.dispose();

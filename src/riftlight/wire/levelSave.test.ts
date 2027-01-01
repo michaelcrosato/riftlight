@@ -231,7 +231,7 @@ describe('Globes.save / load', () => {
     const out: string[] = [];
     for (let k = 0; k < n; k++) {
       g.hero.position.z += 0.05;
-      g.globes.fixedUpdate(DT, g.hero);
+      g.globes.fixedUpdate(DT, [g.hero]);
       g.globes.update(t0 + k * DT);
       out.push(`${g.hero.life} ${text(g.globes.save())}`);
     }
@@ -243,7 +243,7 @@ describe('Globes.save / load', () => {
     // nobody near for 28 s: the globes blink before they fade
     let t = 0;
     const idle = () => {
-      a.globes.fixedUpdate(DT, null);
+      a.globes.fixedUpdate(DT, []);
       a.globes.update((t += DT));
     };
     for (let k = 0; k < 28 / DT; k++) idle();

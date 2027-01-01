@@ -1492,6 +1492,74 @@ describe('couch co-op: each pad on its own (input.player)', () => {
     expect([f.joined, f.p1.a]).toEqual([[], true]);
   });
 
+  it('player 1’s pad gone, nobody joins: the next pad used is player 1’s, the same one under another number too, as 52in1 hands pads on', () => {
+    /** The pads as a page gets them through a host: new objects at every poll, behind a proxy, and only those there (their place in the list is not their number). */
+    const relayed = (pads: Readonly<Record<number, GamepadLike>>) => Object.entries(pads).map(([index, p]) => new Proxy({ ...p, index: Number(index), connected: true }, {}));
+    const { input } = couch();
+    input.joinWith = ['PadA'];
+    let t = 0;
+    /** Cross on `slot`, held past a join's wait, the other pads at rest: what joined, and whether player 1 pressed it. */
+    const cross = (slot: number, others: readonly number[]) => {
+      let mine = false;
+      const joined: number[] = [];
+      for (let n = 0; n <= WAIT + 1; n++) {
+        const down = n <= WAIT;
+        t += 1 / 60;
+        input.beginFrame(t, 1 / 60, relayed({ ...Object.fromEntries(others.map((o) => [o, pad()])), [slot]: pad([0, 0, 0, 0], down ? [0] : []) }));
+        mine ||= input.wasPressed('PadA');
+        joined.push(...input.joinedNow);
+        input.endFrame();
+      }
+      return { joined, mine, on: [input.device, input.padIndex] };
+    };
+    const rest = (...slots: number[]) => {
+      for (let n = 0; n < WINDOW; n++) {
+        input.beginFrame((t += 1 / 60), 1 / 60, relayed(Object.fromEntries(slots.map((s) => [s, pad()]))));
+        input.endFrame();
+      }
+    };
+    input.beginFrame((t += 1 / 60), 1 / 60, relayed({ 1: pad([0, 0, 0, 0], [3]) })); // player 1 picks up pad 1
+    input.endFrame();
+    expect([input.device, input.padIndex]).toEqual(['pad', 1]);
+    // it comes back as pad 0
+    rest();
+    expect(cross(0, []), 'the same pad, number 0 now').toEqual({ joined: [], mine: true, on: ['pad', 0] });
+    // pad 2 was there all along: with pad 0 gone its Cross is player 1's
+    rest(0, 2);
+    rest(2);
+    expect(cross(2, []), 'another pad').toEqual({ joined: [], mine: true, on: ['pad', 2] });
+    // player 1 has a pad again: another joins, and is still itself when player 1's goes
+    rest(0, 2);
+    expect(cross(0, [2])).toEqual({ joined: [0], mine: false, on: ['pad', 2] });
+    rest(0);
+    expect(cross(0, []), 'a guest’s pad is the guest’s').toEqual({ joined: [], mine: false, on: ['pad', 2] });
+    // player 1 on the keyboard needs no pad: another joins at once
+    input.noteDevice('keyboard');
+    expect(cross(3, [0])).toEqual({ joined: [3], mine: false, on: ['keyboard', 2] });
+  });
+
+  it('while player 1 is on a pad and others may join, a newcomer’s stick and buttons neither move player 1 nor make the pad player 1’s: Cross joins, whatever came first', () => {
+    const { input, frame } = couch();
+    input.joinWith = ['PadA'];
+    frame([pad([0, 0, 0, 0], [3]), pad()]);
+    frame([pad(), pad()]);
+    const f = frame([pad(), pad([0.9, 0, 0.9, 0], [1, 13])]);
+    expect([f.p1.move, f.p1.look, input.isDown('PadB', 'ArrowDown'), input.padIndex]).toEqual([{ x: 0, y: 0 }, { x: 0, y: 0 }, false, 0]);
+    frame([pad(), pad()]);
+    const joined = Array.from({ length: WAIT + 1 }, () => frame([pad(), pad([0, 0, 0, 0], [0])]).joined).flat();
+    expect(joined).toEqual([1]);
+    // nor does player 1 holding Cross (an attack held through a fight) keep others from joining with it
+    input.joined.clear();
+    frame([pad(), pad()]);
+    for (let n = 0; n < WINDOW; n++) frame([pad([0, 0, 0, 0], [0]), pad()]);
+    expect(Array.from({ length: WAIT + 1 }, () => frame([pad([0, 0, 0, 0], [0]), pad([0, 0, 0, 0], [0])]).joined).flat()).toEqual([1]);
+    // where nobody may join, any pad still drives player 1
+    input.joined.clear();
+    input.joinWith = null;
+    frame([pad(), pad()]);
+    expect([frame([pad(), pad([0.9, 0, 0, 0])]).p1.move.x > 0.8, input.padIndex]).toEqual([true, 1]);
+  });
+
   it('a controller seen twice (a virtual pad beside the real one: DS4Windows, Steam Input) never joins its own twin: a Cross player 1’s pad pressed in the same poll', () => {
     for (const mine of [0, 1]) {
       const { input, frame } = couch();

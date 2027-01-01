@@ -6,7 +6,7 @@ Panels, `UiEvent`s and `PanelHost`: docs/game/shell.md *Ports*. A phone: docs/ga
 
 The fixed HUD (`hudZones`, named by `hudBoxes`: orbs, bar, minimap, gold, the top-left block, boss
 bar, a moment's seconds left, banner, couch guests' strips) reserves its rects each frame; world overlays are placed around them by priority with
-`HudLayout.place`: the prompt, the guide's line (docs/game/guide.md), a moment's way-out mark (`beacon`), the focused loot label, the
+`HudLayout.place`: a couch guest's card (`choiceCard`: by their hero, off every hero), the prompt, the guide's line (docs/game/guide.md), a moment's way-out mark (`beacon`), the focused loot label, the
 other labels (loud first, then near), then damage numbers (which merge quick hits on one target
 and stack per target). Whatever finds no room is skipped for that frame. The centre banner is a
 `BannerQueue`: the level card, LEVEL CLEAR, level-ups and a shrine's name and effect show one at a

@@ -3,7 +3,7 @@
  * weapon and little else, so a trial shows skills a player may not have found yet. The same on every
  * copy: nothing in them is rolled from the run's seed.
  */
-import { flat, inc } from '../core/mods';
+import { flat, inc, type Mod } from '../core/mods';
 import { Registry } from '../core/registry';
 import { Rng } from '../core/rng';
 import type { Item, SaveData } from '../core/types';
@@ -26,27 +26,36 @@ export const TRIAL_HEROES = new Registry<TrialHero>('trial hero', [
 ]);
 
 /**
- * What every trial hero has beyond its level: mana that keeps its skills going, for a trial is
+ * What every ready-made hero has beyond its level: mana that keeps its skills going, for a trial is
  * over before a player could find gear or gems that do.
  */
-export const TRIAL_SUSTAIN = [flat('mana', 60), flat('mana.regen', 10)];
+const SUSTAIN = [flat('mana', 60), flat('mana.regen', 10)];
+
+/** What `hero` has beyond its level, its gems and its weapon. */
+export const heroMods = (hero: TrialHero): readonly Mod[] => [...SUSTAIN, ...(hero.mods ?? [])];
 
 /** A gem's level for its hero's: gems found on the way lag behind. */
 const GEMS_LAG = 0.6;
 
+/** `hero`'s gems and what it holds, at a hero's `level`: the same items every time. */
+export function heroOutfit(hero: TrialHero, level: number): Pick<SaveData['hero'], 'skills' | 'equipment'> {
+  const rng = new Rng(`trial:${hero.id}`);
+  const gem = (id: string): Item => gemItem(rng.fork(id), id, Math.max(1, Math.min(20, Math.ceil(level * GEMS_LAG))));
+  const worn = (base: string): Item => rollItem(rng.fork(`worn:${base}`), { itemLevel: level, base, rarity: 'normal' });
+  return {
+    skills: emptySockets().map((s, i) => {
+      const [skill, ...supports] = hero.gems[i] ?? [];
+      return skill ? { ...s, gem: gem(skill), supports: s.supports.map((_, k) => (supports[k] ? gem(supports[k]!) : null)) } : s;
+    }),
+    equipment: { weapon: worn(hero.weapon), ...(hero.offhand ? { offhand: worn(hero.offhand) } : {}) },
+  };
+}
+
 /** A trial's run: a save of its own with the hero as the trial wants it (never one of the player's slots). */
 export function trialSave(trial: TrialSpec, seed: number): SaveData {
-  const hero = TRIAL_HEROES.get(trial.hero);
   const save = newSave(seed);
-  const rng = new Rng(`trial:${hero.id}`);
-  const gem = (id: string): Item => gemItem(rng.fork(id), id, Math.max(1, Math.min(20, Math.ceil(trial.level * GEMS_LAG))));
   save.hero.level = trial.level;
   save.difficulty = sanitizeTuning({ ...NORMAL, ...trial.tuning });
-  save.hero.skills = emptySockets().map((s, i) => {
-    const [skill, ...supports] = hero.gems[i] ?? [];
-    return skill ? { ...s, gem: gem(skill), supports: s.supports.map((_, k) => (supports[k] ? gem(supports[k]!) : null)) } : s;
-  });
-  const worn = (base: string): Item => rollItem(rng.fork(`worn:${base}`), { itemLevel: trial.level, base, rarity: 'normal' });
-  save.hero.equipment = { weapon: worn(hero.weapon), ...(hero.offhand ? { offhand: worn(hero.offhand) } : {}) };
+  Object.assign(save.hero, heroOutfit(TRIAL_HEROES.get(trial.hero), trial.level));
   return save;
 }

@@ -15,10 +15,15 @@ export const LABELS = { reach: 9, fight: 7 } as const;
 
 const flat = (a: Vector3, b: Vector3): number => Math.hypot(a.x - b.x, a.z - b.z);
 
-/** The gold that is the hero's this frame. `flies` false: only what is walked over (a trial that counts gold is tuned on it). */
-export function goldReached(loot: LootPort, hero: Vector3, dt: number, flies: boolean): WorldLoot[] {
+/**
+ * The gold that is the heroes' this frame (one purse, whoever reaches it: each pile goes to the one
+ * nearest). `flies` false: only what is walked over (a trial that counts gold is tuned on it).
+ */
+export function goldReached(loot: LootPort, heroes: readonly Vector3[], dt: number, flies: boolean): WorldLoot[] {
+  if (!heroes.length) return [];
   return loot.ground().filter((l) => {
     if (l.drop.kind !== 'gold') return false;
+    const hero = heroes.reduce((a, h) => (flat(l.position, h) < flat(l.position, a) ? h : a));
     const d = flat(l.position, hero);
     return flies && loot.pull ? d < GOLD.pull && loot.pull(l, hero, dt) : d < GOLD.walk;
   });

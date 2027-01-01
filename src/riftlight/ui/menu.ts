@@ -76,8 +76,9 @@ export interface MenuOptions {
   width?: number;
   /** Where the label column ends and the control column starts (sliders). */
   labelWidth?: number;
-  /** Footer text (hints). */
+  /** Footer text (hints), and its colour (default: as quiet as a hint). */
   footer?: () => string;
+  footerColor?: HudColor;
   /**
    * How wide the footer (and a hint in its place) may run where the menu is narrower, up to its
    * room: a bare menu's, which no frame holds in (the title's, under the logo).
@@ -478,10 +479,11 @@ export class Menu implements Panel {
     if (!foot) return;
     const { lines, mini } = this.footLines(foot, this.footW(r.w) - 2, h);
     const step = mini ? MINI_LINE : LABEL_LINE;
+    const color = (!hint && this.o.footerColor) || 'slate';
     lines.forEach((line, i) => {
       const y = r.y + r.h - (mini ? 9 : 10) - (lines.length - 1 - i) * step;
-      if (mini) ui.mini(r.x + r.w / 2, y, line, 'slate', 'center');
-      else ui.text(r.x + r.w / 2, y, line, { align: 'center', color: 'slate' });
+      if (mini) ui.mini(r.x + r.w / 2, y, line, color, 'center');
+      else ui.text(r.x + r.w / 2, y, line, { align: 'center', color });
     });
   }
 
