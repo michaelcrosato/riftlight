@@ -67,7 +67,7 @@ about `at`), and round kinds stretch to it:
   `wedge` (a ramp, full height at the back, −Z); `torus` (a ring in XZ as thick as the box is tall).
 - Profile kinds use their own coordinates, placed at `at`: `lathe` ((radius, height) points
   turned about Y), `slab` (an XY outline or SVG path, extruded `depth` along Z), `tube` (points
-  and a radius `r`, or a pair that tapers).
+  and `r`: a radius, two that taper, or one per point, each a radius or `[across, up]`).
 - Every part takes `c` (its slot; default the first), `name`, `glow: true` (unlit: a flame's
   heart, eyes), `tex` (a texture id, section 3), `seg` and `collide: false` (no box of its own
   under `collider: 'parts'`: a doorway's mortar ring).
@@ -75,7 +75,8 @@ about `at`), and round kinds stretch to it:
 **Composition:**
 
 - `{ group: [...], at, rot, scale, c }`: a frame whose `c` is its parts' default. `pivot: true`
-  with a `name` keeps it a movable Group (a door, a lid: `build.object.getObjectByName('lid')`).
+  with a `name` keeps it a movable Group (a door, a lid: `build.object.getObjectByName('lid')`);
+  many of them draw as one mesh with `buildModel(id, { whole: true })`.
 - `{ mirror: [...], axis: 'x' }`: the parts and their mirror image (`axis: 'z'` mirrors front to back).
 - `{ use: 'barrel', at, rot, scale, params, seed, palette: { theirs: 'ours' } }`: another model
   by id. Its slots map onto yours through `palette`, else onto yours of the same name, else keep

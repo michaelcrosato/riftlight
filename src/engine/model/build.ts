@@ -8,8 +8,9 @@
  *   scene.add(lamp.object);
  *   if (lamp.light) ctx.lights.request({ ...lamp.light, position: lamp.light.at });
  *   const stall = buildModel('market-stall', { palette: { cloth: 'blue' } });
+ *   const wolf = buildModel('wolf', { whole: true }); // one skinned mesh, its pivots the bones
  */
-import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, type Object3D, Vector3 } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, type Object3D, SkinnedMesh, Sphere, Vector3 } from 'three/webgpu';
 import { PALETTE } from '../palette';
 import type { FlickerPreset } from '../render/lights';
 import { glowMaterial, toonMaterial } from '../render/toon';
@@ -22,6 +23,7 @@ import { expandDef, type Binding, type ExpandedModel, type Expansion, type Model
 import { MODEL_LIBRARY } from './library';
 import type { Anchor, ModelDef, Slot, Vec3 } from './types';
 import { DEFAULT_TEXEL, partUVs } from './uv';
+import { layoutWhole, wholeSkeleton, type WholeMesh } from './whole';
 
 export type ColliderData =
   | { readonly kind: 'box'; readonly center: Vec3; readonly half: Vec3 }
@@ -179,6 +181,8 @@ interface Cached {
   readonly expansion: Expansion;
   readonly layout: Layout;
   readonly geometries: readonly BufferGeometry[];
+  /** Built whole: what is drawn instead of `layout.meshes`. */
+  readonly whole: readonly WholeMesh[] | null;
   readonly colliders: readonly ColliderData[];
   readonly parts: number;
 }
@@ -216,6 +220,9 @@ function geometryOf(m: MeshLayout, shared: boolean): BufferGeometry {
   return g;
 }
 
+/** A whole build's vertices are in model space, and its mesh stands where the model does. */
+const WHERE_IT_STANDS = new Matrix4();
+
 /** Resolve an id through the catalog, or take the def as given. */
 export function modelDef(idOrDef: string | ModelDef, catalog: ModelCatalog = MODEL_LIBRARY): ModelDef {
   return typeof idOrDef === 'string' ? catalog.get(idOrDef) : idOrDef;
@@ -225,7 +232,7 @@ export function buildModel(idOrDef: string | ModelDef, opts: ModelOptions = {}):
   const catalog = opts.catalog ?? MODEL_LIBRARY;
   const textures = opts.textures ?? TEXTURE_LIBRARY;
   const def = modelDef(idOrDef, catalog);
-  const key = JSON.stringify([sorted(opts.params), sorted(opts.palette), catalogId(catalog), catalogId(textures)]);
+  const key = JSON.stringify([sorted(opts.params), sorted(opts.palette), catalogId(catalog), catalogId(textures), opts.whole === true]);
   let perDef = cache.get(def);
   const known = perDef?.get(key);
   let entry = known && !known.seeded ? (known as Cached) : undefined;
@@ -234,13 +241,17 @@ export function buildModel(idOrDef: string | ModelDef, opts: ModelOptions = {}):
     const { expansion, compiled } = prepare(def, opts, catalog);
     const missing = [...new Set(compiled.parts.flatMap((p) => (p.tex && !textures.has(p.tex) ? [p.tex] : [])))];
     if (missing.length) throw new ModelError(def.id, missing.map((t) => `a part names texture '${t}', which no TextureDef declares: add the texture or drop \`tex\``));
-    const layout = layoutModel(compiled, expansion.model.palette, { texel: expansion.model.texel ?? DEFAULT_TEXEL, textures });
+    const uv = { texel: expansion.model.texel ?? DEFAULT_TEXEL, textures };
+    const layout = layoutModel(compiled, expansion.model.palette, uv);
     const shared = !expansion.seeded;
+    const whole = opts.whole ? layoutWhole(compiled, expansion.model.palette, bindingHex, uv) : null;
+    if (shared) for (const m of whole ?? []) m.geometry.userData.shared = true;
     entry = {
       seeded: expansion.seeded,
       expansion,
       layout,
-      geometries: layout.meshes.map((m) => geometryOf(m, shared)),
+      geometries: whole ? [] : layout.meshes.map((m) => geometryOf(m, shared)),
+      whole,
       colliders: collidersOf(expansion.model.collider, compiled, layout.bounds),
       parts: compiled.parts.length,
     };
@@ -260,14 +271,28 @@ export function buildModel(idOrDef: string | ModelDef, opts: ModelOptions = {}):
     return g;
   });
   layout.pivots.forEach((p, i) => (p.parent >= 0 ? pivots[p.parent]! : object).add(pivots[i]!));
-  layout.meshes.forEach((m, i) => {
-    const material = m.glow ? glowMaterial(m.hex) : m.tex ? toonMaterial(m.hex, { map: textureMap(m.tex, { catalog: textures }) }) : toonMaterial(m.hex);
-    const mesh = new Mesh(entry.geometries[i]!, material);
-    mesh.name = `${model.id}:${m.tex ? `tex:${m.tex}` : m.slot}${m.glow ? ':glow' : ''}`;
+  const hang = (mesh: Mesh, m: { slot: Slot; glow: boolean; tex?: string }, on: Object3D, name = m.slot) => {
+    mesh.name = `${model.id}:${m.tex ? `tex:${m.tex}` : name}${m.glow ? ':glow' : ''}`;
     mesh.castShadow = !m.glow;
     mesh.receiveShadow = true;
-    (m.pivot >= 0 ? pivots[m.pivot]! : object).add(mesh);
-  });
+    on.add(mesh);
+  };
+  if (entry.whole) {
+    const skeleton = wholeSkeleton(object, pivots);
+    const { min, max, size } = layout.bounds;
+    // what culls it: twice as far out as it stands, for whatever its joints do
+    const reach = new Sphere(new Vector3(min[0] + max[0], min[1] + max[1], min[2] + max[2]).multiplyScalar(0.5), Math.hypot(...size));
+    for (const m of entry.whole) {
+      const mesh = new SkinnedMesh(m.geometry, m.glow ? glowMaterial(m.hex) : m.tex ? toonMaterial(m.hex, { map: textureMap(m.tex, { catalog: textures }) }) : toonMaterial(0xffffff, { vertexColors: true }));
+      mesh.bind(skeleton, WHERE_IT_STANDS);
+      mesh.boundingSphere = reach.clone();
+      hang(mesh, m, object, m.glow ? m.slot : 'whole');
+    }
+  } else
+    layout.meshes.forEach((m, i) => {
+      const material = m.glow ? glowMaterial(m.hex) : m.tex ? toonMaterial(m.hex, { map: textureMap(m.tex, { catalog: textures }) }) : toonMaterial(m.hex);
+      hang(new Mesh(entry.geometries[i]!, material), m, m.pivot >= 0 ? pivots[m.pivot]! : object);
+    });
 
   const anchors: Record<string, { at: Vec3; rot: Vec3 }> = {};
   for (const [name, a] of Object.entries(model.anchors ?? {})) anchors[name] = isVec3(a) ? { at: a, rot: [0, 0, 0] } : { at: a.at, rot: a.rot };
@@ -288,7 +313,8 @@ export function buildModel(idOrDef: string | ModelDef, opts: ModelOptions = {}):
     };
   }
 
-  const materials = new Set(layout.meshes.map((m) => `${m.glow}|${m.hex}|${m.tex ?? ''}`)).size;
+  const meshes = entry.whole ?? layout.meshes;
+  const materials = new Set(meshes.map((m) => `${m.glow}|${m.hex}|${m.tex ?? ''}`)).size;
   return {
     id: model.id,
     object,
@@ -296,7 +322,7 @@ export function buildModel(idOrDef: string | ModelDef, opts: ModelOptions = {}):
     anchors,
     colliders: entry.colliders,
     light,
-    report: { tris: layout.tris, draws: layout.meshes.length, materials, parts: entry.parts, seeded: entry.seeded, cached: hit },
+    report: { tris: layout.tris, draws: meshes.length, materials, parts: entry.parts, seeded: entry.seeded, cached: hit },
   };
 }
 

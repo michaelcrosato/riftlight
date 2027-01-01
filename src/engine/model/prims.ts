@@ -8,7 +8,7 @@
  */
 import { ExtrudeGeometry, IcosahedronGeometry, Shape, Vector2 } from 'three/webgpu';
 import { Rng } from '../random';
-import type { MeshData, Prim, Slot, Vec3 } from './types';
+import type { MeshData, Prim, Slot, TubeRadius, Vec3 } from './types';
 
 export type PrimKind = 'box' | 'cyl' | 'cone' | 'ball' | 'lump' | 'wedge' | 'torus' | 'lathe' | 'slab' | 'tube' | 'mesh';
 export const PRIM_KINDS: readonly PrimKind[] = ['box', 'cyl', 'cone', 'ball', 'lump', 'wedge', 'torus', 'lathe', 'slab', 'tube', 'mesh'];
@@ -371,12 +371,14 @@ const norm = (a: P3): P3 => {
   return [a[0] / l, a[1] / l, a[2] / l];
 };
 
-/** A tube of `seg` sides swept along points, radius tapering from r0 to r1, capped at both ends. */
-function tube(points: readonly Vec3[], r: number | readonly [number, number], seg: number): number[] {
+/** A tube of `seg` sides swept along points, capped at both ends: one radius, two that taper from end to end, or a section per point. */
+function tube(points: readonly Vec3[], r: number | readonly TubeRadius[], seg: number): number[] {
   const t = new Tris();
-  const [r0, r1] = typeof r === 'number' ? [r, r] : r;
   const n = points.length;
   if (n < 2) return [];
+  const each = typeof r !== 'number' && (r.length !== 2 || r.some((v) => typeof v !== 'number')) ? r : null;
+  if (each && each.length !== n) throw new Error(`a tube of ${n} points has ${each.length} sections: give \`r\` a radius (or [across, up]) per point, one for all, or two numbers that taper from end to end`);
+  const [r0, r1] = typeof r === 'number' ? [r, r] : (r as readonly [number, number]);
   const p = points.map((v) => [...v] as P3);
   const lengths = [0];
   for (let k = 1; k < n; k++) lengths.push(lengths[k - 1]! + Math.hypot(...sub(p[k]!, p[k - 1]!)));
@@ -384,7 +386,8 @@ function tube(points: readonly Vec3[], r: number | readonly [number, number], se
   // tangents, then frames by parallel transport (no twist along the path)
   const tan = p.map((_, k) => norm(sub(p[Math.min(n - 1, k + 1)]!, p[Math.max(0, k - 1)]!)));
   const t0 = tan[0]!;
-  let normal = norm(cross(t0, Math.abs(t0[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
+  // with sections [across, up] the first axis lies along X (along Z on a tube that runs along X)
+  let normal = each ? (Math.abs(t0[0]) < 0.9 ? ([1, 0, 0] as P3) : ([0, 0, 1] as P3)) : norm(cross(t0, Math.abs(t0[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
   const rings: P3[][] = [];
   for (let k = 0; k < n; k++) {
     const tk = tan[k]!;
@@ -392,12 +395,13 @@ function tube(points: readonly Vec3[], r: number | readonly [number, number], se
     const d = normal[0] * tk[0] + normal[1] * tk[1] + normal[2] * tk[2];
     normal = norm([normal[0] - d * tk[0], normal[1] - d * tk[1], normal[2] - d * tk[2]]);
     const bi = cross(tk, normal);
-    const rad = r0 + ((r1 - r0) * lengths[k]!) / total;
+    const own = each?.[k] ?? r0 + ((r1 - r0) * lengths[k]!) / total;
+    const [across, up] = typeof own === 'number' ? [own, own] : own;
     const ringK: P3[] = [];
     for (let i = 0; i < seg; i++) {
       const a = (2 * Math.PI * i) / seg;
-      const c = Math.cos(a) * rad;
-      const s = Math.sin(a) * rad;
+      const c = Math.cos(a) * across;
+      const s = Math.sin(a) * up;
       ringK.push([p[k]![0] + normal[0] * c + bi[0] * s, p[k]![1] + normal[1] * c + bi[1] * s, p[k]![2] + normal[2] * c + bi[2] * s]);
     }
     rings.push(ringK);
@@ -495,8 +499,7 @@ export function primTriangles(p: Prim, slot: Slot): Map<Slot, number[]> {
       tris = slab(q.slab as readonly (readonly [number, number])[] | string, q.depth as number);
       break;
     case 'tube': {
-      const r = q.r as number | readonly [number, number];
-      tris = tube(q.tube as readonly Vec3[], r, clampSeg(p.seg ?? 6));
+      tris = tube(q.tube as readonly Vec3[], q.r as number | readonly TubeRadius[], clampSeg(p.seg ?? 6));
       break;
     }
     case 'mesh':

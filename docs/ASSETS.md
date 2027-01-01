@@ -165,12 +165,15 @@ Round kinds are stretched per axis to the box: `[w, h, w]` with `seg: 6` comes o
 stretched in z, and a regular n-gon prism is exactly `cyl` with `seg: n`. **Profile kinds** use
 their own coordinates, placed at `at`: `lathe` ((radius, height) points turned about Y, written
 either way), `slab` (an XY outline or SVG path M L H V C Q Z, extruded `depth` along Z), `tube`
-(points and a radius, or a pair that tapers) and `mesh` (imports).
+(points and `r`: a radius, two that taper from end to end, or a section per point, a radius or
+`[across, up]`: a body, a boat, a horn) and `mesh` (imports).
 
 **Composition:**
 
 - `{ group: [...], at, rot, scale?, c? }`: a frame; its `c` is its parts' default slot.
   `pivot: true` (with a `name`) keeps it a movable Group at runtime, merged per material inside.
+  A part with `bend: 'chest'` goes over from its own pivot to that one on the way between the two
+  joints (a back), when the model is built `whole` (below).
 - `{ mirror: [...], axis?: 'x' | 'z' }`: the parts plus their mirror image; mirrored names get
   `.mirror`.
 - `{ use: 'barrel', at, rot, scale?, params?, seed?, palette? }`: another model by id. Its slots map
@@ -272,7 +275,9 @@ if (lamp.light) ctx.lights.request({ ...lamp.light, position: [4 + lamp.light.at
 material, pivots as named Groups), `bounds`, `anchors`, `colliders` (data), `light` (a request) and
 `report` (tris, draws, materials). Palette slots bind to PALETTE names or computed colours (a
 theme's tint). Builds that don't read the rng are cached and share their geometry
-(`userData.shared`, kept by level unloads). `expandModel` gives the plain-JSON form. A game adds its
+(`userData.shared`, kept by level unloads). `whole: true` draws a model of many joints as one skinned
+mesh, its colours in the vertices and its pivots the bones (still Groups to find by name and turn):
+one draw, not one per joint and colour; one more for what glows. `expandModel` gives the plain-JSON form. A game adds its
 own models with `MODEL_LIBRARY.add(def)` or a `ModelCatalog` of its own (`buildModel(id, { catalog })`).
 
 ## Topics
