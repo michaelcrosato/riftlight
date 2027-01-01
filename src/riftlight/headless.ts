@@ -202,7 +202,7 @@ export function trialPlayer(r: HeadlessRiftlight): () => void {
  * player 1 plays as `playTrial` has it and every guest as the playtest bot; `idle`, nobody touches their
  * pad. `each`: before each frame of it. Its result, and the game as it stands then (dispose its engine).
  */
-export async function playParty(m: TrialSpec, o: { seats: number; seed: number; how: 'decent' | 'idle'; each?: (h: HeadlessRiftlight, frame: number) => void }): Promise<HeadlessRiftlight & { result: TrialResult }> {
+export async function playParty(m: TrialSpec, o: { seats: number; seed: number; how: 'decent' | 'idle'; each?: (h: HeadlessRiftlight, frame: number, couch: Couch) => void }): Promise<HeadlessRiftlight & { result: TrialResult }> {
   const h = await headlessRiftlight({ seed: 1 });
   const { game, engine, rl } = h;
   const couch = new Couch(h);
@@ -228,7 +228,7 @@ export async function playParty(m: TrialSpec, o: { seats: number; seed: number; 
   const { round } = game;
   for (let f = 0; f < (TRIAL_LIMIT[m.kind] + 4) * 60 && round!.outcome === null; f++) {
     play?.();
-    o.each?.(h, f);
+    o.each?.(h, f, couch);
     engine.step(1);
     await settle();
   }

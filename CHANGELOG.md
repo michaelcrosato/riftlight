@@ -22,7 +22,7 @@ A third outside audit's repairs: recordings and save-states hold on to more, and
 **New**
 
 - `EngineOptions.layouts`: the least art sizes your screens are laid out for; the view always holds one of them whole, on any screen and at any pixel size.
-- `HubSession.finish(outcome, { last, least })`: every copy of a shared world has the host's last word before its round ends. `LocalHub` takes `round`.
+- `HubSession.finish(outcome, { last, least })`: every copy of a shared world has the host's last word before its round ends (and a page that closes meanwhile still tells the hub). `LocalHub` takes `round`.
 - `physics.left` gives each fixed step of a long frame its own moment.
 - `engine.waiting` (and `state().waiting`): what `step()` stands still for, `'load'`, `'hold'` or null.
 - Recordings follow a phone that is turned, a resized window and the player's pixel size (`InputFrame.view`).

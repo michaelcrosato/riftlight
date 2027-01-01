@@ -364,8 +364,15 @@ export class SessionRound {
     if (this.playing && this.respawnIn === null) this.respawnIn = RESPAWN_SECONDS;
   }
 
+  /** The page is hidden or goes, and may draw no frame again: what the boss's fall was still to be seen for is told at once. */
+  away(): void {
+    if (this.fallen === null) return;
+    this.fallen = null;
+    this.report(true);
+  }
+
   /** To hold out is for everyone who plays here: idle heroes would else stand about as decoys while the one who counts is left alone. */
-  private get together(): boolean {
+  get together(): boolean {
     return this.trial?.spec.aim.is === 'survive' && this.host.coop.seats.length > 0;
   }
 

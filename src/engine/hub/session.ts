@@ -675,6 +675,11 @@ export class HubSession {
         }, graceMs / 2);
     });
     on('end', (e: { reason: string; standings: number[][] | null }) => this.end(String(e?.reason ?? 'finished'), e?.standings ?? null));
+    if (typeof window !== 'undefined') {
+      const gone = () => this.leaving();
+      window.addEventListener('pagehide', gone);
+      this.offs.push(() => window.removeEventListener('pagehide', gone));
+    }
     if (auto) this.timer = setInterval(() => this.pump(), 8); // often enough that a packet leaves on time between two frames
   }
 
@@ -820,6 +825,17 @@ export class HubSession {
     this.flush(); // what was sent before leaves before the round can end
     this.close();
     return true;
+  }
+
+  /**
+   * This page goes away (`pagehide`; the session listens for it itself): a round it has finished is told to the
+   * hub now, whoever still waits for the last word, or nobody ever would.
+   */
+  leaving(): void {
+    const c = this.closing;
+    if (!c || this.ended) return;
+    this.closing = null;
+    this.client.finish(c.outcome);
   }
 
   /** The hub hears of the finished round, once every copy has its last word (or long enough after it), and it has been on for as long as it should. */
@@ -1019,7 +1035,8 @@ export class HubSession {
         this.packet({ p: this.page, n: ++this.packets, ...(going.length ? { s: [this.stepAt + from, ...going.map((s) => s.item)] as const } : {}), ...(state !== undefined ? { ...(first!.k ? { k: first!.k } : {}), d: state } : {}) });
         for (const s of going) s.sent++;
         // done with: those sent often enough, and older ones there is no room to say again; the newest is kept
-        let done = Math.min(from, this.steps.length - 1);
+        // (a copy that streams before its first step, a server through the whole of a round, has none to be done with)
+        let done = Math.max(0, Math.min(from, this.steps.length - 1));
         while (done < this.steps.length - 1 && this.steps[done]!.sent >= HUB_PACKETS.repeat) done++;
         this.steps.splice(0, done);
         this.stepAt += done;

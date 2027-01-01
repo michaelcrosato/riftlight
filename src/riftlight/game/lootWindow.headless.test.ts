@@ -142,7 +142,7 @@ describe('the boss’s trophy at the portal', () => {
     'no press is taken for two: the second of a double click answers no question, and a press before the next frame is at what was drawn',
     async () => {
       for (const touch of [false, true]) {
-        const { h: g, loot, window } = await atPortal(60, touch ? UPRIGHT : TV, touch);
+        const { h: g, window } = await atPortal(60, touch ? UPRIGHT : TV, touch);
         const { engine, rl, game } = g;
         const press = (r: { x: number; y: number; w: number; h: number }, down: boolean) => {
           const { width, height } = engine.renderer.resolution;

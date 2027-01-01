@@ -269,7 +269,73 @@ describe('the end of the round', () => {
   );
 });
 
+describe('a page that goes before the boss has been seen to fall', () => {
+  it(
+    'its result counts: the first to fell the boss is first, though they left at once',
+    async () => {
+      const r = (open = await testRound({ mode: 'parallel', players: 2 }));
+      const [a, b] = r.copies as [TestCopy, TestCopy];
+      const falls = (c: TestCopy) => r.as(c, () => units(c).find((u) => u.rank === 'boss')!.actor.die(own(c)));
+      await r.frame(60, safe);
+      falls(a);
+      await r.frame(18, safe);
+      expect(r.hub.results.has(0), 'still on its screen').toBe(false);
+      a.game.round!.away();
+      r.hub.leave(0);
+      await r.frame(60, safe);
+      falls(b);
+      await r.end(safe);
+      expect(r.hub.standings()?.map((x) => [x].flat()), 'first to fell it, first').toEqual([[0], [1]]);
+      r.dispose();
+      open = null;
+    },
+    T,
+  );
+});
+
+describe('a round a server hosts', () => {
+  it(
+    'its monsters wind up, strike and call here as they do there',
+    async () => {
+      const r = (open = await testRound({ mode: 'shared-world', play: 'co-op', players: 2, server: true }));
+      const h = r.copies.find((c) => c.session.server)!;
+      const g = r.copies.find((c) => !c.session.server)!;
+      // what a host's step says its monsters do (`HostMessage`: an act, a telegraph, an event), sent and heard
+      const acts = (m: unknown): boolean => !!m && typeof m === 'object' && ['a', 'g', 'e'].some((k) => k in m);
+      let [sent, heard] = [0, 0];
+      const step = h.session.step.bind(h.session);
+      h.session.step = (m) => (acts(m) && sent++, step(m));
+      const w = world(g) as unknown as { message(m: unknown, from: number): void };
+      const message = w.message.bind(w);
+      w.message = (m, from) => (acts(m) && heard++, message(m, from));
+      await r.frame(25 * 60, (c) => (c.session.server ? undefined : botPlays(c)));
+      await r.frame(60, safe);
+      expect(sent, 'they fought').toBeGreaterThan(8);
+      expect(heard).toBeGreaterThanOrEqual(sent - 2);
+      sound(r);
+    },
+    T,
+  );
+});
+
 describe('the fallen', () => {
+  it(
+    'a monster nobody touched that falls into the void is nobody’s point',
+    async () => {
+      const r = (open = await testRound({ mode: 'shared-world', play: 'versus', players: 2 }));
+      const h = r.copies.find((c) => c.session.isHost)!;
+      await r.frame(30, safe);
+      const stage = h.game.stageNow() as unknown as { fall(a: Actor): void };
+      const victim = units(h).find((u) => u.rank === 'normal' && u.actor.alive)!.actor;
+      r.as(h, () => stage.fall(victim));
+      await r.frame(60, safe);
+      expect([victim.alive, [...world(h).kills.values()].reduce((a, b) => a + b, 0)]).toEqual([false, 0]);
+      r.dispose();
+      open = null;
+    },
+    T,
+  );
+
   it(
     'nothing of a guest’s copy holds on to them: the monsters it follows are those that stand',
     async () => {

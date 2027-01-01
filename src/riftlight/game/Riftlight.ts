@@ -391,6 +391,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     ctx.input.padPlayers = true;
     this.coop = new LocalCoop({
       input: ctx.input,
+      together: () => this.round?.together ?? false,
       hero: () => this.hero,
       makeHero: () => this.ports.hero.create(this.services, this.save.hero),
       onStage: () => this.screen === 'town' || this.screen === 'level',
@@ -467,7 +468,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.disposeApi ??= installApi(this);
     if (typeof document !== 'undefined' && this.ctx.engine.renderer.container) {
       document.addEventListener('visibilitychange', this.onHide);
-      window.addEventListener('pagehide', this.saveNow);
+      window.addEventListener('pagehide', this.onLeave);
       window.addEventListener('storage', this.onStorage);
     }
     // the page's touch controls are made after setup (`Engine.start`), shown: sync them now, so a
@@ -483,7 +484,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.disposeApi = null;
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onHide);
-      window.removeEventListener('pagehide', this.saveNow);
+      window.removeEventListener('pagehide', this.onLeave);
       window.removeEventListener('storage', this.onStorage);
     }
     this.pointer?.dispose();
@@ -1818,9 +1819,16 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     return error === ELSEWHERE ? t('menu.slots.error.elsewhere') : error === DELETED ? t('menu.slots.error.deleted') : error || t('menu.slots.error.unwritable');
   }
 
+  /** The page goes: what is not stored yet is, and a round hears how it went. */
+  private readonly onLeave = (): void => {
+    this.saveNow();
+    this.round?.away();
+  };
+
   private readonly onHide = (): void => {
     if (!document.hidden) return;
     this.saveNow();
+    this.round?.away();
     if (!this.ctx.engine.paused) this.ctx.input.send({ rl: 'away' }); // (no frame runs until they are back)
   };
 

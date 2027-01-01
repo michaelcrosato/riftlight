@@ -628,6 +628,34 @@ describe('packets: what may be lost', () => {
     off();
   });
 
+  it('a copy that has streamed for long before its first step (a server’s, through the card and the countdown) is heard from that first one on', async () => {
+    const { hub, copies } = await round('shared-world', 2);
+    const host = copies[0]!.session;
+    host.stream(() => ({ world: 1 }));
+    hub.start();
+    hub.advance(3000);
+    play(hub, [copies[0]!], 3, () => {});
+    let n = 0;
+    play(hub, [copies[0]!], 2, () => void host.step({ n: ++n }));
+    play(hub, [copies[0]!], 1, () => {});
+    expect(messages(copies[1]!.engine.commands).flatMap((d) => ('n' in d ? [d.n] : []))).toEqual([...Array(n).keys()].map((i) => i + 1));
+  });
+
+  it('a finished round is told to the hub as the page goes, whoever still waits for its last word', async () => {
+    const { hub, copies } = await round('shared-world', 3);
+    hub.start();
+    hub.advance(3000);
+    play(hub, [copies[0]!], 5, () => {});
+    const host = copies[0]!.session;
+    expect(host.finish({ standings: [[0], [1, 2]] as never, won: true }, { last: { over: true }, least: 1200 })).toBe(true);
+    host.pump();
+    expect(hub.finished ?? null, 'the others have not heard yet').toBeNull();
+    host.leaving();
+    expect(hub.finished).toMatchObject({ won: true });
+    host.leaving(); // once is enough
+    expect(hub.client(0).stats.refused).toBe(0);
+  });
+
   it('steps too many for a packet wait for the next, whole and in order', async () => {
     const { hub, copies } = await round('shared-world', 2);
     hub.start();

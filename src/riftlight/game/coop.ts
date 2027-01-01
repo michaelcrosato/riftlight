@@ -45,6 +45,8 @@ export const COOP = {
   rise: 5,
   /** Seconds of play a guest whose pad is gone stays: time to charge it or find another (any that joins takes the seat). */
   missing: 60,
+  /** And where everybody is to hold out (`CoopHost.together`): a hero nobody plays would fall, and lose it for the others. */
+  missingTogether: 1,
   /** Metres from player 1 a guest is put (joining, rising, a new stage, the leash): seats 2 and 3 to its sides. */
   beside: 1.4,
   /** Metres seat 4 is put below player 1 on screen: far enough that its body and tag cover nothing of player 1's, its ring either. */
@@ -62,6 +64,8 @@ export const COOP = {
 /** What couch co-op needs of the shell. */
 export interface CoopHost {
   readonly input: Input;
+  /** What is played is lost by the first who falls (a trial to hold out in). Optional: it isn't. */
+  together?(): boolean;
   /** Player 1's hero. */
   hero(): HeroPort;
   /** A new hero for a guest, in no stage yet. */
@@ -417,7 +421,7 @@ export class LocalCoop {
     for (const g of [...this.guests]) {
       g.choosing = Math.max(0, g.choosing - dt);
       g.missing = this.gone(g) ? g.missing + dt : 0;
-      if (g.missing > COOP.missing) this.leave(g.seat);
+      if (g.missing > (this.host.together?.() ? COOP.missingTogether : COOP.missing)) this.leave(g.seat);
     }
     if (!this.guests.length) return;
     host.basis(this.right, this.forward);

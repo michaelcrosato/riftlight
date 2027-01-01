@@ -983,7 +983,8 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
       a.impulse.set(0, 0, 0);
       this.ctx.particles.burst('dust', a.position.clone().setY(0.2), { count: 10 });
     } else {
-      a.die(this.owes(a) ?? this.heroActor()); // whoever knocked it in, a minion's summoner for the minion
+      // whoever knocked it in, a minion's summoner for the minion; else player 1, but where kills are points nobody's is nobody's
+      a.die(this.owes(a) ?? (this.noDrops ? null : this.heroActor()));
       a.gone = true; // into the void: no corpse
     }
   }

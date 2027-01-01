@@ -174,7 +174,7 @@ session.send({ spawn: genome });              // what must arrive, once and rare
   nothing up. A few tens of bytes: a pose with the inputs that made it, and the moment it was so. A
   slow page plays many fixed steps in a frame, all with the frame's `ctx.time`: a step's own is
   `ctx.time - ctx.physics.left`. The last one goes again where a packet would have nothing to say, so
-  that page sends its thirty too.
+  that page sends its thirty too (one whose processor is busy all through a frame fewer, every step in them).
 - **`send(data, to?)`** is reliable: a loss holds up what follows it by some hundred milliseconds.
   Items of one moment travel as one message; `to` sends to one player. What it takes arrives: more than
   the hub lets through at once (a level at the start: 590 KB at once, 295 a second after) waits its

@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Actor } from '../actors/Actor';
 import { type HeadlessRiftlight, hudTexts, playParty } from '../headless';
+import type { Couch } from '../game/testCouch';
 import { TRIALS } from './table';
 
 const T = 240_000;
@@ -63,6 +64,24 @@ it(
     };
     const r = (open = await playParty(TRIALS.get('vorgath'), { seats: 2, seed: 1, how: 'decent', each }));
     expect([falls, r.result.won]).toEqual([1, true]);
+  },
+  T,
+);
+
+it(
+  'a guest whose pad goes leaves what everybody is to hold out, before an idle hero loses it for the others',
+  async () => {
+    for (const seed of [1, 2, 3]) {
+      let there = -1;
+      const each = ({ game }: HeadlessRiftlight, frame: number, couch: Couch): void => {
+        if (frame === 120) couch.unplug(1);
+        if (frame === 240) there = game.coop.guests.length;
+      };
+      const r = (open = await playParty(TRIALS.get('pylon-storm'), { seats: 2, seed, how: 'decent', each }));
+      expect([seed, there, r.result.won]).toEqual([seed, 0, true]);
+      r.engine.dispose();
+    }
+    open = null;
   },
   T,
 );
