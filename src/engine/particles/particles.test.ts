@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { rng } from '../audio/synth';
 import { PALETTE } from '../palette';
-import { type InstancedBufferAttribute, OrthographicCamera, type Sprite, Vector3 } from 'three/webgpu';
+import { type InstancedBufferAttribute, type InstancedBufferGeometry, OrthographicCamera, type Sprite, Vector3 } from 'three/webgpu';
 import { Particles } from './Particles';
 import { ParticlePool, type ParticlePreset } from './pool';
 import { PARTICLES } from './presets';
@@ -81,9 +81,10 @@ describe('Particles emitters', () => {
       fx.burst({ count: 9, max, life: 1, speed: 1, size: [2, 1], colors: ['white'] }, [0, 0, 0]);
       fx.update(1 / 60);
       const sprite = fx.group.children.at(-1) as Sprite;
-      const buffers = (['positionNode', 'colorNode'] as const).map((n) => (sprite.material as unknown as Record<string, { value: InstancedBufferAttribute }>)[n]!.value);
-      for (const b of buffers) expect(b.count, `max ${max}`).toBeGreaterThanOrEqual(sprite.count);
-      expect(sprite.count).toBe(Math.max(2, max));
+      const buffers = ['offset', 'tint', 'size'].map((n) => sprite.geometry.getAttribute(n) as InstancedBufferAttribute);
+      const drawn = (sprite.geometry as InstancedBufferGeometry).instanceCount;
+      for (const b of buffers) expect(b.count, `max ${max}`).toBeGreaterThanOrEqual(drawn);
+      expect(drawn).toBe(max);
     }
   });
 
