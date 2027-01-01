@@ -670,6 +670,41 @@ describe('the player’s progress', () => {
   );
 
   it(
+    'a run that found no room is stored once there is some, whatever its player does by then: they leave the page, go on in another slot, or only see the title',
+    async () => {
+      const storage = new Storage();
+      const r = await page(storage);
+      const stored = () => parseSave(storage.items.get('riftlight:slot:0')!).hero.gold;
+      let gold = 0;
+      /** The run in slot 1 played on with no room for it, and left for the title. */
+      const unsaved = async () => {
+        storage.full = true;
+        r.rl.give({ gold: 1000 });
+        r.game.saveAndQuit();
+        await step(r, 2);
+        expect([stored(), r.game.saves.lastError]).toEqual([gold, expect.stringMatching(/Quota/)]);
+        gold += 1000;
+        storage.full = false;
+      };
+      r.rl.newRun({ slot: 0, seed: 9 });
+      await unsaved();
+      r.game.saveNow(); // the page is hidden, or goes away
+      expect(stored()).toBe(gold);
+      await step(r, 2);
+      expect([r.game.saves.lastError, r.game.saves.slots[0]!.gold], 'the slots’ menu no longer says it could not be').toEqual(['', gold]);
+      r.game.loadSlot(0);
+      await unsaved();
+      r.rl.newRun({ slot: 1, seed: 4 });
+      expect(stored()).toBe(gold);
+      r.game.loadSlot(0);
+      await unsaved();
+      r.game.toTitle();
+      expect(stored()).toBe(gold);
+    },
+    T,
+  );
+
+  it(
     'no room: the player is told once, what they did goes on in this page, and an import that can’t be stored is refused',
     async () => {
       const storage = new Storage();

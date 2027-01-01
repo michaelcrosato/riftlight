@@ -574,6 +574,12 @@ export class Engine {
    */
   longestFrame = 0.1;
   frame = 0;
+  /**
+   * Seconds the frame now running stands for on the player's clock, whatever the game's speed: the
+   * `dt` hooks get is this one scaled, and 0 in a hitstop or at `timeScale` 0. A menu over a game it
+   * froze that way runs on it. Recorded, so a replay's frames stand for the same.
+   */
+  realDt = 0;
   /** Rendered frames per second (measured over ~0.5 s). */
   fps = 0;
   /** Requested quality (`auto` adapts); `quality` is the level in use. */
@@ -1356,6 +1362,7 @@ export class Engine {
   private startFrame(dt: number, play?: InputFrame): number {
     // the end of a 52in1 round stops the clock before the frame that brings it: `HubSession` did, live
     if (play?.commands && hubEvents(play.commands).some((e) => e.type === 'end')) this.clock.scale = 0;
+    this.realDt = dt;
     const gameDt = this.clock.delta(dt);
     this.time += gameDt;
     if (play) this.input.playBefore(play);
@@ -1675,8 +1682,8 @@ export class Engine {
    * manual time: `step()` plays on from there, live, and
    * the level's recording carries on from it. Live input is ignored during a replay, from the
    * moment `start` runs (`input.playing`: a game's setup can tell); afterwards nothing the
-   * recording held stays held. A game hook's exception is reported and the replay
-   * goes on, as in live play.
+   * recording held stays held, and a button the player holds then is no press. A game hook's
+   * exception is reported and the replay goes on, as in live play.
    */
   async replay(rec: Recording, start: () => unknown, o: { frames?: number; each?: (frame: number) => unknown } = {}): Promise<void> {
     const problem = recordingProblem(rec);

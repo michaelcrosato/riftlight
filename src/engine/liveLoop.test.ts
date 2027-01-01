@@ -217,6 +217,50 @@ describe('a save-state put back while the player plays', () => {
   });
 });
 
+describe('a replay that ends while the player holds a button of their pad', () => {
+  it('goes on live with it held: no press of it before it goes down again, nor as Options is let go', async () => {
+    const seen: string[] = [];
+    const g = () => game({ update: ({ input }) => void seen.push(['PadA', 'PadStart'].map((c) => `${input.isDown(c) ? 'held' : 'up'}${input.wasPressed(c) ? ' pressed' : ''}`).join(', ')) });
+    const { engine, frames } = await live(g());
+    const pad = (...held: number[]) => engine.input.setGamepads([{ connected: true, mapping: 'standard', index: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 10 }, (_, i) => ({ pressed: held.includes(i) })) }]);
+    pad();
+    frames(3);
+    pad(0, 9); // while the replay plays, which hears none of it
+    await engine.replay(engine.recording()!, () => engine.loadGame(g()));
+    engine.manual = false;
+    seen.length = 0;
+    frames(2);
+    pad();
+    frames();
+    pad(0, 9);
+    frames();
+    pad();
+    frames();
+    expect(seen).toEqual(['held, held', 'held, held', 'up, up', 'held pressed, held', 'up, up pressed']);
+  });
+});
+
+describe('the time a frame stands for (`realDt`)', () => {
+  it('runs on while the game’s slows down or stands still, in a replay as it was recorded', async () => {
+    const run = (seen: number[][]) => {
+      const speeds = [0, 0.5, 1]; // what the first frames leave the next ones with
+      return game({
+        update({ engine }, dt) {
+          seen.push([dt, engine.realDt].map((s) => Math.round(s * 1000)));
+          engine.timeScale = speeds.shift() ?? 1;
+        },
+      });
+    };
+    const was: number[][] = [];
+    const { engine, frames } = await live(run(was), { maxFps: 0 });
+    for (const ms of [0, 20, 30, 40, 50]) frames(1, ms); // (the first is a 60th of a second, whatever the clock says)
+    expect(was).toEqual([[17, 17], [0, 20], [15, 30], [40, 40], [50, 50]]);
+    const now: number[][] = [];
+    await engine.replay(engine.recording()!, () => engine.loadGame(run(now)));
+    expect(now).toEqual(was);
+  });
+});
+
 describe("a game's own pause menu (Game.paused)", () => {
   /** A yard with a pause menu on the engine's: Esc opens it, Resume or Esc closes it, Settings opens the engine's panel. */
   function yard() {

@@ -24,11 +24,13 @@ vi.mock('../loot/stored', async (original) => {
   };
 });
 
-/** A browser's storage, full when told. */
+/** A browser's storage, full when told, or not to be read. */
 class Disk implements KeyValueStore {
   readonly items = new Map<string, string>();
   full = false;
+  blind = false;
   getItem(k: string): string | null {
+    if (this.blind) throw new Error('SecurityError');
     return this.items.get(k) ?? null;
   }
   setItem(k: string, v: string): void {
@@ -70,26 +72,39 @@ describe('two pages on one storage', () => {
         /** The page finds its own run there, that storage refused, while nobody else wrote since. */
         const waiting = (s: number) => !!p.runs.get(s)?.waits && p.runs.get(s)!.from === disk.slot(s);
         const where = `seed ${seed}, step ${step}`;
+        const count = (what: string) => did.set(what, 1 + (did.get(what) ?? 0));
+        /** The slots but `but` after `what`: where it went through, a run of this page's that waited for room is stored now, if nobody else wrote there since; no other changes. */
+        const tried = (what: string, through: boolean, but: number | null) => {
+          for (let s = 0; s < SLOT_COUNT; s++) {
+            if (s === but) continue;
+            const r = p.runs.get(s);
+            const at = `${where}: ${what}, slot ${s + 1}`;
+            if (through && r?.waits && r.from === before[s] && !disk.full) {
+              expect(gold(disk.slot(s)), at).toBe(r.data.hero.gold);
+              Object.assign(r, { from: disk.slot(s), waits: false });
+              count(`${what}, and one that waited is stored`);
+            } else expect(disk.slot(s), at).toBe(before[s]);
+            if (through && r && r.from !== disk.slot(s)) r.waits = false; // another page's run is there: given up
+          }
+        };
         /** What the slot is to hold after a change that may (`allowed`) go ahead: its gold; else what it did. */
         const check = (what: string, allowed: boolean, ok: boolean, next: number | null) => {
-          did.set(`${what} ${!allowed ? 'kept off' : ok ? 'done' : 'refused'}`, 1 + (did.get(`${what} ${!allowed ? 'kept off' : ok ? 'done' : 'refused'}`) ?? 0));
+          count(`${what} ${!allowed ? 'kept off' : ok ? 'done' : 'refused'}`);
           expect(ok, `${where}: ${what}`).toBe(allowed && (next === null || !disk.full));
           if (ok) expect(gold(disk.slot(slot)), `${where}: ${what}`).toBe(next);
           else expect(disk.slot(slot), `${where}: ${what}, kept off`).toBe(there);
           if (!allowed) expect(p.store.lastError, where).toBe(there === null && !waiting(slot) ? DELETED : ELSEWHERE);
-          // the others change only to a run that waited for room, in a slot nobody else wrote to
-          for (let s = 0; s < SLOT_COUNT; s++) {
-            if (s === slot || disk.slot(s) === before[s]) continue;
-            const r = p.runs.get(s)!;
-            expect([what, ok, r.waits, r.from === before[s], gold(disk.slot(s))], `${where}: ${what} also wrote slot ${s + 1}`).toEqual(['delete', true, true, true, r.data.hero.gold]);
-            Object.assign(r, { from: disk.slot(s), waits: false });
-          }
+          tried(what, ok, slot);
         };
         const r = rng.next();
         // (looking at a slot, it notices another page's write there: what waited for room is given up)
         for (const [s, x] of p.runs) if (r >= 0.15 && (s === slot || r < 0.3 || r >= 0.9) && x.from !== before[s]) x.waits = false;
-        if (r < 0.15) disk.full = rng.chance(0.4);
-        else if (r < 0.3) {
+        if (r < 0.1) disk.full = rng.chance(0.4);
+        else if (r < 0.15) {
+          const less = [...p.runs].some(([s, x]) => x.waits && (!disk.full || x.from !== before[s]));
+          expect(p.store.retry(), `${where}: less waits than did`).toBe(less);
+          tried('tried again', true, null);
+        } else if (r < 0.3) {
           expect(p.store.exportSlot(slot) === null, `${where}: an export`).toBe(!there && !waiting(slot));
           p.view = p.store.view();
           p.listed = before.map((text, s) => (waiting(s) ? `waits ${p.runs.get(s)!.data.hero.gold}` : text));
@@ -135,6 +150,7 @@ describe('two pages on one storage', () => {
         }
       }
     }
+    for (const what of ['save', 'new run', 'import', 'delete', 'tried again']) expect(did.get(`${what}, and one that waited is stored`) ?? 0, `${what}: it came up with a run waiting`).toBeGreaterThan(3);
     for (const what of ['save', 'new run', 'import', 'delete']) for (const how of ['done', 'kept off', ...(what === 'delete' ? [] : ['refused'])]) expect(did.get(`${what} ${how}`) ?? 0, `${what} ${how}: it came up`).toBeGreaterThan(10);
   }, 60_000);
 
@@ -190,6 +206,31 @@ describe('the ways it went wrong', () => {
     expect(a.remove(2)).toBe(true);
     expect([gold(disk.slot(0)), disk.slot(2)]).toEqual([901, null]);
     expect(new SaveStore(disk).profile().codex.sort()).toEqual(['embers', 'gale', 'gloom']);
+  });
+
+  it('a run that found no room is stored once there is some, by the next write that goes through or when it is tried again, though its player is in another slot by then; never over another tab’s newer one, nor blind', () => {
+    const disk = new Disk();
+    const [a, b] = [new SaveStore(disk), new SaveStore(disk)];
+    /** Slot 1 played on with no room for it: to `gold`. */
+    const unsaved = (gold: number) => {
+      disk.full = true;
+      expect([a.save(0, run(gold)), a.retry(), a.lastError]).toEqual([false, false, 'Error: QuotaExceededError']);
+      disk.full = false;
+    };
+    a.save(0, run(1));
+    unsaved(2);
+    expect([a.save(1, run(5, 2)), gold(disk.slot(0)), gold(disk.slot(1)), a.lastError]).toEqual([true, 2, 5, '']);
+    expect(new SaveStore(disk).view().last, 'Continue offers the run played last').toBe(1);
+    unsaved(3);
+    expect([a.retry(), gold(disk.slot(0)), a.retry()]).toEqual([true, 3, false]);
+    unsaved(4);
+    disk.blind = true; // (it may hold another tab’s)
+    a.retry();
+    disk.blind = false;
+    expect(gold(disk.slot(0))).toBe(3);
+    b.load(0);
+    b.save(0, run(900));
+    expect([a.save(1, run(6, 2)), gold(disk.slot(0)), a.load(0)?.hero.gold]).toEqual([true, 900, 900]);
   });
 
   it('a run deleted in another tab is not stored again by the one still playing it, nor by this page after its own delete', () => {

@@ -94,10 +94,10 @@ export const ATRIUM: RoomDef = {
       {
         title: 'A door: transition, load, transition',
         file: 'src/world/shell.ts',
-        src: `if (o.instant || !(await engine.screen.cover(kind, { duration: 0.4, center: hero ? hero.clone().setY(hero.y + 0.9) : undefined }))) engine.screen.set(kind, 1);
-await engine.loadGame(new RoomGame(def, from));
+        src: `if (o.instant || !(await engine.screen.cover(kind, { duration: TRANSITION_S, center: hero ? hero.clone().setY(hero.y + 0.9) : undefined }))) engine.screen.set(kind, 1);
+await engine.loadGame(new RoomGame(def, from, !o.instant));
 ...
-else await engine.screen.reveal(kind, { duration: 0.4, center: next ? next.clone().setY(next.y + 0.9) : undefined });`,
+else await engine.screen.reveal(kind, { duration: TRANSITION_S, center: next ? next.clone().setY(next.y + 0.9) : undefined });`,
       },
       {
         title: 'Rooms as ASCII maps, merged into boxes',

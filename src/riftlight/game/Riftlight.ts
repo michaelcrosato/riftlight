@@ -603,6 +603,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.leaveLevel();
     this.coop.leaveAll(); // couch guests leave with the run
     this.screen = 'title';
+    this.storeWaiting();
     this.layer.closeAll();
     this.hero.object.visible = false;
     this.town.activate();
@@ -1552,11 +1553,12 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   /**
    * What happened since the last save, written now: as play goes on (`saveSoon`), and as the page is
-   * hidden or goes away (a phone drops it without a word). From a copy, changing nothing of the game:
-   * the page's own events are not in a recording, and a replay stores nothing.
+   * hidden or goes away (a phone drops it without a word), when what found no room before is tried again
+   * as well. From a copy, changing nothing of the game: the page's own events are not in a recording, and
+   * a replay stores nothing.
    */
   readonly saveNow = (): void => {
-    if (!this.stepped || !this.storing || (this.screen !== 'town' && this.screen !== 'level')) return;
+    if (!this.stepped || !this.storing || (this.screen !== 'town' && this.screen !== 'level')) return this.storeWaiting();
     const stats = this.save.stats ?? emptyStats();
     const copy: SaveData = { ...this.save, hero: { ...this.save.hero }, stats: { ...stats, playtime: Math.round(this.playtime) } };
     this.ports.loot.write(copy);
@@ -1571,6 +1573,14 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.unsaved = !ok;
     this.stepped = !ok;
     this.sinceSave = 0;
+  }
+
+  /**
+   * What found no room, a run's played before this one too, tried again (`SaveStore.retry`: a save that is
+   * stored does it itself); the title's menus then list the slots as they are.
+   */
+  private storeWaiting(): void {
+    if (this.storing && this.store.retry() && this.screen === 'title') this.ctx.input.send({ rl: 'slots', saves: this.store.view() });
   }
 
   /** What was saved last is not in storage: there is no room for it, it is blocked, or the slot is another tab's now. */
