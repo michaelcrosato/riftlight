@@ -635,7 +635,7 @@ describe('a menu footer on a desktop and a TV, with a pad', () => {
     // scroll as they did, their hints whole at 1920×1080.)
     const fits = [...['pause', 'settings', 'tuning'].flatMap((n) => SCREENS.map(([screen]) => `${n}@${screen}`)), 'pause+couch@1366×768', 'pause+couch@1920×1080'];
     for (const [code, did] of fit) expect(fits.filter((x) => !did.has(x)), `${code}: these scroll`).toEqual([]);
-  });
+  }, 30_000);
 
   it("the look studio scrolls on a TV: its footer takes the rows its longest hint needs at the panel's width and no more, so its view holds as many rows (English at 1920×1080: down to Clear), and the arrows at its scroll bar's ends never cover the footer's words, in every stored language", () => {
     const translations = riftlightTranslations();

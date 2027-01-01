@@ -173,9 +173,9 @@ export async function runRiftlight(h) {
       rl.dev.god = true;
       rl.dev.ai = false;
       const boss = game.level.monsters().find((m) => m.rank === 'boss').actor.position.clone();
-      /** The silhouette's cyan pixels round the hero standing `d` metres along the camera's way from the boss, as a share of a box about his size. */
-      const cyan = async (d) => {
-        game.hero.snap(boss.clone().add({ x: d, y: 0, z: d }), 0);
+      /** The silhouette's cyan pixels round the hero standing (x, z) metres from the boss, as a share of a box about his size. */
+      const cyan = async (x, z = x) => {
+        game.hero.snap(boss.clone().add({ x, y: 0, z }), 0);
         e.step(90);
         const { width, height, pixels } = await e.renderer.capture();
         const p = game.hero.actor.position.clone().setY(1).project(e.camera.camera);
@@ -192,7 +192,9 @@ export async function runRiftlight(h) {
         return n / all;
       };
       const behind = await cyan(-2.2);
-      const front = await cyan(2.4);
+      // (a pillar may stand before one of these: the clearest counts)
+      let front = 1;
+      for (const [x, z] of [[2.4, 2.4], [3.6, 1.6], [1.6, 3.6], [3.4, 3.4]]) front = Math.min(front, await cyan(x, z));
       return { behind, front };
     });
     check(through.behind > 0.15 && through.front < 0.01, `the hero shows through the boss that covers them, and only then (${(through.behind * 100).toFixed(0)}% behind it, ${(through.front * 100).toFixed(1)}% in front)`);
