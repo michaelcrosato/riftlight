@@ -291,7 +291,10 @@ export async function runRiftlight(h) {
     });
     need(rs.ui.includes('death'), `dying opens the death recap (ui ${rs.ui.join(',')})`);
     await capture(page, `riftlight-${tag}-death.png`);
-    rs = await R(() => window.__RIFTLIGHT__.press('Enter'));
+    rs = await R(() => {
+      window.__PIXEL_ENGINE__.step(60); // (it takes no press in its first moment)
+      return window.__RIFTLIGHT__.press('Enter');
+    });
     need(rs.screen === 'town', `Enter on the recap respawns in town (${rs.screen})`);
 
     // ---------------------------------------------------------------- save → reload → continue
