@@ -69,7 +69,7 @@ The build systems below read the last of them; `dodge.cooldown` (the roll has no
 
 ## Fair fights
 
-What a player may rely on (`combat/fair` rules; `wire/fair.test.ts`, `actors/status.test.ts` hold them):
+What a player may rely on (`wire/fair.test.ts`, `actors/status.test.ts` and `combat/worth.headless.test.ts` hold them):
 
 - **What hits is what was shown.** A monster's telegraphed attack lands on its telegraph, to where
   someone's feet stand (`onTarget`, `wire/monsters.ts`); one with none reaches from the edge of its
@@ -82,9 +82,11 @@ What a player may rely on (`combat/fair` rules; `wire/fair.test.ts`, `actors/sta
 - **Hit-stop** holds a body at most `HIT_STOP.most` frames in half a second (a boss `HIT_STOP.boss`),
   so many small hits don't freeze a fight; statuses run on through it.
 - **Damage over time** is resisted once and amplified once; of one ailment only the strongest acts
-  (poison and bleed stack, to `AILMENT_STACKS`). Its bonuses are scoped by the ailment's id.
+  (poison alone stacks, to `AILMENT_STACKS`). Its bonuses are scoped by the ailment's id.
 - **Thorns** prick once per `THORNS_EVERY`, for at most 5% of the attacker's life from a monster.
 - **One volley** gives a target its first projectile whole and `VOLLEY_REPEAT` of each after it.
+- **What costs mana is worth it**: every skill that deals damage does more than the free attack on one foe,
+  on three abreast or on eight all around (not Molten Shell, Dash, nor Discharge with no charges).
 - **A boss entering a phase** takes 80% less for 2.5 s and blinks (`WIRE_TUNING.monster.steeled`), so its
   new attack is seen however strong the hero is.
 - **Arriving**: nobody stands within `QUIET` metres' walk of the entrance or in plain view that near, and nothing hurts the hero
