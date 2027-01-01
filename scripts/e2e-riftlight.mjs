@@ -537,7 +537,8 @@ export async function runRiftlightVoice(h) {
     const off = await R(async () => {
       const e = window.__PIXEL_ENGINE__;
       e.settings.set({ voice: false });
-      await new Promise((r) => setTimeout(r, 300));
+      // (let go of in the engine's next frame, which a slow machine takes longer over than any wait in ms)
+      for (const from = e.frame; e.frame < from + 2; ) await new Promise((r) => setTimeout(r, 20));
       const tracks = window.__mic.stream.getTracks().map((t) => t.readyState);
       const open = e.microphone.open;
       e.settings.set({ voice: undefined });
