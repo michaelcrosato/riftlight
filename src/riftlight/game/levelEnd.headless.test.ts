@@ -159,8 +159,10 @@ describe('a fall with a window open', () => {
       h.engine.step(2);
       expect(rl.state()).toMatchObject({ dead: true, ui: [] });
       expect(loot().store.state.inventory.items.some((p) => p.item.uid === uid), 'back in the bag').toBe(true);
-      seconds(3);
-      expect(rl.state().ui).toEqual(['death']);
+      for (let f = 0; f < 240 && !rl.state().ui.length; f++) h.engine.step(1);
+      rl.press('Enter');
+      expect(rl.state().ui, 'a press of the fight is no answer to it').toEqual(['death']);
+      seconds(1);
       rl.press('Enter');
       expect(rl.state().screen).toBe('town');
       rl.dev.ai = true;
@@ -314,6 +316,28 @@ describe('loot round the hero', () => {
       const labels = hudTexts(h.engine).filter((t) => t.text.startsWith('Heap'));
       expect(labels.length).toBeGreaterThan(3);
       for (const l of labels) expect(overlaps(l, hero, 0), `${l.text} ${JSON.stringify(l)} over the hero ${JSON.stringify(hero)}`).toBe(false);
+    },
+    T,
+  );
+});
+
+describe('a level left the moment it is won', () => {
+  it(
+    'is cleared: the boss falls, the player pauses on that very frame and goes home',
+    async () => {
+      const { rl, game, engine } = h;
+      rl.newRun({ seed: 11 });
+      await rl.enterDepth(1);
+      seconds(1);
+      rl.dev.god = true;
+      rl.killAll();
+      rl.press('Escape');
+      expect([rl.state().ui, rl.state().cleared]).toEqual([['pause'], false]);
+      rl.ui.click('town');
+      engine.step(1);
+      rl.ui.click('yes');
+      engine.step(2);
+      expect([rl.state().screen, game.save.deepest]).toEqual(['town', 1]);
     },
     T,
   );

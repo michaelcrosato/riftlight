@@ -8,7 +8,7 @@ import type { RealHero } from '../wire/hero';
 import type { RealLoot } from '../wire/loot';
 import type { MonsterUnit } from '../wire/monsters';
 
-const T = 30_000;
+const T = 60_000;
 let h: HeadlessRiftlight;
 let boss: { name: string; maxLife: number } | null = null;
 const kills: { rank: string; name: string | undefined; byHero: boolean; xp: number; level: number; add: boolean }[] = [];

@@ -17,6 +17,7 @@
 // - a phone's recording (and save-state) made in 52in1 replays with ≡ where 52in1 put it, below the
 //   hub's wake band, with no hub behind the replay: the HUD it lays out, and a tap lands on, is the
 //   recorded one.
+import { Vector3 } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Lang } from '../../engine';
 import { type HeadlessTrial, type HeadlessRiftlight, headlessTrial, headlessRiftlight, hudOverlap, hudTexts, makeRiftlight } from '../headless';
@@ -325,6 +326,68 @@ describe('the level’s map on a phone held sideways', () => {
       const close = texts.find((x) => x.text === t('hud.map.close'))!;
       expect(close, 'the map is open').toBeDefined();
       for (const x of texts.filter((x) => x.text === 'Codex: Embers')) expect(hudOverlap(x, close), JSON.stringify([x, close])).toBe(false);
+    },
+    T,
+  );
+});
+
+describe('the interact prompt on a touch screen', () => {
+  afterEach(() => void installLanguage(new Lang(riftlightLines())));
+
+  it.each([
+    [740, 360, 3],
+    [640, 360, 3],
+    [568, 320, 2],
+    [844, 390, 2],
+    [390, 844, 3],
+    [1024, 768, 2],
+  ])(
+    'lies in the open and says all of it, in every language; what to pick up its own label says (%i×%i)',
+    async (width, height, dpr) => {
+      h = await headlessRiftlight({ seed: 7, viewport: { width, height, dpr }, options: { touch: true } });
+      const { engine, rl, game } = h;
+      engine.input.noteTouch();
+      rl.newRun({ slot: 0, seed: 7 });
+      const inner = game as unknown as { touchable: { prompt: Box | null; loot: { id: number }[] }; hudLayout: { taken: Box[] } };
+      const all = riftlightTranslations();
+      /** The prompt as drawn in each language, whatever is wrong with it. */
+      const wrong = (where: string, label: () => string): string[] =>
+        ['en', ...Object.keys(all)].flatMap((code) => {
+          installLanguage(new Lang(riftlightLines(), all, { code }));
+          engine.step(1);
+          const p = inner.touchable.prompt;
+          if (!p) return [`${code}, ${where}: no prompt`];
+          const { width: w, height: h } = engine.renderer.resolution;
+          const others = [...inner.hudLayout.taken, game.touchPad.stickZone()!].filter((b) => overlaps(b, p) && JSON.stringify(b) !== JSON.stringify(p));
+          const said = hudTexts(engine).map((x) => x.text);
+          const whole = said.some((_, i) => [1, 2, 3].some((n) => said.slice(i, i + n).join(' ') === label() || said.slice(i, i + n).join('') === label()));
+          return [
+            ...(p.x < 0 || p.y < 0 || p.x + p.w > w || p.y + p.h > h ? [`${code}, ${where}: off the screen`] : []),
+            ...(others.length ? [`${code}, ${where}: ${JSON.stringify(p)} over ${JSON.stringify(others)}`] : []),
+            ...(whole ? [] : [`${code}, ${where}: cut`]),
+          ];
+        });
+      for (const id of ['stash', 'vex', 'brann']) {
+        const it = game.town.interactables.find((x) => x.id === id)!;
+        rl.moveTo(it.position.x, it.position.z, { radius: Math.min(1.2, it.radius - 0.4) });
+        engine.step(20);
+        expect(wrong(id, () => game.town.nearest(game.hero.actor.position)!.prompt), id).toEqual([]);
+      }
+      await rl.enterDepth(2);
+      rl.dev.god = true;
+      rl.killAll();
+      engine.step(60 * 9);
+      game.ports.loot.clearGround();
+      const { x, y, z } = game.level!.exit;
+      game.hero.snap!(new Vector3(x + 2, y, z + 2), 0); // (before it, not in it)
+      engine.step(30);
+      expect(wrong('the portal', () => t('prompt.return')), 'the portal').toEqual([]);
+      const loot = game.ports.loot as RealLoot;
+      loot.spawn([{ kind: 'item', item: { ...loot.give(game.services.rng, 1)!, rarity: 'rare', name: 'Sparking Shiv of Precision' } }], game.hero.actor.position.clone(), game.level!, game.services.rng);
+      engine.step(60);
+      expect([inner.touchable.prompt, game.interactOffer()?.verb], 'a thing at the hero’s feet').toEqual([null, t('touch.verb.take')]);
+      expect(inner.touchable.loot.map((l) => l.id), 'its label shows').toContain(loot.ground().at(-1)!.id);
+      expect(engine.errors).toEqual([]);
     },
     T,
   );

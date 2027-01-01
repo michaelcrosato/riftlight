@@ -25,8 +25,9 @@ import { type ActorLike, DAMAGE_COLORS, type DifficultyTuning, dominantType, typ
 import { loadRiftlightPacks } from '../packs';
 import { type Interactable, Town, type TownState } from '../town/Town';
 import { drawHud, drawMap, type FeedLine, hudBoxes, hudGeometry, type HudModel, mapView, type MinimapModel, secondsLeft } from '../ui/hud';
-import { BannerQueue, type Box, HudLayout, overlaps } from '../ui/layout';
+import { BannerQueue, type Box, HudLayout } from '../ui/layout';
 import { clip, inside, miniCovers, miniWidth, type UiCanvas, UiCanvas as Canvas, type UiEvent } from '../ui/kit';
+import { drawPrompt } from '../ui/prompt';
 import { tapArt, UiLayer } from '../ui/layer';
 import { drawPageStrip, LEGEND_ROOM, type PageStrip, pagesLegend } from '../ui/legend';
 import { drawLogo, drawRift, logoScale } from '../ui/logo';
@@ -927,6 +928,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.mapOpen = false;
     this.feel.cancel();
     if (!this.level) return;
+    if (this.level.exitOpen && !this.cleared && !this.round) this.onClear(); // the boss fell on the very frame the player paused to leave
     this.ports.loot.clearGround();
     this.level.dispose();
     this.level = null;
@@ -976,7 +978,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.goldShown = this.save.hero.gold;
     const where = this.level ? levelTitle(this.level.spec) : t('place.emberfall');
     this.menuInput.mute(); // it opens by itself, a direction maybe still held
-    this.layer.open(new DeathRecap(recap, penalty, where, () => this.goTown('death')), { modal: true, sticky: true });
+    this.layer.open(new DeathRecap(recap, penalty, where, () => this.goTown('death')), { modal: true, sticky: true, deaf: 0.8 });
   }
 
   private onClear(): void {
@@ -1045,7 +1047,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (this.layer.top) return false;
     this.save.ended = true;
     this.stepForward();
-    this.openMenu(endingMenu(this, this.playtime), false); // the lights go on behind it
+    this.layer.open(endingMenu(this, this.playtime), { modal: false, deaf: 2 }); // the lights go on behind it
     this.ctx.audio.play('rl.clear');
     this.hero.emote('victory');
     return true;
@@ -2809,7 +2811,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     for (const f of this.feed) f.t += dt;
     this.feed = this.feed.filter((f) => f.t < 4.5);
     this.banners.update(dt);
-    if (playing && !this.round && !this.dead) this.guide.update(dt, () => this.guideView());
+    if (playing && this.guideSeen()) this.guide.update(dt, () => this.guideView());
     if (this.screen === 'town') this.ending.update(dt);
     if (this.streak) this.streak.age += dt;
     this.levelUpAge += dt;
@@ -3039,7 +3041,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (this.screen === 'level' && this.level) {
       const near = this.nearestLoot(1.8);
       const p = this.hero.actor.position;
-      if (near) this.prompt(t('prompt.pick_up', { item: near.label }));
+      // (a finger's taps: the thing's own label, lit, and the interact button say what the prompt would)
+      if (near) void (this.geometry().touch || this.prompt(t('prompt.pick_up', { item: near.label })));
       else if (!this.round && this.level.exitOpen && p.distanceTo(this.level.exit) < 4) this.prompt(t('prompt.return'), t('prompt.return.sub'));
       this.drawGuide(ui, cam, badge);
       // a moment's spot to escape to, before the labels (the way out matters most): a ring on the
@@ -3107,7 +3110,6 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     }
   }
 
-  /** "[F] Talk to Brann" centred above the skill bar. */
   /**
    * Couch co-op's line in town (`joinHint`): how another pad joins, in rows that fit the screen. At
    * the top centre while that is clear of the HUD (the place name, the gold), else above the bottom
@@ -3128,54 +3130,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     rows.forEach((r, i) => ui.text(ui.w / 2, at.y + 2 + i * 9, r, { align: 'center', color: 'mist', shadow: 'ink' }));
   }
 
+  /** "[F] Talk to Brann" (ui/prompt.ts); a tap on it does what F does. */
   private prompt(label: string, sub?: string): void {
-    const ui = this.ui;
-    const g = this.geometry();
-    // above the bar; on a phone above the orbs (and the touch controls), with the label cut to the screen
-    let y = g.touch ? g.top - 16 - (sub ? 8 : 0) : g.compact ? g.orbY - g.orbR - 18 - (sub ? 8 : 0) : ui.h - 66;
-    // on a touch screen the interact button says what F does: the prompt has no key glyph
-    const put = (x: number, yy: number, s: string) => (g.touch ? (ui.text(x, yy, s, { align: 'center', color: 'white' }), ui.measure(s)) : ui.prompt(x, yy, 'interact', s, 'white', 'center'));
-    const text = clip(label, ui.w - 10 - (g.touch ? 0 : ui.glyphWidth('interact') + 3), (s) => ui.measure(s));
-    const w = put(-1000, -1000, text);
-    // the line under it: the normal font when it fits the label's box or the mini font can't draw
-    // it, else the mini font; cut to the screen, and the box grows to hold it
-    const big = sub && (ui.measure(sub) <= w + 8 || !miniCovers(sub)) ? clip(sub, ui.w - 12, (s) => ui.measure(s)) : '';
-    const small = sub && !big ? clip(sub, ui.w - 12, miniWidth) : '';
-    const sw = big ? ui.measure(big) : small ? miniWidth(small) : 0;
-    const bw = Math.max(w, sw) + 8;
-    const box = { x: Math.round(ui.w / 2 - bw / 2), y: y - 3, w: bw, h: big ? 22 : sub ? 21 : 13 }; // the normal font's tails (Q, a comma) need a row more
-    // a box wider than the room between the orbs goes up over their frames (they are drawn after it)
-    const orbTop = Math.min(g.life.y, g.mana.y) - g.orbR - 3;
-    const overOrbs = box.x < g.life.x + g.orbR + 3 || box.x + box.w > g.mana.x - g.orbR - 3;
-    if (overOrbs && box.y + box.h > orbTop) {
-      const lift = box.y + box.h - orbTop;
-      box.y -= lift;
-      y -= lift;
-    }
-    // a finger taps it (it does what F does): never in the floating stick's zone, which takes every
-    // touch there: beside it on a wide screen, else over it
-    const zone = g.touch ? this.touchPad.stickZone() : null;
-    let cx = ui.w / 2;
-    if (zone && overlaps(box, zone)) {
-      const right = zone.x + zone.w + 2;
-      const clear = (b: Box) => !this.hudControls.some((c) => overlaps(b, c));
-      const beside = { ...box, x: right };
-      if (right + box.w <= ui.w - 2 && clear(beside)) {
-        box.x = beside.x;
-        cx = box.x + box.w / 2;
-      } else {
-        const lift = box.y + box.h - (zone.y - 2);
-        box.y -= lift;
-        y -= lift;
-      }
-    }
-    this.touchable.prompt = { ...box };
-    this.hudLayout.reserve(box);
-    ui.rect(box.x, box.y, box.w, box.h, 'ink');
-    ui.outline(box.x, box.y, box.w, box.h, 'slate');
-    put(cx, y, text);
-    if (big) ui.text(cx, y + 9, big, { align: 'center', color: 'mist' });
-    else if (small) ui.mini(cx, y + 10, small, 'mist', 'center');
+    const stick = this.touchPad.stickZone();
+    this.touchable.prompt = drawPrompt(this.ui, this.hudLayout, label, sub, { g: this.geometry(), stick, heroes: this.heroBoxes(this.ctx.engine.camera.camera) ?? [] });
   }
 
   /** The fixed HUD's rects in art pixels and the touch controls (agent API `ui.hud()`, the phone e2e). */
@@ -3311,14 +3269,19 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       .map((m) => ({ at: m.actor.position, rank: m.rank, mods: m.genome.elite, life: m.actor.life / Math.max(1, m.actor.stats.get('life')), height: m.height ?? 1.4 }));
   }
 
+  /** The guide's line has the screen (no window over it, no round, no fall): only then is it said. */
+  private guideSeen(): boolean {
+    return !this.round && !this.dead && !this.layer.top && !this.showcase.active;
+  }
+
   /** The guide's line, and Vex marked while it is about them; `badge`: the points to spend, on the HUD. */
   private drawGuide(ui: UiCanvas, cam: Camera, badge: Box | null): void {
     const step = this.guide.shown;
-    if (!step || this.round || this.dead || this.layer.top || this.showcase.active) return;
+    if (!step || !this.guideSeen()) return;
     const { prompt } = this.touchable;
     const g = this.geometry();
-    // a phone: the control it is about, once it is there (the interact button comes with its prompt)
-    const button = () => (step.id === 'point' ? badge : step.action !== 'interact' || prompt ? this.touchPad.zone((x, y) => this.pointer.toArt(x, y), guideTouch(step.action)) : null);
+    // a phone: the control it is about, once it is there (the interact button comes with what it does)
+    const button = () => (step.id === 'point' ? badge : step.action !== 'interact' || this.interactOffer() ? this.touchPad.zone((x, y) => this.pointer.toArt(x, y), guideTouch(step.action)) : null);
     const r = g.orbR + 4;
     drawGuideLine(ui, this.hudLayout, step, {
       bottom: ui.h - (g.touch || g.compact ? 2 : 56),

@@ -200,6 +200,7 @@ describe('Riftlight flow: menus in a level, death, reload and Continue', () => {
       expect(rs.ui, 'opens the death recap').toContain('death');
       const recap = rl.game.layer.find('death') as unknown as { recap: { killer: string | null } } | undefined;
       expect(recap?.recap.killer, 'the recap names the boss as the killer').toBe(boss!.name);
+      engine.step(60); // (a press of the fight is no answer to it: it takes none at first)
       rs = rl.press('Enter');
       expect(rs.screen, 'Enter on the recap respawns in town').toBe('town');
       expect(rs.dead).toBe(false);

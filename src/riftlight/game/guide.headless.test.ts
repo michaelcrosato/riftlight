@@ -17,7 +17,7 @@ import { type Box, overlaps } from '../ui/layout';
 import { project } from '../ui/world';
 import type { RealLoot } from '../wire/loot';
 import type { Actor } from '../actors/Actor';
-import { GUIDE, type Guide, type GuideId, TAUGHT } from './guide';
+import { ENOUGH, GUIDE, type Guide, type GuideId, TAUGHT } from './guide';
 import { TOUCH_CODES } from './touch';
 
 const T = 120_000;
@@ -44,6 +44,26 @@ const said = (): GuideId[] => {
 const at = () => h.game.hero.actor.position;
 
 describe('a new player’s first rift', () => {
+  it(
+    'a line counts as said while the player can see it: not with the bag open over it',
+    async () => {
+      h = await headlessRiftlight({ seed: 11, viewport: { width: 1600, height: 900, dpr: 1 } });
+      const { game, rl } = h;
+      h.engine.input.noteDevice('keyboard');
+      rl.newRun({ slot: 0, seed: 11 });
+      seconds(1);
+      rl.press('KeyI');
+      seconds(ENOUGH + 1);
+      expect([said(), game.save.taught ?? []]).toEqual([[], []]);
+      rl.press('Escape');
+      seconds(1);
+      expect(said()).toEqual(['move']);
+      seconds(ENOUGH);
+      expect(game.save.taught, 'on screen long enough, it was').toEqual(['move']);
+    },
+    T,
+  );
+
   it(
     'is taught a line at a time, each gone once done; never again to the same player',
     async () => {
@@ -287,8 +307,8 @@ describe.each(SCREENS)('the guide’s line on $name', ({ device, viewport }) => 
         attack: () => zone(TOUCH_CODES.attack),
         skill: () => zone(TOUCH_CODES.skills[0]),
         dodge: () => zone(TOUCH_CODES.dodge),
-        pickup: () => ((game as unknown as { touchable: { prompt: Box | null } }).touchable.prompt ? zone(TOUCH_CODES.interact) : null),
-        portal: () => ((game as unknown as { touchable: { prompt: Box | null } }).touchable.prompt ? zone(TOUCH_CODES.interact) : null),
+        pickup: () => (game.interactOffer() ? zone(TOUCH_CODES.interact) : null),
+        portal: () => (game.interactOffer() ? zone(TOUCH_CODES.interact) : null),
         wear: () => zone(TOUCH_CODES.menu),
         point: () => (game as unknown as { touchable: { points: Box | null } }).touchable.points,
       };

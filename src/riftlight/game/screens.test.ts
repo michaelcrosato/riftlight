@@ -792,7 +792,7 @@ describe('Riftlight at ten feet', () => {
         game.hero.actor.takeHit({ source: foe, tags: ['test'], damage: { physical: 1e6 }, crit: false });
         engine.step(2);
       }
-      engine.step(120);
+      engine.step(180); // (it takes no press in its first moment)
       expect(stack()).toEqual(['death']);
       const recap = game.layer.top!.panel as DeathRecap;
       expect(recap.details).toBe(false);

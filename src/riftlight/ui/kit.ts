@@ -113,6 +113,17 @@ export function wrapTo(text: string, width: number, rows: number, measure: (s: s
   return [...lines.slice(0, rows - 1), clip(lines.slice(rows - 1).join(' '), width, measure)];
 }
 
+/** `text` on `rows` lines at most, as narrow as they can be: all of it, no word broken. */
+export function wrapEven(text: string, rows: number, measure: (s: string) => number = textWidthPx): string[] {
+  const whole = measure(text);
+  const spaced = text.includes(' ');
+  for (let width = Math.ceil(whole / rows); width < whole; width += 3) {
+    const lines = wrapText(text, width, measure);
+    if (lines.length <= rows && (!spaced || lines.join(' ') === text)) return lines;
+  }
+  return [text];
+}
+
 /** How wide `UiCanvas.glyph` draws `action`'s control on a device. */
 export function controlGlyphWidth(action: ControlAction, device: InputDevice, style: PadGlyphs): number {
   const g = controlGlyph(CONTROLS[action], device, style, lang());

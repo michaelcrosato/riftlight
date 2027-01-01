@@ -65,6 +65,30 @@ export class HudLayout {
     return c;
   }
 
+  /**
+   * The lowest free spot for a `w` × `h` box with its foot at `bottom` or over it, between the columns
+   * `x0` and `x1`, and there as near to `near` as it can be: for what may lie anywhere. Not reserved;
+   * null when there is none.
+   */
+  lowest(w: number, h: number, o: { readonly x0: number; readonly x1: number; readonly bottom: number; readonly near: number; readonly avoid?: readonly Box[] }): Box | null {
+    const all = o.avoid?.length ? [...this.taken, ...o.avoid] : this.taken;
+    for (let y = Math.round(o.bottom - h); y >= 1; y -= 2) {
+      // the free stretches of these rows, a pixel clear of what cuts them
+      const cuts = all.filter((t) => t.y < y + h + 1 && t.y + t.h + 1 > y).sort((a, b) => a.x - b.x);
+      let best: number | null = null;
+      let from = o.x0;
+      const off = (x: number) => Math.abs(x + w / 2 - o.near);
+      for (const cut of [...cuts, { x: o.x1 + 1, w: 0 }]) {
+        const last = Math.min(cut.x - 1, o.x1) - w;
+        const x = Math.round(Math.max(from, Math.min(last, o.near - w / 2)));
+        if (x <= last && (best === null || off(x) < off(best))) best = x;
+        from = Math.max(from, cut.x + cut.w + 1);
+      }
+      if (best !== null) return { x: best, y, w, h };
+    }
+    return null;
+  }
+
   /** The spot `place` would take, not reserved. */
   find(r: Box, o: Spot = {}): Box | null {
     const dir = o.dir ?? -1;

@@ -2,7 +2,7 @@
 // widths measured as the text is drawn, wrapping by width at the language's word breaks.
 import { afterEach, describe, expect, it } from 'vitest';
 import { setTextLocale, textWidthPx } from '../../engine';
-import { clip, miniCovers, miniWidth, wrap, wrapRow } from './kit';
+import { clip, miniCovers, miniWidth, wrap, wrapEven, wrapRow } from './kit';
 
 afterEach(() => setTextLocale(undefined));
 
@@ -53,5 +53,21 @@ describe('measuring and cutting', () => {
     expect(wrapRow(parts, 130, '   ')).toEqual(['K kill   F pick up', 'I inventory   T stash']);
     const narrow = wrapRow(['Alt filter off'], textWidthPx('Alt filter'));
     expect(narrow).toEqual(['Alt filter', 'off']);
+  });
+});
+
+describe('words on even rows', () => {
+  it('takes as many rows as it may, each as narrow as the longest has to be, and cuts nothing', () => {
+    const wide = (rows: string[]) => Math.max(...rows.map((row) => textWidthPx(row)));
+    expect(wrapEven('Return to town', 1)).toEqual(['Return to town']);
+    expect(wrapEven('Return to town', 2)).toEqual(['Return', 'to town']);
+    const long = 'Pick up the Sparking Shiv of Precision';
+    for (const n of [1, 2, 3]) {
+      const rows = wrapEven(long, n);
+      expect(rows.join(' ')).toBe(long);
+      expect(rows.length).toBe(n);
+      if (n > 1) expect(wide(rows)).toBeLessThan(wide(wrapEven(long, n - 1)));
+    }
+    expect(wrapEven('Unabhängigkeitserklärungen ja', 2), 'a word is never broken to fit').toEqual(['Unabhängigkeitserklärungen', 'ja']);
   });
 });
