@@ -198,7 +198,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     this.root.name = `level:${spec.depth}:${spec.name}`;
     this.tags = [...new Set(spec.mechanics.flatMap((m) => MECHANIC_TAGS[m] ?? []))].slice(0, 2);
     // the combat world first, so the level can hand it hits from the start
-    this.world = new CombatWorld({ services: this.services, root: this.root, depth: spec.depth, wall: (from, to) => this.wall(from, to), stage: this, left: (hero) => this.level.release(hero) });
+    this.world = new CombatWorld({ services: this.services, root: this.root, depth: spec.depth, wall: (from, to, into) => this.wall(from, to, into), stage: this, left: (hero) => this.level.release(hero) });
     // a monster's target, an attack's, a hazard's: one that leaves the world is kept as a ghost (save-states)
     this.world.combat.holdRefs(() => [...this.list, ...(this.bossUnit ? [this.bossUnit] : [])].flatMap((u) => u.refsHeld()).concat(this.hazards?.held() ?? []));
     this.world.host = this;
@@ -804,8 +804,8 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   }
 
   /** Where the way between two points goes into a wall, as a share of it, or null (`LevelNav.wall`). */
-  wall(from: Vector3, to: Vector3): number | null {
-    return this.level.nav.wall(from, to);
+  wall(from: Vector3, to: Vector3, into = false): number | null {
+    return this.level.nav.wall(from, to, false, into);
   }
 
   /** Level props (braziers, pylons) join the combat world as `PropActor`s. */

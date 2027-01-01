@@ -103,10 +103,11 @@ export class LevelNav {
   /**
    * Where the way from one ground point to another goes into a wall, as a share of it (null: it
    * doesn't). It counts once it has run 0.25 m inside one, so grazing a corner between two diagonal
-   * floor cells doesn't stop a sword or a fireball; pits never do. `own`: what goes off at `from` is
-   * something solid (a brazier), and the cell it fills is no wall to it.
+   * floor cells doesn't stop a sword or a fireball; pits never do. `own`, `into`: what
+   * goes off at `from`, what is struck at `to`, is something solid (a brazier), and the cell it fills is
+   * no wall to it.
    */
-  wall(from: { x: number; z: number }, to: { x: number; z: number }, own = false): number | null {
+  wall(from: { x: number; z: number }, to: { x: number; z: number }, own = false, into = false): number | null {
     const dx = to.x - from.x;
     const dz = to.z - from.z;
     const len = Math.hypot(dx, dz);
@@ -115,12 +116,14 @@ export class LevelNav {
     const n = Math.ceil(len / 0.08);
     const ox = own ? Math.floor(from.x) : NaN;
     const oz = own ? Math.floor(from.z) : NaN;
+    const tx = into ? Math.floor(to.x) : NaN;
+    const tz = into ? Math.floor(to.z) : NaN;
     let inside = 0;
     for (let k = 1; k < n; k++) {
       const f = k / n;
       const x = Math.floor(from.x + dx * f);
       const z = Math.floor(from.z + dz * f);
-      if (L.cell(x, z) === WALL && !(x === ox && z === oz)) {
+      if (L.cell(x, z) === WALL && !(x === ox && z === oz) && !(x === tx && z === tz)) {
         if (++inside * (len / n) >= 0.25) return Math.max(0, f - (inside * (len / n)) / len);
       } else inside = 0;
     }

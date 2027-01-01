@@ -326,7 +326,7 @@ export class RealHero implements HeroPort {
       // phantom's has an event bus of its own too: its hits, lights and deaths stay its own, and its
       // blows shake nobody's picture.
       const services = this.phantom ? (Object.create(this.services, { events: { value: new EventBus<GameEvents>() }, shake: { value: () => {} } }) as ShellServices) : this.services;
-      world = new CombatWorld({ services, root: stage.root, depth: 0, stage, ...(stage.wall ? { wall: (from: Vector3, to: Vector3) => stage.wall!(from, to) } : {}) });
+      world = new CombatWorld({ services, root: stage.root, depth: 0, stage, ...(stage.wall ? { wall: (from: Vector3, to: Vector3, into?: boolean) => stage.wall!(from, to, into) } : {}) });
       if (!this.phantom) this.worlds.set(stage, world);
       this.owned = world;
     }

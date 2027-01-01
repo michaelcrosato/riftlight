@@ -35,8 +35,8 @@ export interface ParticlesLike {
   burst(preset: string, at: Vector3, options?: { count?: number; direction?: readonly [number, number, number]; speed?: number; scale?: number; colors?: readonly PaletteColor[] }): number;
 }
 
-/** Level geometry between two points: the fraction (0..1) along from → to where a wall is hit, or null. */
-export type WallQuery = (from: Vector3, to: Vector3) => number | null;
+/** Level geometry between two points: the fraction (0..1) along from → to where a wall is hit, or null. `into`: what stands at `to` is solid itself, and the cell it fills is no wall before it. */
+export type WallQuery = (from: Vector3, to: Vector3, into?: boolean) => number | null;
 
 export interface SummonRequest {
   readonly genome: string;
@@ -465,6 +465,11 @@ export class Combat {
     attacker.prick(target, result.total * Math.max(0, target.stats.get('thorns.reflect')));
   }
 
+  /** A wall stands between `from` and `target`. A solid thing to strike (a brazier, a pylon) is hidden by the walls before it, not by the cell it fills. */
+  hides(from: Vector3, target: Actor): boolean {
+    return this.wall(from, target.position, target.tags.includes('prop')) !== null;
+  }
+
   /** No wall stands between two actors (at chest height). */
   sees(a: Actor, b: Actor): boolean {
     return this.wall(chest(a.position), chest(b.position)) === null;
@@ -475,7 +480,7 @@ export class Combat {
     const hit: Actor[] = [];
     for (const a of this.actors.query(center, radius, [], (x) => x.alive && caster.hostileTo(x))) {
       if (o.exclude?.has(a.id)) continue;
-      if (this.wall(center, a.position) !== null) continue; // no hits through walls
+      if (this.hides(center, a)) continue; // no hits through walls
       if (this.hit(caster, a, skill, { ...o, scale: (o.scale ?? 1) * (o.share?.(a) ?? 1), from: o.from ?? center })) hit.push(a);
     }
     return hit;
