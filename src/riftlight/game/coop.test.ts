@@ -179,18 +179,21 @@ describe('couch co-op', () => {
     const right = new Vector3();
     const forward = new Vector3();
     cameraBasis(engine, right, forward);
-    // its stick away from player 1 (as the screen shows it)
-    const away = from.clone().sub(p1).setY(0).normalize();
+    for (const m of game.level!.monsters()) m.actor.life = 0; // whatever the fight left: out of the way
+    engine.step(2);
+    const { nav } = (game.level as LevelStage).level;
+    // its stick away from player 1, or as near that as the floor is open (as the screen shows it)
+    const out = from.clone().sub(p1).setY(0).normalize();
+    const away = Array.from({ length: 24 }, (_, k) => new Vector3(Math.cos((k * Math.PI) / 12), 0, Math.sin((k * Math.PI) / 12)))
+      .filter((d) => nav.walkableLine(from, from.clone().addScaledVector(d, 3)))
+      .sort((a, b) => b.dot(out) - a.dot(out))[0]!;
     setPads([{}, { l: [away.dot(right), away.dot(forward)] }]);
     engine.step(20);
     expect(game.hero.actor.position.distanceTo(p1), 'player 1 stands').toBeLessThan(0.02);
     expect(g.actor.position.clone().sub(from).dot(away), 'the guest walked along its stick').toBeGreaterThan(1.5);
     // its right stick aims with player 1's aim assist: a monster 10° off it is aimed at (on, away
     // from player 1, whose own skills might take it first)
-    for (const m of game.level!.monsters()) m.actor.life = 0; // whatever the fight left: out of the way
-    engine.step(2);
     const gp = g.actor.position;
-    const { nav } = (game.level as LevelStage).level;
     const beside = (a: number) => gp.clone().addScaledVector(right, Math.cos(a) * 4).addScaledVector(forward, Math.sin(a) * 4);
     const off10 = (10 * Math.PI) / 180;
     const ang = Array.from({ length: 24 }, (_, k) => (k * Math.PI) / 12)
