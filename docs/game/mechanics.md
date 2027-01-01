@@ -82,7 +82,7 @@ there). Every mechanic emits `mechanic { id, event, at }`.
 | Riftgates | paired gates in far-apart critical rooms | teleports any actor (`hooks.teleport`) | teleport, tear (with `gate.damage`) | shortcuts + rift-haste |
 | Bloodmoon | blood altars (solid) | monsters explode on death (`kill`) after a red circle, red tint; blasts landing on the hero together hurt 1/k each | explode, chain, pact | chain xp.gain; pact spares + heals the hero |
 | Gravewell | wells (radius 2–3) | pulsing pull (hero resists) | pulse, shard | gravity shards: area, xp.gain |
-| Collapse | crumbling floor zones (+ loot caches) | floor drops into the void behind the hero and rises back 9 s later (nothing is cut off for good); a fall returns the hero to solid floor | crumble, cache, bonusLoot | caches; bonus loot for clears under par |
+| Collapse | crumbling floor zones (+ loot caches) | floor drops into the void behind the hero (player 1's steps crack it; guests only have to keep off) and rises back 9 s later (nothing is cut off for good); a fall returns the hero to solid floor | crumble, cache, bonusLoot | caches; bonus loot for clears under par |
 
 **Loot that bends a mechanic** (the power-leveller's side: affixes and uniques in
 `loot/data/`, read off the hero's sheet by the mechanic with `heroScale` / `heroFlat` /
