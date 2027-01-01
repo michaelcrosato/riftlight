@@ -105,7 +105,7 @@ export interface Hit {
 /** What a hit did after mitigation. */
 export interface HitResult {
   readonly total: number;
-  /** As much of `total` as took nothing, for it stopped at a boss's next phase (`Actor.floor`). */
+  /** As much of `total` as took nothing: there was no more life to take, or it stopped at a boss's next phase (`Actor.floor`). */
   readonly spared?: number;
   /** Of `total`, what mana took in life's place (`damage.toMana`). */
   readonly mana?: number;

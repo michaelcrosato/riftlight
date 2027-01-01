@@ -122,6 +122,27 @@ describe('a blow at the hero', () => {
     expect(after(() => hero().takeHit({ source: null, skill: 'fall', tags: ['fall', 'physical'], damage: { physical: 5 }, crit: false }), 0)).toEqual([t('death.cause.fall')]);
   });
 
+  it('the recap counts life lost, by blows and by poison, and no more than there was; a prick of thorns is no blow', () => {
+    const { recap } = h.game as unknown as { recap: RecapTracker };
+    const foe = h.game.level!.monsters()[0]!.actor;
+    const a = hero();
+    recap.reset();
+    a.iframes = 0;
+    a.stats.set('test', [flat('life.regen', -a.stats.get('life.regen'))]);
+    a.life = 40;
+    a.prick(foe as Actor, 6);
+    expect(recap.recap().last.causes.map((c) => c.label)).toEqual([`${foe.name}: ${t('death.how.thorns')}`]);
+    const left = a.life;
+    a.applyAilment({ id: 'poison', magnitude: 600, duration: 1 }, foe); // ten a step: it stops at none
+    const alive = vi.spyOn(a, 'die').mockImplementation(() => void (a.life = 1));
+    while (alive.mock.calls.length === 0) frames(1);
+    alive.mockRestore();
+    a.cure();
+    expect(recap.recap().last.total).toBeCloseTo(40, 4);
+    expect(recap.recap().killingBlow!.total).toBeCloseTo(left, 4);
+    a.stats.remove('test');
+  });
+
   it('the recap’s last seconds are seconds of the fight: a pause in it is none', () => {
     const recap = (h.game as unknown as { recap: RecapTracker }).recap;
     recap.reset();

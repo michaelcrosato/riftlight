@@ -6,7 +6,7 @@ import type { LevelSpec } from '../core/types';
 import { resolveTheme } from './designed';
 import { generateLayout, pathCorridor } from './layout/generate';
 import { clearance, FLOOR, type Layout, WALL } from './layout/grid';
-import { Placement, roomsShut, solidify } from './mechanics/common';
+import { floorShut, Placement, solidify } from './mechanics/common';
 import { MECHANICS, playable } from './mechanics';
 import { LevelNav } from './nav';
 import type { MechanicElement } from './mechanics/types';
@@ -119,8 +119,8 @@ export function planLevel(spec: LevelSpec): LevelPlan {
   const theme = resolveTheme(spec.theme);
   const rng = new Rng(spec.seed).fork(`level:${spec.depth}`);
   // ---- layout and mechanics (data), with the bypass guarantee: a layout with no room for one of the
-  // level's rules (which is placed first the next time), or that an element shuts a room of, is laid
-  // out again; a style with no room for them (an arena's five rooms) gives way to a dungeon
+  // level's rules (which is placed first the next time), or whose elements wall a piece of its floor in,
+  // is laid out again; a style with no room for them (an arena's five rooms) gives way to a dungeon
   let placement!: Placement;
   let missing: string | undefined;
   timings.mechanics = 0;
@@ -130,9 +130,9 @@ export function planLevel(spec: LevelSpec): LevelPlan {
     for (const id of missing ? [missing, ...spec.mechanics.filter((m) => m !== missing)] : spec.mechanics) MECHANICS.get(id).place(placement.context(id, spec.mechanics, rng.fork(`mechanic:${id}`), spec.depth));
     const solid = new Set(placement.elements.flatMap((e) => (e.block === 'solid' ? e.cells : [])));
     missing = spec.mechanics.find((id) => !playable(id, placement.elements));
-    const shut = roomsShut(l, (i) => l.cells[i] === FLOOR && !solid.has(i)).length;
+    const shut = missing ? 0 : floorShut(l, solid);
     timings.mechanics! += now() - t;
-    return missing ? `no room for ${missing}` : shut ? 'a room shut off' : null;
+    return missing ? `no room for ${missing}` : shut ? 'floor walled in' : null;
   };
   const lay = (style: string) => generateLayout({ style, rooms: spec.layout.rooms, size: spec.layout.size, seed: spec.seed }, suits);
   let layout = lay(spec.layout.style);

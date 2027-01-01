@@ -9,7 +9,7 @@ import { loadPacksSync } from '../nodePacks';
 /**
  * Level validation (used by `npm run level -- validate` and the unit tests). A plan passes
  * when:
- *  - **reachability**: the exit and every room are reachable from the start;
+ *  - **reachability**: the exit, every room, every monster, chest and shrine are reachable from the start;
  *  - **bypass guarantee**: the exit stays reachable with every mechanic element blocked;
  *  - **rooms**: the generator delivered the rooms the spec asked for;
  *  - **budget**: packs spend 80–120% of their target budget (ranks + per-member power),
@@ -40,6 +40,9 @@ export function validatePlan(plan: LevelPlan, buildMs: number, maxMs = 1500): Le
   const reach = flood(W, layout.height, layout.start, floor);
   if (!reach[layout.exit.z * W + layout.exit.x]) problems.push('exit unreachable from the start');
   for (const r of roomsShut(layout, floor)) problems.push(`room ${r.id} (${r.tags[0]}) unreachable`);
+  const away = (at: { x: number; z: number }) => !reach[Math.floor(at.z) * W + Math.floor(at.x)];
+  for (const p of plan.packs) if (p.members.some(away)) problems.push(`pack ${p.id} walled in`);
+  for (const f of plan.features) if (away(f)) problems.push(`${f.kind} in room ${f.room} walled in`);
   if (!layout.path.length) problems.push('no critical path');
 
   // Bypass guarantee: every element cell blocked, the exit must still be reachable.

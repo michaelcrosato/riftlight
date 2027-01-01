@@ -90,7 +90,8 @@ short list with its sources in the normal font; a narrow sheet whose page names 
 turns them with a pager (‹ the page's name whole, a dot per page ›; a tap on either half). Oru's
 respec tree is a tree view but no screen of the ring (`Panel.ring: false`): L1 R1 don't page away
 from it and its bar names no screens. The **death recap** (`game/recap.ts`) opens with one glance:
-who, where, the killing blow; what the last five seconds cost and the causes of it, the worst first,
+who, where, the killing blow; what the last five seconds cost (what was taken, not what was dealt:
+`HitResult.spared`) and the causes of it, the worst first,
 each who and how it came ("Vexithas: blast", "Void Stalker: Poison", "Thorns"); what would have helped;
 the cost. A tip (`tipsOf`) is told only where the numbers bear it out (`RECAP` holds what each asks: one
 blow of half the life, ground stood on, four attackers in three seconds, draughts left with time to

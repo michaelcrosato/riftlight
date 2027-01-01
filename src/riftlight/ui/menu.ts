@@ -9,7 +9,7 @@
 import { type HudColor, textWidthPx, wrapText } from '../../engine';
 import type { Panel } from '../game/ports';
 import { t } from '../lang';
-import { BUTTON_TWO_ROWS, clip, inside, miniCovers, miniWidth, type Rect, scrollBar, UI, type UiCanvas, type UiEvent, wrapTo } from './kit';
+import { BUTTON_TWO_ROWS, clip, inside, miniCovers, miniWidth, type Rect, scrollBar, UI, type UiCanvas, type UiEvent, wrapBeside, wrapTo } from './kit';
 
 export type Widget =
   | {
@@ -155,24 +155,24 @@ export class Menu implements Panel {
 
   /**
    * A widget's row, art pixels: a button or a control at least `tap` + 2 tall (a thumb's), the
-   * control's label over it when narrow, and a narrow button's label too wide for it on more rows
-   * (two; beside a value as many as four: a rift's three names).
+   * control's label over it when narrow, and a button's label too wide for it on more rows (two,
+   * on a phone as many as four: a rift's three names).
    */
   private rowH(w: Widget, width: number, tap: number): number {
     const base = rowHeight(w, width);
     if (w.kind === 'button') {
-      const rows = this.narrow ? this.labelRows(w.label, width - 6 - (w.value ? textWidthPx(w.value) + 8 : 0), w.value ? 4 : 2) : 1;
+      const rows = this.labelRows(w.label, width - 6, w.value ? textWidthPx(w.value) + 8 : 0, this.narrow ? 4 : 2);
       return Math.max(rows > 1 ? BUTTON_TWO_ROWS + 3 + (rows - 2) * LABEL_LINE : base, tap + 2);
     }
     if (isControl(w)) return Math.max(base, tap + 2) + (this.narrow ? NARROW_EXTRA : 0);
     return base;
   }
 
-  /** How many rows a button's label takes in `room`, at most `most`: remembered, as the layout asks for every row many times a frame. */
-  private labelRows(label: string, room: number, most: number): number {
-    const key = `${room} ${label}`;
+  /** How many rows a button's label takes in `width`, its first beside a value `beside` wide, at most `most`: remembered, as the layout asks for every row many times a frame. */
+  private labelRows(label: string, width: number, beside: number, most: number): number {
+    const key = `${width} ${beside} ${label}`;
     let rows = this.wrapped.get(key);
-    if (rows === undefined) this.wrapped.set(key, (rows = textWidthPx(label) > room ? wrapText(label, room).length : 1));
+    if (rows === undefined) this.wrapped.set(key, (rows = textWidthPx(label) > width - beside ? wrapBeside(label, width - beside, width, Infinity).length : 1));
     return Math.min(most, rows);
   }
 

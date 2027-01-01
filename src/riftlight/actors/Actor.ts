@@ -23,6 +23,9 @@ interface Dot {
   readonly id: AilmentType;
   readonly type: DamageType;
   total: number;
+  /** Of it, what mana took, and what was more than the life there was (`HitResult`). */
+  mana: number;
+  spared: number;
 }
 
 export interface AilmentInstance {
@@ -655,6 +658,7 @@ export class Actor implements ActorLike {
     let dot = 0;
     let worst: Dot | null = null;
     let most = 0;
+    const now: [of: Dot, d: number][] = [];
     const acting = this.ailments.length > 1 ? this.ailments.filter((a) => AILMENTS.get(a.id).stacks || !this.ailments.some((x) => x.id === a.id && x.magnitude > a.magnitude)) : this.ailments;
     for (let i = this.ailments.length - 1; i >= 0; i--) {
       const a = this.ailments[i]!;
@@ -664,8 +668,9 @@ export class Actor implements ActorLike {
         const d = mitigateDot(this, type, a.magnitude * Math.min(dt, a.remaining));
         dot += d;
         let of = this.dots.find((x) => x.source === a.source && x.id === a.id);
-        if (!of) this.dots.push((of = { source: a.source, id: a.id, type, total: 0 }));
+        if (!of) this.dots.push((of = { source: a.source, id: a.id, type, total: 0, mana: 0, spared: 0 }));
         of.total += d;
+        now.push([of, d]);
         if (d > most) [worst, most] = [of, d];
       }
       a.remaining -= dt;
@@ -677,7 +682,11 @@ export class Actor implements ActorLike {
       const toMana = this.manaTakes(dot - toEs);
       this.es -= toEs;
       this.mana -= toMana;
-      this.lose(dot - toEs - toMana);
+      const spared = this.lose(dot - toEs - toMana);
+      for (const [of, d] of now) {
+        of.mana += (d * toMana) / dot;
+        of.spared += (d * spared) / dot;
+      }
       this.counters.damageTaken += dot;
     }
     // told every half second, not every step, and as it kills
@@ -734,7 +743,7 @@ export class Actor implements ActorLike {
     const told = this.dots.filter((d) => d.total > 0).sort((a, b) => Number(a === killer) - Number(b === killer));
     this.dots = [];
     for (const d of told) {
-      const result: HitResult = { total: d.total, byType: { [d.type]: d.total }, crit: false, killed: d === killer, ailments: [] };
+      const result: HitResult = { total: d.total, mana: d.mana, spared: d.spared, byType: { [d.type]: d.total }, crit: false, killed: d === killer, ailments: [] };
       this.events?.emit('hit', { target: this, result, hit: { source: d.source, skill: d.id, tags: ['dot', d.id], damage: {}, crit: false } });
     }
   }

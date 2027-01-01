@@ -49,11 +49,13 @@ class Fight {
 
   blow(total: number, o: BlowOptions = {}): this {
     this.at += o.after ?? 0.5;
-    this.life -= total - (o.mana ?? 0);
+    // as an actor loses it: no more than there is, and the rest is said (`Actor.lose`)
+    const spared = Math.max(0, total - (o.mana ?? 0) - this.life);
+    this.life -= total - (o.mana ?? 0) - spared;
     const type = o.type ?? 'physical';
     const source = o.by === null ? null : ({ name: o.by ?? 'Brute', id: o.id ?? 1, faction: 'monster' } as unknown as ActorLike);
     const hit: Hit = { source, skill: o.skill, tags: o.tags ?? ['attack', 'melee'], damage: { [type]: o.came ?? total }, crit: !!o.crit };
-    const result: HitResult = { total, byType: { [type]: total - Object.values(o.also ?? {}).reduce((n, x) => n + x, 0) }, crit: !!o.crit, killed: this.life <= 0, ailments: [], mana: o.mana };
+    const result: HitResult = { total, byType: { [type]: total - Object.values(o.also ?? {}).reduce((n, x) => n + x, 0) }, crit: !!o.crit, killed: this.life <= 0, ailments: [], mana: o.mana, spared };
     if (o.also) Object.assign(result.byType, o.also);
     this.recap.record(hit, result, this.at, this.hero);
     return this;
@@ -84,9 +86,17 @@ describe('what hurt the hero', () => {
     const r = f.fell();
     expect(r.byType.fire).toBe(32);
     expect(r.total).toBe(37);
+    expect(f.life, 'not fallen in this one').toBe(63);
     expect(r.sources[0]).toMatchObject({ name: 'Ember Imp', total: 32, hits: 2 });
     expect(r.killer).toBe('Ember Imp');
     expect(r.killingBlow).toEqual({ total: 12, type: 'fire', crit: true });
+  });
+
+  it('what was taken, however much more the blow was: the rows add up to what the hero had', () => {
+    const r = new Fight().blow(42, { type: 'fire' }).blow(23, { type: 'fire' }).blow(77, { by: 'Imp', type: 'fire', after: 1, also: { cold: 11 } }).fell();
+    expect(r.last.total).toBeCloseTo(100, 6);
+    expect(r.last.causes.map((c) => [c.label, Math.round(c.total)])).toEqual([['Brute', 65], ['Imp', 35]]);
+    expect([r.killingBlow!.total, r.total, r.byType.fire, r.byType.cold].map(Math.round)).toEqual([35, 100, 95, 5]);
   });
 
   it('the last seconds alone, each cause by who and how, the worst first', () => {
@@ -100,7 +110,7 @@ describe('what hurt the hero', () => {
     const who = { genome };
     const state = f.recap.save() as { -readonly [K in keyof RecapState]: RecapState[K] };
     const last = state.blows.at(-1)!;
-    state.blows = ['', 'slam', 'charge', 'shot', 'blast', 'ground', 'poison'].map((how, i) => ({ ...last, name: 'monster:x', who, how, type: 'chaos', total: 70 - i }));
+    state.blows = ['', 'slam', 'charge', 'shot', 'thorns', 'blast', 'ground', 'poison'].map((how, i) => ({ ...last, name: 'monster:x', who, how, type: 'chaos', total: 70 - i }));
     f.recap.load(state);
     const labels = f.recap.recap().last.causes.map((c) => c.label);
     expect(labels).toEqual([monsterName(genome), `${monsterName(genome)}: slam`, `${monsterName(genome)}: charge`]);
@@ -135,6 +145,7 @@ describe('what would have helped', () => {
     expect(told(new Fight().blow(30, SOME).blow(5000, SOME).fell())).toContain('took 70%');
     expect(told(new Fight().blow(70, { ...SOME, mana: 30 }).blow(60, SOME).fell()), 'what mana took is no life').toContain('took 60%');
     expect(ids(new Fight().blow(30, SOME).blow(60, { ...SOME, mana: 20 }).blow(30, SOME).fell())).toEqual([]);
+    expect(ids(new Fight().blow(42, SOME).blow(23, SOME).blow(77, SOME).fell()), 'a great one, of which there was a third to take').toEqual([]);
     const shielded = Object.assign(new Fight(), { maxEs: 100 }).blow(99, SOME).blow(1, SOME).fell();
     expect(ids(shielded), 'half of both').toEqual([]);
     expect(told(Object.assign(new Fight(), { maxEs: 50, life: 150 }).blow(90, SOME).blow(60, SOME).fell())).toContain('60% of your life and shield');
@@ -160,6 +171,10 @@ describe('what would have helped', () => {
     const from = (id: number, o: BlowOptions = {}): BlowOptions => ({ id, after: 0.4, ...SOME, ...o });
     expect(told(new Fight().blow(25, from(1)).blow(25, from(2)).blow(25, from(3)).blow(25, from(4)).fell())).toContain('4 monsters struck you in 3 seconds');
     expect(ids(new Fight().blow(25, from(1)).blow(25, from(2)).blow(25, from(1)).blow(25, from(2)).fell())).toEqual([]);
+    // what pricks the hero for striking it has struck nobody
+    const thorns = { tags: ['thorns', 'physical'], skill: 'thorns' };
+    const pricked = new Fight().blow(25, from(1, thorns)).blow(25, from(2, thorns)).blow(25, from(3, thorns)).blow(25, from(4, thorns)).fell();
+    expect([ids(pricked), pricked.last.causes[0]!.label]).toEqual([[], 'Brute: thorns']);
     const poison = { tags: ['dot', 'poison'], skill: 'poison' };
     expect(ids(new Fight().blow(25, from(1, poison)).blow(25, from(2, poison)).blow(25, from(3, poison)).blow(25, from(4, poison)).fell())).toEqual([]);
     expect(ids(new Fight().blow(25, from(1)).blow(25, from(2, { after: 2 })).blow(25, from(3, { after: 1.5 })).blow(25, from(4)).fell()), 'one after the other').toEqual([]);
@@ -170,6 +185,7 @@ describe('what would have helped', () => {
     const fight = (f: Fight, draughts: number, drinking = 0) => ids(Object.assign(f, { draughts, drinking }).fell());
     expect(fight(slow(), 2)).toEqual(['flask']);
     expect(told(Object.assign(slow(), { draughts: 1 }).fell())).toContain('You had 1 draught left.');
+    expect(fight(new Fight().blow(42, SOME).blow(23, SOME).blow(77, { ...SOME, after: 3 }), 3), 'the blow that killed was more than there was: under half before it all the same').toEqual(['flask']);
     expect(fight(slow(), 0), 'none left').toEqual([]);
     expect(fight(slow(), 2, 0.5), 'one going down').toEqual([]);
     expect(fight(new Fight().blow(40, SOME).blow(20, SOME).blow(40, { ...SOME, after: 1 }), 2), 'a second under half').toEqual([]);

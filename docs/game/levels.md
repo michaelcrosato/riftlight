@@ -113,7 +113,8 @@ away, wisps lighting it, lanes aimed at pits), so exploiting them is always one 
 The other half of the promise: **a mechanic a level is named after is in it**. Each names the element
 its rule is played by (`LevelMechanicDef.element`: a gale's lane, a pair's gate). `planLevel` lays a
 level out again (`generateLayout`'s `accept`) while one has none (`playable`), that one placed first the
-next time, or while an element shuts a room off; a style with no room for them (an arena's five rooms)
+next time, or while its solid elements wall a piece of its floor in (`floorShut`: nothing stands out of
+reach); a style with no room for them (an arena's five rooms)
 gives way to a dungeon. `validate.ts` refuses a plan that lacks one.
 
 ## Encounters
