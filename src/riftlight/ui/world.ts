@@ -4,9 +4,9 @@
  * art pixels every frame.
  */
 import { type Camera, Vector3 } from 'three/webgpu';
-import type { PaletteColor } from '../../engine';
+import { type PaletteColor, wrapText } from '../../engine';
 import type { ControlAction } from '../game/controls';
-import { clip, type UiCanvas, wrap, wrapEven } from './kit';
+import { clip, miniCovers, miniWidth, type UiCanvas, wrap, wrapEven } from './kit';
 import type { Box, HudLayout } from './layout';
 
 const v = new Vector3();
@@ -186,6 +186,57 @@ export function bubble(ui: UiCanvas, camera: Camera, at: Vector3, text: string, 
   ui.rect(tx + 2, y + h + 2, 1, 1, 'ink');
   lines.forEach((l, i) => ui.text(x + 4, y + 3 + i * 9, l, { color: 'ink', shadow: false }));
   return { x, y, w, h: h + 3 };
+}
+
+/** What a couch guest plays, on the card by their hero (`choiceCard`). */
+export interface Choice {
+  readonly name: string;
+  /** Every name it can turn to: the card is as wide for all, so its arrows stay where they are. */
+  readonly names: readonly string[];
+  /** What it does, under the name. */
+  readonly note: string;
+  /** The seat's colour (0xrrggbb): the card's frame. */
+  readonly color: number;
+}
+
+/** A card's arrow to the left, art pixels (the one to the right is its mirror). */
+const TURN = ['...#', '..##', '.###', '####', '.###', '..##', '...#'] as const;
+const TURN_BACK = TURN.map((r) => [...r].reverse().join(''));
+
+/**
+ * A couch guest's card by their hero (`hero`: its box on screen, feet to seat tag): what they play, between
+ * the two ways to turn it, and what that does. Over the hero or under its feet, as near as is off the HUD,
+ * the other cards and every hero (`avoid`), whose weapons show what the cards say. With no room for that,
+ * the name alone; and always there: nobody else waits on it.
+ */
+export function choiceCard(ui: UiCanvas, hero: Box, c: Choice, layout: HudLayout, avoid: readonly Box[]): Box {
+  const most = Math.min(ui.w - 4, 126);
+  const small = miniCovers(c.note);
+  const measure = small ? miniWidth : (s: string) => ui.measure(s);
+  const notes = wrapText(c.note, most - 8, measure);
+  const names = Math.max(...c.names.map((n) => ui.measure(n))) + 2 * (TURN[0].length + 4);
+  const place = (rows: readonly string[]): Box | null => {
+    const w = Math.min(most, Math.max(names, ...rows.map(measure)) + 8);
+    const h = 13 + (rows.length ? rows.length * (small ? 7 : 9) + 1 : 0);
+    const x = Math.round(Math.max(2, Math.min(ui.w - w - 2, hero.x + hero.w / 2 - w / 2)));
+    const over = { x, y: hero.y - h - 2, w, h };
+    const under = { x, y: hero.y + hero.h + 4, w, h };
+    const up = layout.find(over, { dir: -1, step: 2, tries: 60, avoid });
+    const down = layout.find(under, { dir: 1, step: 2, tries: 60, avoid });
+    const at = up && (!down || over.y - up.y <= down.y - under.y) ? up : down;
+    layout.reserve(at);
+    return at;
+  };
+  const full = place(notes);
+  const r = full ?? place([]) ?? { x: Math.round(Math.max(2, Math.min(ui.w - names - 10, hero.x + hero.w / 2 - names / 2 - 4))), y: Math.max(2, hero.y - 15), w: names + 8, h: 13 };
+  ui.rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2, 'ink');
+  ui.rect(r.x, r.y, r.w, r.h, c.color);
+  ui.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 'night');
+  ui.sprite(r.x + 4, r.y + 3, TURN, { '#': 'white' });
+  ui.sprite(r.x + r.w - 4 - TURN[0].length, r.y + 3, TURN_BACK, { '#': 'white' });
+  ui.text(r.x + r.w / 2, r.y + 3, c.name, { align: 'center', color: 'sand' });
+  if (full) notes.forEach((n, i) => (small ? ui.mini(r.x + Math.floor(r.w / 2), r.y + 13 + i * 7, n, 'white', 'center') : ui.text(r.x + r.w / 2, r.y + 13 + i * 9, n, { align: 'center', color: 'white' })));
+  return r;
 }
 
 /**

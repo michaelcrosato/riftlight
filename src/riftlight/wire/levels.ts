@@ -20,7 +20,7 @@ import { ARCHETYPES, BOSS_ATTACKS, type BossDef, bossSkills, type BrainWorld, bu
 import { windupMaterial } from '../monsters/runtime';
 import type { Slot } from '../monsters/types';
 import type { ResolvedSkill } from '../skills/types';
-import { justArrived, RealHero } from './hero';
+import { justArrived } from './hero';
 import { Globes, type GlobesState } from './globes';
 import { Hazards, type HazardHost, type HazardsState } from './hazards';
 import { initialUnits, MECHANIC_TAGS, type MonsterHost, type MonsterObserver, MonsterUnit, type MonsterUnitState, registerBoss, unitOf } from './monsters';
@@ -172,7 +172,6 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   private warmAdds: Object3D[] = [];
   private warmFrames = 0;
   private addedFilters: string[] = [];
-  private hero: RealHero | null;
 
   constructor(
     readonly spec: LevelSpec,
@@ -183,7 +182,6 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     this.ctx = deps.services.ctx;
     this.depth = spec.depth;
     this.rng = new Rng(spec.seed).fork(`stage:${deps.services.rng.int(1, 1e9)}`);
-    this.hero = deps.hero instanceof RealHero ? deps.hero : null;
     this.root.name = `level:${spec.depth}:${spec.name}`;
     this.tags = [...new Set(spec.mechanics.flatMap((m) => MECHANIC_TAGS[m] ?? []))].slice(0, 2);
     // the combat world first, so the level can hand it hits from the start
@@ -621,7 +619,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     this.syncProps();
     this.world.fixedUpdate(dt);
     this.hazards.fixedUpdate(dt);
-    this.globes.fixedUpdate(dt, this.heroActor());
+    this.globes.fixedUpdate(dt, this.world.heroActors.filter((h) => !h.puppet)); // (another copy's hero finds its own there)
     this.level.fixedUpdate(dt);
     for (const u of this.list) if (u.boss) u.stand();
     const h = this.heroActor();
@@ -879,14 +877,12 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     for (let i = 0; i < Math.max(1, o.quantity); i++) this.drop({ depth: this.depth, rank, level: o.itemLevel, at: at.clone(), source: o.source }, `${o.source}:${at.x.toFixed(1)}:${at.z.toFixed(1)}:${i}`);
   }
 
-  /** Echoes: the hero's skill again, from where it was cast, at a share of its damage. */
-  private replay(actor: ActorLike, skillId: string, o: { at: Vector3; facing: Vector3 | null; damageScale: number }): void {
-    const hc = this.hero?.hc;
-    if (!hc || actor !== hc.actor || !hc.actor.alive) return;
-    const s = [hc.basic, ...hc.slots].find((x): x is ResolvedSkill => !!x && x.id === skillId);
+  /** Echoes: a hero's skill again, from where it was cast, at a share of its damage. */
+  private replay(a: ActorLike, skillId: string, o: { at: Vector3; facing: Vector3 | null; damageScale: number }): void {
+    if (!(a instanceof Actor) || !a.alive) return;
+    const s = this.world.bar(a).find((x) => x?.id === skillId);
     if (!s || s.placement || s.tags.includes('movement') || s.def.leap || s.def.teleport || s.channel || s.delivery.kind === 'summon' || s.delivery.kind === 'aura') return;
     const echo: ResolvedSkill = { ...s, id: `echo:${s.id}`, mods: [...s.mods, more('damage', o.damageScale - 1)] };
-    const a = hc.actor;
     const foe = this.world.actors.nearest(o.at, 9, (x) => x.alive && a.hostileTo(x) && !isProp(x));
     const aim = foe ? foe.position.clone() : o.facing ? o.at.clone().add(o.facing) : o.at.clone().add(new Vector3(Math.sin(a.facing), 0, Math.cos(a.facing)));
     const saved = a.position.clone();

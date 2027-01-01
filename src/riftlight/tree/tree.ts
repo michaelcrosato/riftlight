@@ -323,6 +323,9 @@ function collectMods(tree: PassiveTree, owned: Iterable<string>, masteries: Read
   return out;
 }
 
+/** A keystone's id (`generate.ts`): a trade made for one way to fight. */
+export const isKeystone = (id: string): boolean => id.startsWith('k:');
+
 /**
  * The mods a saved allocation grants: the StatSheet source `tree`.
  *   hero.stats.set('tree', treeMods(save.hero.allocated));

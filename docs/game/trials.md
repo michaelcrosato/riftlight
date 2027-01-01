@@ -44,7 +44,8 @@ corridor before its floor falls, hold out against a pylon storm, raise an army o
 - **`hero`** is an entry of `TRIAL_HEROES` (`heroes.ts`): gems on the bar, a weapon, `mods` where its way
   of fighting needs them; `level` its level. Nothing in it is rolled from the seed: the same hero on
   every copy and every try. `trialSave` makes a save of its own for it: the player's slots are never
-  touched.
+  touched. Three of them are what a couch guest may play in any run (docs/game/coop.md *Roles*), so a
+  change to one shows there too.
 - **`tuning`** is the player's own difficulty sliders, set for this trial.
 - Its name and goal are lines (`lang/trials.ts`: `trial.<words or id>.name` and `.goal`, the goal at most
   60 characters in English). Trials of one sort share theirs through `words` (every duel is "Defeat

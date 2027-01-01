@@ -483,7 +483,7 @@ describe('the Couch co-op hints', () => {
     try {
       for (const code of ['en', ...Object.keys(translations)]) {
         installLanguage(new Lang(riftlightLines(), translations, { code }));
-        const h = host({ couch: () => ({ seats: [2], leave: () => {} }), openMenu: () => {}, openPanel: () => {}, resume: () => {}, saveAndQuit: () => {} });
+        const h = host({ couch: () => ({ seats: [2], leave: () => {}, plays: () => '' }), openMenu: () => {}, openPanel: () => {}, resume: () => {}, saveAndQuit: () => {} });
         for (const [menu, id] of [[riftPauseMenu(h), 'coop'], [coopMenu(h), 'leave2']] as const) {
           menu.focusId(id);
           const drawn: string[] = [];
@@ -507,12 +507,12 @@ describe('the Couch co-op hints', () => {
 describe('the Couch co-op entry', () => {
   it('is in the pause menu, with the line saying how to join, only while another player may join (never in a 52in1 round or the showcase)', () => {
     const left: number[] = [];
-    let couch: { seats: number[]; leave(seat: number): void } | null = { seats: [2], leave: (seat) => left.push(seat) };
+    let couch: { seats: number[]; leave(seat: number): void; plays(): string } | null = { seats: [2], leave: (seat) => left.push(seat), plays: () => 'P2 Archer' };
     const h = host({ couch: () => couch, openMenu: () => {}, openPanel: () => {}, resume: () => {}, saveAndQuit: () => {} });
     const ids = (m: { items(): readonly unknown[] }) => m.items().map((w) => (w as { id: string }).id);
     expect(ids(riftPauseMenu(h))).toContain('coop');
     const menu = coopMenu(h);
-    expect(ids(menu)).toEqual(['seat1', 'leave2', 'seat3', 'seat4', 'g', 'join']);
+    expect(ids(menu)).toEqual(['seat1', 'leave2', 'seat3', 'seat4', 'g', 'plays', 'choose', 'join']);
     menu.activate('leave2');
     expect(left).toEqual([2]);
     couch = null; // a round, the showcase
@@ -534,7 +534,7 @@ describe('a menu footer on a desktop and a TV, with a pad', () => {
   const shell = (couch: boolean) => {
     let look = normalizeLook(defaultLook());
     return host({
-      ...(couch ? { couch: () => ({ seats: [], leave: () => {} }) } : {}),
+      ...(couch ? { couch: () => ({ seats: [], leave: () => {}, plays: () => '' }) } : {}),
       resume: () => {},
       openMenu: () => {},
       openPanel: () => {},

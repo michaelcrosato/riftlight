@@ -30,12 +30,20 @@ describe('gold', () => {
   it('flies in from a few metres and is taken as it arrives; where it doesn’t fly, it is walked over', () => {
     const asked: number[] = [];
     const pull = (arrives: boolean) => (l: WorldLoot) => (asked.push(l.id), arrives);
-    expect(goldReached(at(GOLD.pull + 0.1, pull(true)), O, DT, true)).toEqual([]);
+    expect(goldReached(at(GOLD.pull + 0.1, pull(true)), [O], DT, true)).toEqual([]);
     expect(asked, 'too far to come').toEqual([]);
-    expect(goldReached(at(3, pull(false)), O, DT, true), 'on its way').toEqual([]);
-    expect(goldReached(at(3, pull(true)), O, DT, true)).toHaveLength(1);
-    expect(goldReached(at(3, pull(true)), O, DT, false), 'a trial that counts it').toEqual([]);
-    expect(goldReached(at(1), O, DT, true), 'a port that moves nothing').toHaveLength(1);
+    expect(goldReached(at(3, pull(false)), [O], DT, true), 'on its way').toEqual([]);
+    expect(goldReached(at(3, pull(true)), [O], DT, true)).toHaveLength(1);
+    expect(goldReached(at(3, pull(true)), [O], DT, false), 'a trial that counts it').toEqual([]);
+    expect(goldReached(at(1), [O], DT, true), 'a port that moves nothing').toHaveLength(1);
+  });
+
+  it('goes to the nearest of several heroes, whoever walks by it', () => {
+    const to: number[] = [];
+    const pull = (_: WorldLoot, hero: Vector3) => (to.push(hero.x), true);
+    expect(goldReached(at(9, pull), [O, new Vector3(8, 0, 0), new Vector3(12, 0, 0)], DT, true)).toHaveLength(1);
+    expect(to).toEqual([8]);
+    expect(goldReached(at(9, pull), [], DT, true), 'nobody standing').toEqual([]);
   });
 });
 

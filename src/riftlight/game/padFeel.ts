@@ -17,6 +17,8 @@ export const RUMBLE = {
   },
   /** A crit the hero dealt: a quick light tick. */
   crit: { strong: 0, weak: 0.45, ms: 40 },
+  /** A couch guest turned what they play: a click of the wheel. */
+  turn: { strong: 0, weak: 0.4, ms: 25 },
   /** A level gained: two pulses, the second stronger (`LEVEL_GAP` seconds apart). */
   levelUp: [
     { strong: 0.25, weak: 0.55, ms: 90 },

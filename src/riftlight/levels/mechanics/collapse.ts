@@ -168,7 +168,7 @@ export const COLLAPSE: LevelMechanicDef = {
             st.lastCell = c;
           }
           for (const cache of caches) {
-            if (cache.taken || Math.hypot(hero.position.x - cache.at.x, hero.position.z - cache.at.z) > 0.9) continue;
+            if (cache.taken || !level.heroes().some((h) => Math.hypot(h.position.x - cache.at.x, h.position.z - cache.at.z) <= 0.9)) continue;
             cache.taken = true;
             for (const p of cache.parts) p.visible = false;
             cache.light?.release();

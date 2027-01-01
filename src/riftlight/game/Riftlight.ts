@@ -15,7 +15,7 @@
  */
 import { type Camera, Color, Vector3 } from 'three/webgpu';
 import { pow } from '../../engine/math';
-import { chooseLanguage, defaultLook, GAMEPAD_BUTTONS, type Game, type GameContext, HubSession, type Look, LOOK_PRESETS, lookPresetOf, looksEqual, MAX_PADS, MenuInput, PALETTE, pageLanguageSources, type PaletteColor, playBegan, rebindDebugKeys, SWIPE_KEYS, type SwipeDirection, TOUCH_KEY, wrapText } from '../../engine';
+import { chooseLanguage, defaultLook, GAMEPAD_BUTTONS, type Game, type GameContext, HubSession, type Look, LOOK_PRESETS, lookPresetOf, looksEqual, MAX_PADS, MenuInput, OrthoRig, PALETTE, pageLanguageSources, type PaletteColor, playBegan, rebindDebugKeys, SWIPE_KEYS, type SwipeDirection, TOUCH_KEY, wrapText } from '../../engine';
 import { HERO_MODEL } from '../../game/hero';
 import { EventBus } from '../core/events';
 import type { Mod } from '../core/mods';
@@ -66,12 +66,14 @@ import { Showcase } from '../showcase/Showcase';
 import { type TouchFrame, TouchPad } from './touch';
 import { Actor, actorIds, setActorIds } from '../actors/Actor';
 import { AIM, attackReach, autoAim, coneTarget, stickAim, TOUCH_AIM, turnOnScreen } from '../actors/aim';
-import { COOP, type CoopView, HEAD, LocalCoop, TAG_AT } from './coop';
+import { COOP, type CoopState, type CoopView, EYE, HEAD, LocalCoop, TAG_AT } from './coop';
 import { PropTarget } from '../levels/mechanics/common';
 import { localInfo, type LocalTrial, type RoundCommand, type RoundHost, type RoundMode, SessionRound } from '../session/round';
 import { GhostMode } from '../session/ghosts';
 import { trialBoard, trialPause, trialsMenu } from '../trials/board';
-import { TRIAL_HEROES, TRIAL_SUSTAIN, trialSave } from '../trials/heroes';
+import { heroMods, TRIAL_HEROES, trialSave } from '../trials/heroes';
+import { isKeystone } from '../tree/tree';
+import { match, type Role, roleFit, roleMods } from './roles';
 import { recordTrial, type TrialOutcome } from '../trials/record';
 import { TRIAL_REACH, type TrialRun, trialSpot } from '../trials/run';
 import { TRIALS } from '../trials/table';
@@ -91,6 +93,8 @@ const ELITES_WITHIN = 11;
 const LEFT = new Error('left while it was built');
 /** What a save-state's shape is called: raised when one from before could not be restored whole. */
 const SNAPSHOT_FORMAT = 2;
+/** Art rows the HUD takes across the top of the screen at least: the heroes are kept under them. */
+const TOP_ROWS = 40;
 /** Seconds a hero who arrives in a level and does nothing yet can't be hurt: long enough to read its name. */
 const ARRIVAL = 4;
 /** Seconds the level's card stays when it explains a rule met for the first time: long enough to read its sentence. */
@@ -160,6 +164,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
    * name and the top-left text matter less: `weight`).
    */
   private hudZonesShown: (Box & { weight: number })[] = [];
+  /** The rows the HUD took across the top as last drawn: the guests' strips too, where they are in the middle (a phone held upright). */
+  private hudRoof = TOP_ROWS;
   /**
    * The heroes as they stood when the guests' strips were placed (`HudModel.heroes`, which the
    * strips keep off), the seats whose heroes were made and the screen's size then: taken again
@@ -243,8 +249,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   private savedLean = true;
   /** Couch co-op: the players 2 to 4 at this screen, a pad each (`game/coop.ts`). */
   coop!: LocalCoop;
-  /** Where the camera follows a couch group (its centre). */
-  private readonly groupAt = new Vector3();
+  /** Player 1 plays on a pad that is gone: unplugged, its battery flat (`watchPad`). */
+  private padGone = false;
   /** The camera's screen axes in the world, for couch co-op's view (`coopView`). */
   private readonly viewRight = new Vector3();
   private readonly viewUp = new Vector3();
@@ -370,14 +376,16 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.coop = new LocalCoop({
       input: ctx.input,
       hero: () => this.hero,
-      guestHero: (at, facing) => this.guestHero(at, facing),
-      fitGuest: (hero) => this.fitGuest(hero),
-      besideSpot: (p, seat) => this.besideSpot(p, seat),
-      enterStage: (hero, at, facing) => hero.enter(this.level ?? this.town, at, facing),
+      makeHero: () => this.ports.hero.create(this.services, this.save.hero),
+      onStage: () => this.screen === 'town' || this.screen === 'level',
+      fitGuest: (hero, role) => this.fitGuest(hero, role),
+      choosable: () => this.screen === 'town' && !this.padGone, // (with player 1's pad gone, a guest's Options hands theirs over)
+      seating: () => this.layer.has('coop'),
+      besideSpot: (p, seat, taken) => this.besideSpot(p, seat, taken),
+      enterStage: (hero, at, facing) => this.enter(hero, at, facing),
       foes: () => this.level?.actors() ?? [],
       basis: (right, forward) => cameraBasis(ctx.engine, right, forward),
       view: () => this.coopView(ctx),
-      project: (p, out) => out.copy(p).project(ctx.engine.camera.camera),
       feed: (text) => this.feedLine(text, 'cyan'),
     });
     this.ui = new Canvas(ctx.hud);
@@ -711,6 +719,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       this.saves.lastError = m.error ?? '';
       this.sound(m.data ? 'open' : 'error');
     } else if (m?.rl === 'away') this.pauseLeft();
+    else if (m?.rl === 'pad' && typeof m.gone === 'boolean') {
+      this.padGone = m.gone;
+      if (m.gone) this.pauseLeft(); // the fight waits for a controller, as it does for a player who left the page
+    }
     else if (m?.rl === 'touch' && typeof m.hub === 'boolean') {
       this.touchPad.hub = m.hub; // a replay lays the touch controls out as the recorded page had them
     } else if (m?.rl === 'storage' && typeof m.error === 'string') {
@@ -735,6 +747,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
    * follows (`applySave`) fills them in.
    */
   private startRun(): void {
+    this.coop.rest(); // the couch guests stay; their heroes were that run's
     this.leaveLevel();
     this.told = null;
     this.guide.reset();
@@ -777,11 +790,12 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.playtime = this.save.stats.playtime;
   }
 
-  /** Tree, gear and difficulty sources on the hero; difficulty on live monsters. */
+  /** Tree, gear and difficulty sources on the hero, and so on the couch guests'; difficulty on live monsters. */
   applyMods(): void {
     this.hero.setMods('tree', this.ports.tree.mods(this.save.hero.allocated));
     for (const [source, mods] of Object.entries(this.ports.loot.gearMods())) this.hero.setMods(source, mods);
     this.hero.setMods('difficulty', difficultyMods(this.save.difficulty, 'hero'));
+    this.coop.refit();
     const enemy = difficultyMods(this.save.difficulty, 'enemy');
     for (const m of this.level?.monsters() ?? []) {
       const a = m.actor;
@@ -815,13 +829,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       this.ending.begin();
       this.town.dayTime = ENDING.hour;
     }
-    this.hero.object.visible = true;
-    const at = reason === 'portal' ? this.town.portalSpawn : this.town.spawn;
-    this.hero.enter(this.town, at, reason === 'portal' ? Math.PI * 0.75 : Math.PI * 0.75 + Math.PI);
-    this.hero.restore();
-    this.coop.enter(at, reason === 'portal' ? Math.PI * 0.75 : Math.PI * 0.75 + Math.PI);
-    this.stripHeroes = null; // a new stage: the strips placed anew once its heroes are known
-    this.ctx.engine.camera.teleport(this.camTarget.copy(at).setY(at.y + 0.9));
+    if (reason === 'portal') this.enterAll(this.town.portalSpawn, Math.PI * 0.75);
+    else this.enterAll(this.town.spawn, Math.PI * 0.75 + Math.PI);
     this.zoomGoal = CAMERA.town;
     this.playMusic('town');
     this.banners.clear();
@@ -880,15 +889,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const entry: LevelEntry = { ...at, plan: level.signature ?? this.ports.levels.signature?.(spec) ?? null };
     this.levelEntry = entry;
     this.ctx.scene.add(level.root);
-    this.hero.object.visible = true;
-    this.hero.enter(level, level.start, Math.PI);
-    this.hero.restore();
-    if (!this.round?.trial) this.hero.shelter?.(ARRIVAL); // a trial starts in the middle of it, by design
     this.screen = 'level';
-    this.coop.enter(level.start, Math.PI);
-    if (!this.round?.trial) for (const g of this.coop.guests) g.hero?.shelter?.(ARRIVAL);
-    this.stripHeroes = null; // a new stage: the strips placed anew once its heroes are known
-    this.ctx.engine.camera.teleport(this.camTarget.copy(level.start).setY(0.9));
+    this.enterAll(level.start, Math.PI);
     this.zoomGoal = CAMERA.level;
     this.levelTime = 0;
     this.cleared = false;
@@ -909,6 +911,29 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.combatHeat = 0;
     this.playMusic('level');
     this.note('flow', `level ${d} ${spec.name}`);
+    await this.coop.made(); // whoever waits for the level has the whole party in it
+  }
+
+  /** The whole party into the stage on, at `at`: player 1, and every couch guest beside them; the camera is there at once. */
+  private enterAll(at: Vector3, facing: number): void {
+    this.hero.object.visible = true;
+    this.enter(this.hero, at, facing);
+    this.hero.update(0); // drawn there, though the world stands still (a trial's countdown)
+    this.coop.enter(at, facing);
+    this.stripHeroes = null; // the strips placed anew once the heroes are known here
+    this.ctx.engine.camera.teleport(this.camTarget.copy(at).setY(at.y + EYE));
+  }
+
+  /** A hero, player 1's or a guest's, into the stage on: up and whole, and in a level sheltered till they act (a trial starts in the middle of it, by design). */
+  private enter(hero: HeroPort, at: Vector3, facing: number): void {
+    hero.enter(this.level ?? this.town, at, facing);
+    hero.restore();
+    if (this.level && !this.round?.trial) hero.shelter?.(ARRIVAL);
+  }
+
+  /** Every hero played here: player 1's, then the couch guests'. */
+  private party(): readonly HeroPort[] {
+    return [this.hero, ...this.coop.heroes];
   }
 
   /** What to do in the level: slay its boss, then the way home. Null in town, and in a trial (its own card and way out say it). */
@@ -1022,7 +1047,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (this.dead) return;
     this.ctx.audio.play('rl.clear');
     this.banners.push('clear', t('banner.clear'), this.clearCard);
-    if (!this.hero.busy) this.hero.emote('victory');
+    for (const h of this.party()) if (h.actor.alive && !h.busy) h.emote('victory');
     this.playMusic('level');
   }
 
@@ -1093,7 +1118,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.startRun();
     this.save = trialSave(spec, seed);
     this.applySave();
-    this.trialMods = [...TRIAL_SUSTAIN, ...(TRIAL_HEROES.get(spec.hero).mods ?? [])];
+    this.trialMods = heroMods(TRIAL_HEROES.get(spec.hero));
     this.hero.setMods('trial', this.trialMods);
     this.feed = [];
     await this.enterStage(run);
@@ -1106,7 +1131,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.banner(t('trial.stage', { stage: run.stage + 1, total: run.spec.stages.length }), boss?.name ?? '', 1.8);
   }
 
-  /** The trial's stage built and the hero placed in it: `back` metres short of its targets on the way in, facing them, or at the level's start. */
+  /** The trial's stage built and the party placed in it: `back` metres short of its targets on the way in, facing them, or at the level's start. */
   private async enterStage(run: TrialRun): Promise<void> {
     const { depth, target, alone } = run.on;
     await this.loadDepth(depth, alone ? ('boss' in target ? ['boss'] : target.packs) : undefined);
@@ -1115,9 +1140,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const aim = targets.reduce((sum, m) => sum.add(m.actor.position), new Vector3()).multiplyScalar(1 / targets.length);
     if (run.on.back !== undefined) {
       const s = trialSpot(level.layout, aim, run.on.back);
-      const at = new Vector3(s.x, level.start.y, s.z);
-      this.hero.snap?.(at, Math.atan2(aim.x - at.x, aim.z - at.z));
-      this.ctx.engine.camera.teleport(this.camTarget.copy(at).setY(0.9));
+      this.enterAll(new Vector3(s.x, level.start.y, s.z), Math.atan2(aim.x - s.x, aim.z - s.z));
     }
     run.begin();
     if (run.spec.aim.is === 'gold') this.scatterGold(run.spec.aim.target, run.spec.aim.piles);
@@ -1251,56 +1274,51 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       hero.dispose();
       return null;
     }
-    this.fitAsOurs(hero);
+    this.fit(hero);
     hero.enter(this.level, this.level.start, Math.PI);
     hero.restore();
     return hero;
   }
 
-  /** Another hero levelled, skilled and geared as ours (a teammate, a couch guest). */
-  private fitAsOurs(hero: HeroPort): void {
-    hero.setLevel(this.save.hero.level);
-    hero.setSkills?.(this.save.hero.skills);
-    hero.setMods('tree', this.ports.tree.mods(this.save.hero.allocated));
-    for (const [source, mods] of Object.entries(this.ports.loot.gearMods())) hero.setMods(source, mods);
+  /**
+   * Another hero levelled, skilled and geared as ours (a teammate, a couch guest); in a `role`, with skills
+   * and a weapon of its own, and none of our keystones: those are trades made for our way to fight.
+   */
+  private fit(hero: HeroPort, role: Role | null = null): void {
+    const { level, skills, allocated } = this.save.hero;
+    const own = role && roleFit(role, level);
+    hero.setLevel(level);
+    hero.setSkills?.(own?.skills ?? skills);
+    hero.setMods('tree', this.ports.tree.mods(own ? allocated.filter((id) => !isKeystone(id)) : allocated));
+    for (const [source, mods] of Object.entries({ ...this.ports.loot.gearMods(), ...own?.holds })) hero.setMods(source, mods);
   }
 
-  /** A couch guest's hero (`game/coop.ts`): as ours, and our difficulty's, in the stage on now at `at` (none on a title or loading screen). */
-  async guestHero(at: Vector3, facing: number): Promise<HeroPort | null> {
-    const hero = await this.ports.hero.create(this.services, this.save.hero);
-    const stage = this.screen === 'level' ? this.level : this.screen === 'town' ? this.town : null;
-    if (!stage) {
-      hero.dispose();
-      return null;
-    }
-    this.fitGuest(hero);
-    hero.enter(stage, at, facing);
-    hero.restore();
-    return hero;
-  }
-
-  /** A couch guest's hero as ours again (a new stage: our level, skills, gear and difficulty may have changed). */
-  fitGuest(hero: HeroPort): void {
-    this.fitAsOurs(hero);
+  /** A couch guest's hero as ours again, or in its role and as strong: at each stage, and as soon as our level, skills, tree, gear or difficulty change. */
+  fitGuest(hero: HeroPort, role: Role | null = null): void {
+    this.fit(hero, role);
     hero.setMods('difficulty', difficultyMods(this.save.difficulty, 'hero'));
-    hero.setMods('trial', this.trialMods);
+    hero.setMods('trial', role ? roleMods(role) : this.trialMods);
+    hero.setMods('match', []);
+    if (role) hero.setMods('match', match(hero.power?.() ?? 0, this.hero.power?.() ?? 0));
   }
 
   /**
    * Where a couch guest of `seat` stands beside `p`, as the screen shows it (seat 2 to the right,
    * 3 to the left, 4 below, `COOP.below` down so that neither its body nor its tag covers player
-   * 1's), on ground a hero can stand on; else nearer or the other side, else `p` itself.
+   * 1's), on ground a hero can walk to from there and where no one else stands (`taken`); else nearer or
+   * the other side, else anywhere near that is (a corridor), else `p` itself.
    */
-  besideSpot(p: Vector3, seat: number): Vector3 {
+  besideSpot(p: Vector3, seat: number, taken: readonly Vector3[] = []): Vector3 {
     const stage = this.stageNow();
     cameraBasis(this.ctx.engine, this.right, this.forward);
     const side = seat === 2 ? this.right : seat === 3 ? this.right.clone().negate() : this.forward.clone().negate();
+    const from = Math.atan2(side.z, side.x);
+    const spot = (r: number, turn = 0) => new Vector3(p.x + Math.cos(from + turn) * r, p.y, p.z + Math.sin(from + turn) * r);
     // seat 4 nearer than `COOP.below` would cover player 1: above them instead (player 1 then covers nothing of it but its feet)
-    for (const r of seat === 4 ? [COOP.below, -COOP.below] : [COOP.beside, COOP.beside * 0.6, -COOP.beside]) {
-      const at = new Vector3(p.x + side.x * r, p.y, p.z + side.z * r);
-      if (this.screen === 'level' ? !stage || stage.walkable(at.x, at.z, false) : this.town.wall(p, at) === null) return at;
-    }
-    return p.clone();
+    const own = (seat === 4 ? [COOP.below, -COOP.below] : [COOP.beside, COOP.beside * 0.6, -COOP.beside]).map((r) => spot(r));
+    const around = [1, -1, 2, -2, 3, -3].map((k) => spot(COOP.beside, (k * Math.PI) / 4));
+    const open = [...own, ...around].filter((at) => (this.screen === 'level' ? !stage || stage.nav.walkableLine(p, at) : this.town.wall(p, at) === null));
+    return open.find((at) => !taken.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < COOP.apart)) ?? open[0] ?? p.clone();
   }
 
   /** A damage number over a spot (a shared world's client shows the host's). */
@@ -1358,13 +1376,18 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.events.emit('xp', { amount, level: this.save.hero.level });
     if (gained > 0) {
       this.hero.setLevel(this.save.hero.level);
-      this.hero.refill?.();
-      for (const g of this.coop.guests) g.hero?.setLevel(this.save.hero.level); // couch guests are at player 1's level
+      this.coop.refit();
+      for (const h of this.party()) {
+        h.refill?.();
+        this.ctx.particles.burst('rl.levelup', h.actor.position.clone().setY(0.2));
+      }
       this.levelUpAge = 0;
       this.banners.push('levelup', t('banner.levelup', { level: this.save.hero.level }), t('banner.levelup.point'));
       this.ctx.audio.play('rl.levelUp');
-      if (!this.quietLevels) this.feel.pulses(RUMBLE.levelUp, LEVEL_GAP);
-      this.ctx.particles.burst('rl.levelup', this.hero.actor.position.clone().setY(0.2));
+      if (!this.quietLevels) {
+        this.feel.pulses(RUMBLE.levelUp, LEVEL_GAP);
+        for (const g of this.coop.guests) this.ctx.input.player(g.slot).rumble(RUMBLE.levelUp[1]);
+      }
       this.flash(this.hero.actor.position, PALETTE.lime, 8, 6, 0.6);
       this.events.emit('levelUp', { level: this.save.hero.level });
       this.note('level', `level ${this.save.hero.level}`);
@@ -1381,6 +1404,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.ports.loot.setSockets?.(r.sockets);
     if (!r.levelled.length) return;
     this.hero.setSkills?.(r.sockets);
+    this.coop.refit();
     for (const g of r.levelled) {
       this.feedLine(t('feed.gem_level', { gem: gemName(g.id, g.link >= 0), level: g.level }), 'cyan');
       this.note('gem', `${g.id} level ${g.level}`);
@@ -1711,7 +1735,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       level: () => this.save.hero.level,
       changed: (what) => {
         if (what === 'tree' || what === 'gear') this.applyMods();
-        if (what === 'skills') this.hero.setSkills?.(this.save.hero.skills);
+        if (what === 'skills') {
+          this.hero.setSkills?.(this.save.hero.skills);
+          this.coop.refit();
+        }
         this.goldShown = Math.min(this.goldShown, this.save.hero.gold);
         this.stepForward(); // bought, worn, socketed, allocated, stored
       },
@@ -1823,6 +1850,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.agentInput(commands);
     this.turnAim(ctx);
     this.coop.frame(); // pads that joined this frame take their seats
+    // nobody leads: a guest's Options makes their pad player 1's
+    const next = this.padGone ? this.coop.guests.find((g) => ctx.input.player(g.slot).wasPressed(...KEYS.options)) : undefined;
+    if (next) this.coop.leave(next.seat);
   }
 
   /**
@@ -1835,6 +1865,17 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
    */
   private watchMotion(ctx: GameContext): void {
     if (!ctx.input.motion.on && this.motionAim && !this.replaying) ctx.input.send({ rl: 'motion', on: false });
+  }
+
+  /**
+   * Player 1's pad went, or they have one again (or took up the keys, a touch screen): a command, for
+   * a recording can't say which pad isn't there. The next pad used is player 1's (the engine's rule:
+   * none joins meanwhile, `Input.joinWith`); with only guests' pads left, one who presses Options hands
+   * theirs over (`frameInput`).
+   */
+  private watchPad({ input }: GameContext): void {
+    const gone = input.device === 'pad' && input.padIndex >= 0 && input.padIndex < MAX_PADS && !input.player(input.padIndex).connected;
+    if (gone !== this.padGone && !this.replaying) input.send({ rl: 'pad', gone });
   }
 
   /**
@@ -2347,6 +2388,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.frameInput(ctx);
     this.watchMotion(ctx);
     for (const c of ctx.input.commands) this.command(c);
+    this.watchPad(ctx); // (after the commands: what it said last has arrived)
     this.round?.update(ctx.input.commands, this.round.local && this.layer.modal ? 0 : dt); // a trial waits while its pause menu is open, the word on how it went too
     this.time += dt;
     const ui = this.ui;
@@ -2479,19 +2521,21 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
    * Couch co-op (`game/coop.ts`): who may join at the next poll (`input.joinWith`, Cross). In the
    * Couch co-op menu any pad but player 1's in use; in town, while player 1 plays on a pad, another
    * pad (player 1 on the keyboard picking a pad up must not join by mistake: the menu is the way
-   * then). Never in a 52in1 round or the showcase, nor with every seat taken. Joins themselves are
+   * then). Never in a 52in1 round or the showcase, nor with every seat taken. A guest whose pad is
+   * gone has their seat back by Cross on any other, wherever they play. Joins themselves are
    * recorded input.
    */
   private joinPolicy(ctx: GameContext): void {
     const input = ctx.input;
     const town = this.screen === 'town' && !this.layer.top && !this.dead && input.device === 'pad';
-    input.joinWith = this.coop.open && this.couchOffered && (this.layer.has('coop') || town) ? KEYS.join : null;
+    const anew = this.coop.open && this.couchOffered && (this.layer.has('coop') || town);
+    input.joinWith = anew || this.coop.away ? KEYS.join : null;
   }
 
   /** The town says how to join (`menu.coop.join`): couch co-op offered, player 1 on a pad, a seat free, and a pad that isn't player 1's connected. */
   private joinHint(): boolean {
     const input = this.ctx.input;
-    if (!this.coop.open || !this.couchOffered || this.layer.top || this.dead || input.device !== 'pad') return false;
+    if (!this.coop.open || !this.couchOffered || this.layer.top || this.dead || this.padGone || input.device !== 'pad') return false;
     for (let slot = 0; slot < MAX_PADS; slot++) if (input.player(slot).connected && !input.joined.has(slot) && slot !== input.padIndex) return true;
     return false;
   }
@@ -2830,7 +2874,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       level.update(dt, this.hero);
       if (!this.cleared && !this.dead) this.levelTime += dt;
       const p = this.hero.actor.position;
-      if (!this.dead) this.takeGold(goldReached(this.ports.loot, p, dt, !this.round));
+      if (!this.dead) this.takeGold(goldReached(this.ports.loot, this.party().filter((h) => h.actor.alive).map((h) => h.actor.position), dt, !this.round));
       if (!this.cleared && level.exitOpen) this.onClear();
       const end = this.end.update(dt, p.distanceTo(level.exit));
       if (end === 'card') this.clearTold();
@@ -2878,9 +2922,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (this.screen === 'title') {
       this.town.titleTarget(this.time, this.camTarget);
     } else if (this.hero && (this.screen === 'town' || this.screen === 'level')) {
-      // a couch group: its centre (`coop.centre`), no lead
+      // a couch group: the middle of it (`coop.centre`), no lead
       const group = this.coop.guests.length > 0;
-      const p = this.round?.watch() ?? (group ? this.coop.centre(this.groupAt) : this.hero.actor.position);
+      const p = this.round?.watch() ?? this.hero.actor.position;
       // lead a little toward where the hero aims
       const want = this.tmp.copy(this.intent.aim).sub(p).setY(0);
       if (this.botIntent) want.copy(this.botIntent.aim).sub(p).setY(0);
@@ -2892,7 +2936,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       if (this.dead || this.layer.top || group) want.set(0, 0, 0);
       if (!this.dead && !group) this.touchLift(ctx, want);
       this.lead.lerp(want, 1 - Math.exp(-3 * dt));
-      this.camTarget.set(p.x + this.lead.x, p.y + 0.9, p.z + this.lead.z);
+      if (group) this.coop.centre(this.camTarget);
+      else this.camTarget.set(p.x, p.y + EYE, p.z);
+      this.camTarget.x += this.lead.x;
+      this.camTarget.z += this.lead.z;
     }
     // shake
     this.shakeTime = Math.max(0, this.shakeTime - dt);
@@ -2904,7 +2951,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       this.shakeOffset.set(0, 0, 0);
     }
     const goal = this.baseZoom() * (this.screen === 'title' ? 1 : this.coop.zoom()) * (this.end.beat ? CAMERA.fall : 1);
-    if ('zoom' in rig && Math.abs(rig.zoom - goal) > 1e-3) rig.setZoom(rig.zoom + (goal - rig.zoom) * (1 - Math.exp(-4 * dt)));
+    if (!('zoom' in rig)) return;
+    const zoom = rig.zoom + (goal - rig.zoom) * (1 - Math.exp(-4 * dt));
+    const held = this.coop.guests.length ? this.coop.hold(rig.focus, zoom) : zoom;
+    if (held < zoom || Math.abs(rig.zoom - goal) > 1e-3) rig.setZoom(held);
   }
 
   /** The zoom the camera asks for, couch co-op's aside: the stage's, the player's (Settings, the wheel), less on a phone held upright. */
@@ -2912,16 +2962,23 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     return this.zoomGoal * this.settings.zoom * (this.ui && this.ui.h > this.ui.w ? CAMERA.portrait : 1);
   }
 
-  /** The camera's view for couch co-op (`CoopHost.view`): its screen axes, the picture's aspect, the metres it shows up at zoom 1, the zoom asked for. */
-  private coopView(ctx: GameContext): CoopView {
-    const m = ctx.engine.camera.camera.matrixWorld;
-    const rig = ctx.camera as { viewHeight?: number; zoom?: number };
+  /** The camera's view for couch co-op (`CoopHost.view`); null through another camera than the game's own (a tool's). */
+  private coopView(ctx: GameContext): CoopView | null {
+    const rig = ctx.camera;
+    if (!(rig instanceof OrthoRig)) return null;
+    const m = rig.camera.matrixWorld;
+    /** An art row of the screen as a share of the picture (1 its top, -1 its bottom). */
+    const row = (y: number) => 1 - (2 * y) / Math.max(1, this.ui.h);
     return {
       right: this.viewRight.setFromMatrixColumn(m, 0).normalize(),
       up: this.viewUp.setFromMatrixColumn(m, 1).normalize(),
-      aspect: this.ui.h > 0 ? this.ui.w / this.ui.h : 0,
-      height: (rig.viewHeight ?? 0) * (rig.zoom ?? 1),
+      aspect: this.ui.w / Math.max(1, this.ui.h),
+      height: rig.viewHeight * rig.zoom,
       zoom: this.baseZoom(),
+      floor: row(this.geometry().top),
+      roof: row(this.hudRoof),
+      focus: rig.focus,
+      now: rig.zoom,
     };
   }
 
@@ -2934,7 +2991,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     const ui = this.ui;
     if (!this.hudControls.length || ui.h <= ui.w) return;
     const g = this.geometry();
-    const rows = Math.max(0, ui.h - g.top - 40) / 2; // the top HUD takes ~40 rows of its own
+    const rows = Math.max(0, ui.h - g.top - TOP_ROWS) / 2;
     const rig = ctx.camera as { viewHeight?: number };
     const view = rig.viewHeight ?? 15;
     const down = Math.max(0.3, Math.abs(ctx.engine.camera.camera.getWorldDirection(this.liftDir).y));
@@ -3008,7 +3065,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.touchable = { loot: [], prompt: null, feed: [], dialogue: null, points: null };
     const layout = this.hudLayout;
     layout.clear(ui.w, ui.h);
-    this.hudZonesShown = hudBoxes(ui.w, ui.h, model).map(({ id, x, y, w, h }) => ({ x, y, w, h, weight: id === 'banner' || id === 'boss' || id === 'where' || id === 'time' ? 1 : 10 }));
+    const boxes = hudBoxes(ui.w, ui.h, model);
+    this.hudZonesShown = boxes.map(({ id, x, y, w, h }) => ({ x, y, w, h, weight: id === 'banner' || id === 'boss' || id === 'where' || id === 'time' ? 1 : 10 }));
+    const strips = boxes.find((z) => z.id === 'guests' && z.x < (ui.w * 2) / 3 && z.x + z.w > ui.w / 3);
+    this.hudRoof = Math.max(TOP_ROWS, strips ? strips.y + strips.h : 0);
     for (const { x, y, w, h } of this.hudZonesShown) layout.reserve({ x, y, w, h });
     // the world's bubbles and labels keep off an NPC's line over a panel too, and off a window the
     // world goes on behind (one half under it would show cut)
@@ -3017,14 +3077,13 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (open?.panel.boxes) for (const b of open.panel.boxes()) layout.reserve(b);
     else if (open && !open.modal && open.rect.w) layout.reserve({ x: open.rect.x - 6, y: open.rect.y - 16, w: open.rect.w + 12, h: open.rect.h + 22 });
     // world overlays
-    this.coop.draw(ui, cam); // each couch guest's tag over its head
+    this.coop.draw(ui, cam, layout); // each couch guest's tag over its head, and the card of who chooses what they play
     if (this.screen === 'town') {
       const it = !this.layer.top ? this.town.nearest(this.hero.actor.position) : null;
       // interaction prompts sit above the skill bar (the world has bubbles and labels)
       if (it) this.prompt(it.prompt, it.title);
       this.drawGuide(ui, cam, badge);
-      // couch co-op: another pad may join here (player 1 on a pad, a seat free): say how
-      if (this.joinHint()) this.joinLine();
+      if (!this.layer.modal) this.padLine();
       // townsfolk's speech bubbles through the HUD's layout, the speaker nearest the hero first: one
       // that would cover another (or the HUD, the prompt) is nudged up off it, else waits its turn; the
       // one whose line the panel they opened shows has no bubble as well
@@ -3052,6 +3111,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       if (near) void (this.geometry().touch || this.prompt(t('prompt.pick_up', { item: near.label })));
       else if (!this.round && this.level.exitOpen && p.distanceTo(this.level.exit) < 4) this.prompt(t('prompt.return'), t('prompt.return.sub'));
       this.drawGuide(ui, cam, badge);
+      if (!this.layer.modal) this.padLine();
       // a moment's spot to escape to, before the labels (the way out matters most): a ring on the
       // ground with a chevron over it, else an arrow pointing the way, clear of the HUD
       const spot = this.round?.trial?.spot;
@@ -3118,14 +3178,17 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   }
 
   /**
-   * Couch co-op's line in town (`joinHint`): how another pad joins, in rows that fit the screen. At
-   * the top centre while that is clear of the HUD (the place name, the gold), else above the bottom
-   * HUD and any prompt (a phone held upright); placed through the HUD's layout, so it covers no
-   * other text, and the loot feed goes around it.
+   * A line about the controllers, in rows that fit the screen: player 1's is gone (`padGone`), a
+   * guest's is, or in town how another pad joins (`joinHint`). At the top centre while that is clear of
+   * the HUD (the place name, the gold), else above the bottom HUD and any prompt (a phone held upright);
+   * placed through the HUD's layout, so it covers no other text, and the loot feed goes around it.
    */
-  private joinLine(): void {
+  private padLine(): void {
     const ui = this.ui;
-    const rows = wrapText(t('menu.coop.join'), ui.w - 12, (s) => ui.measure(s)).map((r) => clip(r, ui.w - 12, (s) => ui.measure(s)));
+    const { away } = this.coop;
+    const gone = this.notice() ?? (away && t('hud.coop.gone', { seat: away.seat }));
+    if (!gone && !this.joinHint()) return;
+    const rows = wrapText(gone ?? t('menu.coop.join'), ui.w - 12, (s) => ui.measure(s)).map((r) => clip(r, ui.w - 12, (s) => ui.measure(s)));
     const w = Math.max(...rows.map((r) => ui.measure(r))) + 4;
     const h = rows.length * 9 + 1;
     const x = Math.round(ui.w / 2 - w / 2);
@@ -3134,7 +3197,12 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (layout.free(at)) layout.reserve(at);
     else at = layout.place({ x, y: this.geometry().top - 4 - h, w, h }, { step: 3, tries: Math.floor(ui.h / 3) });
     if (!at) return;
-    rows.forEach((r, i) => ui.text(ui.w / 2, at.y + 2 + i * 9, r, { align: 'center', color: 'mist', shadow: 'ink' }));
+    rows.forEach((r, i) => ui.text(ui.w / 2, at.y + 2 + i * 9, r, { align: 'center', color: gone ? 'orange' : 'mist', shadow: 'ink' }));
+  }
+
+  /** Player 1's controller is gone, and what has them play on: across the top, and in the pause menu it opens (`MenuHost`). */
+  notice(): string | null {
+    return this.padGone ? t(this.coop.guests.length ? 'hud.pad.gone.couch' : 'hud.pad.gone') : null;
   }
 
   /** "[F] Talk to Brann" (ui/prompt.ts); a tap on it does what F does. */
@@ -3453,8 +3521,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     // a round's state is the hub's as much as the game's (its clock, the other copies, a moment's
     // targets): a round is replayed from its recording, not restored
     if (this.round) refuse('a 52in1 round is on (replay its recording instead)');
-    // a save-state holds player 1's hero alone: a couch session replays from its recording
-    if (this.coop.guests.length) refuse('couch co-op guests are playing (they leave first, or replay the recording instead)');
+    if (this.coop.making) refuse('a couch guest’s hero is being made: a moment later');
     const hero = this.hero;
     const loot = this.ports.loot;
     if (!hero.saveState || !hero.loadState) refuse('this hero port keeps no state (saveState / loadState)');
@@ -3473,6 +3540,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       fx: this.fx.state,
       ids: { actors: actorIds(), props: PropTarget.nextId() },
       hero: hero.saveState!(),
+      ...(this.coop.guests.length ? { coop: this.coop.save() } : {}),
       loot: loot.saveState!(),
       town: this.town.saveState(),
       level: level ? { entry: this.levelEntry, state: level.saveState!() } : null,
@@ -3502,6 +3570,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
         // what the last frame drew that the next frame's input hits (a finger's targets, the touch controls the HUD laid out around)
         touchable: this.touchable,
         hudControls: this.hudControls,
+        ...(this.coop.guests.length ? { strips: this.stripHeroes, hudRoof: this.hudRoof } : {}),
         touchHub: this.touchPad.hub,
         walk: this.walkTo && { target: this.walkTo.target, time: this.walkTo.time, best: this.walkTo.best, since: this.walkTo.since, nav: this.walkTo.nav.save() },
         lootFocus: this.lootFocus?.id ?? null,
@@ -3527,6 +3596,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   async beforeRestore(): Promise<void> {
     this.layer.closeAll();
     this.endTalk();
+    await this.coop.made(); // (a hero still being made would take an id of the moment to come)
     await this.showcase.abandon();
   }
 
@@ -3547,7 +3617,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (!s.town || !s.hero || !s.loot || !s.save?.hero) throw new Error('Riftlight.restore: the snapshot is missing the town, the hero, the loot or the save');
     const plan = s.level?.entry.plan ?? null;
     const now = s.level && plan !== null ? (this.ports.levels.signature?.(s.level.entry.spec) ?? plan) : plan;
-    const misfit = this.town.fits(s.town) ?? hero.fits?.(s.hero) ?? (now !== plan ? `the level would not be built the same (plan ${now}, saved ${plan})` : null);
+    const misfit = this.town.fits(s.town) ?? [s.hero, ...(s.coop ?? []).map((g) => g.hero)].map((x) => hero.fits?.(x)).find(Boolean) ?? (now !== plan ? `the level would not be built the same (plan ${now}, saved ${plan})` : null);
     if (misfit) throw new Error(`Riftlight.restore: ${misfit}`);
     try {
       await this.restoreNow(s);
@@ -3565,8 +3635,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     // leave whatever is on now, quietly (no autosave, no banners, no sounds)
     await this.beforeRestore(); // done already through engine.restore(); here for a direct call
     this.leaveLevel();
-    this.coop.leaveAll(); // a save-state holds no couch guests
-    this.round = this.away = null; // nor a trial from the board
+    this.coop.rest();
+    this.padGone = false; // the page says it again if it is so (`watchPad`), for a recording that starts here
+    this.round = this.away = null; // a save-state holds no trial
     this.trialMods = [];
     hero.setMods('trial', []);
     // the run as data
@@ -3596,8 +3667,12 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       this.ctx.scene.add(level.root);
       hero.enter(level, level.start, Math.PI);
       this.screen = 'level';
-      // the level's actors come back first (with their ids), the hero through them, the level's combat last
-      level.loadState(s.level.state, actors, (index) => hero.loadState!(s.hero, index));
+      const guests = await this.coop.load(s.coop ?? []);
+      // the level's actors come back first (with their ids), the heroes through them, the level's combat last
+      level.loadState(s.level.state, actors, (index) => {
+        hero.loadState!(s.hero, index);
+        guests(index);
+      });
       loot.loadState(s.loot, level);
     } else {
       this.screen = 'town';
@@ -3605,7 +3680,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       this.town.loadState(s.town); // active: its sky and lights as they were
       loot.loadState(s.loot, this.town);
       hero.enter(this.town, this.town.spawn, 0); // the town's stage (where and how it stands comes next)
-      hero.loadState(s.hero, actors);
+      hero.loadState(s.hero, actors, await this.coop.load(s.coop ?? []));
     }
     this.rng.state = s.rng;
     this.fx.state = s.fx;
@@ -3640,6 +3715,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.touchable = tt ? { loot: tt.loot.map((l) => ({ id: l.id, rect: { ...l.rect } })), prompt: tt.prompt && { ...tt.prompt }, feed: tt.feed.map((b) => ({ ...b })), dialogue: tt.dialogue && { ...tt.dialogue }, points: tt.points ? { ...tt.points } : null } : { loot: [], prompt: null, feed: [], dialogue: null, points: null };
     this.hudControls = t.hudControls ? t.hudControls.map((c) => ({ ...c })) : [];
     this.touchPad.restoreLast(this.hudControls); // what stands in while the controls are hidden
+    this.stripHeroes = t.strips ?? null;
+    this.hudRoof = t.hudRoof ?? TOP_ROWS;
     if (t.touchHub !== undefined) this.touchPad.hub = t.touchHub; // ≡ where the page had it (52in1's place, or the corner)
     this.walkTo = t.walk?.nav ? { target: t.walk.target, time: t.walk.time, best: t.walk.best, since: t.walk.since, nav: HeroWalk.load(t.walk.nav) } : null;
     this.levelUpAge = t.levelUpAge;
@@ -3758,6 +3835,8 @@ interface RiftSnapshot {
   readonly fx: number;
   readonly ids: { readonly actors: number; readonly props: number };
   readonly hero: unknown;
+  /** The couch's guests (left out with none). */
+  readonly coop?: CoopState;
   readonly loot: unknown;
   readonly town: TownState;
   readonly level: { readonly entry: LevelEntry; readonly state: unknown } | null;
@@ -3796,6 +3875,9 @@ interface RiftSnapshot {
     readonly touchable?: { readonly loot: readonly { readonly id: number; readonly rect: Box }[]; readonly prompt: Box | null; readonly feed: readonly Box[]; readonly dialogue: Box | null; readonly points?: Box | null };
     /** The touch controls the last frame's HUD laid out around, art pixels (left out by older snapshots). */
     readonly hudControls?: readonly Box[];
+    /** What the couch guests' strips were placed around, and the rows at the top of the screen with them (left out with no guests). */
+    readonly strips?: Riftlight['stripHeroes'];
+    readonly hudRoof?: number;
     /** The page's ≡ in 52in1's place (`TouchPad.hub`; left out by older snapshots). */
     readonly touchHub?: boolean;
     readonly walk?: { readonly target: WalkTarget; readonly time: number; readonly best: number; readonly since: number; readonly nav: HeroWalkState } | null;
@@ -3834,6 +3916,8 @@ type RiftCommand =
   | { readonly rl: 'storage'; readonly error: string }
   /** The page was hidden (`onHide`). */
   | { readonly rl: 'away' }
+  /** Player 1's pad went, or they have one again, or the keys (`watchPad`). */
+  | { readonly rl: 'pad'; readonly gone: boolean }
   /** The page's touch controls (sent at setup): in 52in1 ≡ is below the hub's wake band (`TouchPad.hub`). */
   | { readonly rl: 'touch'; readonly hub: boolean }
   | { readonly rl: 'intent'; readonly intent: SavedIntent }

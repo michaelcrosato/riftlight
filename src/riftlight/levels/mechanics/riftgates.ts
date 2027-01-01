@@ -117,7 +117,7 @@ export const RIFTGATES: LevelMechanicDef = {
         shimmer(t);
         if (st.gatedUntil >= 0 && t >= st.gatedUntil) {
           st.gatedUntil = -1;
-          level.hero()?.stats.setCondition('recentlyGated', false);
+          for (const h of level.heroes()) h.stats.setCondition('recentlyGated', false);
         }
       },
       affect(actor) {
@@ -135,7 +135,7 @@ export const RIFTGATES: LevelMechanicDef = {
           level.burst('rift', [to.x, 1, to.z]);
           level.sound('warp');
           level.emit('riftgates', 'teleport', to.clone());
-          const bonus = heroScale(level.hero(), 'gate.damage') - 1;
+          const bonus = heroScale(actor.faction === 'hero' ? actor : level.hero(), 'gate.damage') - 1;
           if (actor.faction === 'hero') {
             level.buff(actor, 'mechanic:riftgates:haste', [inc('move.speed', 0.3)], 3);
             if (bonus > 0) level.buff(actor, 'mechanic:riftgates:empower', [inc('damage', bonus)], GATED);
@@ -158,7 +158,7 @@ export const RIFTGATES: LevelMechanicDef = {
         shimmer(level.time());
       },
       dispose() {
-        level.hero()?.stats.setCondition('recentlyGated', false);
+        for (const a of level.actors()) if (a.faction === 'hero') a.stats.setCondition('recentlyGated', false);
         for (const g of gates.values()) g.light?.release();
       },
     };

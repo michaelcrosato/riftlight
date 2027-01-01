@@ -134,10 +134,10 @@ export const GLOOM: LevelMechanicDef = {
           heroLight.position.set(hero.position.x, hero.position.y + 1.6, hero.position.z);
         }
         bob(t);
-        // Lanterns light up when the hero walks up to them.
+        // Lanterns light up when a hero walks up to them.
         if (hero)
           for (const l of lanterns) {
-            if (l.lit || sq(hero.position.x - l.at.x) + sq(hero.position.z - l.at.z) > sq(1.8)) continue;
+            if (l.lit || !level.heroes().some((h) => sq(h.position.x - l.at.x) + sq(h.position.z - l.at.z) <= sq(1.8))) continue;
             lightUp(l);
             st.litCount++;
             level.burst('wisp', l.at, { count: 10 });

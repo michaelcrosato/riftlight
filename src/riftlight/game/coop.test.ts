@@ -2,7 +2,7 @@
 // through the pause menu's Couch co-op (all of it pad input, recorded); the guest's hero stands
 // beside player 1 at player 1's level, reads its own pad by player 1's rules and never drives
 // player 1; the two clear depth 1 together (player 1 the playtest bot, the guest a pad script), and
-// the recording replays to the same fingerprint. A save-state is refused while a guest plays. Then
+// the recording replays to the same fingerprint. A save-state keeps the guest. Then
 // the town join, the leash, rising after a fall, leaving, and the camera's zoom. One engine, tests in
 // order.
 import { type Mesh, type MeshBasicNodeMaterial, Vector3 } from 'three/webgpu';
@@ -245,10 +245,14 @@ describe('couch co-op', () => {
     engine.step(2);
   });
 
-  it('a save-state is refused while a guest plays (a couch session replays from its recording)', async () => {
+  it('a save-state keeps the guest (snapshot.couch.test.ts); one whose hero is being made is waited for', async () => {
     const { engine, game } = h;
-    expect(game.coop.guests.length).toBe(1);
-    await expect(engine.snapshot()).rejects.toThrow(/couch co-op/);
+    expect(((await engine.snapshot()).state as { coop: unknown[] }).coop).toHaveLength(1);
+    game.coop.join(2);
+    expect(() => game.snapshot()).toThrow(/is being made/);
+    await settle();
+    expect((game.snapshot() as unknown as { coop: unknown[] }).coop).toHaveLength(2);
+    game.coop.leave(3);
   });
 
   it('the town: another pad joins with Cross while player 1 is on a pad (never on the keyboard), and the town says how', async () => {
@@ -261,6 +265,7 @@ describe('couch co-op', () => {
     engine.step(1);
     tap(2, 0); // player 1 on the keyboard: pad 2's Cross is not a join here (the menu is the way)
     expect(game.coop.seats).toEqual([2]);
+    engine.input.noteDevice('keyboard'); // (that press was player 1's: they have the keys in hand again)
     tap(0, 3); // player 1 on pad 0
     const said = h.game.ctx.hud;
     let lines: string[] = [];
@@ -334,7 +339,7 @@ describe('couch co-op', () => {
     const p1 = game.hero.actor.position.clone();
     second.snap!(p1.clone().addScaledVector(right, 9), 0);
     expect(game.coop.zoom(), 'across: in view as it is').toBe(1);
-    second.snap!(p1.clone().addScaledVector(forward, 12), 0);
+    second.snap!(p1.clone().addScaledVector(forward, 10), 0);
     expect(game.coop.zoom()).toBeLessThan(1);
     expect(game.coop.zoom()).toBeGreaterThan(COOP.zoomOut);
     second.snap!(p1.clone().addScaledVector(forward, 40), 0);

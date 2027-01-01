@@ -103,6 +103,8 @@ export interface GuestStrip {
   readonly life: number;
   readonly skills: readonly number[];
   readonly rise: number | null;
+  /** Its controller is gone: the strip shows one blinking. */
+  readonly away?: boolean;
 }
 
 /** A trial's seconds left, as the HUD says them (`HudModel.timeLeft`): counted under a minute, a clock over it. */
@@ -546,6 +548,9 @@ function heroRows(W: number, heroes: readonly Box[]): Box | null {
 /** How many art pixels of `b` the box `a` covers. */
 const overlapArea = (a: Box, b: Box): number => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 
+/** A controller, as the strip of a guest whose own is gone shows it. */
+const PAD = ['.ccc...ccc.', 'ccccccccccc', 'cc.ccccc.cc', 'ccccccccccc', 'cccc...cccc', 'ccc.....ccc', '.c.......c.'] as const;
+
 /** Each couch guest's strip: its seat tag in its colour, its life, its skills (bright when ready), and the seconds until it rises. */
 function drawGuests(ui: UiCanvas, m: HudModel, at: GuestsPlace): void {
   const lw = at.strip - 21; // the life bar, and the four skills' pips under it
@@ -557,6 +562,7 @@ function drawGuests(ui: UiCanvas, m: HudModel, at: GuestsPlace): void {
     ui.rect(x + 1, y + 1, at.strip - 2, STRIP.h - 2, 'night');
     ui.rect(x + 1, y + 1, 15, STRIP.h - 2, s.color);
     ui.mini(x + 9, y + 4, t('hud.coop.seat', { seat: s.seat }), 'ink', 'center');
+    if (s.away) return ui.sprite(x + 18 + Math.floor((lw - PAD[0]!.length) / 2), y + 3, PAD, { c: m.time % 1 < 0.6 ? 'orange' : 'slate' });
     ui.rect(x + 18, y + 2, lw, 4, 'plum');
     ui.rect(x + 18, y + 2, Math.round(lw * Math.max(0, Math.min(1, s.life))), 4, 'red');
     s.skills.forEach((r, i) => {

@@ -8,15 +8,16 @@
 // guests' strips all level with two (they ran side by side across the middle, over the heroes);
 // a guest who joins mid-stage is among the heroes they keep off once its hero is made.
 import { afterEach, describe, expect, it } from 'vitest';
-import { type GamepadLike, TWIN_SECONDS, type Viewport } from '../../engine';
+import { type GamepadLike, Lang, TWIN_SECONDS, type Viewport } from '../../engine';
 import { type HeadlessRiftlight, headlessTrial, headlessRiftlight, type HudTextBox, hudOverlap, hudTexts, settle } from '../headless';
 import { TRIALS } from '../trials/table';
-import { t } from '../lang';
+import { installLanguage, riftlightLines, t } from '../lang';
 import { type HudModel, hudZones } from '../ui/hud';
 import { miniCovers, miniWidth } from '../ui/kit';
 import { type Box, overlaps } from '../ui/layout';
 import { worldBox } from '../ui/world';
-import { HEAD } from './coop';
+import { COOP, HEAD, TAG_AT } from './coop';
+import { roleJob, roleName, ROLES } from './roles';
 
 const SCREENS: readonly [string, Viewport, boolean][] = [
   ['390×844 phone, touch', { width: 390, height: 844, dpr: 3 }, true],
@@ -29,6 +30,7 @@ const SCREENS: readonly [string, Viewport, boolean][] = [
 
 let open: HeadlessRiftlight | null = null;
 afterEach(() => {
+  installLanguage(new Lang(riftlightLines()));
   open?.engine.dispose();
   open = null;
 });
@@ -168,9 +170,66 @@ describe('couch co-op: a trial from the board', () => {
       expect(mana()[0]).toBeGreaterThan(before! + 50);
       expect(strips()).toBe(1);
       h.game.round!.giveUp();
+      await settle(); // home, with heroes of their own run again
       h.engine.step(5);
       expect([h.game.screen, mana()[0]]).toEqual(['town', before]);
       expect(h.engine.errors).toEqual([]);
+    },
+    240_000,
+  );
+});
+
+describe('couch co-op: the cards guests choose what they play on', () => {
+  it(
+    'three at once, in town and in a level: each there and whole, off the HUD, the other cards and every hero, on phones held both ways, a laptop and a TV, in a longer language too',
+    async () => {
+      for (const [name, viewport, touch] of [...SCREENS, ['568×320 phone, touch', { width: 568, height: 320, dpr: 2 }, true] as const]) {
+        const h = (open = await headlessRiftlight({ seed: 5, viewport, options: { touch } }));
+        const { game, engine } = h;
+        h.rl.newRun({ seed: 5 });
+        engine.step(200);
+        for (const slot of [1, 2, 3]) expect(game.coop.join(slot)).not.toBeNull();
+        await settle();
+        game.coop.guests.forEach((g, i) => (g.role = ROLES[i]!));
+        game.coop.refit();
+        for (const stage of ['town', 'level'] as const) {
+          if (stage === 'level') {
+            await h.rl.enterDepth(1);
+            h.rl.dev.ai = false;
+            engine.step(60 * 7); // the level's card has gone
+            for (const g of game.coop.guests) g.choosing = COOP.choose;
+          }
+          engine.step(20); // the camera has the party
+          for (const code of ['en', 'en-XA']) {
+            installLanguage(new Lang(riftlightLines(), {}, { code }));
+            // what the cards took of the screen, and what was there before them
+            let [there, cards]: [Box[], Box[]] = [[], []];
+            const draw = game.coop.draw;
+            game.coop.draw = (ui, camera, layout) => {
+              there = [...layout.taken];
+              draw.call(game.coop, ui, camera, layout);
+              cards = layout.taken.slice(there.length);
+            };
+            const texts = textsOf(h).map((x) => x.text);
+            game.coop.draw = draw;
+            const where = `${name} (${game.ui.w}×${game.ui.h}), ${stage}, ${code}`;
+            for (const role of ROLES) expect(texts, where).toEqual(expect.arrayContaining(code === 'en' ? [roleName(role), roleJob(role)] : [roleName(role)]));
+            // (in a level the smallest phone has no room for a third in a language this long: it lies over another)
+            expect(cards.length, `${where}: each has its place`).toBe(viewport.width === 568 && stage === 'level' && code !== 'en' ? 2 : 3);
+            const heroes = [game.hero, ...game.coop.guests.map((g) => g.hero!)].map((x) => worldBox(x.actor.position, TAG_AT, 0.9, engine.camera.camera, game.ui)!);
+            for (const [i, c] of cards.entries()) {
+              expect(c.x >= 0 && c.y >= 0 && c.x + c.w <= game.ui.w && c.y + c.h <= game.ui.h, `${where}: card ${i} ${JSON.stringify(c)} on screen`).toBe(true);
+              for (const z of there) expect(overlaps(c, z, 0), `${where}: card ${i} ${JSON.stringify(c)} over the HUD's ${JSON.stringify(z)}`).toBe(false);
+              for (const o of cards.slice(0, i)) expect(overlaps(c, o, 0), `${where}: card ${i} over another`).toBe(false);
+              for (const [k, z] of heroes.entries()) expect(overlaps(c, z, 0), `${where}: card ${i} ${JSON.stringify(c)} over player ${k + 1} ${JSON.stringify(z)}`).toBe(false);
+            }
+          }
+          installLanguage(new Lang(riftlightLines()));
+        }
+        expect(engine.errors, name).toEqual([]);
+        engine.dispose();
+        open = null;
+      }
     },
     240_000,
   );
