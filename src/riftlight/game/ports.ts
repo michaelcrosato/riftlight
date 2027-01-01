@@ -106,7 +106,7 @@ export interface StageWorld {
    * (`WallQuery`): a stage without its own combat world (the town) hands it to the one the hero
    * brings, so a Blink stops short of them. Levels have their own.
    */
-  wall?(from: Vector3, to: Vector3): number | null;
+  wall?(from: Vector3, to: Vector3, into?: boolean): number | null;
   /** Actors in the stage other than the hero (monsters; empty in town). */
   actors(): readonly ActorLike[];
 }

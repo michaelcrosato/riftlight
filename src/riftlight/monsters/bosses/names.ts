@@ -47,4 +47,4 @@ export function bossNameParts(full: string): { readonly name: string; readonly e
 }
 
 /** The phases every boss fight runs through (`BossPhase.name`), each a line. */
-export const BOSS_PHASES = ['Awakened', 'Wrath', 'Desperation'] as const;
+export const BOSS_PHASES = ['Awakened', 'Wrath', 'Desperation', 'Fury'] as const;

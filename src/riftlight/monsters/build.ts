@@ -109,6 +109,10 @@ class ClipSet {
     this.names = [...this.makers.keys()];
   }
 
+  get held(): { readonly clips: number; readonly baked: number } {
+    return { clips: this.clips.size, baked: this.defs.size };
+  }
+
   def(name: string): MonsterClipDef | null {
     let d = this.defs.get(name);
     if (!d) {
@@ -125,6 +129,8 @@ class ClipSet {
       const d = this.def(name);
       if (!d) return null;
       this.clips.set(name, (c = tagClip(compileClip(d, this.rig, this.rest), d)));
+      this.meta(name);
+      this.defs.delete(name); // its poses, an object a joint a frame, weigh ten times the clip: baked again for who asks
     }
     return c;
   }
@@ -140,8 +146,15 @@ class ClipSet {
   }
 }
 
+/** The last shapes built, a level's and some: another level has its own. */
 const clipCache = new Map<string, ClipSet>();
-const CACHE_MAX = 128;
+const CACHE_MAX = 48;
+
+/** What the cache holds (tests, benchmarks): body shapes, their compiled clips, and baked poses not yet compiled. */
+export function monsterCache(): { readonly shapes: number; readonly clips: number; readonly baked: number } {
+  const sets = [...clipCache.values()];
+  return { shapes: sets.length, clips: sets.reduce((n, s) => n + s.held.clips, 0), baked: sets.reduce((n, s) => n + s.held.baked, 0) };
+}
 
 /** Forget every cached clip set (tests, benchmarks). */
 export function clearMonsterCache(): void {
@@ -237,11 +250,12 @@ export function buildMonster(genome: Genome, options: BuildOptions = {}): BuiltM
   const weapon = bySlot.get('weapon');
   const key = shapeKey(genome, anims);
   let set = clipCache.get(key);
-  if (!set) {
+  if (set) clipCache.delete(key); // (to the end of the line)
+  else {
     set = new ClipSet(bakeContext(sk, merged.shapes), anims, !!weapon && weapon.id !== 'weapon.staff' && weapon.id !== 'weapon.orb', rig, rest);
     if (clipCache.size >= CACHE_MAX) clipCache.delete(clipCache.keys().next().value!);
-    clipCache.set(key, set);
   }
+  clipCache.set(key, set);
   const clips = set;
   if (options.eager) for (const n of clips.names) clips.clip(n);
 

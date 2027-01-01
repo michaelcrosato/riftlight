@@ -62,6 +62,8 @@ export interface ActorState {
   readonly deadFor: number;
   readonly gone: boolean;
   readonly counters: Actor['counters'];
+  /** Left out: none. */
+  readonly critSkills?: readonly string[];
   readonly charges: ReturnType<Charges['save']>;
   readonly curses: ReturnType<Curses['save']>;
   readonly reserved: readonly (readonly [string, number])[];
@@ -243,8 +245,9 @@ export class Actor implements ActorLike {
   deadFor = -1;
   /** True once the death visuals are over: the manager removes it. */
   gone = false;
-  /** Counters for tools and tests. */
-  /** `crits`: critical strikes landed, but for those of skills that cast themselves (`TRIGGER`). */
+  /** The skills whose critical strikes landed since somebody last asked (a hero's Cast on Critical: `HeroController`). */
+  readonly critSkills = new Set<string>();
+  /** Counters for tools and tests. `crits`: critical strikes landed, but for those of skills that cast themselves (`TRIGGER`). */
   readonly counters = { hitsTaken: 0, damageTaken: 0, kills: 0, evaded: 0, blocked: 0, crits: 0 };
   /** Endurance, frenzy and power charges (combat/charges.ts): the `charges` stat source. */
   readonly charges: Charges;
@@ -574,7 +577,10 @@ export class Actor implements ActorLike {
       }
       this.hold(hit.hitStop ?? 0);
       if (result.total > 0) this.fx.flash(hit.crit ? 0.12 : 0.08);
-      if (by && hit.crit && !hit.tags.includes(TRIGGER.tag)) by.counters.crits++;
+      if (by && hit.crit && !hit.tags.includes(TRIGGER.tag)) {
+        by.counters.crits++;
+        by.critSkills.add(hit.skill ?? '');
+      }
     } else if (result.blocked) {
       // a block staggers for a moment; `block.recovery` shortens it
       const recovery = Math.max(0.1, new StatQuery(this.stats).scale('block.recovery'));
@@ -797,6 +803,7 @@ export class Actor implements ActorLike {
       deadFor: this.deadFor,
       gone: this.gone,
       counters: { ...this.counters },
+      ...(this.critSkills.size ? { critSkills: [...this.critSkills] } : {}),
       charges: this.charges.save(),
       curses: this.curses.save(),
       reserved: [...this.reserved],
@@ -841,6 +848,8 @@ export class Actor implements ActorLike {
     this.deadFor = s.deadFor;
     this.gone = s.gone;
     Object.assign(this.counters, s.counters);
+    this.critSkills.clear();
+    for (const id of s.critSkills ?? []) this.critSkills.add(id);
     this.stats.load(s.stats);
     this.charges.load(s.charges);
     this.curses.load(s.curses, actors);

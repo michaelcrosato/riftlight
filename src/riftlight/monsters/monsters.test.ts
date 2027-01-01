@@ -3,9 +3,10 @@ import RenderObject from 'three/src/renderers/common/RenderObject.js';
 import { AnimationMixer, type Mesh, type SkinnedMesh, Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { disposeObject } from '../../engine';
-import { analyzeClip, validateClip } from '../../engine/animation';
+import { analyzeClip, compileClip, validateClip } from '../../engine/animation';
 import { BodyFx } from '../actors/bodyFx';
 import { StatSheet } from '../core/mods';
+import { levelSpec } from '../levels/rift';
 import { Rng } from '../core/rng';
 import { type ActorLike, asDamageType, type Hit, type HitResult } from '../core/types';
 import {
@@ -16,6 +17,7 @@ import {
   bossSkills,
   buildBoss,
   buildMonster,
+  clearMonsterCache,
   contrast,
   createTelegraph,
   crossover,
@@ -27,6 +29,7 @@ import {
   genomeBudget,
   genomeCost,
   MONSTER_SKILLS,
+  monsterCache,
   MonsterBrain,
   MonsterRuntime,
   MonsterSkins,
@@ -703,10 +706,56 @@ describe('bosses', () => {
     const b = generateBoss(new Rng(99), 20, ['gale', 'frostglass']);
     expect(a).toEqual(b);
     expect(a.name).toMatch(/^\S.*, the .+$/);
-    expect(a.phases.length).toBe(3);
     expect(validateGenome(a.genome)).toEqual([]);
     const tagged = a.phases.flatMap((p) => p.attacks).filter((id) => BOSS_ATTACKS.get(id).tags.some((t) => t === 'gale' || t === 'frostglass'));
     expect(tagged.length).toBeGreaterThan(0);
+  });
+
+  it('rift bosses fight in four shapes, each as often; every phase has something to choose from, the last all of it', () => {
+    const shapes = new Map<string, number>();
+    const openings = new Set<string>();
+    for (let seed = 0; seed < 300; seed++)
+      for (const depth of [13, 31, 58]) {
+        const { mechanics } = levelSpec(depth, seed);
+        const boss = generateBoss(new Rng(seed).fork(depth), depth, mechanics);
+        const where = `seed ${seed}, depth ${depth}`;
+        const from = boss.phases.map((p) => p.from);
+        expect([from[0], from.every((f, i) => i === 0 || f < from[i - 1]!)], where).toEqual([1, true]);
+        const all = new Set(boss.phases.flatMap((p) => p.attacks));
+        expect(all.size, where).toBe(4);
+        for (const p of boss.phases) {
+          expect(new Set(p.attacks).size, `${where}: ${p.name}`).toBeGreaterThanOrEqual(2);
+          expect(p.attacks.some((id) => BOSS_ATTACKS.get(id).pattern !== 'summon'), `${where}: ${p.name} has a blow of its own`).toBe(true);
+        }
+        expect(new Set(boss.phases.at(-1)!.attacks), where).toEqual(all);
+        expect([...all].some((id) => BOSS_ATTACKS.get(id).tags.some((x) => mechanics.includes(x as never))), `${where}: its rules' own`).toBe(true);
+        shapes.set(from.join(), (shapes.get(from.join()) ?? 0) + 1);
+        openings.add([...boss.phases[0]!.attacks].sort().join());
+      }
+    expect(shapes.size).toBe(4);
+    for (const [shape, n] of shapes) expect(n / 900, shape).toBeGreaterThan(0.2);
+    expect(openings.size).toBeGreaterThan(40);
+  });
+});
+
+describe('the clips kept ready', () => {
+  it('are a level’s shapes and some, the last used, without the poses they were baked from; asked for again those are the same', () => {
+    clearMonsterCache();
+    const first = buildMonster(generateGenome(new Rng(0), { depth: 20 }), { eager: true });
+    const name = first.clipNames[0]!;
+    const clip = first.clip(name);
+    const made = monsterCache();
+    expect([made.shapes, made.clips, made.baked]).toEqual([1, first.clipNames.length, 0]);
+    const def = first.clipDef(name);
+    expect(def).toEqual(first.clipDef(name));
+    expect(compileClip(def!, first.rig, first.rest).tracks.map((x) => [x.name, [...x.values]])).toEqual(clip!.tracks.map((x) => [x.name, [...x.values]]));
+    for (let i = 1; i < 90; i++) {
+      buildMonster(generateGenome(new Rng(i), { depth: 20 }));
+      if (i % 10 === 0) buildMonster(generateGenome(new Rng(0), { depth: 20 })); // (still in use)
+    }
+    expect(monsterCache().shapes).toBeLessThanOrEqual(48);
+    expect(buildMonster(generateGenome(new Rng(0), { depth: 20 })).clip(name), 'what is in use stays').toBe(clip);
+    clearMonsterCache();
   });
 });
 

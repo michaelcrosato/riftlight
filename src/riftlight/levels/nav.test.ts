@@ -89,6 +89,36 @@ describe('the way on foot', () => {
   });
 });
 
+describe('a look and a straight walk', () => {
+  it('are the same from either end, exactly through a corner too; between two walls that touch there is neither', () => {
+    for (const [depth, seed] of [[1, 717], [5, 3], [8, 9], [14, 2]] as const) {
+      const { layout } = planLevel(levelSpec(depth, seed));
+      const nav = new LevelNav(layout);
+      const rng = new Rng(seed).fork('looks');
+      const floors: { x: number; z: number }[] = [];
+      for (let z = 1; z < layout.height - 1; z++) for (let x = 1; x < layout.width - 1; x++) if (layout.cell(x, z) === FLOOR) floors.push({ x, z });
+      const mid = (c: { x: number; z: number }) => ({ x: c.x + 0.5, z: c.z + 0.5 });
+      let [near, seen] = [0, 0];
+      const both = (a: { x: number; z: number }, b: { x: number; z: number }) => {
+        for (const line of ['lineOfSight', 'walkableLine'] as const) expect(nav[line](a, b), `${line} ${a.x},${a.z} ${b.x},${b.z} in level ${depth}`).toBe(nav[line](b, a));
+        if (nav.lineOfSight(a, b)) seen++;
+      };
+      for (const c of floors)
+        for (const [dx, dz] of [[1, 1], [-1, 1], [2, 2], [-3, 3], [2, 1]] as const) {
+          if (layout.cell(c.x + dx, c.z + dz) !== FLOOR) continue;
+          near++;
+          both(mid(c), mid({ x: c.x + dx, z: c.z + dz }));
+          if (Math.abs(dx) !== 1 || dz !== 1) continue;
+          const sides = [layout.cell(c.x + dx, c.z), layout.cell(c.x, c.z + dz)];
+          expect(nav.lineOfSight(mid(c), mid({ x: c.x + dx, z: c.z + dz }))).toBe(sides.some((s) => s !== WALL));
+          expect(nav.walkableLine(mid(c), mid({ x: c.x + dx, z: c.z + dz }))).toBe(sides.every((s) => s === FLOOR));
+        }
+      for (let i = 0; i < 2000; i++) both(mid(rng.pick(floors)), mid(rng.pick(floors)));
+      expect([near > 1000, seen > 1000]).toEqual([true, true]);
+    }
+  });
+});
+
 describe('the flow field', () => {
   it('is the textbook’s on random floors, for one target or several, near and far', () => {
     const rng = new Rng(7);

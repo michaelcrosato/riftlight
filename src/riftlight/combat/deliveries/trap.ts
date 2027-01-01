@@ -268,7 +268,7 @@ class Zone extends EffectBase {
 
   /** `t` stands in it; a cloud reaches nobody with a wall between them and its middle. */
   private holds(t: Actor): boolean {
-    return segmentDistance(t.position, this.a, this.b) <= this.reach + t.radius && (!this.cloud || this.c.combat.wall(this.center, t.position) === null);
+    return segmentDistance(t.position, this.a, this.b) <= this.reach + t.radius && (!this.cloud || !this.c.combat.hides(this.center, t));
   }
 
   render(): void {

@@ -111,7 +111,7 @@ you with Enfeeble every 8 s). Conditional mods
 
 ## Bosses (`bosses/`)
 
-A `BossDef` is a boss-rank genome plus three **phases** (life thresholds 100 / 66 / 33 %, each
+A `BossDef` is a boss-rank genome plus its **phases** (a designed boss: life thresholds 100 / 66 / 33 %, each
 with an attack rotation, a cadence, `onEnter` attacks and mods), a **signature** attack, an
 **enrage** timer and an arena (radius, hazards the level places). Signature attacks are boss
 modules (`BOSS_ATTACKS`): each borrows a monster skill, for its clip and the blow that comes with it (one
@@ -148,7 +148,8 @@ pays. A boss whose kit changes takes its hint and that test along.
 
 `designedBoss(level)`, `buildBoss(boss)` (builds every clip its script needs) and
 `generateBoss(rng, depth, mechanics)` for rifts: a themed boss genome, attacks drawn from
-the modules tagged with those mechanics plus generic ones, three escalating phases.
+the modules tagged with those mechanics plus generic ones, and the phases of one of four shapes
+(`BOSS_SHAPES`): a climb, one way then another, slow and heavy until half its life, never long the same.
 
 ## Adding content
 

@@ -60,7 +60,7 @@ class Strike extends EffectBase {
       }
     } else {
       for (const t of inArc(c, d.range, arc)) {
-        if (c.combat.wall(c.caster.position, t.position) !== null) continue;
+        if (c.combat.hides(c.caster.position, t)) continue;
         const r = c.combat.hit(c.caster, t, c.skill, { scale: fin ? FINISHER.damage : 1, knockback: fin ? FINISHER.knockback : 1 });
         if (r) this.hit.push(t);
       }

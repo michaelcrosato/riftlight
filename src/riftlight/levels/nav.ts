@@ -62,7 +62,9 @@ export class LevelNav {
 
   /**
    * Distance along the ground from `from` in direction (dx, dz) to the first wall cell (or void
-   * cell with `voidBlocks`), up to `max`. Null when nothing is hit. Grid DDA: exact per cell.
+   * cell with `voidBlocks`), up to `max`. Null when nothing is hit. Grid DDA: exact per cell. Exactly through a
+   * corner it is the same from either end: one may look between two cells of which one is clear, and walks
+   * (`voidBlocks`) only where both are (a body is wider than a look).
    */
   raycastWalls(from: { x: number; z: number }, dir: { x: number; z: number }, max: number, voidBlocks = false): number | null {
     const len = Math.hypot(dir.x, dir.z);
@@ -77,11 +79,21 @@ export class LevelNav {
     const tDeltaZ = dz !== 0 ? Math.abs(1 / dz) : Infinity;
     let tMaxX = dx !== 0 ? (dx > 0 ? cx + 1 - from.x : from.x - cx) * tDeltaX : Infinity;
     let tMaxZ = dz !== 0 ? (dz > 0 ? cz + 1 - from.z : from.z - cz) * tDeltaZ : Infinity;
+    const blocks = (c: number) => c === WALL || (voidBlocks && c !== FLOOR);
     let t = 0;
     while (t <= max) {
       const c = this.layout.cell(cx, cz);
-      if (c === WALL || (voidBlocks && c !== FLOOR)) return t;
-      if (tMaxX < tMaxZ) {
+      if (blocks(c)) return t;
+      if (Math.abs(tMaxX - tMaxZ) < 1e-9) {
+        t = tMaxX;
+        if (t > max) return null;
+        const [a, b] = [blocks(this.layout.cell(cx + stepX, cz)), blocks(this.layout.cell(cx, cz + stepZ))];
+        if (voidBlocks ? a || b : a && b) return t;
+        tMaxX += tDeltaX;
+        tMaxZ += tDeltaZ;
+        cx += stepX;
+        cz += stepZ;
+      } else if (tMaxX < tMaxZ) {
         t = tMaxX;
         tMaxX += tDeltaX;
         cx += stepX;
@@ -103,10 +115,11 @@ export class LevelNav {
   /**
    * Where the way from one ground point to another goes into a wall, as a share of it (null: it
    * doesn't). It counts once it has run 0.25 m inside one, so grazing a corner between two diagonal
-   * floor cells doesn't stop a sword or a fireball; pits never do. `own`: what goes off at `from` is
-   * something solid (a brazier), and the cell it fills is no wall to it.
+   * floor cells doesn't stop a sword or a fireball; pits never do. `own`, `into`: what
+   * goes off at `from`, what is struck at `to`, is something solid (a brazier), and the cell it fills is
+   * no wall to it.
    */
-  wall(from: { x: number; z: number }, to: { x: number; z: number }, own = false): number | null {
+  wall(from: { x: number; z: number }, to: { x: number; z: number }, own = false, into = false): number | null {
     const dx = to.x - from.x;
     const dz = to.z - from.z;
     const len = Math.hypot(dx, dz);
@@ -115,12 +128,14 @@ export class LevelNav {
     const n = Math.ceil(len / 0.08);
     const ox = own ? Math.floor(from.x) : NaN;
     const oz = own ? Math.floor(from.z) : NaN;
+    const tx = into ? Math.floor(to.x) : NaN;
+    const tz = into ? Math.floor(to.z) : NaN;
     let inside = 0;
     for (let k = 1; k < n; k++) {
       const f = k / n;
       const x = Math.floor(from.x + dx * f);
       const z = Math.floor(from.z + dz * f);
-      if (L.cell(x, z) === WALL && !(x === ox && z === oz)) {
+      if (L.cell(x, z) === WALL && !(x === ox && z === oz) && !(x === tx && z === tz)) {
         if (++inside * (len / n) >= 0.25) return Math.max(0, f - (inside * (len / n)) / len);
       } else inside = 0;
     }

@@ -230,8 +230,7 @@ export function rollHit(q: StatQuery, spec: DamageSpec, rng: Rng, opts: RollOpti
     knockback: q.value('knockback', spec.tags, spec.knockback),
     from: opts.from,
     hitStop: hitStopFor(total, crit, spec.tags),
-    // keystone `hits.cannotBeEvaded`: no accuracy roll at all
-    accuracy: isAttack(spec.tags) && !q.has('hits.cannotBeEvaded', spec.tags) ? q.value('accuracy', spec.tags, 0) || undefined : undefined,
+    accuracy: accuracyOf(q, spec),
     penetration,
     lingering: lingers ? landing(q, portions, spec, 'dot', (q.has('crit.affectsAilments', spec.tags) ? mult : 1) * (opts.scale ?? 1)) : undefined,
     ailmentEffect: ailments ? 1 : 0,
@@ -240,6 +239,14 @@ export function rollHit(q: StatQuery, spec: DamageSpec, rng: Rng, opts: RollOpti
     cull: q.has('cull', spec.tags) ? 0.1 : undefined,
   };
 }
+
+/** What an attack rolls against evasion; undefined: nothing evades it (a spell, the keystone `hits.cannotBeEvaded`). */
+function accuracyOf(q: StatQuery, spec: DamageSpec): number | undefined {
+  return isAttack(spec.tags) && !q.has('hits.cannotBeEvaded', spec.tags) ? q.value('accuracy', spec.tags, 0) || undefined : undefined;
+}
+
+/** The chance to ignore a hit outright (keystone `dodge.chance`). */
+const dodgeChance = (stats: StatSheet): number => Math.max(0, Math.min(0.75, stats.get('dodge.chance')));
 
 /** What `portions` come to by type as they land: scaled for `as` (the hit itself, or what lingers of it), times `k`. */
 function landing(q: StatQuery, portions: readonly Portion[], spec: DamageSpec, as: 'hit' | 'dot', k: number): Damage {
@@ -386,9 +393,8 @@ export function mitigate(hit: Hit, d: Defender, rng: Rng): Mitigated {
   if (attack && !rng.chance(hitChance(hit.accuracy, evasionOf(d.stats, hit.tags)))) {
     return { ...NOTHING, result: { ...NOTHING.result, crit: hit.crit, evaded: true } };
   }
-  // keystone `dodge.chance`: ignore the hit outright
-  const dodge = d.stats.get('dodge.chance');
-  if (dodge > 0 && rng.chance(Math.min(0.75, dodge))) return { ...NOTHING, result: { ...NOTHING.result, crit: hit.crit, evaded: true } };
+  const dodge = dodgeChance(d.stats);
+  if (dodge > 0 && rng.chance(dodge)) return { ...NOTHING, result: { ...NOTHING.result, crit: hit.crit, evaded: true } };
   if (rng.chance(blockChance(d.stats, hit.tags))) {
     return { ...NOTHING, result: { ...NOTHING.result, crit: hit.crit, blocked: true } };
   }
@@ -486,8 +492,9 @@ export function expectedHit(q: StatQuery, spec: DamageSpec, target?: Defender): 
   const k = 1 + cc * (cm - 1);
   const damage: Damage = {};
   for (const t of DAMAGE_TYPES) if ((scaled[t] ?? 0) > 0) damage[t] = scaled[t]! * k;
-  const chances = ailmentChances(q, spec, damage, false);
-  const critChances = ailmentChances(q, spec, damage, true);
+  const none = q.has('noAilments', spec.tags);
+  const chances = none ? {} : ailmentChances(q, spec, damage, false);
+  const critChances = none ? {} : ailmentChances(q, spec, damage, true);
   const ailments: Partial<Record<AilmentType, number>> = {};
   for (const id of new Set([...Object.keys(chances), ...Object.keys(critChances)]) as Set<AilmentType>) {
     ailments[id] = (chances[id] ?? 0) * (1 - cc) + (critChances[id] ?? 0) * cc;
@@ -502,8 +509,7 @@ export function expectedHit(q: StatQuery, spec: DamageSpec, target?: Defender): 
       const a = mitigateType(target, t, damage[t] ?? 0, { tags: spec.tags, penetration: pen });
       if (a > 0) mitigated[t] = a;
     }
-    const acc = isAttack(spec.tags) ? q.value('accuracy', spec.tags, 0) || undefined : undefined;
-    landChance = (isAttack(spec.tags) ? hitChance(acc, evasionOf(target.stats, spec.tags)) : 1) * (1 - blockChance(target.stats, spec.tags));
+    landChance = (isAttack(spec.tags) ? hitChance(accuracyOf(q, spec), evasionOf(target.stats, spec.tags)) : 1) * (1 - dodgeChance(target.stats)) * (1 - blockChance(target.stats, spec.tags));
   }
   return { damage, critChance: cc, critMultiplier: cm, mitigated, landChance, ailments, lingering: landing(q, portions, spec, 'dot', q.has('crit.affectsAilments', spec.tags) ? k : 1) };
 }

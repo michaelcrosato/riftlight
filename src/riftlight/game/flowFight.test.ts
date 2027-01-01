@@ -4,8 +4,10 @@
 // autosaved. One engine for the file, tests in order: each starts where the last ended.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type HeadlessRiftlight, headlessRiftlight } from '../headless';
+import { CLEAR } from './clear';
 import type { RealHero } from '../wire/hero';
 import type { RealLoot } from '../wire/loot';
+import type { LevelStage } from '../wire/levels';
 import type { MonsterUnit } from '../wire/monsters';
 
 const T = 60_000;
@@ -111,7 +113,12 @@ describe('Riftlight flow: depth 1 cleared, back to town', () => {
       const ex = rl.game.level!.exit;
       // leave one item on the floor so the loot window has something to offer
       if (!loot.ground().length) loot.spawn([{ kind: 'item', item: loot.give(rl.game.services.rng, 1)! }], rl.game.hero.actor.position, rl.game.level!, rl.game.services.rng);
-      const exit = rl.moveTo(ex.x, ex.z, { radius: 1.2, maxFrames: 2400 });
+      // from outside it, a moment after the fall (the fight may have ended on the spot, and it opens for who walks in: game/clear.ts)
+      engine.step(60 * CLEAR.portal);
+      const ring = Array.from({ length: 16 }, (_, k) => ({ x: ex.x + 4 * Math.cos((k * Math.PI) / 8), z: ex.z + 4 * Math.sin((k * Math.PI) / 8) }));
+      const out = ring.find((c) => (rl.game.level as unknown as LevelStage).walkable(c.x, c.z, false))!;
+      rl.moveTo(out.x, out.z, { radius: 0.8, maxFrames: 2400 });
+      const exit = rl.moveTo(ex.x, ex.z, { radius: 0.8, maxFrames: 2400 });
       const sawWindow = rl.state().ui.includes('loot');
       expect(exit.arrived || sawWindow, `walked into the portal (arrived ${exit.arrived})`).toBe(true);
       expect(sawWindow, 'the level-clear loot window offered what was left on the floor').toBe(true);

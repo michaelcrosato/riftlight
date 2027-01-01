@@ -162,13 +162,13 @@ export class Menu implements Panel {
   /**
    * A widget's row, art pixels: a button or a control at least `tap` + 2 tall (a thumb's), the
    * control's label over it when narrow, and a button's label too wide for it on more rows (two,
-   * on a phone as many as four: a rift's three names).
+   * on a phone as many as six: a rift's four names).
    */
   private rowH(w: Widget, width: number, tap: number): number {
     const base = rowHeight(w, width);
     if (w.kind === 'button') {
       const icon = w.icon ? buttonIcon(w.icon, Math.max(BUTTON_H, tap)).w + 4 : 0;
-      const rows = this.labelRows(w.label, width - 6 - icon, w.value ? textWidthPx(w.value) + 8 : 0, this.narrow ? 4 : 2);
+      const rows = this.labelRows(w.label, width - 6 - icon, w.value ? textWidthPx(w.value) + 8 : 0, this.narrow ? 6 : 2);
       return Math.max(rows > 1 ? BUTTON_TWO_ROWS + 3 + (rows - 2) * LABEL_LINE : base, tap + 2);
     }
     if (isControl(w)) return Math.max(base, tap + 2) + (this.narrow ? NARROW_EXTRA : 0);

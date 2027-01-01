@@ -104,12 +104,14 @@ export const GLOOM: LevelMechanicDef = {
     // The hero's own light (high priority: it always gets one of the pool's lights).
     let heroLight: LightHandle | null = null;
     const st = { litCount: 0, check: 0 };
+    /** How far a hero's light reaches: `light.radius` is a multiplier (base 1). */
+    const reach = (hero: ActorLike) => HERO_RADIUS * (hero.stats.get('light.radius') || 1);
     const inLight = (a: ActorLike): boolean => {
       const p = a.position;
       for (const l of lanterns) if (l.lit && sq(p.x - l.at.x) + sq(p.z - l.at.z) < sq(LANTERN_RADIUS)) return true;
       for (const w of wisps) if (sq(p.x - w.at.x) + sq(p.z - w.at.z) < sq(WISP_RADIUS)) return true;
       const hero = level.hero();
-      if (hero && a !== hero && sq(p.x - hero.position.x) + sq(p.z - hero.position.z) < sq(HERO_RADIUS * 0.7)) return true;
+      if (hero && a !== hero && sq(p.x - hero.position.x) + sq(p.z - hero.position.z) < sq(reach(hero) * 0.7)) return true;
       return false;
     };
     const lightUp = (l: Lantern) => {
@@ -128,8 +130,7 @@ export const GLOOM: LevelMechanicDef = {
         const t = level.time();
         if (hero && !heroLight) heroLight = heroLightFor(hero);
         if (hero && heroLight) {
-          const r = HERO_RADIUS * (hero.stats.get('light.radius') || 1); // a multiplier stat (base 1)
-          heroLight.update({ radius: r });
+          heroLight.update({ radius: reach(hero) });
           heroLight.position.set(hero.position.x, hero.position.y + 1.6, hero.position.z);
         }
         bob(t);

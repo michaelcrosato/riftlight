@@ -40,6 +40,7 @@ export function LEVELS(): LineArea {
   add('level.rift.name', 'Rift {depth}: {mechanics}', 'A rift’s name (the endless levels past the twelfth): {depth} its number, {mechanics} its mechanics’ names (level.rift.mechanics.*). On the level card.');
   add('level.rift.mechanics.two', '{first} {second}', 'Two mechanics’ names (level.mechanic.*.name) in a rift’s name: "Frostglass Gravewell".');
   add('level.rift.mechanics.three', '{first} {second} {third}', 'Three mechanics’ names (level.mechanic.*.name) in a rift’s name: "Frostglass Gravewell Mire".');
+  add('level.rift.mechanics.four', '{first} {second} {third} {fourth}', 'Four mechanics’ names (level.mechanic.*.name) in a rift’s name: "Frostglass Gravewell Mire Gale".');
   for (const th of THEMES.all()) add(lineKey('level.theme', th.id), th.name, 'A level’s look and setting (where it takes place).');
   for (const s of SHRINES.all()) add(lineKey('level.shrine', s.id), s.name, 'A shrine in a level: touching it gives the hero a short blessing.');
 
@@ -69,10 +70,10 @@ export function levelName(spec: Pick<LevelSpec, 'depth' | 'mechanics'>): string 
   return riftName(spec.depth, spec.mechanics);
 }
 
-/** A rift's name: "Rift 37: Frostglass Gravewell" (its first three mechanics, as `riftSpec` names it). Where it breaks over two rows, it does between them: a name of several words has no-break spaces. */
+/** A rift's name: "Rift 37: Frostglass Gravewell" (all its mechanics, as `riftSpec` names it). Where it breaks over two rows, it does between them: a name of several words has no-break spaces. */
 export function riftName(depth: number, mechanics: readonly string[]): string {
-  const [first, second, third] = mechanics.slice(0, 3).map((id) => mechanicName(id).replaceAll(' ', '\u00a0'));
-  const names = third ? t('level.rift.mechanics.three', { first: first!, second: second!, third }) : second ? t('level.rift.mechanics.two', { first: first!, second }) : (first ?? '');
+  const [first, second, third, fourth] = mechanics.map((id) => mechanicName(id).replaceAll(' ', '\u00a0'));
+  const names = fourth ? t('level.rift.mechanics.four', { first: first!, second: second!, third: third!, fourth }) : third ? t('level.rift.mechanics.three', { first: first!, second: second!, third }) : second ? t('level.rift.mechanics.two', { first: first!, second }) : (first ?? '');
   return t('level.rift.name', { depth, mechanics: names });
 }
 

@@ -88,9 +88,9 @@ export const ECHOES: LevelMechanicDef = {
       p.ghost.visible = Math.floor((p.due - t) * (p.due - t < 0.6 ? 20 : 6)) % 2 === 0;
     };
     const resonantAt = (p: Vector3) => resonators.some((r) => Math.hypot(r.at.x - p.x, r.at.z - p.z) < RESONANCE_RADIUS);
-    const off = level.events.on('skill', ({ actor, skill, spent = 0 }) => {
-      // a hero's own casts (its totems and traps cast too, but they don't echo)
-      if (!level.heroes().includes(actor) || skill.startsWith('echo:')) return;
+    const off = level.events.on('skill', ({ actor, skill, spent = 0, repeat }) => {
+      // a hero's own casts (its totems and traps cast too, but they don't echo), a use once: the echo repeats as it did
+      if (!level.heroes().includes(actor) || skill.startsWith('echo:') || repeat) return;
       const at = actor.position.clone();
       const resonant = resonantAt(at);
       const delay = Math.max(MIN_DELAY, DELAY * heroScale(actor, 'echo.delay'));

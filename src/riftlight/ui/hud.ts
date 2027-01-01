@@ -1241,7 +1241,9 @@ export function drawHud(ui: UiCanvas, m: HudModel, layout?: HudLayout): HudDrawn
   // itself), in the normal font read from the couch (a phone's compact HUD: the mini font), on a plate
   const left0 = leftRows(W, m, g);
   const plate = wherePlate(left0, g);
-  if (!cut(m, plate)) {
+  // (half under a banner it is no label: it is back as that closes, and a level's card says the same)
+  const banner = bannerRect(W, H, m, g);
+  if (!cut(m, plate) && !(banner && overlaps(banner, plate, 0))) {
     ui.rect(plate.x, plate.y, plate.w, plate.h, 'ink');
     for (const row of left0) {
       if (g.compact) ui.mini(g.textX, row.y, row.text, row.color);

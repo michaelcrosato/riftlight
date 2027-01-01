@@ -35,8 +35,8 @@ export interface ParticlesLike {
   burst(preset: string, at: Vector3, options?: { count?: number; direction?: readonly [number, number, number]; speed?: number; scale?: number; colors?: readonly PaletteColor[] }): number;
 }
 
-/** Level geometry between two points: the fraction (0..1) along from → to where a wall is hit, or null. */
-export type WallQuery = (from: Vector3, to: Vector3) => number | null;
+/** Level geometry between two points: the fraction (0..1) along from → to where a wall is hit, or null. `into`: what stands at `to` is solid itself, and the cell it fills is no wall before it. */
+export type WallQuery = (from: Vector3, to: Vector3, into?: boolean) => number | null;
 
 export interface SummonRequest {
   readonly genome: string;
@@ -273,7 +273,7 @@ export class Combat {
     // charges a skill gains or consumes on use (a consumed charge empowers this cast; repeats keep it)
     const use = placed || opts.repeat ? { skill, spent: opts.spent ?? 0 } : this.castCharges(caster, skill, opts.spent);
     skill = use.skill;
-    this.events.emit('skill', { actor: caster, skill: skill.id, ...(use.spent ? { spent: use.spent } : {}) });
+    this.events.emit('skill', { actor: caster, skill: skill.id, ...(use.spent ? { spent: use.spent } : {}), ...(opts.repeat ? { repeat: opts.repeat } : {}) });
     this.play(skill.def.look.sound?.cast, { pitch: opts.combo ? opts.combo * 2 : 0 });
     // a totem / trap support: plant or throw it; the totem or trap uses the skill itself later
     if (placed) return this.place(caster, skill, aim, opts);
@@ -390,22 +390,23 @@ export class Combat {
   /** Buffs a skill gives at cast: `self` and `allies` (enemy debuffs go out with its hits). */
   private applyCastBuffs(caster: Actor, skill: ResolvedSkill): void {
     if (skill.delivery.kind === 'aura') return; // auras apply their own buff while active
+    const key = skill.def.id; // (an echo's is its skill's own, not a second one beside it)
     for (const e of skill.effects) {
       if (e.kind !== 'buff') continue;
-      if (e.target === 'self') caster.addBuff(skill.id, e.mods, e.duration);
+      if (e.target === 'self') caster.addBuff(key, e.mods, e.duration);
       else if (e.target === 'allies') {
         if (caster.stats.has('auras.selfOnly')) {
-          caster.addBuff(skill.id, e.mods, e.duration); // keystone: only you
+          caster.addBuff(key, e.mods, e.duration); // keystone: only you
           continue;
         }
-        for (const a of this.actors.query(caster.position, 8, [], (x) => x.alive && !caster.hostileTo(x))) a.addBuff(skill.id, e.mods, e.duration);
+        for (const a of this.actors.query(caster.position, 8, [], (x) => x.alive && !caster.hostileTo(x))) a.addBuff(key, e.mods, e.duration);
       }
     }
   }
 
   /** Enemy debuffs from a skill (war cry) on one target. */
   applyEnemyBuffs(target: Actor, skill: ResolvedSkill): void {
-    for (const e of skill.effects as readonly Effect[]) if (e.kind === 'buff' && e.target === 'enemies' && target.alive) target.addBuff(`${skill.id}:debuff`, e.mods, e.duration);
+    for (const e of skill.effects as readonly Effect[]) if (e.kind === 'buff' && e.target === 'enemies' && target.alive) target.addBuff(`${skill.def.id}:debuff`, e.mods, e.duration);
   }
 
   // ------------------------------------------------------------------ hits
@@ -465,6 +466,11 @@ export class Combat {
     attacker.prick(target, result.total * Math.max(0, target.stats.get('thorns.reflect')));
   }
 
+  /** A wall stands between `from` and `target`. A solid thing to strike (a brazier, a pylon) is hidden by the walls before it, not by the cell it fills. */
+  hides(from: Vector3, target: Actor): boolean {
+    return this.wall(from, target.position, target.tags.includes('prop')) !== null;
+  }
+
   /** No wall stands between two actors (at chest height). */
   sees(a: Actor, b: Actor): boolean {
     return this.wall(chest(a.position), chest(b.position)) === null;
@@ -475,7 +481,7 @@ export class Combat {
     const hit: Actor[] = [];
     for (const a of this.actors.query(center, radius, [], (x) => x.alive && caster.hostileTo(x))) {
       if (o.exclude?.has(a.id)) continue;
-      if (this.wall(center, a.position) !== null) continue; // no hits through walls
+      if (this.hides(center, a)) continue; // no hits through walls
       if (this.hit(caster, a, skill, { ...o, scale: (o.scale ?? 1) * (o.share?.(a) ?? 1), from: o.from ?? center })) hit.push(a);
     }
     return hit;

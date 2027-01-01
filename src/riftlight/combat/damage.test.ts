@@ -395,4 +395,31 @@ describe('expected values', () => {
     expect(e.mitigated.fire).toBeCloseTo(50);
     expect(e.landChance).toBeCloseTo(0.75);
   });
+
+  it('foretell what rolled hits come to, whatever rule a keystone or a support bends: no ailments, never evaded, a dodge', () => {
+    const plain = [flat('weapon.physical.min', 6), flat('weapon.physical.max', 11), flat('accuracy', 600)];
+    const fire = spell({ fire: [20, 40] }, { crit: 0.06, ailments: { ignite: 0.3 } });
+    const CASES: readonly [string, StatQuery, DamageSpec, Record<string, number>][] = [
+      ['an attack at somebody nimble', q(plain), attack(), { evasion: 4000 }],
+      ['one that nothing evades', q([...plain, flag('hits.cannotBeEvaded')]), attack(), { evasion: 4000 }],
+      ['at somebody who dodges', q(plain), attack(), { 'dodge.chance': 0.3 }],
+      ['a spell at somebody who dodges and blocks', q(), fire, { 'dodge.chance': 0.9, 'spell.block': 0.2 }],
+      ['a spell that burns', q(), fire, {}],
+      ['one with no ailments', q([flag('noAilments')]), fire, {}],
+    ];
+    for (const [name, query, spec, stats] of CASES) {
+      const d = { ...target(stats), life: 1e6, maxLife: 1e6 };
+      const e = expectedHit(query, spec, d);
+      const rng = new Rng(name);
+      const n = 20000;
+      let [landed, burnt] = [0, 0];
+      for (let i = 0; i < n; i++) {
+        const { result } = mitigate(rollHit(query, spec, rng), d, rng);
+        if (result.total > 0) landed++;
+        if (result.ailments.includes('ignite')) burnt++;
+      }
+      expect(Math.abs(landed / n - e.landChance), `${name}: lands`).toBeLessThan(0.012);
+      expect(Math.abs(burnt / n - (e.ailments.ignite ?? 0) * e.landChance), `${name}: burns`).toBeLessThan(0.012);
+    }
+  });
 });

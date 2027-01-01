@@ -750,14 +750,17 @@ export class HeroController {
 
   /** Skills with a trigger support go off by themselves: a critical strike landed, or enough life lost, since they last did. */
   private castThemselves(): void {
-    const { counters, maxLife, maxEs } = this.actor;
+    const { counters, critSkills, maxLife, maxEs } = this.actor;
     const crit = counters.crits > this.answered.crits;
+    /** Whose blows they were; a skill doesn't set itself off, by its echo either. */
+    const by = crit ? [...critSkills].map((id) => id.replace('echo:', '')) : [];
+    critSkills.clear();
     const hurt = counters.damageTaken - this.answered.hurt >= (maxLife + maxEs) * TRIGGER.hurt; // (the shield is part of what a hero stands on, all of it for one who gave up life)
     this.answered.crits = counters.crits;
     if (hurt) this.answered.hurt = counters.damageTaken;
     if (this.follows || !(crit || hurt)) return; // (another player's hero does what its own copy says)
     for (const s of this.slots) {
-      if (!s?.trigger || !(s.trigger === 'crit' ? crit : hurt)) continue;
+      if (!s?.trigger || !(s.trigger === 'crit' ? by.some((id) => id !== s.id) : hurt)) continue;
       const again = `trigger:${s.id}`;
       if (this.cooldowns.has(again)) continue;
       this.cooldowns.set(again, TRIGGER.again);
