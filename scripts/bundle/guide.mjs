@@ -1,5 +1,5 @@
 // The named code blocks of docs/GUIDE.md, docs/GUIDE-CONTROLS.md (the kit's CONTROLS.md),
-// docs/GUIDE-RECIPES.md (RECIPES.md) and docs/GUIDE-ASSETS.md: a fence whose info string is
+// docs/GUIDE-HUB.md (HUB.md), docs/GUIDE-RECIPES.md (RECIPES.md) and docs/GUIDE-ASSETS.md: a fence whose info string is
 // `js <name>` is a whole game (it imports from './pixel-engine.js' and starts the engine) or, in
 // GUIDE-ASSETS.md, a module a game imports ('./<name>.js', the game's own models). `quickstart`
 // becomes the kit's game.js, every other one examples/<name>.js, with a page when it starts the
@@ -7,7 +7,7 @@
 // src/guide-assets.test.ts check them; the bundle e2e suite plays every game, so the guides' code
 // can't rot. Plain ```js fences are snippets and aren't run. A fence `html <name>` is the head of
 // that game's page (52in1's tags): its page carries 52in1's session client first, then the tags
-// (`examplePage`), as docs/GUIDE-CONTROLS.md section 6 says.
+// (`examplePage`), as docs/GUIDE-HUB.md section 3 says.
 
 /** @returns {{ name: string, code: string, line: number }[]} */
 export function guideBlocks(markdown) {
@@ -17,6 +17,11 @@ export function guideBlocks(markdown) {
     blocks.push({ name: m[1], code: m[2], line: markdown.slice(0, m.index).split('\n').length });
   }
   return blocks;
+}
+
+/** A guide as the kit has it: each named game or module a line that says which file it is. */
+export function gamesAsFiles(markdown) {
+  return markdown.replace(/^```js ([a-z][a-z0-9-]*)[ \t]*\n([\s\S]*?)^```[ \t]*$/gm, (_, name, code) => `(\`${name === 'quickstart' ? 'game.js' : `examples/${name}.js`}\`, ${(code.length / 1000).toFixed(1)} KB, is that game's code.)`);
 }
 
 /** Whether a block is a game (it ends by starting the engine, where there is a page) rather than a module a game imports. */

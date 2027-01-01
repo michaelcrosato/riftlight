@@ -2,11 +2,12 @@
 // e2e suite "bundle": the engine kit that `npm run build` puts in dist/engine (scripts/bundle.mjs),
 // used the way an agent outside this repo uses it:
 //
-//   files     README, GUIDE, CONTROLS, RECIPES, ASSETS, LIBRARY, CREDITS, API (nothing in it cut short), CHANGELOG, the engine
+//   files     README, GUIDE, CONTROLS, HUB, RECIPES, ASSETS, LIBRARY, CREDITS, API (nothing in it cut short), CHANGELOG, the engine
 //             with its types, the starter game, one page per named game block of docs/GUIDE.md,
-//             docs/GUIDE-CONTROLS.md, docs/GUIDE-RECIPES.md and docs/GUIDE-ASSETS.md (its models
+//             docs/GUIDE-CONTROLS.md, -HUB.md, -RECIPES.md and -ASSETS.md (its models
 //             module beside them, with no page; Gem Rush's with 52in1's session client and its head
-//             tags, which 52in1's own checker passes but for the model and covers each game gives), check.mjs;
+//             tags, which 52in1's own checker passes but for the model and covers each game gives), check.mjs,
+//             find.mjs (run: an export, words, a model, a guide's section);
 //             manifest.json lists every file with its size; the kit says where newer versions are
 //             (manifest.json's latest, releases and source, README.md's build line, all from
 //             package.json's repository); the zip holds them all; the repository README's download
@@ -134,12 +135,12 @@ export async function runBundle(h) {
         readme.includes(manifest.latest) && readme.includes(manifest.releases) && readme.includes(`\`${buildLine}\``),
       `the kit says where newer versions are: manifest.json's latest (${manifest.latest}), releases and source, and README.md's build line`,
     );
-    const need = ['README.md', 'GUIDE.md', 'CONTROLS.md', 'RECIPES.md', 'ASSETS.md', 'LIBRARY.md', 'library.json', 'packs/index.json', 'CREDITS.md', 'API.md', 'CHANGELOG.md', 'LICENSE', 'pixel-engine.js', 'pixel-engine.d.ts', 'types/bundle.d.ts', 'index.html', 'game.js', 'check.mjs', 'manifest.json'];
+    const need = ['README.md', 'GUIDE.md', 'CONTROLS.md', 'HUB.md', 'RECIPES.md', 'ASSETS.md', 'LIBRARY.md', 'library.json', 'packs/index.json', 'CREDITS.md', 'API.md', 'CHANGELOG.md', 'LICENSE', 'pixel-engine.js', 'pixel-engine.d.ts', 'types/bundle.d.ts', 'index.html', 'game.js', 'check.mjs', 'find.mjs', 'manifest.json'];
     const listed = new Map(manifest.files.map((f) => [f.path, f.bytes]));
     check(need.every((f) => listed.has(f)), `the kit has ${need.join(', ')}`);
     check(
-      manifest.examples.length >= 6 && ['market', 'beacon-yard', 'gem-rush', 'top-down', 'looks'].every((n) => manifest.examples.includes(`examples/${n}.html`)) && manifest.readFirst.includes('CONTROLS.md'),
-      `one page per guide recipe: ${manifest.examples.join(', ')}; CONTROLS.md is read first`,
+      manifest.examples.length >= 6 && ['market', 'beacon-yard', 'gem-rush', 'top-down', 'looks'].every((n) => manifest.examples.includes(`examples/${n}.html`)) && manifest.readFirst.join() === 'README.md,game.js',
+      `one page per guide recipe: ${manifest.examples.join(', ')}; README.md and the starter are all there is to read first`,
     );
     check(listed.has('examples/market-models.js') && !listed.has('examples/market-models.html'), "ASSETS.md's models module ships beside its game, with no page of its own");
     // every file but manifest.json itself carries its size
@@ -147,13 +148,20 @@ export async function runBundle(h) {
     check(manifest.files.every((f, i) => sizes[i] === f.bytes), `every listed file exists with its size (${manifest.files.length} files)`);
     const engine = await readFile(new URL('pixel-engine.js', kit), 'utf8');
     check(engine.startsWith(`/*! Pixel Engine ${version} `) && engine.length > 3e6 && !/new URL\(["'`][^"'`]*\.wasm/.test(engine), `pixel-engine.js is one self-contained module (${(engine.length / 1e6).toFixed(1)} MB, version banner, wasm inlined)`);
-    const guide = await readFile(new URL('GUIDE.md', kit), 'utf8');
-    check(guide.includes(`Pixel Engine **${version}**`), 'GUIDE.md is stamped with the version');
-    const controls = await readFile(new URL('CONTROLS.md', kit), 'utf8');
-    check(
-      controls.includes(`Pixel Engine **${version}**`) && controls.includes('```js beacon-yard') && readme.includes('`CONTROLS.md`') && readme.includes('`--keys PadA*10`') && readme.includes('`"index.html?touch=1" --size 390x844`'),
-      'CONTROLS.md (docs/GUIDE-CONTROLS.md) is stamped with the version, holds its games, and README.md sends readers to it and says how check.mjs plays its checklist’s devices (a fake pad, a phone)',
-    );
+    // the guides are stamped, and hold no game's code: that is in its file, which they name
+    for (const name of ['README.md', 'GUIDE.md', 'CONTROLS.md', 'HUB.md', 'RECIPES.md', 'ASSETS.md']) {
+      const text = await readFile(new URL(name, kit), 'utf8');
+      const games = [...text.matchAll(/^\(`([\w./-]+\.js)`, [\d.]+ KB, is that game's code\.\)$/gm)].map((m) => m[1]);
+      check(
+        text.includes(`Pixel Engine **${version}**`) && !/^```js \w/m.test(text) && games.every((f) => listed.has(f)) && (name === 'README.md') === !games.length && (name === 'README.md' || readme.includes(`\`${name}\``)),
+        `${name} is stamped with the version${games.length ? ` and names the files of its games (${games.join(', ')})` : ''}`,
+      );
+    }
+    // the look-up an agent is sent to, run on the kit as it ships: a part, a member, words, a model, a section
+    const asked = [['NavGrid', /^### class NavGrid[\s\S]*lineOfSight\(\)/], ['hud.text', /^### Hud\n\n- `text\(/], ['line of sight', /NavGrid\.lineOfSight/], ['model garden lantern', /^- path-lantern: /], ['guide camera', /^\(GUIDE\.md\)\n### Camera/]];
+    const answers = await Promise.all(asked.map(([words]) => run('node', [join(kitPath, 'find.mjs'), ...words.split(' ')])));
+    const missed = await run('node', [join(kitPath, 'find.mjs'), 'NavGrd']);
+    check(answers.every((a, i) => a.code === 0 && asked[i][1].test(a.out) && a.out.length < 3000) && missed.code === 1 && /nearest NavGrid/.test(missed.out), `find.mjs answers ${asked.map(([words]) => words).join(', ')}, and a name misspelt with the nearest`);
     // API.md cuts nothing: no doc ends in "…", no type reads "... 4 more ..."; KEYMAP's pad buttons whole
     const apiMd = await readFile(new URL('API.md', kit), 'utf8');
     const cut = apiMd.split('\n').filter((l) => /…`?$/.test(l) || /\.\.\. \d+ more \.\.\./.test(l));
@@ -162,13 +170,6 @@ export async function runBundle(h) {
       cut.length === 0 && /readonly sit: readonly \["KeyB", "PadL3"\]/.test(keymap) && /B · L3\s+sit/.test(keymap),
       `API.md writes every doc and type whole (${cut.length} cut${cut.length ? `: ${cut.slice(0, 3).map((l) => l.slice(0, 80)).join(' | ')}` : ''}); KEYMAP's type and table name every pad button`,
     );
-    const recipes = await readFile(new URL('RECIPES.md', kit), 'utf8');
-    check(
-      recipes.includes(`Pixel Engine **${version}**`) && recipes.includes('```js top-down') && recipes.includes('```js looks') && readme.includes('`RECIPES.md`'),
-      'RECIPES.md (docs/GUIDE-RECIPES.md) is stamped with the version and holds its games, and README.md names it',
-    );
-    const assets = await readFile(new URL('ASSETS.md', kit), 'utf8');
-    check(assets.includes(`Pixel Engine **${version}**`) && assets.includes('```js market-models'), 'ASSETS.md (docs/GUIDE-ASSETS.md) is stamped with the version and holds the example');
     // Gem Rush's page as handed out joins a 52in1 round: the hub's client, byte for byte, its first
     // script right after <meta charset>, then its tags (hub:session 1, its modes and moments); no
     // other page carries the client

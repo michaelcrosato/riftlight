@@ -79,7 +79,7 @@ describe('docs/GUIDE-ASSETS.md', () => {
         for (const n of names) expect(code.split(n).length - 1, `${name}: THREE.${n} used`).toBeGreaterThan(1);
       }
     }
-    for (const { name, code } of games) expect(code, name).toMatch(/await Engine\.start\(new \w+\(\), withUrlOptions\(\{ container: document\.getElementById\('app'\), .*\}\)\);\n$/);
+    for (const { name, code } of games) expect(code, name).toMatch(/\nexport const createGame = \(\) => new \w+\(\);\n\nif \(typeof document !== 'undefined'\) await Engine\.start\(createGame\(\), withUrlOptions\(\{ container: document\.getElementById\('app'\), .*\}\)\);\n$/);
   });
 
   it("the game's own models: no problem, no warning, each composes the library, all in a catalog of their own", async () => {

@@ -1,22 +1,19 @@
 # Pixel Engine: models and textures
 
-For an agent building a game on the kit; read `GUIDE.md` first. Objects and pixel-art textures
-are **plain data** you write, check and look at, then fix: a `ModelDef` of keyed primitives that
+Read it when a game makes models or textures of its own; to place the library's, README.md section 3 and
+`node find.mjs model <words>` are enough. Objects and pixel-art textures are **plain data** you write, check and look at, then fix: a `ModelDef` of keyed primitives that
 the engine turns into toon meshes, a `TextureDef` of layers it bakes into texels. No modelling
-tool and no image files. `LIBRARY.md` lists the built-in models and textures and the imported
-packs (`library.json` holds the same as data), `check.mjs --sheets` draws what you write, and `examples/market.html` is a scene built this way
-(section 6). Every name here comes from `./pixel-engine.js`; `API.md` has the signatures.
+tool and no image files. `check.mjs --sheets` draws what you write, and `examples/market.html` is a scene
+built this way (section 6). Every name here comes from `./pixel-engine.js`.
 
 Contents: 1 The loop · 2 Models · 3 Textures · 4 Style rules · 5 In a game · 6 The example ·
 7 Credits
 
 ## 1. The loop
 
-1. **Start from the library.** Search `LIBRARY.md` (by family, then each pack; id, size, params,
-   palette slots, tags, one row each, a model's variants like `rock-large-a` … `-f` sharing
-   one), filter `library.json`, or search in code:
-   `MODEL_LIBRARY.search('wooden chair')` ranks id words over tags over `about`, plurals and
-   parts of words included; `MODEL_LIBRARY.get('fence')` takes an id. Place library models as
+1. **Start from the library.** `node find.mjs model wooden chair` gives each match's size, params and
+   palette slots (`library.json` holds them all as data; in code, `MODEL_LIBRARY.search('wooden chair')`,
+   and `MODEL_LIBRARY.get('fence')` by id). Place library models as
    they are, re-coloured or with other params, and `use` them inside your own: a stall with
    crates is a few lines.
 2. **Write** your defs in a module of their own (`models.js`) that exports them; the game
@@ -275,7 +272,9 @@ class MarketCorner {
   }
 }
 
-await Engine.start(new MarketCorner(), withUrlOptions({ container: document.getElementById('app'), camera: { preset: 'iso', zoom: 1.6, minWidth: 12 }, settings: { padButton: true }, touchButtons: [], touchDensity: 2 }));
+export const createGame = () => new MarketCorner();
+
+if (typeof document !== 'undefined') await Engine.start(createGame(), withUrlOptions({ container: document.getElementById('app'), camera: { preset: 'iso', zoom: 1.6, minWidth: 12 }, settings: { padButton: true }, touchButtons: [], touchDensity: 2 }));
 ```
 
 ## 7. Credits

@@ -14,21 +14,33 @@ another agent*):
   `base: './'`, so a game's own `assets/x.glb` resolves next to its page.
   Imported packs are never inlined: they ship as `packs/<id>.json` (`scripts/bundle.mjs`), and
   a game loads only the ones it uses (`loadPack`).
-- `GUIDE.md` (docs/GUIDE.md, stamped with the version and build): the manual. A table at its top sends
-  a reader to the sections (the other guides' too) a task needs. Its fenced
-  blocks `js <name>` are whole games: `quickstart` becomes the kit's `game.js` (+ `index.html`),
-  the others `examples/<name>.html`; its section 5 names every game page of the kit (its own Cliff
-  Run and the other guides'). `src/guide.test.ts` checks that they import only real exports, that
-  it names exactly the kit's pages, that its lists (palette, looks, filters, sounds, particles,
+- `README.md` (docs/GUIDE-START.md, with the version, the file list and where newer versions are under it):
+  **the one page an agent reads** before it edits `game.js`: the hooks, `ctx`, the calls most games make, the
+  rules, devices, checks, and what not to read. Everything else is looked up, so a sentence every game needs
+  goes there and nothing else does. Measured with 0.86.0: an agent that read all the guides and much of
+  `API.md` paid more tokens than one on plain three.js. `src/guide.test.ts` holds its budget, all the guides'
+  together, and its names.
+- `find.mjs` (`scripts/bundle/find.mjs`): the look-up. An export, whole or (a big class) as its members'
+  names; a member by its path (`NavGrid.path`, `hud.text`, `hero.hurt`, `MODEL_LIBRARY.search`), with the
+  guides' lines that use it; words, over exports, members, guide sections and models; `model <words>`;
+  `guide <title>`. What matches nothing gets the nearest names and exit 1. It reads `API.md`, the guides and
+  `library.json` as shipped. `src/bundle-find.test.ts` runs it on the real ones, and every look-up the guides
+  give.
+- `GUIDE.md` (docs/GUIDE.md, stamped with the version and build, as all of them): the engine by system,
+  hosting, mistakes, debugging. Its fenced blocks `js <name>` are whole games: `quickstart` becomes the kit's
+  `game.js` (+ `index.html`), the others `examples/<name>.html`; in the kit's guides a line names the file
+  instead (`gamesAsFiles`), so a section costs no game. `src/guide.test.ts` checks that they import only real
+  exports, that its lists (palette, looks, filters, sounds, particles,
   cameras, URL flags, built-in models) are the engine's and that the starter's legend fits the HUD
   at every window shape (played headless, a phone held either way too, and as a touch page at the
   `touchDensity` it passes: about two CSS pixels a pixel, sideways too); the `bundle` e2e suite
   plays every one of them.
-- `CONTROLS.md` (docs/GUIDE-CONTROLS.md, stamped): the standard every game built on the kit meets
-  (controller first at ten feet, keyboard and mouse native, prompts for the device in use, menus,
-  touch as an add-on, the player's 52in1 settings and the DualSense, sessions in every online mode
-  and moments, the head tags, play on one device), as a checklist, then recipes. Its blocks are
-  Beacon Yard and Gem Rush, `examples/beacon-yard.html` and `examples/gem-rush.html`; its `html
+- `CONTROLS.md` (docs/GUIDE-CONTROLS.md): the standard every game built on the kit meets (controller first
+  at ten feet, keyboard and mouse native, prompts for the device in use, menus, touch as an add-on, play on
+  one device), as a checklist, then recipes. `HUB.md` (docs/GUIDE-HUB.md): what a game on 52in1 meets
+  besides (the player's 52in1 settings and the DualSense, sessions in every online mode and moments, the
+  head tags); a test keeps the hub out of CONTROLS.md. Their blocks are
+  Beacon Yard and Gem Rush, `examples/beacon-yard.html` and `examples/gem-rush.html`; HUB.md's `html
   gem-rush` fence is Gem Rush's head (`guideHeads`), which its page carries after 52in1's session
   client (`scripts/hub/session.js`, byte for byte: `examplePage`), so the page joins a round as
   handed out.
@@ -59,10 +71,9 @@ another agent*):
   checklist the same way (a `controls` table and a legend of the device's controls, touch buttons of
   its own, `touchDensity: 2`, the HUD from `hud.width` clear of the ⚙ and the controls, the camera's
   `minWidth`): Lantern Night (`examples/top-down.html`) and Look Lab
-  (`examples/looks.html`, looks picked by Q / E, L1 / R1 or touch buttons). GUIDE.md section 5 has a
-  line for each. `src/guide-recipes.test.ts` checks its imports, names and budget, then plays every
-  recipe of the kit headless (Cliff Run, these two, Market Corner; CONTROLS.md's games are its own
-  test's): every text inside the HUD, clear of the others and in whole words, in every state on
+  (`examples/looks.html`, looks picked by Q / E, L1 / R1 or touch buttons). `src/guide-recipes.test.ts` checks its imports, names and budget, then plays every
+  recipe of the kit headless (Cliff Run, these two, Market Corner; CONTROLS.md's and HUB.md's games are their
+  own test's): every text inside the HUD, clear of the others and in whole words, in every state on
   every device, on a phone held either way, a 360x1000 window and a TV (a legend there on the
   keyboard and a pad); what a player needs in view at every window shape and under no text; the
   player's wheel and + / - zoom each, and the zoom stays.
@@ -86,13 +97,18 @@ another agent*):
 - `pixel-engine.d.ts` + `types/`: declarations (`stripInternal`); a strict TypeScript game
   typechecks against them (the `bundle` e2e suite does it).
 - `check.mjs` (`scripts/bundle/check.mjs`): the receiving agent's test tool (Playwright beside
-  the game or installed globally, found through `npm root -g`). It serves the kit
-  folder, plays a page in headless Chromium on WebGPU (`--keys KeyD*60,KeyD+Space*4`, where a pad's
+  the game, where `NODE_PATH` says, or installed globally, found through `npm root -g`). It serves the kit
+  folder, plays a page in headless Chromium on WebGPU as a player's page runs (`Engine.playerStep`: a pause
+  holds the game, Esc and Options open the settings panel, which the report and a picture of the page show;
+  `--keys KeyD*60,KeyD+Space*4`, where a pad's
   button, d-pad (`PadUp` ...) or stick (`PadLStick:1,0`, y up) is held on a fake standard pad so
   the pad's prompts show, `Mouse@x,y` / `MouseLeft@x,y` point and click at art pixels with the
   browser's own mouse, and any other code is refused; `--cameras`, `--looks`; a page
   with `?touch=1` plays as on a phone, Playwright's touch screen, touch the device in use, and adds
-  `<page>-page.png`, the page with its touch controls, and the controls' rects as `report.touch`),
+  `<page>-page.png`, the page with its touch controls, and the controls' rects as `report.touch`;
+  `--at 60` and `--at lost='game.lives === 0'` take a picture on the way, after a frame and as JavaScript on
+  the game first holds, and fail the check when it never comes), says each sound's loudest peak
+  (`AudioManager.heard`) and warns of one nobody would hear,
   saves PNGs with the HUD and a `report.json`, and exits 1 on any page,
   console, game or GPU error or a blank frame. `--sheets models.js,crate` plays no page: it
   imports the module and the engine on an empty page and draws, with the engine's `modelSheet`
@@ -101,12 +117,11 @@ another agent*):
   boots the module's `createGame()` with `Engine.headless` in Node, with the options the module
   gives `Engine.start` (it runs with just enough of a page to get there; one that needs more plays
   with the engine's own, and a warning), plays the `--keys` frames, then the same again in a fresh
-  game, and writes `report.json`; exit 1 on an error or a second run that ends elsewhere (no
+  game, says at which frame each `--at` came, and writes `report.json`; exit 1 on an error or a second run that ends elsewhere (no
   pictures: those need the browser). Both ways a press is let go for a frame before the next, a level
   the game goes on to, or work it gave `engine.hold`, is done before the next frame, and the report says
   how many `frames` ran and in which step a run `stopped`, whatever broke (`src/bundle-check.test.ts`).
-- `CHANGELOG.md`, `README.md` (generated: what is where, sizes, token estimates, where newer
-  versions are) and `manifest.json` (version, build, every file with its bytes, and `latest`,
+- `CHANGELOG.md` and `manifest.json` (version, build, every file with its bytes, and `latest`,
   `releases` and `source`: the newest release's zip, every release and the repository, from
   `package.json`'s `repository`, so a game finds its
   upgrades).

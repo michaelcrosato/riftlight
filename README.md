@@ -10,8 +10,7 @@ Download the newest release
 (`curl -fLO https://github.com/michaelcrosato/riftlight/releases/latest/download/pixel-engine.zip && unzip pixel-engine.zip && cd pixel-engine`)
 or build it here in about a minute with Node 22.15 or newer (package.json `engines`)
 (`git clone --depth 1 https://github.com/michaelcrosato/riftlight && cd riftlight && npm ci && npm run bundle`)
-and copy `bundle/pixel-engine/` to where the game will live. Then read the kit's `README.md` and
-`GUIDE.md`. Work in this repository only to change the engine itself
+and copy `bundle/pixel-engine/` to where the game will live. Then read the kit's `README.md`. Work in this repository only to change the engine itself
 ([*Handing the engine to another agent*](#handing-the-engine-to-another-agent)).
 
 What runs here: **Riftlight**, the showcase ARPG, at `/` (docs/GAME.md); **Engine World**, the
@@ -32,18 +31,16 @@ same file from any checkout (`dist-single/riftlight.html`).
 
 `npm run bundle` builds the **engine kit**, everything an agent needs to make a game outside
 this repo: `pixel-engine.js` (one self-contained ES module, about 4.8 MB: the engine,
-three.js, Rapier, the hero and the built-in models), [`docs/GUIDE.md`](docs/GUIDE.md) (the
-manual: host it, the mental model, a complete game, recipes, rules, common mistakes, checks),
-[`docs/GUIDE-CONTROLS.md`](docs/GUIDE-CONTROLS.md) as `CONTROLS.md` (the controls standard every
-game meets: controller first, prompts for the device in use, touch, 52in1's settings and
-sessions), [`docs/GUIDE-RECIPES.md`](docs/GUIDE-RECIPES.md) as `RECIPES.md` (more whole games
-that meet that standard), [`docs/GUIDE-ASSETS.md`](docs/GUIDE-ASSETS.md) as `ASSETS.md` (models
-and textures as data, with a generated `LIBRARY.md` and `CREDITS.md`), a generated `API.md`,
-TypeScript types, a starter `game.js`, the guides' recipes as pages and `check.mjs`, which plays a
-page in a browser and fails on any error (`--sheets` draws a game's own models). The receiving
-agent reads `README.md`, then `GUIDE.md`, then `CONTROLS.md` (about 19k tokens together; `API.md`
-and `LIBRARY.md` are searched, not read), edits `game.js` and runs `node check.mjs` before handing
-back.
+three.js, Rapier, the hero and the built-in models), a starter `game.js`, and
+[`docs/GUIDE-START.md`](docs/GUIDE-START.md) as its `README.md`: the one page the receiving agent reads
+before it edits `game.js` (about 4k tokens with the starter). All else it looks up with `find.mjs`, by a
+name or by words: the generated `API.md` and `LIBRARY.md`, and the guides, [`docs/GUIDE.md`](docs/GUIDE.md)
+(the engine by system, mistakes, debugging), [`docs/GUIDE-CONTROLS.md`](docs/GUIDE-CONTROLS.md) as
+`CONTROLS.md` (the standard on each device), [`docs/GUIDE-HUB.md`](docs/GUIDE-HUB.md) as `HUB.md` (a
+game on 52in1), [`docs/GUIDE-RECIPES.md`](docs/GUIDE-RECIPES.md) as `RECIPES.md` and
+[`docs/GUIDE-ASSETS.md`](docs/GUIDE-ASSETS.md) as `ASSETS.md` (models and textures as data); their games
+are pages in `examples/`. `check.mjs` plays a page in a browser, takes pictures at the moments it is asked
+for and fails on any error (`--sheets` draws a game's own models): the agent runs it before handing back.
 
 What to give an agent:
 
@@ -51,7 +48,7 @@ What to give an agent:
 | --- | --- | --- |
 | This repository's URL, `https://github.com/michaelcrosato/riftlight` | An agent with a shell. It needs only GitHub (and npm to build), both on Claude Code cloud's default (*Trusted*) network allowlist | Reads the top of this README, then downloads the newest release or builds the kit from a clone |
 | A release, `https://github.com/michaelcrosato/riftlight/releases/latest/download/pixel-engine.zip` | An agent with a shell that reaches github.com and release-assets.githubusercontent.com (both on the *Trusted* allowlist) | Unzips one file, no build. A version's own link (`…/releases/download/engine-v0.39.0/pixel-engine.zip`) never changes |
-| `bundle/pixel-engine.zip` (`npm run bundle`) | A chat that runs code but can't download | Unzips the attachment. A chat that can't run code gets `docs/GUIDE.md` alone |
+| `bundle/pixel-engine.zip` (`npm run bundle`) | A chat that runs code but can't download | Unzips the attachment. A chat that can't run code gets `docs/GUIDE-START.md` and `docs/GUIDE.md` |
 
 A prompt to start from: *Use this game engine to make our next game:
 https://github.com/michaelcrosato/riftlight. Get its engine kit and test the game with the kit's

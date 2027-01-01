@@ -114,9 +114,13 @@ export class Water {
   constructor(readonly first: Wave) {}
   height(waves: readonly Wave[], t = 0): Wave['length'] { return t; }
 }
+/** THE LAKE. */
+export class Lake extends Water {}
+export interface Swell extends Wave { readonly from: number }
+export class Dry extends Error {}
 `,
   );
-  writeFileSync(join(src, 'bundle.ts'), "export { KEYS, make, mix, mixInternal, Thing, type Choice, type Opts } from './engine/thing';\nexport type { Voice, Wave } from './engine/sound';\nexport { Water, type Sea, type Wave as WaterWave } from './engine/water';\n");
+  writeFileSync(join(src, 'bundle.ts'), "export { KEYS, make, mix, mixInternal, Thing, type Choice, type Opts } from './engine/thing';\nexport type { Voice, Wave } from './engine/sound';\nexport { Dry, Lake, Water, type Sea, type Swell, type Wave as WaterWave } from './engine/water';\n");
   const program = ts.createProgram([join(src, 'bundle.ts')], { strict: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, noEmit: true });
   return generateApi(program, join(src, 'bundle.ts'), src, { version: '0.0.0', build: 'test' }).markdown;
 }
@@ -152,6 +156,12 @@ describe("the kit's API.md", () => {
   it('calls a type what the kit exports it as, also where another has its own name there', () => {
     expect(md).toContain('### interface WaterWave');
     for (const line of ['- `new Water(first: WaterWave)`', '- `calm: WaterWave | null`', "- `height(waves: readonly WaterWave[], t = 0): WaterWave['length']`", 'type Sea = { waves: readonly WaterWave[]; Wave: number }', '- `wave: Wave`']) expect(md).toContain(line);
+  });
+
+  it('says what a class or an interface extends, as the kit calls it, and nothing of the language’s own', () => {
+    expect(md).toContain('### class Lake\n\nExtends `Water`.\n\nTHE LAKE.');
+    expect(md).toContain('### interface Swell\n\nExtends `WaterWave`.');
+    expect(md.match(/^Extends /gm)).toHaveLength(2);
   });
 
   it('files every name of the engine under what it is for, none under More', () => {

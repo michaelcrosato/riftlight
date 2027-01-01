@@ -120,9 +120,9 @@ export function libraryMarkdown(version: string, records = libraryRecords()): st
   return `${[
     `# The library (Pixel Engine ${version})`,
     '',
-    `Every built-in model (\`MODEL_LIBRARY\`, ${count('model', false)}) and texture (\`TEXTURE_LIBRARY\`, ${count('texture', false)}) by family, then every imported pack (${count('model', true)} models, ${count('texture', true)} textures in \`packs/\`), generated from the defs. A model's variants (\`rock-large-a\` … \`-f\`) share a row. Search it; don't read it whole.`,
+    `Every built-in model (\`MODEL_LIBRARY\`, ${count('model', false)}) and texture (\`TEXTURE_LIBRARY\`, ${count('texture', false)}) by family, then every imported pack (${count('model', true)} models, ${count('texture', true)} textures in \`packs/\`), generated from the defs. A model's variants (\`rock-large-a\` … \`-f\`) share a row. Don't read it: \`node find.mjs model <words>\` prints the rows that match.`,
     '',
-    '- **Find:** grep this file, filter `library.json` (one record per asset: id, kind, family, pack, tags, size, licence), or search in code: `MODEL_LIBRARY.search(\'wooden chair\')`, `TEXTURE_LIBRARY.search(\'stone floor\')` (ranked: id words, then tags, then about; plurals and parts of words count).',
+    '- **Find:** `node find.mjs model wooden chair`, filter `library.json` (one record per asset: id, kind, family, pack, tags, size, licence), or search in code: `MODEL_LIBRARY.search(\'wooden chair\')`, `TEXTURE_LIBRARY.search(\'stone floor\')` (ranked: id words, then tags, then about; plurals and parts of words count).',
     '- **Place:** `buildModel(id, { params, palette })`, or `use` it inside your own models; textures with `textureMap(id)`, `spriteSheet(id)`, `hudSprite(id)`. Look at it first: `node check.mjs --sheets <id>` (ASSETS.md).',
     "- **Packs** are someone else's work, imported into this format and palette: each section says how to load it, and CREDITS.md what its licence asks. Its rows leave out the pack's name and tags, which library.json keeps.",
     '',

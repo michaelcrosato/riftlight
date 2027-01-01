@@ -5,7 +5,7 @@ Loading and unloading levels (`engine.loadGame`), and what one leaves for the ne
 ## Making a game
 
 A game implements `Game` (`src/engine/Engine.ts`) and is started with `Engine.start(game, options)`.
-docs/GUIDE.md §3 is a complete game and §6 the rules (written against the kit); in this repo import
+docs/GUIDE.md §3 is a complete game, docs/GUIDE-START.md §4 the rules (written against the kit); in this repo import
 the engine from `src/engine` and the hero from `src/game/hero` (`HERO_CLIPS`, `HERO_RIG`: clips are
 data compiled against the model's joints with `compileClips`). `src/game/playground.ts` is a complete
 example of every hook; `src/game/sandbox.ts` a second, smaller level.

@@ -110,6 +110,17 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
     return sig ? typeString(checker.getReturnTypeOfSignature(sig)) : 'void';
   };
 
+  /** What a class or an interface is built on, in a sentence ('' for nothing): its members are that one's too. */
+  const extendsSaid = (decl) => {
+    const names = (decl.heritageClauses ?? [])
+      .filter((h) => h.token === ts.SyntaxKind.ExtendsKeyword)
+      .flatMap((h) => h.types)
+      .map((t) => checker.getTypeAtLocation(t).symbol)
+      .filter((sym) => sym && !program.isSourceFileDefaultLibrary(sym.declarations[0].getSourceFile()))
+      .map((sym) => called.get(sym) ?? (sym.declarations[0].getSourceFile().fileName.startsWith(srcDir) ? sym.name : `THREE.${sym.name}`));
+    return names.length ? [`Extends ${names.map((n) => `\`${n}\``).join(', ')}.`, ''] : [];
+  };
+
   /** Lines for one class / interface member, or null to skip it. */
   function member(m) {
     const decl = m.declarations?.[0];
@@ -146,6 +157,7 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
     const tags = tagLines(target);
     if (ts.isClassDeclaration(decl)) {
       out.push(`### class ${name}`, '');
+      out.push(...extendsSaid(decl));
       if (d) out.push(d, '');
       if (tags.length) out.push(...tags, '');
       const ctor = decl.members.find((m) => ts.isConstructorDeclaration(m) && isPublic(m));
@@ -164,6 +176,7 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
       out.push(...lines);
     } else if (ts.isInterfaceDeclaration(decl)) {
       out.push(`### interface ${name}`, '');
+      out.push(...extendsSaid(decl));
       if (d) out.push(d, '');
       if (tags.length) out.push(...tags, '');
       for (const m of target.members?.values() ?? []) {
@@ -202,8 +215,8 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
     `# Pixel Engine API (v${version})`,
     '',
     `Every export of \`pixel-engine.js\` (${entries.length} names), generated from the engine's TypeScript at build ${build}. ` +
-      'Signatures are the source declarations; descriptions are their doc comments; a type they name that has no entry here is in `types/`. Read GUIDE.md first: it says how the ' +
-      'pieces fit; come here for exact names and parameters (search this file, don\'t read it whole).',
+      'Signatures are the source declarations; descriptions are their doc comments; a type they name that has no entry here is in `types/`. Don\'t read it: ' +
+      '`node find.mjs <name or words>` prints the entries you need.',
     '',
     '## Sections',
     '',

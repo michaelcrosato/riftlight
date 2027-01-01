@@ -1,7 +1,6 @@
 # Pixel Engine: recipes
 
-More whole games, each built into the kit as a page: steal from them. Read `GUIDE.md` and
-`CONTROLS.md` first; `API.md` has every signature.
+More whole games, each built into the kit as a page: steal from them.
 
 ## 1. What every recipe does
 
@@ -198,7 +197,9 @@ class LanternNight {
   }
 }
 
-await Engine.start(new LanternNight(), withUrlOptions({ container: document.getElementById('app'), camera: { preset: 'topdown', zoom: 1.1, minWidth: 11 }, look: LOOK_PRESETS.dream, settings: { padButton: true }, touchButtons: [], touchDensity: 2 }));
+export const createGame = () => new LanternNight();
+
+if (typeof document !== 'undefined') await Engine.start(createGame(), withUrlOptions({ container: document.getElementById('app'), camera: { preset: 'topdown', zoom: 1.1, minWidth: 11 }, look: LOOK_PRESETS.dream, settings: { padButton: true }, touchButtons: [], touchDensity: 2 }));
 ```
 
 ## 3. Look Lab: mixing art styles per layer
@@ -330,5 +331,7 @@ class LookLab {
   }
 }
 
-await Engine.start(new LookLab(), withUrlOptions({ container: document.getElementById('app'), camera: { preset: 'iso', zoom: 1.3, minWidth: 9 }, look: STORYBOOK_HEROES, settings: { padButton: true }, touchButtons: TOUCH, touchDensity: 2 }));
+export const createGame = () => new LookLab();
+
+if (typeof document !== 'undefined') await Engine.start(createGame(), withUrlOptions({ container: document.getElementById('app'), camera: { preset: 'iso', zoom: 1.3, minWidth: 9 }, look: STORYBOOK_HEROES, settings: { padButton: true }, touchButtons: TOUCH, touchDensity: 2 }));
 ```
