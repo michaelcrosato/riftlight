@@ -29,7 +29,6 @@ const PICK = {
   undo: ['Backspace', 'PadB', TOUCH_SLOTS[0]],
   place: ['Enter', 'NumpadEnter', 'PadX'],
 } as const;
-import { APART } from '../kit/RoomKit';
 import { type Asset, assetsOf, clean, count, LIBRARY_SOURCE, libraryShelves, modelLine, packShelves, requestLight, type Shelf, sourceOf, spriteHeight, standModel, type StoodModel, textureLine, tilePatch, wrap } from './shelves';
 
 type Kind = 'model' | 'surface' | 'sprite';
@@ -61,11 +60,11 @@ const MAX_PLACED = 80;
 /** A surface goes down as a square this many metres a side: 2 × 2 tiles of 16 texels at the game's density. */
 const PATCH = 4;
 /**
- * Floor patches lie just over the floor's tiles, a millimetre higher for each patch they cover, so the newest lies on
+ * Floor patches lie 2 mm up, a millimetre higher for each patch they cover, so the newest lies on
  * top; models stand 1 cm above the highest patch under them, so a flat one (a ground tile) never
  * fights the floor or a patch for depth.
  */
-const PATCH_LIFT = APART;
+const PATCH_LIFT = 0.002;
 const LIFT = 0.01;
 const TURN = Math.PI / 4;
 const FULL_TURN = Math.PI * 2;
@@ -313,7 +312,7 @@ const t = -origin.y / dir.y;`,
     const shelves = [...libraryShelves(), ...(await packShelves())];
     const everything = () => shelves.flatMap(assetsOf);
     const ui = new UiCanvas(ctx.hud);
-    /** The picker on this screen, kept between a phone's debug bar and its controls where they share its columns. */
+    /** The picker on this screen, kept between a phone's touch bar and its controls where they share its columns. */
     const layout = (): PickerLayout => {
       const { width: w, height: h } = ctx.hud;
       // the hints name the device in use: a controller's buttons, the keys, a tap
@@ -322,21 +321,22 @@ const t = -origin.y / dir.y;`,
       // the page's controls, or where a page puts them without one (headless, a replay of a phone's recording)
       const boxes = room.touchBoxes();
       if (!boxes.length) return pickerLayout(w, h, { pad });
-      // over the joystick and the buttons, under a debug bar; left of the room's buttons up the right
-      // edge where 3 rows would not fit above them
+      // over the joystick and the buttons along the bottom, under the top-left ones (≡ GO ?) and a
+      // debug bar; left of the room's buttons up the right edge where 3 rows would not fit above them
       let bottom = h;
+      let top = 0;
       let right = w;
       let span = pickerLayout(w, h, { touch: !pad, pad }).panel;
       const across = (b: Rect) => b.x + b.w > span.x && b.x < span.x + span.w;
-      const least = pickerLayout(w, h, { bottom: 0, touch: !pad, pad }).panel; // the panel at its shortest
+      for (const b of boxes) if (b.high && across(b)) top = Math.max(top, b.y + b.h + 2);
+      const least = pickerLayout(w, h, { top, bottom: top, touch: !pad, pad }).panel.h; // the panel at its shortest
       for (let tries = 0; tries < 4 && w >= 300; tries++) {
-        const side = boxes.filter((b) => across(b) && b.x > w / 2 && b.y < least.y + least.h + 2);
+        const side = boxes.filter((b) => !b.high && across(b) && b.x > w / 2 && b.y < Math.max(24, top) + least + 2);
         if (!side.length) break;
         right = Math.min(right, ...side.map((b) => b.x - 2));
-        span = pickerLayout(w, h, { right, touch: !pad, pad }).panel;
+        span = pickerLayout(w, h, { top, right, touch: !pad, pad }).panel;
       }
-      for (const b of boxes) if (across(b)) bottom = Math.min(bottom, b.y);
-      let top = 0;
+      for (const b of boxes) if (!b.high && across(b)) bottom = Math.min(bottom, b.y);
       const bar = ctx.engine.touch?.rects().bar;
       const canvas = ctx.hud.canvas;
       if (bar && canvas) {
@@ -635,6 +635,7 @@ const t = -origin.y / dir.y;`,
       label: 'FIND IT',
       color: 'sand',
       note: 'One search across the library and every pack, models and textures together (searchDefs): each step tries another word and picks the best hit. npm run model -- find and tex -- find search one kind each.',
+      quiet: true, // its own toast says what it found
       apply: () => {
         const q = EXAMPLES[finds++ % EXAMPLES.length]!;
         const hits = searchDefs(everything(), q);

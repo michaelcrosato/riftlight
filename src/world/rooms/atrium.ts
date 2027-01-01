@@ -94,10 +94,10 @@ export const ATRIUM: RoomDef = {
       {
         title: 'A door: transition, load, transition',
         file: 'src/world/shell.ts',
-        src: `if (o.instant || !(await engine.screen.cover(kind, { duration: TRANSITION_S, center: hero ? hero.clone().setY(hero.y + 0.9) : undefined }))) engine.screen.set(kind, 1);
-await engine.loadGame(new RoomGame(def, from, !o.instant));
+        src: `if (o.instant || !(await engine.screen.cover(kind, { duration: 0.4, center: hero ? hero.clone().setY(hero.y + 0.9) : undefined }))) engine.screen.set(kind, 1);
+await engine.loadGame(new RoomGame(def, from));
 ...
-else await engine.screen.reveal(kind, { duration: TRANSITION_S, center: next ? next.clone().setY(next.y + 0.9) : undefined });`,
+else await engine.screen.reveal(kind, { duration: 0.4, center: next ? next.clone().setY(next.y + 0.9) : undefined });`,
       },
       {
         title: 'Rooms as ASCII maps, merged into boxes',
@@ -157,8 +157,7 @@ grow: while (row + h < height) {
       const cx = dx * mid;
       const cz = dz * mid;
       const along: [number, number] = dx !== 0 ? [length + 2, CORRIDOR * 2] : [CORRIDOR * 2, length + 2];
-      // a hair under the plaza's floor and lapping under it: no pixel falls between the two
-      kit.box([cx, -0.25, cz], [along[0] + 0.04, 0.5, along[1] + 0.04], i % 2 ? 'mist' : 'white', { side: 'night' });
+      kit.box([cx, -0.25, cz], [along[0], 0.5, along[1]], i % 2 ? 'mist' : 'white', { side: 'night' });
       // end wall
       const ex = dx * (PLAZA + 2 + length + 0.25);
       const ez = dz * (PLAZA + 2 + length + 0.25);

@@ -3,7 +3,7 @@ import { inc } from '../../core/mods';
 import { mergeStaticMeshes } from '../../../engine/render/merge';
 import { toonMaterial } from '../../../engine/render/toon';
 import { glowMaterial, tint } from '../themes/props';
-import { asMechanicLevel, box, cellIndexOf, cellSet, cellTiles, centroid, growBlob, heroHas, heroScale, sameCount } from './common';
+import { asMechanicLevel, box, cellIndexOf, cellSet, cellTiles, centroid, growBlob, heroHas, heroScale, refill, sameCount } from './common';
 import type { LevelMechanicDef } from './types';
 
 /**
@@ -13,7 +13,6 @@ import type { LevelMechanicDef } from './types';
  */
 const RECHARGE = 6;
 const HASTE = 3;
-const BOGGED = [inc('move.speed', -0.45, undefined, 'inMud')];
 // Mirestride and the Quickmire suffix: `mire.immune` (mud never slows the hero) and
 // `haste.duration` (inc: haste pads last longer, so chains are easier to keep up).
 
@@ -23,7 +22,6 @@ export const MIRE: LevelMechanicDef = {
   tags: ['surface', 'slow', 'speed'],
   excludes: ['frostglass'],
   color: 0x8a7a40,
-  element: 'mud',
   description: 'Slowing mud pools and haste pads.',
   bypass: 'Slog through or walk around the mud; the main road stays dry.',
   exploit: 'Chain haste pads for stacking speed; fight packs bogged down in mud.',
@@ -88,6 +86,8 @@ export const MIRE: LevelMechanicDef = {
         return { at: new Vector3(e.x, 0, e.z), rune, light, recharge: 0 };
       });
 
+    /** Actors (by id) that got the `mechanic:mire` source. */
+    const tracked = new Set<number>();
     const st = { chain: 0, hasteUntil: 0, bubble: 0 };
     return {
       update(dt) {
@@ -102,16 +102,15 @@ export const MIRE: LevelMechanicDef = {
             }
             continue;
           }
-          const on = level.heroes().find((h) => Math.hypot(h.position.x - p.at.x, h.position.z - p.at.z) <= 0.9);
-          if (!on) continue;
+          if (!hero || Math.hypot(hero.position.x - p.at.x, hero.position.z - p.at.z) > 0.9) continue;
           st.chain = t < st.hasteUntil ? st.chain + 1 : 0;
           const chain = st.chain;
-          const last = (HASTE + chain) * heroScale(on, 'haste.duration');
+          const last = (HASTE + chain) * heroScale(hero, 'haste.duration');
           st.hasteUntil = t + last;
           p.recharge = RECHARGE;
           p.rune.visible = false;
           p.light?.update({ intensity: 0 });
-          level.buff(on, 'mechanic:mire:haste', [inc('move.speed', 0.5 + 0.1 * Math.min(chain, 5)), inc('attack.speed', 0.15)], last);
+          level.buff(hero, 'mechanic:mire:haste', [inc('move.speed', 0.5 + 0.1 * Math.min(chain, 5)), inc('attack.speed', 0.15)], last);
           level.burst('haste', [p.at.x, 0.3, p.at.z]);
           level.sound('haste', { pitch: Math.min(chain, 7) });
           level.emit('mire', chain ? 'hasteChain' : 'haste', p.at);
@@ -127,15 +126,18 @@ export const MIRE: LevelMechanicDef = {
         }
       },
       affect(actor) {
-        level.mark(actor, 'mechanic:mire', BOGGED);
+        if (!tracked.has(actor.id)) {
+          tracked.add(actor.id);
+          actor.stats.set('mechanic:mire', [inc('move.speed', -0.45, undefined, 'inMud')]);
+        }
         const i = cellIndexOf(level.layout, actor.position);
-        level.condition(actor, 'inMud', i >= 0 && mud.has(i) && !(actor.faction === 'hero' && heroHas(actor, 'mire.immune')));
+        actor.stats.setCondition('inMud', i >= 0 && mud.has(i) && !(actor.faction === 'hero' && heroHas(actor, 'mire.immune')));
       },
       save() {
-        return { ...st, recharge: pads.map((p) => p.recharge) };
+        return { ...st, recharge: pads.map((p) => p.recharge), tracked: [...tracked] };
       },
       load(raw) {
-        const s = raw as typeof st & { recharge: number[] };
+        const s = raw as typeof st & { recharge: number[]; tracked: number[] };
         sameCount('mire: haste pads', s.recharge, pads);
         st.chain = s.chain;
         st.hasteUntil = s.hasteUntil;
@@ -145,9 +147,14 @@ export const MIRE: LevelMechanicDef = {
           p.rune.visible = !(p.recharge > 0);
           p.light?.update({ intensity: p.recharge > 0 ? 0 : 1.8 });
         });
+        refill(tracked, s.tracked);
       },
       dispose() {
         for (const p of pads) p.light?.release();
+        for (const a of level.actors()) {
+          a.stats.remove('mechanic:mire');
+          a.stats.setCondition('inMud', false);
+        }
       },
     };
   },

@@ -6,7 +6,6 @@ import { flat, inc, more, StatSheet } from '../core/mods';
 import { RANK, SCALING } from '../core/scaling';
 import { addXp, killXp } from '../game/progress';
 import { buildSkill } from '../skills/build';
-import { usePeriod } from '../skills/timing';
 import { defaultTree } from '../tree/tree';
 import {
   aliasMods,
@@ -110,7 +109,7 @@ describe('balance: fights', () => {
     expect(p.damage).toBeGreaterThan(0);
   });
 
-  it('minions fight with the summon gem damage at their own attack speed, like raiseMinion', () => {
+  it('minions fight with the summon gem damage at their own attack speed, like placeholderMinion', () => {
     const h = makeLoadout(build('minion'), { level: 10, assumptions: A });
     expect(h.minion!.count).toBe(6);
     expect(h.minion!.attack.castTime).toBeCloseTo(0.8 / new StatQuery(h.minion!.sheet).scale('attack.speed', ['attack', 'melee', 'strike', 'physical', 'damage', 'minion']), 6);
@@ -167,10 +166,7 @@ describe('balance: build systems (charges, curses, totems, auras)', () => {
     expect(h.extra!.placement).toBe('totem');
     const t = monsterTarget(monster({ mods: [more('life', 9)] }), A);
     const inner = skillDps(h.sheet, h.extra!.inner!, t.defender);
-    // cast in full (a hero's own next cast starts sooner: `usePeriod`)
-    const full = h.extra!.inner!.castTime / usePeriod(h.extra!.inner!);
-    expect(full).toBeGreaterThan(1.2);
-    expect(skillDps(h.sheet, h.extra!, t.defender).dps.total).toBeCloseTo(inner.dps.total / 1.1 / full, 0);
+    expect(skillDps(h.sheet, h.extra!, t.defender).dps.total).toBeCloseTo(inner.dps.total / 1.1, 0);
     const without = makeLoadout(plain('caster'), { level: 5, assumptions: A });
     expect(heroOffense(h, t).burst).toBeCloseTo(heroOffense(without, t).burst + skillDps(h.sheet, h.extra!, t.defender).dps.total * A.placedUptime, 0);
   });

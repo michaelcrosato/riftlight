@@ -363,8 +363,6 @@ export const TUNING = {
     shimmyStick: 0.2,
     /** A ledge ahead must be within this height of the current one to shimmy onto it. */
     shimmyStep: 0.2,
-    /** Hanging on needs something this far under the ledge it grabbed: right under it (a plank), or further than a `shimmyStep` (where it goes down along the way). */
-    grip: [0.05, 0.3],
     /** Pull-up path: rise over the first `rise` of the clip, move in over `inFrom..inTo`. */
     pullRise: 0.55,
     pullInFrom: 0.4,

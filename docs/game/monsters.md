@@ -69,33 +69,22 @@ const pack = generatePack(rng, { depth, tags: ['insect'] }); // one shared body 
 | `sniper` | long aimed shots, line telegraph | snipe, spit |
 | `leaper` | pounces onto a marked circle, then mauls | leap, melee |
 | `totem` | rooted turret; bolts and an empowering ward | bolt, ward |
-| `mortar` | lobs shells at where you stand (a circle shows it); helpless up close | mortar, melee |
-| `mender` | an escort: knits the worst hurt of its pack (`mend`), flees; kill it first | mend, bolt |
-| `binder` | an escort: curses the ground you stand on, slowing whoever is caught in the circle | hex, bolt |
-
-Escorts (tag `escort`) are never a pack of their own: `levels/plan.ts` (`ESCORTS`) sends at most one
-along with a pack of three or more, from depth 3 (menders) and 5 (binders).
 
 An archetype is data (`MonsterArchetypeDef`): plan weights, skill roles (`melee` resolves to
 bite / claw / weapon swing per body, `bolt` to fire / frost / spark / void per theme), mods,
 pack size, scale, preferred part tags and brain numbers (`aggro`, `leash`, `range`,
 `strafe`, `retreat`, `flee`, `speed`, `rooted`, `think`). Skills are core `SkillDef`s
-(`MONSTER_SKILLS`) plus `range`, `role` and a `telegraph`; `target: 'aim'` lands an area where it aims
-instead of round the monster, `look` replaces its element's, `mend` is a mender's share. A telegraph is
-where the skill lands, as big as it is drawn (docs/game/combat.md *Fair fights*): its `size` and `width`
-set the reach, whatever the delivery's own, and the brain starts it only within that.
+(`MONSTER_SKILLS`) plus `range`, `role` and a `telegraph`.
 
-`MonsterBrain` is a small utility AI: every `think` seconds it scores `approach` (to its place at a
-distance), `seek` (a wall hides its target: to them, by the way that leads there, till it sees them),
-`strafe`, `retreat`, `attack` (one per ready skill), `flee`, `leash` (lured too far, it goes home; where a
-wall holds it on the way, it settles), `wander` and `idle` and runs the best. It only talks to a
-**`MonsterBody`** (`brains/types.ts`): `actor` (ActorLike), `moveTo`, `stop`, `face`,
-`useSkill(id, target)`, `busy`, `cooldown`, and optional `teleport`, `telegraph`, `setGlow`,
-`setCondition`, `emit(MonsterEvent)`. A **`BrainWorld`** answers `enemies(of, r)`, `allies(of, r)` and
-`sees(from, to)`. The integration implements both over combat's `Actor`; tests use fakes. **Packs**
-(`Pack`): a leader (the biggest) and followers; an alert spreads to every member within 14 m; followers
-get flanking slots fanned around the leader's line to the target; deaths re-elect the leader and notify
-the rest.
+`MonsterBrain` is a small utility AI: every `think` seconds it scores `approach`, `strafe`,
+`retreat`, `attack` (one per ready skill), `flee`, `leash`, `wander` and `idle` and runs the
+best. It only talks to a **`MonsterBody`** (`brains/types.ts`): `actor` (ActorLike),
+`moveTo`, `stop`, `face`, `useSkill(id, target)`, `busy`, `cooldown`, and optional
+`teleport`, `telegraph`, `setGlow`, `setCondition`, `emit(MonsterEvent)`. A
+**`BrainWorld`** answers `enemies(of, r)` and `allies(of, r)`. The integration implements
+both over combat's `Actor`; tests use fakes. **Packs** (`Pack`): a leader (the biggest) and
+followers; an alert spreads to every member within 14 m; followers get flanking slots fanned
+around the leader's line to the target; deaths re-elect the leader and notify the rest.
 
 **Elite mods** (`brains/elite.ts`): `EliteModDef`s with `Mod`s and a `behaviour` hook
 (`ELITE_BEHAVIOURS`: `start`, `update`, `onHitTaken`, `onHitDealt`, `onDeath`,
@@ -116,12 +105,8 @@ modules (`BOSS_ATTACKS`): each plays a monster skill's clip and emits a
 `{ type: 'hazard', id: pattern, data: params }` event — `slamWave`, `spiral`, `charge`,
 `summon`, `hazard`, `gust`, `darkness`, `beam`, `nova`, `pull`, `echo`, `portal`, `quake`,
 `meteor`, `leap` — tagged with the mechanics they belong to. `BossBrain` runs the script on top
-of the archetype brain: a signature every `cadence` s while it sees its target (behind a wall it keeps
-to summons and comes round), enrage, and the phases one at a time (`advance`, which the unit asks at
-every blow and step: a frozen boss decides nothing; a roar, then each `onEnter` attack as soon as it can
-be shown). Its unit stages the pattern as the skill's blow lands (`MonsterUnit.fire` → `wire/hazards.ts`).
-An opening that calls adds calls as many as its pattern says; in the rotation the clip's own three come
-on top. `bossName(rng, tags)` → "Vorgath, the Emberhide".
+of the archetype brain (phase roars, signature every `cadence` s, enrage). `bossName(rng,
+tags)` → "Vorgath, the Emberhide".
 
 | # | boss | body | signature (mechanic) |
 | --- | --- | --- | --- |
@@ -137,11 +122,6 @@ on top. `bossName(rng, tags)` → "Vorgath, the Emberhide".
 | 10 | Sanguar, the Bloodmoon Herald | quadruped leaper | blood nova (bloodmoon + embers) |
 | 11 | Vexithas, the Hollow Star | floating orb caster | singularity (gravewell + frostglass) |
 | 12 | Korrak, the Ruin Titan | brute tank | cave-in (collapse + gloom) |
-
-Each has a hint (`BossDef.flavour`), which a first meeting and the death recap show (docs/game/ui.md): at
-most 70 letters, what it is and then, in a last sentence that stands alone, what to do about it. A hint is
-true: `bosses/hints.headless.test.ts` fights each boss the way its hint says, in its own room, and it
-pays. A boss whose kit changes takes its hint and that test along.
 
 `designedBoss(level)`, `buildBoss(boss)` (builds every clip its script needs) and
 `generateBoss(rng, depth, mechanics)` for rifts: a themed boss genome, attacks drawn from
@@ -165,9 +145,7 @@ the modules tagged with those mechanics plus generic ones, three escalating phas
   scratch state and the behaviour's parameter after `:`).
 - **A boss module**: add a `BossAttackDef` to `BOSS_ATTACKS` (the skill whose clip it plays,
   a pattern, params, a telegraph, mechanic tags); designed bosses list it in a phase, rift
-  bosses find it by tag. What its pattern leaves on the ground after the blow shows for a while before
-  it hurts (`WIRE_TUNING.warn`; a hazard effect's `signs`): `wire/fair.shown.test.ts` plays every one and
-  fails on a heavy blow with no sign. **A boss**: add a `boss(...)` entry to `bosses/designed.ts`.
+  bosses find it by tag. **A boss**: add a `boss(...)` entry to `bosses/designed.ts`.
 
 ## Test and look at an attack
 

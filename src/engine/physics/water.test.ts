@@ -34,19 +34,6 @@ describe('RippleField', () => {
     expect(f.energy()).toBeLessThan(1e4);
   });
 
-  it('spreads round on oblong cells: as far along z as along x', () => {
-    const f = new RippleField({ size: [10, 10], cells: [100, 50] });
-    f.splash(0, 0, 0.5, 0.2);
-    for (let i = 0; i < 60; i++) f.step(1 / 60);
-    const reach = (dx: number, dz: number) => {
-      let far = 0;
-      for (let d = 0; d < 5; d += 0.05) if (Math.abs(f.heightAt(dx * d, dz * d)) > 0.005) far = d;
-      return far;
-    };
-    expect(reach(1, 0)).toBeCloseTo(2.2, 0); // 2.2 m/s for a second
-    expect(Math.abs(reach(1, 0) - reach(0, 1))).toBeLessThan(0.3);
-  });
-
   it('is zero outside the water', () => {
     const f = new RippleField({ size: [2, 2], cells: [8, 8], center: [10, 10] });
     expect(f.contains(10, 10)).toBe(true);

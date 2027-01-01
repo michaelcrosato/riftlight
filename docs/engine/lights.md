@@ -34,7 +34,7 @@ ctx.lights.describe();   // every request with its score, slot and fade level
   a torch 1. `lifetime` releases flashes by themselves. `follow` + `offset` track an object.
 - **Engine-owned.** The pool is created on first use of `ctx.lights` and stays in the scene
   across `loadGame` (its requests are released on unload), so a new level never changes the
-  light count. `engine.useQuality()` resizes it: one recompile of lit materials, on purpose.
+  light count. `engine.setQuality()` resizes it: one recompile of lit materials, on purpose.
   `new LightPool({ size, parent })` + `pool.update(dt, focus, range)` makes a private one.
 - **Logic is pure.** `LightAssigner` (the slot/fade/hysteresis logic) has no three.js in it
   and is unit-tested in `lights.test.ts`; `riftlight/levels/levelLab.headless.test.ts` checks a

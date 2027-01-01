@@ -1,5 +1,5 @@
-import { type BufferGeometry, type Material, MeshBasicNodeMaterial } from 'three/webgpu';
-import { abs, atan, float, floor, fract, fwidth, length, materialColor, mix, mod, positionGeometry, screenCoordinate, select, sin, time, vec3 } from 'three/tsl';
+import { type BufferGeometry, Color, type Material, MeshBasicNodeMaterial } from 'three/webgpu';
+import { abs, atan, float, floor, fract, fwidth, length, mod, positionGeometry, screenCoordinate, select, sin, time, uniform } from 'three/tsl';
 import { mirrorGeometry } from '../../engine/model/geometry';
 
 /**
@@ -30,14 +30,22 @@ export function geometryCount(): number {
   return geometries.size;
 }
 
+const auraMaterials = new Map<number, MeshBasicNodeMaterial>();
 
 /**
- * The elite / boss aura on the floor (TSL): a 1-pixel rim of dashes that turn slowly around the
- * body, a thin inner ring, and a sparse stipple between them that breathes. Pixel-crisp at any
- * size (`fwidth` of the ring's own radius). One graph for every colour (the material's own), so
- * they are one shader.
+ * The elite / boss aura on the floor (TSL, shared per colour): a 1-pixel rim of dashes that
+ * turn slowly around the body, a thin inner ring, and a sparse stipple between them that
+ * breathes. Pixel-crisp at any size (`fwidth` of the ring's own radius), transparent and
+ * depth-write-free, so it lies under the body and its shadow.
  */
-function auraLook() {
+export function auraMaterial(hex: number): Material {
+  let m = auraMaterials.get(hex);
+  if (m) return m;
+  m = new MeshBasicNodeMaterial({ color: hex, transparent: true, depthWrite: false });
+  m.name = `aura-${hex.toString(16).padStart(6, '0')}`;
+  m.userData.shared = true;
+  m.polygonOffset = true;
+  m.polygonOffsetFactor = -1;
   const p = positionGeometry;
   const r = length(p.xz);
   const px = fwidth(r);
@@ -48,24 +56,10 @@ function auraLook() {
   const sp = floor(screenCoordinate.xy);
   const breathe = sin(time.mul(3)).mul(0.5).add(0.5);
   const dots = mod(sp.x.add(sp.y.mul(2)), 4).lessThan(0.5).and(mod(sp.y, 2).lessThan(0.5)).and(r.greaterThan(0.74)).and(r.lessThan(0.97));
-  const color = select(rim, mix(materialColor, vec3(1), 0.45), materialColor);
-  return { color, opacity: select(rim, float(1), select(inner, float(0.8), select(dots, breathe.mul(0.35).add(0.2), float(0)))) };
-}
-let aura: ReturnType<typeof auraLook> | null = null;
-const auraMaterials = new Map<number, MeshBasicNodeMaterial>();
-
-/** The aura (`auraLook`) in a colour, shared: transparent and depth-write-free, so it lies under the body and its shadow. */
-export function auraMaterial(hex: number): Material {
-  let m = auraMaterials.get(hex);
-  if (m) return m;
-  m = new MeshBasicNodeMaterial({ color: hex, transparent: true, depthWrite: false });
-  m.name = `aura-${hex.toString(16).padStart(6, '0')}`;
-  m.userData.shared = true;
-  m.polygonOffset = true;
-  m.polygonOffsetFactor = -1;
-  aura ??= auraLook();
-  m.colorNode = aura.color;
-  m.opacityNode = aura.opacity;
+  const c = uniform(new Color(hex));
+  const bright = uniform(new Color(hex).lerp(new Color(0xffffff), 0.45));
+  m.colorNode = select(rim, bright, c);
+  m.opacityNode = select(rim, float(1), select(inner, float(0.8), select(dots, breathe.mul(0.35).add(0.2), float(0))));
   auraMaterials.set(hex, m);
   const cached = m;
   m.addEventListener('dispose', () => {

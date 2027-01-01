@@ -23,7 +23,7 @@ export const TERRAIN: RoomDef = {
   try: ['NEW LAND, then climb a hill', 'RIDGES: crests instead of rolling hills', 'ERODE and watch the rain carve gullies', 'Height, scale and roughness in Tweak ({key:tweak})'],
   spawn: [0, 0, 10.5],
   facing: Math.PI,
-  mood: 'golden',
+  background: 'sky',
   guide: {
     what: 'A walled valley of procedural terrain north of a plaza, lakes where it dips, trees scattered on the gentle grass, and pads that remake it, change its kind of noise, and erode it.',
     how: [

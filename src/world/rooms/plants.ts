@@ -30,7 +30,7 @@ export const PLANTS_ROOM: RoomDef = {
   try: ['Step on GROW and watch the turtle draw', 'NEW SEEDS: the weed differs every time', 'More or fewer generations in Tweak ({key:tweak})', 'Wider or narrower angles in Tweak ({key:tweak})'],
   spawn: [0, 0, 4],
   facing: Math.PI,
-  mood: 'golden',
+  background: 'sky',
   guide: {
     what: 'A bush, a fern, a weed and a tree on plinths, each with its rule written above it, swaying in a breeze.',
     how: [

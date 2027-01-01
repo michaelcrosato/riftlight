@@ -1,23 +1,19 @@
 import { type Mesh, Vector3 } from 'three/webgpu';
-import { createTelegraph, type Telegraph, wallCut } from '../../combat/telegraph';
 import { inc } from '../../core/mods';
-import type { ActorLike } from '../../core/types';
 import { buildProp, fireMeshes } from '../themes/props';
-import { asMechanicLevel, heroHas, heroScale, inBlast, mechanicDamage, monsterScaleDamage, perRoom, PropTarget, sameCount, slotOrFree } from './common';
+import { asMechanicLevel, heroHas, heroScale, mechanicDamage, monsterScaleDamage, perRoom, PropTarget, sameCount, slotOrFree } from './common';
 import type { LevelMechanicDef } from './types';
 import type { LightHandle } from '../../../engine/render/lights';
 
 /**
- * Level 1 — Embers. Explosive braziers: hit one and, half a second after a circle on the floor shows
- * how far, it blasts everything near it that no wall hides, lighting any brazier in reach. Casuals fight normally; speedrunners pull packs onto
+ * Level 1 — Embers. Explosive braziers: hit one and it blasts everything near it, lighting
+ * any brazier in reach a moment later. Casuals fight normally; speedrunners pull packs onto
  * braziers and chain the blasts (each link hits harder and stacks an XP/fire buff).
  */
 const BLAST_RADIUS = 3.2;
 const CHAIN_RADIUS = 4.6;
 const RELIGHT = 18;
-/** Seconds between a brazier catching and its blast, shown on the floor. */
-const FUSE = 0.55;
-/** Seconds a hero burns harmlessly after a blast with `brazier.selfIgnite` (the `ignited` condition). */
+/** Seconds the hero burns harmlessly after a blast with `brazier.selfIgnite` (the `ignited` condition). */
 const SELF_IGNITE = 6;
 
 /**
@@ -34,7 +30,6 @@ export const EMBERS: LevelMechanicDef = {
   name: 'Embers',
   tags: ['fire', 'explosive', 'destructible'],
   color: 0xef7d57,
-  element: 'brazier',
   description: 'Explosive braziers: hit one to blast everything near it; blasts ignite nearby braziers.',
   bypass: 'Fight normally; braziers only explode when hit.',
   exploit: 'Pull packs onto braziers and chain the blasts: each link hits harder and stacks an XP and fire-damage buff.',
@@ -61,35 +56,12 @@ export const EMBERS: LevelMechanicDef = {
       /** The light's intensity while it burns. */
       intensity: number;
       lit: boolean;
-      /** Seconds until it blows (-1: nothing set it off), how far, and the circle that says so. */
       fuse: number;
-      reach: number;
-      sign: Telegraph | null;
       chain: number;
       relight: number;
       puff: number;
     }
     const braziers: Brazier[] = [];
-    /** The circle a brazier's blast will cover, filling as its fuse burns. */
-    const show = (b: Brazier) => {
-      b.sign?.dispose();
-      b.sign = null;
-      if (b.fuse < 0) return;
-      const at = new Vector3(b.at.x, 0, b.at.z);
-      b.sign = createTelegraph({ shape: 'circle', size: b.reach }, 'fire', 1, { cut: wallCut(level.wall, at, b.reach) });
-      b.sign.object.position.set(at.x, 0.03, at.z);
-      b.sign.object.name = 'embers:sign';
-      b.sign.update(1 - b.fuse / FUSE);
-      level.root.add(b.sign.object);
-    };
-    /** Something sets a brazier off, the `chain`th in a row. */
-    const ignite = (b: Brazier, chain: number) => {
-      b.fuse = FUSE;
-      b.reach = BLAST_RADIUS * Math.sqrt(heroScale(level.hero(), 'brazier.area'));
-      b.chain = chain;
-      level.burst('ember', [b.at.x, 1.35, b.at.z], { count: 6 });
-      show(b);
-    };
     for (const e of level.elementsOf('embers')) {
       const p = buildProp('brazier', { theme: level.theme, rng: level.rng.fork(`brazier:${e.id}`) }, e.x, e.z);
       p.root.name = 'embers:brazier';
@@ -98,34 +70,36 @@ export const EMBERS: LevelMechanicDef = {
       const flames = fireMeshes(p.root);
       const g = p.glow!;
       const light = level.light({ position: [e.x + g.offset[0], g.offset[1], e.z + g.offset[2]], color: g.color, intensity: g.intensity, radius: g.radius, flicker: 'brazier', name: 'brazier' });
-      const b: Brazier = { at, target: null!, flames, light, intensity: g.intensity, lit: true, fuse: -1, reach: 0, sign: null, chain: 0, relight: 0, puff: level.rng.range(0, 1) };
-      b.target = new PropTarget('brazier', new Vector3(e.x, 0, e.z), 0.45, () => {
+      const b: Brazier = { at, target: null!, flames, light, intensity: g.intensity, lit: true, fuse: -1, chain: 0, relight: 0, puff: level.rng.range(0, 1) };
+      b.target = new PropTarget('brazier', new Vector3(e.x, 0, e.z), 0.45, (hit) => {
         if (!b.lit || b.fuse >= 0) return false;
-        ignite(b, 0);
+        b.fuse = 0.12;
+        b.chain = 0;
+        void hit;
         return true;
       });
       level.addTarget(b.target);
       braziers.push(b);
     }
 
-    /** Who burns harmlessly (`brazier.selfIgnite`), and the seconds they still do. */
-    const burning = new Map<ActorLike, number>();
+    /** Seconds the hero still burns harmlessly (`brazier.selfIgnite`). */
+    const st = { ignitedFor: 0 };
     const explode = (b: Brazier) => {
       b.lit = false;
       b.relight = RELIGHT;
       for (const f of b.flames) f.visible = false;
       b.light?.update({ intensity: 0 });
-      b.sign?.dispose();
-      b.sign = null;
       const hero = level.hero();
       const area = Math.sqrt(heroScale(hero, 'brazier.area'));
       const mult = (1 + 0.25 * b.chain) * heroScale(hero, 'brazier.damage') * heroScale(hero, 'explosion.damage');
-      const party = level.heroes();
+      const selfIgnite = heroHas(hero, 'brazier.selfIgnite');
       for (const a of level.actors()) {
-        if (!a.alive || !inBlast(level, b.at, b.reach, a)) continue;
-        if (party.includes(a) && heroHas(a, 'brazier.selfIgnite')) {
-          burning.set(a, SELF_IGNITE);
-          level.condition(a, 'ignited', true, SELF_IGNITE);
+        if (!a.alive) continue;
+        const d = Math.hypot(a.position.x - b.at.x, a.position.z - b.at.z);
+        if (d > BLAST_RADIUS * area + a.radius) continue;
+        if (a === hero && selfIgnite) {
+          st.ignitedFor = SELF_IGNITE;
+          a.stats.setCondition('ignited', true);
           level.burst('ember-blast', [a.position.x, 1, a.position.z], { count: 8 });
           level.emit('embers', 'selfIgnite', a.position);
           continue;
@@ -141,23 +115,24 @@ export const EMBERS: LevelMechanicDef = {
       // Light the fuse of every brazier in reach.
       for (const o of braziers) {
         if (o === b || !o.lit || o.fuse >= 0) continue;
-        if (o.at.distanceTo(b.at) <= CHAIN_RADIUS * area) ignite(o, b.chain + 1);
+        if (o.at.distanceTo(b.at) <= CHAIN_RADIUS * area) {
+          o.fuse = 0.28;
+          o.chain = b.chain + 1;
+        }
       }
     };
 
     return {
       update(dt) {
         const hero = level.hero();
-        for (const [a, was] of burning) {
-          const left = was - dt;
-          if (left <= 0 || !a.alive) burning.delete(a);
-          else burning.set(a, left);
-          if (left > 0 && a.alive && Math.floor(was * 6) !== Math.floor(left * 6)) level.burst('ember', [a.position.x, 1.2, a.position.z]);
+        if (st.ignitedFor > 0) {
+          st.ignitedFor -= dt;
+          if (st.ignitedFor <= 0) hero?.stats.setCondition('ignited', false);
+          else if (hero && Math.floor((st.ignitedFor + dt) * 6) !== Math.floor(st.ignitedFor * 6)) level.burst('ember', [hero.position.x, 1.2, hero.position.z]);
         }
         for (const b of braziers) {
           if (b.fuse >= 0) {
             b.fuse -= dt;
-            b.sign?.update(1 - b.fuse / FUSE);
             if (b.fuse < 0) explode(b);
           } else if (!b.lit) {
             b.relight -= dt;
@@ -177,29 +152,24 @@ export const EMBERS: LevelMechanicDef = {
         }
       },
       save() {
-        return { burning: [...burning].map(([a, left]) => [a.id, left]), braziers: braziers.map((b) => ({ lit: b.lit, fuse: b.fuse, reach: b.reach, chain: b.chain, relight: b.relight, puff: b.puff })) };
+        return { ignitedFor: st.ignitedFor, braziers: braziers.map((b) => ({ lit: b.lit, fuse: b.fuse, chain: b.chain, relight: b.relight, puff: b.puff })) };
       },
-      load(raw, actors) {
-        const s = raw as { burning: [number, number][]; braziers: Pick<Brazier, 'lit' | 'fuse' | 'reach' | 'chain' | 'relight' | 'puff'>[] };
+      load(raw) {
+        const s = raw as { ignitedFor: number; braziers: Pick<Brazier, 'lit' | 'fuse' | 'chain' | 'relight' | 'puff'>[] };
         sameCount('embers: braziers', s.braziers, braziers);
-        burning.clear();
-        for (const [id, left] of s.burning) {
-          const a = actors(id);
-          if (a) burning.set(a, left);
-        }
+        st.ignitedFor = s.ignitedFor;
         s.braziers.forEach((x, i) => {
           const b = braziers[i]!;
           Object.assign(b, x);
           for (const f of b.flames) f.visible = b.lit;
           b.light?.update({ intensity: b.lit ? b.intensity : 0 });
-          show(b);
         });
       },
       dispose() {
+        level.hero()?.stats.setCondition('ignited', false);
         for (const b of braziers) {
           level.removeTarget(b.target);
           b.light?.release();
-          b.sign?.dispose();
         }
       },
     };

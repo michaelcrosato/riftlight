@@ -28,7 +28,6 @@ export interface BotIntent extends HeroIntent {
   attack: boolean;
   skill: number;
   dodge: boolean;
-  flask: boolean;
   interact: boolean;
 }
 
@@ -84,8 +83,6 @@ export interface BotOptions {
 /** A bot that shoots stands this near what it shoots, and steps back when it is nearer than the second (metres). */
 const SHOOT_FROM = 8;
 const KEEP_OFF = 4;
-/** Below this share of its life a bot drinks from its flask. */
-const DRINK = 0.5;
 /** Frames between two lots of minions: they last 20 s. */
 const RAISE_EVERY = 9 * 60;
 
@@ -99,7 +96,7 @@ function roleOf(s: SkillSlotView): Role {
 export class PlaytestBot {
   constructor(private readonly o: BotOptions = {}) {}
 
-  private readonly intent: BotIntent = { move: { x: 0, z: 0 }, aim: new Vector3(), attack: false, skill: -1, dodge: false, flask: false, interact: false };
+  private readonly intent: BotIntent = { move: { x: 0, z: 0 }, aim: new Vector3(), attack: false, skill: -1, dodge: false, interact: false };
   private route: { x: number; z: number }[] = [];
   private routeFor = '';
   private routeAge = 0;
@@ -132,16 +129,12 @@ export class PlaytestBot {
     i.skill = -1;
     i.dodge = false;
     i.interact = false;
-    i.flask = false;
     i.move.x = i.move.z = 0;
     this.track(p);
     this.frame++;
     const vit = hero.vitals?.();
     const life = vit ? vit.life / Math.max(1, vit.maxLife) : 1;
     const skills = hero.skills();
-    // a draught as soon as it is needed, whatever else it does
-    const flask = hero.flask?.();
-    if (flask && flask.draughts > 0 && flask.drinking <= 0 && life < DRINK) i.flask = true;
 
     // 1. dodge telegraphs about to land on us
     if (this.o.dodge !== false) {

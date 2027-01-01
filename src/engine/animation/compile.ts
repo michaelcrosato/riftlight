@@ -63,12 +63,12 @@ export function compileClip(def: ClipDef, rig: RigSpec, rest: RestPose): Animati
     }
   }
   // Every clip drives every channel of every joint, so cross-fading never leaves a
-  // channel stuck at another clip's value (e.g. squash & stretch). Most never change: one key each.
+  // channel stuck at another clip's value (e.g. squash & stretch).
   const tracks: KeyframeTrack[] = [];
   for (const j of rig.joints) {
-    tracks.push(new QuaternionKeyframeTrack(`${j}.quaternion`, ...keys(times, rot[j]!, 4)));
-    tracks.push(new VectorKeyframeTrack(`${j}.position`, ...keys(times, pos[j]!, 3)));
-    tracks.push(new VectorKeyframeTrack(`${j}.scale`, ...keys(times, scl[j]!, 3)));
+    tracks.push(new QuaternionKeyframeTrack(`${j}.quaternion`, times, rot[j]!));
+    tracks.push(new VectorKeyframeTrack(`${j}.position`, times, pos[j]!));
+    tracks.push(new VectorKeyframeTrack(`${j}.scale`, times, scl[j]!));
   }
   const clip = new AnimationClip(def.name, def.frames / rig.fps, tracks);
   // Authored ground speed, so controllers can scale playback to the real speed.
@@ -76,12 +76,6 @@ export function compileClip(def: ClipDef, rig: RigSpec, rest: RestPose): Animati
   if (def.stance) clip.userData.stance = def.stance;
   if (def.reach) clip.userData.reach = def.reach;
   return clip;
-}
-
-/** The keys a track needs: all of them, or the first alone where `values` (`size` a key) never change. */
-function keys(times: Float32Array, values: Float32Array, size: number): [Float32Array, Float32Array] {
-  for (let i = size; i < values.length; i++) if (values[i] !== values[i % size]) return [times, values];
-  return [times.slice(0, 1), values.slice(0, size)];
 }
 
 export function compileClips(defs: readonly ClipDef[], rig: RigSpec, model: Object3D): AnimationClip[] {

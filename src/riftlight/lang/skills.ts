@@ -7,7 +7,6 @@
 import { AILMENTS } from '../combat/ailments';
 import { CHARGES, CHARGE_TYPES } from '../combat/charges';
 import type { ChargeType } from '../core/types';
-import { MONSTER_SKILLS } from '../monsters/brains/skills';
 import { SKILLS as ACTIVES } from '../skills/actives';
 import { SUPPORTS } from '../skills/supports';
 import { type LineArea, lineKey } from './area';
@@ -28,11 +27,6 @@ export function SKILLS(): LineArea {
     lines[lineKey('support', s.id, 'description')] = s.description ?? s.name;
     notes[lineKey('support', s.id, 'name')] = 'A support gem: linked to a skill, it changes how the skill works.';
     notes[lineKey('support', s.id, 'description')] = 'What the support does to the skill it is linked to, in its gem tooltip.';
-  }
-  for (const s of MONSTER_SKILLS.all()) {
-    if (s.delivery.kind !== 'curse') continue;
-    lines[lineKey('monster.curse', s.id)] = s.name;
-    notes[lineKey('monster.curse', s.id)] = 'A curse a monster lays on the hero (in the row of what affects them).';
   }
   for (const a of AILMENTS.all()) {
     lines[lineKey('ailment', a.id)] = a.name;
@@ -88,5 +82,5 @@ export function chargeDescription(type: ChargeType): string {
 
 /** A curse's name: its skill's (`CurseInstance.id` is the skill's id), else what it was saved with. */
 export function curseName(curse: { readonly id: string; readonly name?: string }): string {
-  return ACTIVES.has(curse.id) ? skillName(curse.id) : lineOr(lineKey('monster.curse', curse.id), curse.name ?? curse.id);
+  return ACTIVES.has(curse.id) ? skillName(curse.id) : (curse.name ?? curse.id);
 }

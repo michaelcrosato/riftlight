@@ -80,6 +80,7 @@ export const DESTRUCTION: RoomDef = {
     const physics = ctx.physics;
     const e = ctx.engine;
     kit.room(W, D, { rows: rows(), floor: ['slate', 'night'], wall: { color: 'plum', side: 'night' } });
+    kit.box([(PIT.x0 + PIT.x1) / 2, -10, (PIT.z0 + PIT.z1) / 2], [PIT.x1 - PIT.x0, 0.5, PIT.z1 - PIT.z0], 'ink', { ghost: true, castShadow: false });
     const breaks = new Breakables(ctx);
     let linger = 4;
 
@@ -134,7 +135,13 @@ export const DESTRUCTION: RoomDef = {
         breaks.break(next, b.at, 9);
       }
       physics.explode(at, { radius: 4, impulse: 12 });
-      e.impact('explosion', at);
+      e.screen.shockwave(at, { radius: 0.6, strength: 1.5 });
+      e.screen.flash(0xffcd75, { duration: 0.1, strength: 0.6 });
+      e.shake.add(0.7);
+      e.hitstop(0.08);
+      ctx.particles.burst('smoke', at, { count: 40, scale: 2.2, speed: 3 });
+      ctx.particles.burst('impact', at, { count: 30, speed: 8 });
+      ctx.audio.play('groundPound');
       // the hero is thrown back if close
       const h = room.hero?.hero;
       if (h) {
@@ -188,7 +195,9 @@ export const DESTRUCTION: RoomDef = {
           else if (block) {
             breaks.break(block, at, 4 + 2 * s.strength);
             punched++;
-            e.impact('heavy', s.at, { direction: [s.dir.x, 0.3, s.dir.z] });
+            e.hitstop(0.07);
+            e.shake.add(0.3 * s.strength);
+            ctx.audio.play('punch', { pitch: -4 });
           }
         }
         if (h.feet.y < -3) {

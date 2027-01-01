@@ -1,9 +1,13 @@
-import type { Mesh, Vector3 } from 'three/webgpu';
+import { Group, type Mesh, Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import type { Actor } from '../actors/Actor';
+import { Actor } from '../actors/Actor';
+import { EventBus } from '../core/events';
 import { flag, flat, inc, type Mod } from '../core/mods';
+import type { GameEvents } from '../core/types';
+import { buildLevel, type Level } from './Level';
+import type { LevelHooks, MechanicElement } from './mechanics/types';
+import { levelSpec } from './rift';
 import { loadPacksSync } from '../nodePacks';
-import { DT, put, rig, type Rig } from './testRig';
 
 loadPacksSync(); // the props' pack models (riftlight/packs.ts)
 
@@ -13,6 +17,70 @@ loadPacksSync(); // the props' pack models (riftlight/packs.ts)
  * designed level headless, puts a real hero `Actor` (and monsters) next to a mechanic element
  * and compares the mechanic with and without the stat on the hero's sheet.
  */
+const DT = 1 / 60;
+
+interface Rig {
+  level: Level;
+  events: EventBus<GameEvents>;
+  hero: Actor;
+  actors: Actor[];
+  monster(x: number, z: number, life?: number): Actor;
+  el(mechanic: string, kind?: string): MechanicElement;
+  els(mechanic: string, kind?: string): MechanicElement[];
+  step(seconds: number, each?: () => void): void;
+  replays: { skill: string; at: number; damageScale: number }[];
+  drops: { quantity: number; source: string }[];
+}
+
+function rig(depth: number, heroMods: Mod[] = [], hooks: Partial<LevelHooks> = {}): Rig {
+  const events = new EventBus<GameEvents>();
+  const actors: Actor[] = [];
+  const replays: Rig['replays'] = [];
+  const drops: Rig['drops'] = [];
+  let time = 0;
+  const level = buildLevel(
+    levelSpec(depth, 7),
+    { scene: new Group(), events, actors: () => actors.filter((a) => a.alive), activation: -1 },
+    {
+      spawnMonster: () => null,
+      replaySkill: (_a, skill, o) => replays.push({ skill, at: time, damageScale: o.damageScale }),
+      dropLoot: (_at, o) => drops.push({ quantity: o.quantity, source: o.source }),
+      ...hooks,
+    },
+  );
+  const hero = new Actor({ faction: 'hero', base: { life: 1e5, 'life.regen': 0, mana: 100 }, mods: { gear: heroMods }, at: [level.start.x, 0, level.start.z] });
+  hero.events = events;
+  actors.push(hero);
+  const els = (mechanic: string, kind?: string) => level.plan.elements.filter((e) => e.mechanic === mechanic && (!kind || e.kind === kind));
+  return {
+    level,
+    events,
+    hero,
+    actors,
+    replays,
+    drops,
+    monster(x, z, life = 1e6) {
+      const m = new Actor({ faction: 'monster', at: [x, 0, z], base: { life, 'life.regen': 0, 'move.speed': 0 } });
+      m.events = events;
+      actors.push(m);
+      return m;
+    },
+    el: (mechanic, kind) => els(mechanic, kind)[0]!,
+    els,
+    step(seconds, each) {
+      for (let t = 0; t < seconds; t += DT) {
+        time += DT;
+        each?.();
+        level.fixedUpdate(DT);
+        level.update(DT);
+      }
+    },
+  };
+}
+const put = (a: Actor, x: number, z: number) => {
+  a.mover.teleport(x, 0, z);
+  a.position.copy(a.mover.position);
+};
 const lost = (a: Actor) => a.maxLife - a.life;
 /** Total push an actor gets over `seconds` while held at (x, z). */
 function pushed(r: Rig, a: Actor, x: number, z: number, seconds: number): number {
@@ -35,7 +103,7 @@ describe('Embers: brazier affixes', () => {
     const m = r.monster(b.x + dx, b.z);
     const target = r.level.targets().find((t) => Math.hypot(t.position.x - b.x, t.position.z - b.z) < 0.1)!;
     target.takeHit({ source: r.hero, tags: ['attack'], damage: { physical: 1 }, crit: false });
-    r.step(0.7); // its fuse burns first
+    r.step(0.3);
     return { monster: lost(m), hero: lost(r.hero), ignited: r.hero.stats.hasCondition('ignited') };
   };
   it('`brazier.damage` and `explosion.damage` make blasts hit monsters harder', () => {
@@ -60,7 +128,7 @@ describe('Embers: brazier affixes', () => {
     expect(fire.every((m) => m.visible)).toBe(true);
     const target = r.level.targets().find((t) => Math.hypot(t.position.x - b.x, t.position.z - b.z) < 0.1)!;
     target.takeHit({ source: r.hero, tags: ['attack'], damage: { physical: 1 }, crit: false });
-    r.step(0.7); // its fuse burns first
+    r.step(0.3);
     expect(fire.filter((m) => m.visible).map((m) => m.name)).toEqual([]);
     r.step(18);
     expect(fire.every((m) => m.visible)).toBe(true);

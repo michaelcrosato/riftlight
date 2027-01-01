@@ -8,7 +8,7 @@
  */
 import type { Camera } from 'three/webgpu';
 import { type AspectMode, type Framing, type Resolution, RESOLUTIONS, touchScale, type Viewport, frameView } from '../framing';
-import { cloneLook, gradeLook, type Look, type LookFilter, lookFromFilters, normalizeLook, planLook, startingLook } from './look';
+import { cloneLook, type Look, lookFromFilters, normalizeLook, planLook, startingLook } from './look';
 import { type BackendName, type CapturedFrame, DEFAULT_EDGES, type EdgeSettings, type GpuErrorRecord, type RenderMode } from './PixelRenderer';
 import { ScreenFx } from './screenFx';
 import type { View } from './view';
@@ -26,7 +26,7 @@ export interface HeadlessViewOptions {
   mode?: RenderMode;
   edges?: EdgeSettings;
   filters?: readonly string[];
-  look?: Look | string;
+  look?: Look;
   /** About how many CSS pixels per art pixel on a phone (`touchScale`), as a page's with touch controls. */
   touchDensity?: number;
 }
@@ -35,7 +35,6 @@ export class HeadlessView implements View {
   readonly container = null;
   readonly backend: BackendName = 'headless';
   readonly gpuErrors: readonly GpuErrorRecord[] = [];
-  readonly memory = null;
   readonly recoveries = 0;
   lookVersion = 0;
   readonly screen = new ScreenFx();
@@ -49,7 +48,6 @@ export class HeadlessView implements View {
   private _touchDensity: number;
   private _mode: RenderMode;
   private _look: Look;
-  private grade: readonly LookFilter[] = [];
   private _filters: readonly string[] = [];
   private camera: Camera;
   private readonly beforeRender = new Set<() => void>();
@@ -137,15 +135,6 @@ export class HeadlessView implements View {
     this.syncFilters();
   }
 
-  setGrade(grade: readonly LookFilter[]): void {
-    this.grade = grade;
-  }
-
-  /** What a page would draw: the look with the grade over it. */
-  get graded(): Look {
-    return gradeLook(this._look, this.grade);
-  }
-
   private syncFilters(): void {
     const ids = this._look.scene.map((f) => f.id);
     if (ids.join() !== this._filters.join()) this._filters = ids;
@@ -192,11 +181,6 @@ export class HeadlessView implements View {
   onBeforeRender(f: () => void): () => void {
     this.beforeRender.add(f);
     return () => this.beforeRender.delete(f);
-  }
-
-  /** Nothing is drawn, so nothing is hidden: gameplay sees every body as it is. */
-  cull(): () => void {
-    return () => {};
   }
 
   clearBeforeRender(): void {

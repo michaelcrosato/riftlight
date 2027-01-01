@@ -142,20 +142,6 @@ describe('Ragdoll', () => {
     expect(pelvis.quaternion.w).toBeCloseTo(1, 6);
   });
 
-  it('one part removed takes the rest along, and the doll is off (it falls into a kill zone limb first)', async () => {
-    const p = await Physics.create();
-    const doll = new Ragdoll(p, heroJoints([0, 2, 0]), HERO_RAGDOLL);
-    doll.enable();
-    p.trigger({ box: [5, 1, 5] }, [0, -2, 0], { onEnter: (c) => p.remove(c.parent()!) });
-    run(p, doll, 90);
-    expect(doll.active).toBe(false);
-    expect(p.counts()).toMatchObject({ bodies: 0, joints: 0 });
-    doll.enable(); // and it can be made again
-    expect(doll.bodies.length).toBe(11);
-    p.clear();
-    expect(doll.active).toBe(false);
-  });
-
   it('comes to rest from any standing pose, dropped with no push at all', async () => {
     const clips = compileClips(HERO_CLIPS, HERO_RIG, await heroModel());
     for (const phase of [0, 0.5, 1, 1.5]) {

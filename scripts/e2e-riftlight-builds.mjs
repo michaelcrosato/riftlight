@@ -137,7 +137,7 @@ export async function runRiftlightBuilds(h) {
       rl.spawn({ seed: 7, x: b.x + 4.1, z: b.z, rank: 'normal' });
       const target = level.targets().find((t) => Math.hypot(t.position.x - b.x, t.position.z - b.z) < 0.1);
       target.takeHit({ source: a, tags: ['attack'], damage: { physical: 1 }, crit: false });
-      e.step(40); // its fuse burns first
+      e.step(20);
     });
     await capture(page, `riftlight-builds-${tag}-embers.png`);
 
@@ -170,7 +170,6 @@ export async function runRiftlightBuilds(h) {
       const e = window.__PIXEL_ENGINE__;
       g.hero.hc.setSlot(1, { skill: 'vulnerability' });
       g.hero.hc.setSlot(2, { skill: 'arc', supports: ['spell-totem'] });
-      e.step(120); // the braziers the last blast lit have gone off
       const a = g.hero.actor;
       a.mana = a.unreservedMana;
       const p = a.position.clone();

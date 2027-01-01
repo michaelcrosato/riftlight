@@ -81,7 +81,7 @@ export function generateGenome(rng: Rng, o: GenomeOptions = {}): Genome {
     scale: rng.fork('scale'),
   };
   const tags = o.tags?.length ? [...o.tags] : [r.pick.pick(Object.keys(THEME_COLOURS))];
-  const archetype = o.archetype ? ARCHETYPES.get(o.archetype) : ARCHETYPES.pick(r.pick, { filter: (e) => !e.tags?.includes('escort') && (rank !== 'boss' || (e as { id: string }).id !== 'swarm') });
+  const archetype = o.archetype ? ARCHETYPES.get(o.archetype) : ARCHETYPES.pick(r.pick, { filter: (e) => (rank === 'boss' ? (e as { id: string }).id !== 'swarm' : true) });
   const planId = o.plan ?? r.pick.weighted(Object.entries(archetype.planWeights), ([, w]) => w)[0];
   const plan = PLANS.get(planId);
 

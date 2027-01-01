@@ -122,7 +122,7 @@ optional). **Where they're used:** Riftlight loads the four model packs at setup
 castle walls and towers, river tiles and a bridge, trees, crops, fences, a tent, furniture,
 barrels), and the level themes' props wear them as variants (docs/game/mechanics.md *Themes and props*:
 barrels, chests, columns, stones, rocks, trees, a pennant). The single-file build
-embeds only the models the game's code names, with an index of just those (`npm run build:single`).
+embeds only the models the game's code names (`npm run build:single`).
 
 ## Pixel-art sheets
 

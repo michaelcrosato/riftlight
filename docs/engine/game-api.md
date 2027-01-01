@@ -1,6 +1,4 @@
-# The game API: games, options, input, time
-
-Loading and unloading levels (`engine.loadGame`), and what one leaves for the next: docs/engine/levels.md.
+# The game API: games, levels, options, input, time
 
 ## Making a game
 
@@ -17,6 +15,50 @@ example of every hook; `src/game/sandbox.ts` a second, smaller level.
   `ctx.hud`, `ctx.physics`, `ctx.input`, `ctx.lights`, `ctx.tweens`, `ctx.random`, `ctx.dualsense`:
   docs/engine/hub-settings.md *The player's settings*) or the `Engine`.
 - New GLB assets: extend `scripts/generate-assets.mjs` (deterministic) or drop GLBs into `public/assets/`.
+
+## Level lifecycle
+
+```ts
+await engine.loadGame(new Level2());                      // same renderer, camera, input, audio
+await engine.loadGame(new Level3(), { camera: { preset: 'side' } });
+engine.dispose();                                         // stop and free everything
+
+// A level door, from the game's own code: the swap happens after this frame.
+physics.trigger({ box: [1, 1.5, 0.3] }, door, { tag: 'character', once: true, onEnter: () => void ctx.engine.loadGame(new Level2()) });
+```
+
+`loadGame` can be called from anywhere, including the running game's `update`,
+`fixedUpdate` or a trigger callback: it never swaps games in the middle of a frame. Loads
+run one at a time and the latest call wins (an older load stops after its `setup()`, and
+the newer one unloads what it built); `dispose()` during a load lets that `setup()` finish
+on a live world and then frees everything.
+
+Unloading calls the old game's optional `dispose(ctx)` hook, then removes every scene
+object that is not engine-owned (`userData.engineOwned`: the lights, the particle group) and
+disposes its geometry, materials and textures (also textures used only inside TSL node
+graphs, and skinned meshes' bone textures), except resources marked `userData.shared`
+(cached toon materials, the toon gradient, GLB geometry and textures that other clones
+share). It clears physics, particles, the HUD and music, resets input, gives a DualSense's light
+bar back to the hub and lets its triggers go (`ctx.dualsense`), and resets the
+scene background, fog and the sun / ambient light colors and intensities to the engine
+defaults (the sun's direction too, TSL `fogNode` fog, the game speed, tweens and screen shake).
+**Carried over** between levels: filters, render mode, resolution, quality,
+volumes / mute, screen transitions (a cover → load → reveal spans the load), the debug panel
+and the camera rig (unless `camera` is passed; it is applied
+before `setup()`, so `ctx.camera` is already the new preset there). While a level loads the
+render loop keeps drawing (paused while its pipelines precompile), but the game does not
+advance, engine hotkeys are ignored, and keys pressed meanwhile are dropped, so nothing
+fires on the first frame; that frame is a normal 1/60 s step. Use `Game.dispose` for
+anything else the game owns (DOM, timers, listeners). Physics on its own:
+
+```ts
+physics.remove(body);       // or a collider; a static collider takes its empty fixed body along
+physics.clear();            // all bodies, colliders, joints, character controllers, triggers, tags, bindings,
+                            // movers, fields, belts; gravity and solver back to defaults
+                            // (safe from a fixedUpdate or trigger callback: that step loop stops)
+physics.counts();           // { bodies, colliders, joints, tags, bindings, triggers, controllers, movers, fields, belts }
+input.dispose();            // removes every window / canvas listener (engine.dispose does it)
+```
 
 The page at `/` runs Riftlight (docs/GAME.md); `?game=playground` and
 `?game=sandbox` open the engine demos (`?game=arcade` is Riftlight's side-scroller on its own, a
@@ -86,8 +128,7 @@ headless-testable), its words lines (`SETTINGS_LINES`: a game with a line of the
 `engine.controls.names` shows its own). The ⚙ button opens it (`settings.button`: a corner, default
 top-right, shown on a mouse only while the pointer moves; `false`: none, so a game opens it from its
 own menu with `engine.settings.open()`); Options and Esc open it too (`settings.padButton`,
-`optionsOpensSettings`: `'auto'` by default, off while the game's code reads them (`input.claimed`: a
-title menu's Back claims Esc for the title, not for the play after it), while its
+`optionsOpensSettings`: `'auto'` by default, off once the game's code reads them, while its
 `controls` bind them to an action of its own (not `settings`), and in a round). Open, it pauses the game; a key or pad button held when it
 opens or closes reads as up until let go, and a stick held then reads centred until it goes back
 inside its deadzone (`input.release()`), so the press that opened it never acts in it, a stick still
@@ -188,30 +229,14 @@ both recorded: docs/engine/hub-settings.md *Motion and the touchpad*.
 recorded like any press; a slow drag still orbits the camera (two fingers pinch).
 
 Keys whose browser default should not fire (a game's own F1 / F2 / Tab panels) go in
-`input.preventKeys` (arrows and Space always are). **A text field over the game** (a name, a search)
-keeps its keys: what is typed in one plays nothing, and Space, the arrows and `preventKeys` work there
-as in any field; hand the game its value with `input.send`.
+`input.preventKeys` (arrows and Space always are).
 
-**The wheel** is `input.wheel`, in ticks (+1 down, zoom out): a mouse's notch is one at any zoom of the
-page, and so are 100 px of a touchpad's scroll or a pinch that spreads the fingers a tenth.
-
-`consumePress` keeps a press for at most `input.pressWindow` = **150 ms of game time** (or the frame
-after it, when that one is longer), so a jump pressed during a hitch still lands, but presses never
-pile up. While `engine.paused` is
+`consumePress` keeps a press for at most `input.pressWindow` = **150 ms of game time**, so a
+jump pressed during a hitch still lands, but presses never pile up. While `engine.paused` is
 true (or a level is loading, including the start-up loading screen) the render loop's game time
 (`ctx.time`) stops and queued presses are dropped, so nothing fires on resume. `paused` is the
 render loop's: `step()` and `replay()` are manual time, the tool's own clock, and advance a paused
 game too (a replay plays every recorded frame).
-
-## Mistakes that say so
-
-A name nobody knows does nothing, and a game in JavaScript has no compiler to say so. The engine
-warns once, with what was probably meant: a key code nothing presses (`isDown('W')`: did you mean
-"KeyW"? `Cross`: "PadA"; a code of the game's own is known once a touch button or `setKey` has it,
-or `input.know('Dash')` says so), a sound that is not there (which `audio.counts` leaves out, so a
-test that asks for it fails), a HUD colour that is not in `PALETTE` (drawn as the nearest), a tween
-of an object or of a property its target has not, a force field with neither a box nor a sphere.
-`engine.snapshot()` throws on a `Map`, a `Set` or a typed array, which JSON would lose.
 
 ## Menus on every device
 
@@ -234,8 +259,6 @@ resting mouse never fights the d-pad, and a menu opened under it keeps its focus
 release on the same item confirms it (not a swipe across it); a shrunk `count` clamps its focus.
 Both read only `ctx.input`, so a menu replays; their state is data (`save` / `load`).
 Riftlight's menus and Engine World's panels run on `MenuInput`.
-
-A pause menu of the game's own runs in `Game.paused`: docs/engine/levels.md *Pausing*.
 
 ## Prompts
 
@@ -273,8 +296,7 @@ passive tree's canvas do).
 lays out each button's glyph and words for the device in use, one way for every game (✕ SELECT
 ○ BACK on a DualSense, ENTER SELECT ESC BACK on the keyboard, TAP SELECT SWIPE BACK on a touch
 screen); an item whose control the device has none of (`engine.controls.onDevice(action)` false:
-no touch gesture for it) shows its words alone. It draws as many as fit the HUD, clear of its edges,
-from the first. `hud.legendWidth(items)` measures a row.
+no touch gesture for it) shows its words alone. `hud.legendWidth(items)` measures it.
 
 Names are lines: `CONTROL_LINES` lists every id the engine names a control by, with its English
 (`key.space`, `key.esc`, `key.mouse_left`, `pad.ps.cross`, `pad.ps.options`, `pad.lb`,
@@ -301,12 +323,4 @@ transitions keep running. `Engine.step()` applies both, so tests see them frame-
 At speed 0 key presses are dropped, like a pause (a menu's Space must not jump the hero when
 it closes); presses made during a hitstop still count afterwards (a buffered jump). Values that
 aren't numbers are ignored (`GameClock`, `src/engine/clock.ts`, unit-tested).
-`engine.realDt` is the time the frame stands for whatever the speed: a menu over a game frozen with
-`timeScale = 0` runs on it (`menu.events(ctx.input, ctx.engine.realDt)`), never on the wall clock, and
-so replays (a recording keeps it).
-`loadGame` resets the speed to 1 and ends a pause. `state()` reports `timeScale` and `hitstop`.
-
-**Slow frames.** A frame of the render loop stands for the real time since the one before, 0.1 s at
-most (`engine.longestFrame`), and runs as many fixed steps as that holds. So a game keeps its speed down
-to ten frames a second, and a hitch or a tab come back to doesn't jump it on. In a 52in1 round the
-players share one clock: there a frame stands for up to 0.25 s (docs/engine/hub.md *The round's clock*).
+`loadGame` resets the speed to 1. `state()` reports `timeScale` and `hitstop`.

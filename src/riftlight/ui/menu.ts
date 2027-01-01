@@ -3,26 +3,15 @@
  * works the same with a mouse, touch, keyboard and a gamepad:
  *   pointer: hover focuses, click / tap activates, drag a slider's track;
  *   keys / d-pad: up/down move focus, left/right change sliders and choices, confirm activates.
- * Every Riftlight menu (title, pause, difficulty, settings, slots, dev) is one of these. One row is
- * lit, the focused one: a resting mouse lights nothing of its own.
+ * Every Riftlight menu (title, pause, tuning, settings, slots, dev) is one of these.
  */
 import { type HudColor, textWidthPx, wrapText } from '../../engine';
 import type { Panel } from '../game/ports';
 import { t } from '../lang';
-import { BUTTON_TWO_ROWS, clip, inside, miniCovers, miniWidth, type Rect, scrollBar, UI, type UiCanvas, type UiEvent, wrapBeside, wrapTo } from './kit';
+import { BUTTON_TWO_ROWS, clip, inside, miniCovers, miniWidth, type Rect, UI, type UiCanvas, type UiEvent, wrapTo } from './kit';
 
 export type Widget =
-  | {
-      kind: 'button';
-      id: string;
-      label: string;
-      /** A second word in a column of its own at the right (a level's best time). */
-      value?: string;
-      onClick: () => void;
-      disabled?: boolean;
-      hint?: string;
-      accent?: HudColor;
-    }
+  | { kind: 'button'; id: string; label: string; onClick: () => void; disabled?: boolean; hint?: string; accent?: HudColor }
   | {
       kind: 'slider';
       id: string;
@@ -76,9 +65,8 @@ export interface MenuOptions {
   width?: number;
   /** Where the label column ends and the control column starts (sliders). */
   labelWidth?: number;
-  /** Footer text (hints), and its colour (default: as quiet as a hint). */
+  /** Footer text (hints). */
   footer?: () => string;
-  footerColor?: HudColor;
   /**
    * How wide the footer (and a hint in its place) may run where the menu is narrower, up to its
    * room: a bare menu's, which no frame holds in (the title's, under the logo).
@@ -88,8 +76,9 @@ export interface MenuOptions {
   onSound?: (s: 'click' | 'move') => void;
   /**
    * A menu of buttons only (the pause menu, the title menu) may lay them out as tiles in two
-   * columns where one column would scroll or, on a page with touch controls (`fit`'s `tap`), shrink
-   * more than the tiles: a landscape phone, whose screen is wide and short. Else one column (`plan`).
+   * columns on a page with touch controls (`fit`'s `tap`) where one column of rows that tall would
+   * scroll or shrink more than the tiles: a landscape phone, whose screen is wide and short.
+   * Elsewhere one column (`plan`).
    */
   grid?: boolean;
 }
@@ -155,28 +144,14 @@ export class Menu implements Panel {
 
   /**
    * A widget's row, art pixels: a button or a control at least `tap` + 2 tall (a thumb's), the
-   * control's label over it when narrow, and a button's label too wide for it on more rows (two,
-   * on a phone as many as four: a rift's three names).
+   * control's label over it when narrow, and a narrow button's label too wide for it on two rows.
    */
   private rowH(w: Widget, width: number, tap: number): number {
     const base = rowHeight(w, width);
-    if (w.kind === 'button') {
-      const rows = this.labelRows(w.label, width - 6, w.value ? textWidthPx(w.value) + 8 : 0, this.narrow ? 4 : 2);
-      return Math.max(rows > 1 ? BUTTON_TWO_ROWS + 3 + (rows - 2) * LABEL_LINE : base, tap + 2);
-    }
+    if (w.kind === 'button') return Math.max(this.narrow && textWidthPx(w.label) > width - 6 ? BUTTON_TWO_ROWS + 3 : base, tap + 2);
     if (isControl(w)) return Math.max(base, tap + 2) + (this.narrow ? NARROW_EXTRA : 0);
     return base;
   }
-
-  /** How many rows a button's label takes in `width`, its first beside a value `beside` wide, at most `most`: remembered, as the layout asks for every row many times a frame. */
-  private labelRows(label: string, width: number, beside: number, most: number): number {
-    const key = `${width} ${beside} ${label}`;
-    let rows = this.wrapped.get(key);
-    if (rows === undefined) this.wrapped.set(key, (rows = textWidthPx(label) > width - beside ? wrapBeside(label, width - beside, width, Infinity).length : 1));
-    return Math.min(most, rows);
-  }
-
-  private readonly wrapped = new Map<string, number>();
 
   /** One column's width. */
   private get colW(): number {
@@ -237,22 +212,15 @@ export class Menu implements Panel {
   private foot: { key: string; h: number } | null = null;
 
   /**
-   * How the menu lays out in its room (`fit`). A mouse's or a pad's screen: one column, or a grid's
-   * two (`MenuOptions.grid`) where one would scroll or cut its hints and two don't (the pause menu on
-   * a TV: its way home stays in view). A page with touch controls (`tap` > 0): one column of rows a thumb tall where they fit; else whichever
+   * How the menu lays out in its room (`fit`), on a page with touch controls (`tap` > 0; elsewhere
+   * one column, as it always was): one column of rows a thumb tall where they fit; else whichever
    * of one column or a grid's two (`MenuOptions.grid`) keeps its rows tallest without scrolling, its
    * rows shrunk to the room (never under a mouse's); and when nothing fits, one column of
    * thumb-tall rows that scrolls (a phone's settings), its scroll bar showing there is more.
    */
   private plan(): { cols: 1 | 2; tap: number } {
     const tap = this.tap;
-    if (tap <= 0) {
-      // (its hints whole under it: `footH` cuts them to what the rows leave)
-      const rows = this.widgets.reduce((s, x) => s + this.rowH(x, this.colW, 0), 0);
-      const whole = rows + this.footH(this.footW(this.colW), Infinity) <= this.roomH;
-      return { cols: !whole && this.gridable && this.gridH(0) <= this.roomH ? 2 : 1, tap };
-    }
-    if (this.columnH(tap) <= this.roomH) return { cols: 1, tap };
+    if (tap <= 0 || this.columnH(tap) <= this.roomH) return { cols: 1, tap };
     // the tallest rows that fit (-1: none do)
     const tallest = (height: (t: number) => number) => {
       for (let t = tap; t >= 0; t--) if (height(t) <= this.roomH) return t;
@@ -403,17 +371,15 @@ export class Menu implements Panel {
       }
       const row: Rect = { x: r.x, y, w: r.w, h: h - 2 };
       if (w.kind === 'button') {
-        this.rects.set(w.id, ui.button(row, w.label, { focus, disabled: w.disabled, accent: w.accent, value: w.value }));
+        this.rects.set(w.id, ui.button(row, w.label, { focus, disabled: w.disabled, accent: w.accent }));
       } else if (w.kind === 'label') {
         labelLines(w.label, r.w).forEach((line, k) => ui.text(r.x + r.w / 2, y + 2 + k * LABEL_LINE, clip(line, r.w - 4, (s) => ui.measure(s)), { align: 'center', color: w.color ?? UI.accent }));
       } else if (w.kind === 'gap') {
         /* spacing */
       } else {
         this.rects.set(w.id, row);
-        if (focus) {
-          ui.rect(row.x, row.y, row.w, row.h, 'night');
-          ui.rect(row.x, row.y, 2, row.h, UI.focus);
-        }
+        if (focus || ui.hover(row)) ui.rect(row.x, row.y, row.w, row.h, 'night');
+        if (focus) ui.rect(row.x, row.y, 2, row.h, UI.focus);
         const off = (w.kind === 'toggle' || w.kind === 'slider') && w.disabled === true;
         const color = off ? 'slate' : focus ? 'white' : 'mist';
         const cx = r.x + labelW;
@@ -468,7 +434,23 @@ export class Menu implements Panel {
       }
       y = y0 + h;
     });
-    if (this.scrolls) scrollBar(ui, r, r.y + 2, view, total, this.scroll);
+    // a scroll bar in the gutter beside the rows (inside a panel's frame): how much more there is,
+    // and where the view is; a small arrow over its top while there is more above, under its foot
+    // while there is more below (in the gutter too, beside the footer's rows: never over their words)
+    if (this.scrolls) {
+      const bx = Math.min(r.x + r.w + 1, ui.w - 3);
+      const th = Math.max(6, Math.round((view * view) / total));
+      ui.rect(bx, r.y + 2, 2, view, 'night');
+      ui.rect(bx, r.y + 2 + Math.round(((view - th) * this.scroll) / Math.max(1, total - view)), 2, th, 'sand');
+      if (this.scroll > 0) {
+        ui.rect(bx, r.y - 1, 2, 1, 'sand');
+        ui.rect(bx - 1, r.y, 4, 1, 'sand');
+      }
+      if (this.scroll < total - view) {
+        ui.rect(bx - 1, r.y + view + 3, 4, 1, 'sand');
+        ui.rect(bx, r.y + view + 4, 2, 1, 'sand');
+      }
+    }
     this.drawFooter(ui, r, foot);
   }
 
@@ -479,11 +461,10 @@ export class Menu implements Panel {
     if (!foot) return;
     const { lines, mini } = this.footLines(foot, this.footW(r.w) - 2, h);
     const step = mini ? MINI_LINE : LABEL_LINE;
-    const color = (!hint && this.o.footerColor) || 'slate';
     lines.forEach((line, i) => {
       const y = r.y + r.h - (mini ? 9 : 10) - (lines.length - 1 - i) * step;
-      if (mini) ui.mini(r.x + r.w / 2, y, line, color, 'center');
-      else ui.text(r.x + r.w / 2, y, line, { align: 'center', color });
+      if (mini) ui.mini(r.x + r.w / 2, y, line, 'slate', 'center');
+      else ui.text(r.x + r.w / 2, y, line, { align: 'center', color: 'slate' });
     });
   }
 

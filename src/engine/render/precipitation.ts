@@ -11,10 +11,7 @@
  *   // per frame: rain.update(dt, camera.focus); rain.intensity = 0.7; rain.wind.set(3, 0)
  */
 import { BoxGeometry, InstancedMesh, MeshBasicNodeMaterial, Vector2, Vector3 } from 'three/webgpu';
-import { abs, cameraProjectionMatrix, cameraViewMatrix, color, float, fract, hash, instanceIndex, max, mod, positionLocal, sin, uniform, vec3, vec4 } from 'three/tsl';
-import { vertexSnap } from './toon';
-
-const STREAK_WIDTH = 0.035;
+import { color, float, fract, hash, instanceIndex, mod, positionLocal, sin, uniform, vec3 } from 'three/tsl';
 
 export type PrecipitationKind = 'rain' | 'snow';
 
@@ -45,7 +42,7 @@ export class Precipitation extends InstancedMesh {
 
   constructor(o: PrecipitationOptions) {
     const rain = o.kind === 'rain';
-    const geometry = rain ? new BoxGeometry(STREAK_WIDTH, 0.55, STREAK_WIDTH) : new BoxGeometry(0.08, 0.08, 0.08); // flakes: tiny cubes read from any side
+    const geometry = rain ? new BoxGeometry(0.035, 0.55, 0.035) : new BoxGeometry(0.08, 0.08, 0.08); // flakes: tiny cubes read from any side
     const material = new MeshBasicNodeMaterial();
     super(geometry, material, o.count);
     this.kind = o.kind;
@@ -77,19 +74,7 @@ export class Precipitation extends InstancedMesh {
     const z = wrap(s2, dz, c.z, d);
     // drops beyond the intensity share are parked far below the world
     const hidden = s4.greaterThan(this.uIntensity).select(float(-1e4), float(0));
-    const at = vec3(x, y.add(c.y).add(hidden), z) as any;
-    const local = positionLocal as any;
-    if (rain) {
-      // a streak lies along its fall (over its middle is where the drop was a moment ago, upwind),
-      // an art pixel wide at least: a thinner slanted line would break up into dots
-      const view = cameraViewMatrix as any;
-      const proj = cameraProjectionMatrix as any;
-      const px = proj.mul(view).mul(vec4(at, 1)).w.mul(2).div(proj.element(1).element(1)).div((vertexSnap.resolution as any).y);
-      const across = abs(view.element(0).x).add(abs(view.element(2).x)); // how much of its sides the box shows
-      const wide = max(1, px.div(across.mul(STREAK_WIDTH))) as any;
-      const lean = (this.uWind as any).mul(local.y.div(this.uSpeed)) as any;
-      material.positionNode = at.add(vec3(local.x.mul(wide).sub(lean.x), local.y, local.z.mul(wide).sub(lean.y)));
-    } else material.positionNode = at.add(local);
+    material.positionNode = positionLocal.add(vec3(x, y.add(c.y).add(hidden), z));
     material.colorNode = color(o.color ?? (rain ? 0xa3d4f0 : 0xf4f4f4));
   }
 

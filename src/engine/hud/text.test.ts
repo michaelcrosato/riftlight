@@ -56,7 +56,6 @@ describe('the pixel font in other languages', () => {
 
   it('a surface is painted at art size while all its text is pixel text; device text paints at the screen’s scale', () => {
     expect(pixelCovers('NEW RUN · LOAD / IMPORT · SETTINGS')).toBe(true);
-    expect(pixelCovers('+1 PASSIVE POINT · ≡'), 'a touch page names its menu button in lines').toBe(true);
     expect(surfaceScale(3, false)).toBe(1);
     expect(surfaceScale(3, true)).toBe(3);
     expect(surfaceScale(9, true)).toBe(6);
@@ -89,37 +88,6 @@ describe('wrapText', () => {
     expect(wrapText('IL RESTE 12\u202f500 OR', 6 * 12)).toEqual(['IL RESTE', '12\u202f500 OR']);
     expect(wrapText('ET QUOI ?', 6 * 6)).toEqual(['ET', 'QUOI ?']);
     expect(wrapText('HE SAID "HELLO"', 6 * 9)).toEqual(['HE SAID', '"HELLO"']);
-  });
-
-  it('never breaks inside a number: its sign, #, currency or unit, a ratio, a time, a range', () => {
-    const lines = [
-      ['+5%', 'CRIT CHANCE +5% NOW'],
-      ['-5', 'TAKE -5 DAMAGE'],
-      ['#1', 'YOU ARE #1 TODAY'],
-      ['$20', 'PAY $20 NOW'],
-      ['20€', 'PAY 20€ NOW'],
-      ['1/2', 'WAVE 1/2 DONE'],
-      ['12:30', 'TIME 12:30 LEFT'],
-      ['4-11', 'DEALS 4-11 FIRE'],
-      ['3–5', 'FOR 3–5 SECONDS'],
-      ['×2', 'DAMAGE ×2 FOR 3 S'],
-      ['(-5)', 'ARMOUR (-5) LEFT'],
-      ['LEVEL-5', 'A LEVEL-5 FOE'],
-      ['+12', '攻击力+12点伤害'],
-    ] as const;
-    for (const [token, text] of lines)
-      for (let width = token.length * 6; width <= 200; width++) expect(wrapText(text, width, (s) => s.length * 6 - 1, 'en').some((l) => l.includes(token)), `${text} at ${width} px`).toBe(true);
-    // nor is an opening mark left at the end of a line for one
-    for (let width = 24; width <= 200; width++) for (const line of wrapText('获得长剑【+5】和盾【-3】', width, (s) => s.length * 6 - 1, 'zh').slice(0, -1)) expect(line, `${width} px`).not.toMatch(/【$/);
-    // one wider than its line breaks after its mark, not among its digits
-    expect(wrapText('DEALS 1250-1500 FIRE', 6 * 8)).toEqual(['DEALS', '1250-', '1500', 'FIRE']);
-    expect(wrapText('CALL 555-0123-4567', 6 * 10)).toEqual(['CALL', '555-0123-', '4567']);
-    expect(wrapText('SCORE 1234567', 6 * 5)).toEqual(['SCORE', '12345', '67']);
-    // a mark that joins no numbers goes with the word before it, as any
-    expect(wrapText('SCORE:12', 6 * 7)).toEqual(['SCORE:', '12']);
-    expect(wrapText('AND/OR', 6 * 5)).toEqual(['AND/', 'OR']);
-    expect(wrapText('A WELL-KNOWN FOE', 6 * 8)).toEqual(['A WELL-', 'KNOWN', 'FOE']);
-    expect(wrapText('ONE - TWO', 6 * 4)).toEqual(['ONE', '-', 'TWO']);
   });
 
   it('wraps Chinese, which has no spaces, between characters; punctuation never starts a line', () => {

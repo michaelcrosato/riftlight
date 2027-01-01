@@ -55,9 +55,7 @@ Folders are under `src/riftlight/`. Read only the topic file you need.
 | `balance/` | the headless combat sim; the agent CLIs (`scripts/riftlight/`) | docs/game/balance.md |
 | `game/` | the `Riftlight` shell: flow, couch co-op, ports, difficulty, camera, music, `window.__RIFTLIGHT__`, the playtest bot | docs/game/shell.md (saves and settings: docs/game/saves.md) |
 | `game/` (snapshot) | save-states: `Riftlight.snapshot` / `restore` and every part's saved state | docs/game/save-states.md |
-| `ui/` | pixel HUD layout, gem icons, menus and panels, the look studio | docs/game/ui.md |
-| `game/guide.ts`, `ending.ts` | the first steps a new player is shown, one line at a time; the ending after the twelfth level | docs/game/guide.md |
-| `game/touch.ts` | a phone: the action cluster, thumb-tall rows, swipes and taps, assists, 52in1's wake band | docs/game/touch.md |
+| `ui/` | pixel HUD layout, touch controls, gem icons, menus and panels, the look studio | docs/game/ui.md |
 | `wire/` | the real ports: combat worlds, hero, levels, monsters, loot, sockets, tree | docs/game/wire.md |
 | `town/` | Emberfall: layout, kit, outskirts, walking, townsfolk and their clips | docs/game/town.md |
 | `showcase/` | a side-scroller, a first-person gallery and photo mode inside Riftlight, as templates | docs/game/showcase.md |

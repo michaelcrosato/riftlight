@@ -42,7 +42,6 @@ const SONG = {
 };
 const PADS = [[-3, -4], [3, -4]];
 const CRATES = [[-3, 1], [3, 1]];
-const START = [0, 0, 2]; // the hero's feet, after a fall off the edge too
 
 class LanternNight {
   name = 'Lantern Night';
@@ -130,7 +129,7 @@ class LanternNight {
     setLookLayer(this.model, 'actors');
     this.shadow = new ContactShadow(0.42);
     scene.add(this.model, this.shadow);
-    this.hero = new PlatformerCharacter(physics, { position: START, lockDepth: ctx.camera.lockDepth });
+    this.hero = new PlatformerCharacter(physics, { position: [0, 0, 2], lockDepth: ctx.camera.lockDepth });
     this.hero.attachModel(this.model, compileClips(HERO_CLIPS, HERO_RIG, this.model), HERO_RIG);
     ctx.lights.request({ follow: this.model, offset: [0, 1.5, 0], color: 0xffe0a0, intensity: 5, radius: 6, priority: 8 }); // the lantern
 
@@ -149,7 +148,6 @@ class LanternNight {
     this.input = readMoveInput(ctx, this.hero, this.input);
     if (this.escaped) this.input.move.set(0, 0, 0); // the end: stand and celebrate
     this.hero.fixedUpdate(dt, this.input);
-    if (this.hero.feetInto(this.at).y < -8) this.hero.teleport(START);
   }
 
   update(ctx, dt) {
@@ -184,12 +182,14 @@ class LanternNight {
     // the goal, wrapped clear of the ⚙ (top right)
     const goal = this.escaped ? '' : this.solved ? 'OUT THE NORTH GATE' : 'CRATES ONTO PADS';
     wrapText(goal, hud.width - 36).forEach((line, i) => hud.text(6, 16 + i * 10, line));
-    // the controls in use, as many as fit (touch has its stick)
-    if (!ctx.engine.touch?.visible) hud.legend(6, hud.height - 12, [['move', 'WALK'], ['settings', 'SETTINGS']]);
+    // the controls in use, what fits (touch has its stick)
+    const legend = [['move', 'WALK'], ['settings', 'SETTINGS']];
+    while (hud.legendWidth(legend) > hud.width - 12) legend.pop();
+    if (!ctx.engine.touch?.visible) hud.legend(6, hud.height - 12, legend);
   }
 
   cameraTarget() {
-    const p = this.model?.position ?? this.target.set(...START);
+    const p = this.model?.position ?? this.target.set(0, 0, 2);
     return this.target.set(p.x, p.y + 0.9, p.z - 2); // 2 m ahead: the pads and the gate are north
   }
 
@@ -231,7 +231,6 @@ const LOOKS = [
   ['sin city', LOOK_PRESETS.sin_city],
   ['handheld', LOOK_PRESETS.handheld],
 ];
-const START = [0, 0, 3]; // the hero's feet, after a fall off the edge too
 /** Touch: a button for each look key (each presses its key code), the first in the corner: they read PX < >. */
 const TOUCH = [{ label: '>', code: 'KeyE', hint: 'look' }, { label: '<', code: 'KeyQ', hint: 'look' }, { label: 'PX', code: 'KeyT', hint: 'chunky' }];
 
@@ -285,7 +284,7 @@ class LookLab {
     this.model = hero.scene;
     setLookLayer(this.model, 'actors');
     scene.add(this.model);
-    this.hero = new PlatformerCharacter(physics, { position: START, lockDepth: ctx.camera.lockDepth });
+    this.hero = new PlatformerCharacter(physics, { position: [0, 0, 3], lockDepth: ctx.camera.lockDepth });
     this.hero.attachModel(this.model, compileClips(HERO_CLIPS, HERO_RIG, this.model), HERO_RIG);
   }
 
@@ -293,7 +292,6 @@ class LookLab {
     this.input = readMoveInput(ctx, this.hero, this.input);
     this.input.prone = this.input.lie = this.input.grab = false; // L1, R1 and Triangle pick looks here
     this.hero.fixedUpdate(dt, this.input);
-    if (this.hero.feetInto(this.target).y < -8) this.hero.teleport(START);
   }
 
   pick(ctx, i) {
@@ -316,12 +314,14 @@ class LookLab {
     hud.clear();
     hud.text(6, 6, `LOOK ${this.current + 1}/${LOOKS.length}`, { color: 'sand' });
     wrapText(LOOKS[this.current][0].toUpperCase(), hud.width - 36).forEach((line, i) => hud.text(6, 16 + i * 10, line));
-    // the controls in use, as many as fit (touch has its stick and buttons)
-    if (!ctx.engine.touch?.visible) hud.legend(6, hud.height - 12, [['prev', 'PREV'], ['next', 'NEXT'], ['chunky', 'CHUNKY'], ['move', 'WALK'], ['settings', 'SETTINGS']]);
+    // the controls in use, what fits (touch has its stick and buttons)
+    const legend = [['prev', 'PREV'], ['next', 'NEXT'], ['chunky', 'CHUNKY'], ['move', 'WALK'], ['settings', 'SETTINGS']];
+    while (hud.legendWidth(legend) > hud.width - 12) legend.pop();
+    if (!ctx.engine.touch?.visible) hud.legend(6, hud.height - 12, legend);
   }
 
   cameraTarget() {
-    const p = this.model?.position ?? this.target.set(...START);
+    const p = this.model?.position ?? this.target.set(0, 0, 3);
     return this.target.set(p.x, p.y + 0.9, p.z);
   }
 

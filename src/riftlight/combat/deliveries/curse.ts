@@ -1,7 +1,7 @@
 import { type Mesh, Vector3 } from 'three/webgpu';
 import type { Actor } from '../../actors/Actor';
 import { discDecal, ringDecal } from '../visuals';
-import { areaCenter, areaShown } from './slam';
+import { areaCenter } from './slam';
 import type { Vec } from '../../core/saved';
 import { EffectBase, type CastContext, type CombatEffect, type EffectState, vec } from './types';
 
@@ -69,7 +69,7 @@ class Hex extends EffectBase {
   render(): void {
     const k = Math.min(1, this.age / CURSE_FLASH);
     // the circle snaps out to full size, turns, and shrinks away
-    const s = areaShown(this.c, this.radius) * (k < 0.15 ? k / 0.15 : 1 - Math.max(0, k - 0.7) / 0.3);
+    const s = this.radius * (k < 0.15 ? k / 0.15 : 1 - Math.max(0, k - 0.7) / 0.3);
     this.shade.scale.setScalar(Math.max(0.01, s * 0.95));
     this.ring.scale.setScalar(Math.max(0.01, s));
     this.rune.scale.setScalar(Math.max(0.01, s * 0.8));

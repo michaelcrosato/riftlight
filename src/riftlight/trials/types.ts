@@ -36,8 +36,7 @@ export interface TrialStage {
  * starts at 0 and is the target exactly when the goal is reached):
  * - `defeat`: every target fallen. Several count one by one; a boss alone by the share of its life.
  * - `kills`: so many monsters, whichever.
- * - `survive`: still standing when time runs out; the seconds count, those the game itself played
- *   (docs/game/trials.md *Whose clock*: no new aim may ask another clock).
+ * - `survive`: still standing when time runs out; the seconds count.
  * - `reach`: a marked spot, a floor cell of the level or so many metres on along the way to the
  *   targets; the metres of the way count.
  * - `clear`: a whole level, from its start to its boss's fall, in hundredths.
@@ -78,7 +77,7 @@ export interface TrialResult {
   readonly won?: boolean;
   readonly score: number;
   readonly target: number;
-  /** When it was over, in seconds after play began: on the hub's clock, or from the board the game's own. */
+  /** Seconds of play when it was over. */
   readonly seconds: number;
 }
 

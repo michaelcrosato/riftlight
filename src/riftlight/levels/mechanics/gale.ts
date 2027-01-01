@@ -14,14 +14,12 @@ import type { LevelMechanicDef, MechanicElement } from './types';
  */
 const PERIOD = 4.2;
 const GUST = 1.8;
-const TAILWIND = [inc('move.speed', 0.45, undefined, 'tailwind')];
 
 export const GALE: LevelMechanicDef = {
   id: 'gale',
   name: 'Gale',
   tags: ['wind', 'force'],
   color: 0xf4f4f4,
-  element: 'lane',
   description: 'Wind lanes push every actor during gusts.',
   bypass: 'Walk across between gusts, or around the lanes.',
   exploit: 'Ride gusts for a tailwind speed boost; lanes beside pits blow packs into them.',
@@ -74,9 +72,10 @@ export const GALE: LevelMechanicDef = {
     const lanes = level.elementsOf('gale');
     const byCell = cellSet(lanes);
     const vel = new VelocityTracker();
-    // per actor, by id: when a gust last pushed it, whether its fall was reported
+    // per actor, by id: when a gust last pushed it, whether its fall was reported, whether it has the source
     const pushedAt = new Map<number, number>();
     const reported = new Set<number>();
+    const tracked = new Set<number>();
     const force = new Vector3();
     const dir = (e: MechanicElement) => force.set(e.data.dx as number, 0, e.data.dz as number);
     const gusting = (e: MechanicElement, t: number) => (t + (e.data.phase as number)) % PERIOD < GUST;
@@ -130,7 +129,10 @@ export const GALE: LevelMechanicDef = {
         if (st.streak <= 0) st.streak = 0.12;
       },
       affect(actor, dt) {
-        level.mark(actor, 'mechanic:gale', TAILWIND);
+        if (!tracked.has(actor.id)) {
+          tracked.add(actor.id);
+          actor.stats.set('mechanic:gale', [inc('move.speed', 0.45, undefined, 'tailwind')]);
+        }
         const v = vel.velocity(actor, dt);
         const i = cellIndexOf(level.layout, actor.position);
         const lane = i >= 0 ? byCell.get(i) : undefined;
@@ -142,30 +144,38 @@ export const GALE: LevelMechanicDef = {
           level.emit('gale', 'blownIntoPit', actor.position);
         }
         if (!lane || !gusting(lane, t)) {
-          level.condition(actor, 'tailwind', false);
-          level.condition(actor, 'inWind', false);
+          actor.stats.setCondition('tailwind', false);
+          actor.stats.setCondition('inWind', false);
           return;
         }
         const d = dir(lane);
         const hero = actor.faction === 'hero';
-        level.condition(actor, 'tailwind', hero && v.dot(d) > 1);
+        actor.stats.setCondition('tailwind', hero && v.dot(d) > 1);
         // `inWind`: standing in a gust (Galecaller's extra projectile, the Galeborn prefix)
-        level.condition(actor, 'inWind', true);
+        actor.stats.setCondition('inWind', true);
         // `wind.resist` (the Anchor suffix, Featherfall Sash; Galecaller lowers it to ride gusts harder)
         const accel = hero ? 10 * resistFactor(actor, 'wind.resist') : 18;
         actor.push(d.clone().multiplyScalar(accel * dt));
         pushedAt.set(actor.id, t);
       },
       save() {
-        return { streak: st.streak, gusting: [...wasGusting], velocity: vel.save(), pushedAt: [...pushedAt], reported: [...reported] };
+        return { streak: st.streak, gusting: [...wasGusting], velocity: vel.save(), pushedAt: [...pushedAt], reported: [...reported], tracked: [...tracked] };
       },
       load(raw) {
-        const s = raw as { streak: number; gusting: [number, boolean][]; velocity: VelocityState; pushedAt: [number, number][]; reported: number[] };
+        const s = raw as { streak: number; gusting: [number, boolean][]; velocity: VelocityState; pushedAt: [number, number][]; reported: number[]; tracked: number[] };
         st.streak = s.streak;
         refillMap(wasGusting, s.gusting);
         vel.load(s.velocity);
         refillMap(pushedAt, s.pushedAt);
         refill(reported, s.reported);
+        refill(tracked, s.tracked);
+      },
+      dispose() {
+        for (const a of level.actors()) {
+          a.stats.remove('mechanic:gale');
+          a.stats.setCondition('tailwind', false);
+          a.stats.setCondition('inWind', false);
+        }
       },
     };
   },

@@ -1,9 +1,9 @@
 /**
  * The lines of Emberfall: townsfolk names, titles, barks and talk, the town's labels (town/). docs/game/lang.md has the rules for a line.
  * The townsfolk's words are the registry's (`NPCS`, town/npcs.ts): a townsperson added there brings
- * their lines along (`town.npc.<id>.name`, `.title`, `.bark.<n>`, `.talk.<n>`, `.news.<what>`).
+ * their lines along (`town.npc.<id>.name`, `.title`, `.bark.<n>`, `.talk.<n>`).
  */
-import { type NewsId, NPCS } from '../town/npcs';
+import { NPCS } from '../town/npcs';
 import { type LineArea, lineKey } from './area';
 
 /** Who each townsperson is, for the translator (the brief has their voices). */
@@ -16,16 +16,7 @@ const WHO: Readonly<Record<string, string>> = {
   villager2: 'Pell, a villager (never gendered), a little uneasy',
 };
 
-/** When a townsperson says each kind of news, for the translator. */
-const WHEN: Readonly<Record<NewsId, string>> = {
-  full: 'home with no room left in the bag',
-  twelve: 'who cleared the twelfth and last designed level (endless rifts follow)',
-  first_clear: 'home from clearing a level for the first time',
-  boss: 'who killed the boss of a new level: {boss} is its name ("Vorgath")',
-  died: 'back in town after dying in a rift',
-};
-
-/** The town's own labels: the stash, the obelisk, the prompts, the cat. */
+/** The town's own labels: the stash, the prompts, the cat. */
 const PLACES: LineArea = {
   lines: {
     'town.talk.said': '{name}: "{speech}"',
@@ -33,8 +24,6 @@ const PLACES: LineArea = {
     'town.verb.talk': 'Talk',
     'town.stash.name': 'Stash',
     'town.prompt.stash': 'Open the stash',
-    'town.obelisk.name': 'Obelisk',
-    'town.prompt.obelisk': 'Open a rift',
     'town.verb.open': 'Open',
     'town.cat.meow': 'Meow',
     'town.cat.mrrow': 'Mrrow!',
@@ -46,9 +35,7 @@ const PLACES: LineArea = {
     'town.verb.talk': 'The touch button for talking to a townsperson (one word).',
     'town.stash.name': 'The hero’s storage chest in town.',
     'town.prompt.stash': 'Prompt by the stash chest; the key to press is drawn before it.',
-    'town.obelisk.name': 'The tall stone in town that opens the rifts.',
-    'town.prompt.obelisk': 'Prompt by the obelisk: choose a rift to go into; the key to press is drawn before it.',
-    'town.verb.open': 'The touch button for opening the stash, or a rift at the obelisk (one word).',
+    'town.verb.open': 'The touch button for opening the stash (one word).',
     'town.cat.meow': 'The town cat’s speech bubble: the sound a cat makes.',
     'town.cat.mrrow': 'The town cat’s speech bubble when the hero runs at it: a startled cat sound.',
   },
@@ -72,10 +59,6 @@ export function TOWN(): LineArea {
       lines[lineKey('town.npc', def.id, 'talk', i + 1)] = talk;
       notes[lineKey('town.npc', def.id, 'talk', i + 1)] = `${who}, to the hero who came to talk (informal you): a speech bubble, and the header over the panel they open.`;
     });
-    for (const [id, line] of Object.entries(def.news) as [NewsId, string][]) {
-      lines[lineKey('town.npc', def.id, 'news', id)] = line;
-      notes[lineKey('town.npc', def.id, 'news', id)] = `${who}, to the hero ${WHEN[id]} (informal you): a speech bubble over their head.`;
-    }
   }
   return { lines, notes, max: PLACES.max };
 }

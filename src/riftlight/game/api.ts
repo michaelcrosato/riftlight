@@ -23,7 +23,7 @@ import { type BotIntent, type BotReport, PlaytestBot } from './bot';
 import { gearScore, type TownReport, type TownVisitOptions, townVisit } from './botTown';
 import { sanitizeTuning } from './difficulty';
 import type { GuestView } from './coop';
-import type { FlaskView, HeroIntent } from './ports';
+import type { HeroIntent } from './ports';
 import type { BotAct, Riftlight, SavedIntent } from './Riftlight';
 import { viewSaved } from './save';
 import { HeroWalk } from './walk';
@@ -41,7 +41,7 @@ export interface RiftlightState {
   exitOpen: boolean;
   dead: boolean;
   deepest: number;
-  hero: { level: number; xp: number; gold: number; life: number; maxLife: number; mana: number; maxMana: number; es: number; flask: FlaskView | null; position: number[]; busy: number };
+  hero: { level: number; xp: number; gold: number; life: number; maxLife: number; mana: number; maxMana: number; es: number; position: number[]; busy: number };
   monsters: { alive: number; killed: number; total: number };
   loot: { gold: number; items: number };
   boss: { name: string; life: number; maxLife: number; phase: number } | null;
@@ -59,8 +59,6 @@ export interface IntentInput {
   attack?: boolean;
   skill?: number;
   dodge?: boolean;
-  /** Drink from the flask. */
-  flask?: boolean;
   interact?: boolean;
 }
 
@@ -95,7 +93,6 @@ export function createApi(game: Riftlight) {
         mana: +v.mana.toFixed(2),
         maxMana: +v.maxMana.toFixed(2),
         es: +v.es.toFixed(2),
-        flask: h.flask?.() ?? null,
         position: h.actor.position.toArray().map((n) => +n.toFixed(3)),
         busy: h.busy,
       },
@@ -115,7 +112,7 @@ export function createApi(game: Riftlight) {
     const move = i.move ?? { x: 0, z: 0 };
     const len = Math.hypot(move.x, move.z);
     const aim = i.aim ? new Vector3(i.aim.x, i.aim.y ?? p.y, i.aim.z) : len > 0 ? new Vector3(p.x + move.x, p.y, p.z + move.z) : new Vector3(p.x, p.y, p.z + 1);
-    return { move: len > 1 ? { x: move.x / len, z: move.z / len } : move, aim, attack: !!i.attack, skill: i.skill ?? -1, dodge: !!i.dodge, flask: !!i.flask, interact: !!i.interact };
+    return { move: len > 1 ? { x: move.x / len, z: move.z / len } : move, aim, attack: !!i.attack, skill: i.skill ?? -1, dodge: !!i.dodge, interact: !!i.interact };
   };
 
   /**
@@ -128,7 +125,6 @@ export function createApi(game: Riftlight) {
     if (it.attack) intent.attack = true;
     if (it.skill >= 0) intent.skill = it.skill;
     if (it.dodge) intent.dodge = true;
-    if (it.flask) intent.flask = true;
     if (it.held) intent.held = it.held;
     if (it.interact) intent.interact = true;
     engine().input.send({ rl: 'intent', intent });
@@ -139,7 +135,7 @@ export function createApi(game: Riftlight) {
   const step = (frames = 1, intent?: IntentInput): RiftlightState => {
     for (let f = 0; f < frames; f++) {
       if (intent) {
-        hold(toIntent(f === 0 ? intent : { ...intent, skill: -1, dodge: false, flask: false, interact: false }));
+        hold(toIntent(f === 0 ? intent : { ...intent, skill: -1, dodge: false, interact: false }));
       }
       engine().step(1);
     }
@@ -152,10 +148,9 @@ export function createApi(game: Riftlight) {
    * the route is found again every 30 frames), steering at a point a few cells ahead, sidestepping
    * whatever it bumps into (a townsperson in the way).
    */
-  const moveTo = (x: number, z: number, o: { maxFrames?: number; radius?: number; there?: () => boolean } = {}) => {
+  const moveTo = (x: number, z: number, o: { maxFrames?: number; radius?: number } = {}) => {
     const max = o.maxFrames ?? 900;
     const r = o.radius ?? 0.6;
-    const there = o.there ?? (() => Math.hypot(x - game.hero.actor.position.x, z - game.hero.actor.position.z) <= r);
     const walk = new HeroWalk(game.hero.actor.position);
     const goal = new Vector3(x, 0, z);
     let frames = 0;
@@ -164,7 +159,7 @@ export function createApi(game: Riftlight) {
       // a panel that pauses the world (the loot window at the portal) or a stage change ends the walk
       if (game.worldPaused || game.screen !== screen) break;
       const p = game.hero.actor.position;
-      if (there()) break;
+      if (Math.hypot(x - p.x, z - p.z) <= r) break;
       if (game.level) {
         const it = toIntent({});
         walk.level(game.level, p, goal, it.move);
@@ -177,7 +172,7 @@ export function createApi(game: Riftlight) {
       engine().step(1);
     }
     const p = game.hero.actor.position;
-    return { arrived: there() || Math.hypot(x - p.x, z - p.z) <= r + 0.05, frames, state: state() };
+    return { arrived: Math.hypot(x - p.x, z - p.z) <= r + 0.05, frames, state: state() };
   };
 
   /** One frame's intent toward a ground point in the level, along its grid route as `moveTo` walks it (null outside a level): for a test that steps the game itself. */
@@ -340,13 +335,11 @@ export function createApi(game: Riftlight) {
     steer,
     fight,
     collectGold,
-    /** Walk to a townsperson (the stash, the obelisk) and talk to them / open it. */
+    /** Walk to a townsperson (or the stash) and talk to them / open it. */
     talkTo(id: string) {
       const it = game.town.interactables.find((x) => x.id === id);
       if (!it) return { ok: false, state: state() };
-      // what is reached from all round is walked up to, not onto its spot
-      const beside = it.radius < 0.5 ? { there: () => game.town.reach(it, game.hero.actor.position) < 1 } : { radius: Math.min(1.2, it.radius - 0.4) };
-      const r = moveTo(it.position.x, it.position.z, beside);
+      const r = moveTo(it.position.x, it.position.z, { radius: Math.min(1.2, it.radius - 0.4) });
       const ok = r.arrived && game.interact();
       step(1);
       return { ok, state: state() };
@@ -434,7 +427,7 @@ export function createApi(game: Riftlight) {
       /** Widgets of the top menu: id, kind, rect (art pixels), focus. */
       widgets: () => {
         const top = game.layer.top?.panel as Menu | undefined;
-        if (typeof top?.items !== 'function') return []; // (the loot window's are what lies there)
+        if (!top || !('items' in top)) return [];
         return top.items().map((w, i) => ({ id: w.id, kind: w.kind, focus: i === top.focus, rect: top.rects.get(w.id) ?? null }));
       },
       /**
@@ -448,11 +441,9 @@ export function createApi(game: Riftlight) {
         return !!top?.activate?.(id);
       },
     },
-    /** Save the run, into another slot too: it goes on there, over what that slot holds. */
     save(slot = game.slot) {
-      const over = slot === game.slot ? undefined : game.store.rev(slot);
       game.slot = slot;
-      return game.autosave('api', over);
+      return game.autosave('api');
     },
     load(slot = game.slot) {
       return game.loadSlot(slot);

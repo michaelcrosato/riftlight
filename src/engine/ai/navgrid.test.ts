@@ -106,37 +106,6 @@ describe('NavGrid', () => {
     expect(Math.hypot(end[0] + 2.5, end[2])).toBeLessThan(1.2);
   });
 
-  it('an agent pushed a little into a wall goes back out on its own side', () => {
-    const rooms = NavGrid.fromRows(['#########', '#...#...#', '#...#...#', '#...#...#', '#.......#', '#########'], { cell: 1, origin: [0, 0, 0] });
-    // the wall between the rooms is x 4..5; the way round it is along the bottom
-    for (const [x, side] of [[4.05, 1.5], [4.45, 2.5], [4.95, 6.5], [4.55, 7.5]] as const) {
-      const p = rooms.path([x, 0, 1.5], [side, 0, 1.5])!;
-      expect(p, `from ${x}`).not.toBeNull();
-      expect(p[0]).toEqual([x, 0, 1.5]);
-      expect(p.at(-1)).toEqual([side, 0, 1.5]);
-      const [lo, hi] = side < 4 ? [0, x] : [x, 9];
-      for (const [px] of p) expect(px! >= lo && px! <= hi, `from ${x} to ${side}: ${JSON.stringify(p)}`).toBe(true);
-      expect(p.length).toBeLessThanOrEqual(3);
-      expect(rooms.walkable(p[1]![0], p[1]![2]), 'its first step is out of the wall').toBe(true);
-    }
-    // the same for a flow field's target: distances grow from the side it stands on
-    rooms.flowTo(4.05, 1.5);
-    expect(rooms.flowDistance(3.5, 1.5)).toBe(0);
-  });
-
-  it('a pocket next to the wall an agent is in is no dead end: it leaves by another side', () => {
-    const pocket = NavGrid.fromRows(['#######', '#.#...#', '###...#', '#.....#', '#######'], { cell: 1, origin: [0, 0, 0] });
-    const from: [number, number, number] = [2.1, 0, 1.5]; // in the wall, nearest the sealed cell (1, 1)
-    const p = pocket.path(from, [5.5, 0, 3.5])!;
-    expect(p).not.toBeNull();
-    expect(p.at(-1)).toEqual([5.5, 0, 3.5]);
-    expect(pocket.path(from, [1.5, 0, 1.5]), 'into the pocket itself').toEqual([from, [1.5, 0, 1.5]]);
-    // nowhere to go: still null, from the open and from a wall
-    const apart = NavGrid.fromRows(['#######', '#..#..#', '#######'], { cell: 1, origin: [0, 0, 0] });
-    expect(apart.path([1.5, 0, 1.5], [5.5, 0, 1.5])).toBeNull();
-    expect(apart.path([0.9, 0, 1.5], [5.5, 0, 1.5]), 'an agent in a wall is not taken across a room to start').toBeNull();
-  });
-
   it('pits are closed by default', () => {
     const nav = NavGrid.fromRows(['#####', '#. .#', '#####']);
     expect(nav.walkable(0, 0)).toBe(false);

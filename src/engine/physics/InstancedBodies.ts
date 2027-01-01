@@ -30,7 +30,7 @@ export interface InstancedBodiesOptions {
 
 export class InstancedBodies {
   readonly mesh: InstancedMesh;
-  private list: RAPIER.RigidBody[] = [];
+  readonly bodies: RAPIER.RigidBody[] = [];
   private readonly prev: Float32Array;
   private readonly curr: Float32Array;
   private readonly m = new Matrix4();
@@ -38,11 +38,10 @@ export class InstancedBodies {
   private readonly q = new Quaternion();
   private readonly q2 = new Quaternion();
   private readonly one = new Vector3(1, 1, 1);
-  private readonly unsubscribe: (() => void)[];
+  private readonly unsubscribe: () => void;
   private readonly tint = new Color();
-  /** Each body's turn: counted up as it was added or reused (when full, `spawn` reuses the lowest). */
-  private readonly turns: number[] = [];
-  private turn = 0;
+  /** The next body `spawn` reuses when full. */
+  private oldest = 0;
 
   constructor(
     private readonly physics: Physics,
@@ -64,21 +63,16 @@ export class InstancedBodies {
     // position (3) + rotation (4) per body, for the last two steps
     this.prev = new Float32Array(o.capacity * 7);
     this.curr = new Float32Array(o.capacity * 7);
-    this.unsubscribe = [physics.onStep(() => this.capture()), physics.onRemove((body) => this.drop(body))];
-  }
-
-  /** The bodies, in the order they are drawn. A loop over them may `physics.remove` any: the list it runs on stays whole. */
-  get bodies(): readonly RAPIER.RigidBody[] {
-    return this.list;
+    this.unsubscribe = physics.onStep(() => this.capture());
   }
 
   get count(): number {
-    return this.list.length;
+    return this.bodies.length;
   }
 
-  /** A new body at `at` (null when full). `physics.remove(body)` takes it out again. */
+  /** A new body at `at` (false when full). */
   add(at: readonly [number, number, number], o: { velocity?: readonly [number, number, number]; spin?: readonly [number, number, number]; color?: ColorRepresentation } = {}): RAPIER.RigidBody | null {
-    if (this.list.length >= this.o.capacity) return null;
+    if (this.bodies.length >= this.o.capacity) return null;
     const desc = RAPIER.RigidBodyDesc.dynamic().setTranslation(at[0], at[1], at[2]).setCcdEnabled(this.o.ccd ?? this.o.size < 0.2);
     if (o.velocity) desc.setLinvel(o.velocity[0], o.velocity[1], o.velocity[2]);
     if (o.spin) desc.setAngvel({ x: o.spin[0], y: o.spin[1], z: o.spin[2] });
@@ -86,14 +80,13 @@ export class InstancedBodies {
     const s = this.o.size;
     const shape = this.o.shape === 'box' ? RAPIER.ColliderDesc.cuboid(s / 2, s / 2, s / 2) : this.o.shape === 'ball' ? RAPIER.ColliderDesc.ball(s) : RAPIER.ColliderDesc.capsule(s / 2, s);
     this.physics.world.createCollider(shape.setDensity(this.o.density ?? 1).setFriction(this.o.friction ?? 0.6).setRestitution(this.o.restitution ?? 0.1), body);
-    const i = this.list.length;
-    this.list.push(body);
-    this.turns.push(++this.turn);
+    const i = this.bodies.length;
+    this.bodies.push(body);
     this.write(i, body, this.prev);
     this.write(i, body, this.curr);
     this.mesh.setColorAt(i, o.color !== undefined ? this.tint.set(o.color) : this.tint.setRGB(1, 1, 1));
     this.mesh.instanceColor!.needsUpdate = true;
-    this.mesh.count = this.list.length;
+    this.mesh.count = this.bodies.length;
     return body;
   }
 
@@ -101,10 +94,9 @@ export class InstancedBodies {
   spawn(at: readonly [number, number, number], o: { velocity?: readonly [number, number, number]; spin?: readonly [number, number, number] } = {}): RAPIER.RigidBody {
     const added = this.add(at, o);
     if (added) return added;
-    let i = 0;
-    for (let k = 1; k < this.turns.length; k++) if (this.turns[k]! < this.turns[i]!) i = k;
-    this.turns[i] = ++this.turn;
-    const body = this.list[i]!;
+    const i = this.oldest;
+    this.oldest = (this.oldest + 1) % this.bodies.length;
+    const body = this.bodies[i]!;
     const v = o.velocity ?? [0, 0, 0];
     const w = o.spin ?? [0, 0, 0];
     body.setTranslation({ x: at[0], y: at[1], z: at[2] }, true);
@@ -117,16 +109,16 @@ export class InstancedBodies {
 
   /** Remove every body (and stop drawing them). */
   clear(): void {
-    this.mesh.count = this.turns.length = 0;
-    const all = this.list;
-    this.list = []; // off the list first: `drop` has nothing to move
-    for (const b of all) this.physics.remove(b);
+    for (const b of this.bodies) this.physics.remove(b);
+    this.bodies.length = 0;
+    this.mesh.count = 0;
+    this.oldest = 0;
   }
 
   /** Remove the bodies and the mesh. */
   dispose(): void {
     this.clear();
-    for (const off of this.unsubscribe) off();
+    this.unsubscribe();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
   }
@@ -134,7 +126,7 @@ export class InstancedBodies {
   /** Bodies that fell below `y` go back up to `to` (a fountain of crates). */
   recycle(y: number, to: (i: number) => readonly [number, number, number]): number {
     let n = 0;
-    this.list.forEach((b, i) => {
+    this.bodies.forEach((b, i) => {
       if (b.translation().y >= y) return;
       const p = to(i);
       b.setTranslation({ x: p[0], y: p[1], z: p[2] }, true);
@@ -149,14 +141,14 @@ export class InstancedBodies {
   /** Bodies asleep (resting: Rapier stops simulating them). */
   sleeping(): number {
     let n = 0;
-    for (const b of this.list) if (b.isSleeping()) n++;
+    for (const b of this.bodies) if (b.isSleeping()) n++;
     return n;
   }
 
   /** Per frame: instance matrices between the last two steps (`alpha` = physics.alpha). */
   sync(alpha: number): void {
     const { prev, curr } = this;
-    for (let i = 0; i < this.list.length; i++) {
+    for (let i = 0; i < this.bodies.length; i++) {
       const k = i * 7;
       this.p.set(prev[k]! + (curr[k]! - prev[k]!) * alpha, prev[k + 1]! + (curr[k + 1]! - prev[k + 1]!) * alpha, prev[k + 2]! + (curr[k + 2]! - prev[k + 2]!) * alpha);
       this.q.set(prev[k + 3]!, prev[k + 4]!, prev[k + 5]!, prev[k + 6]!);
@@ -167,22 +159,9 @@ export class InstancedBodies {
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  /** A body left the world: its instance goes, and those after it move down one. */
-  private drop(body: RAPIER.RigidBody): void {
-    const i = this.list.indexOf(body);
-    if (i < 0) return;
-    const n = this.list.length;
-    this.list = this.list.filter((b) => b !== body);
-    this.turns.splice(i, 1);
-    const tints = this.mesh.instanceColor!;
-    for (const [list, size] of [[this.prev, 7], [this.curr, 7], [tints.array, 3], [this.mesh.instanceMatrix.array, 16]] as const) list.copyWithin(i * size, (i + 1) * size, n * size);
-    tints.needsUpdate = this.mesh.instanceMatrix.needsUpdate = true;
-    this.mesh.count = this.list.length;
-  }
-
   private capture(): void {
-    this.prev.set(this.curr.subarray(0, this.list.length * 7));
-    for (let i = 0; i < this.list.length; i++) this.write(i, this.list[i]!, this.curr);
+    this.prev.set(this.curr.subarray(0, this.bodies.length * 7));
+    for (let i = 0; i < this.bodies.length; i++) this.write(i, this.bodies[i]!, this.curr);
   }
 
   private write(i: number, b: RAPIER.RigidBody, into: Float32Array): void {

@@ -14,7 +14,7 @@ import {
   Vector2,
   Vector3,
 } from 'three/webgpu';
-import { disposeObject, Engine, optionsFromUrl, renderSheet, toonMaterial, type CameraConfig, type Game, type GameContext } from '../../engine';
+import { Engine, optionsFromUrl, renderSheet, toonMaterial, type CameraConfig, type Game, type GameContext } from '../../engine';
 import type { SheetImage } from '../../engine/animation';
 import { describeMod } from '../../riftlight/core/mods';
 import { Rng } from '../../riftlight/core/rng';
@@ -245,14 +245,13 @@ class MonsterLab implements Game {
   }
 
   private make(genome: Genome): Shown {
-    const built = buildMonster(genome, { whole: true });
+    const built = buildMonster(genome);
     return { genome, built, runtime: new MonsterRuntime(built) };
   }
 
   private release(s: Shown): void {
     s.runtime.dispose();
     s.built.object.removeFromParent();
-    disposeObject(s.built.object);
   }
 
   private clearGrid(): void {

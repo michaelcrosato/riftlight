@@ -25,8 +25,6 @@ export const FX = {
   hit: { count: [5, 8], life: [0.15, 0.3], speed: [2, 4.5], spread: 60, gravity: 6, drag: 2, size: [2, 1], colors: ['white', 'red', 'plum'], radius: 0.1 },
   /** Level-up column. */
   levelup: { count: [30, 40], life: [0.6, 1.2], speed: [2, 4], direction: [0, 1, 0], spread: 25, gravity: -1, drag: 1, size: [2, 1], colors: ['white', 'sand', 'lime'], radius: 0.6 },
-  /** A firework over the town, its colour given. */
-  firework: { count: [90, 110], life: [0.8, 1.6], speed: [2.5, 8], spread: 180, gravity: 2.2, drag: 2.4, size: [4, 2], colors: ['white', 'sand', 'orange'], radius: 0.1, max: 512 },
   /** Gold pickup glint. */
   coins: { count: [5, 7], life: [0.3, 0.5], speed: [1.5, 2.5], direction: [0, 1, 0], spread: 50, gravity: 5, drag: 1, size: [2, 1], colors: ['white', 'sand', 'orange'], radius: 0.1 },
   /** Mystic's orbiting-orb trail. */

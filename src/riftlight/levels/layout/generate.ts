@@ -183,30 +183,21 @@ function asStyle(s: string): LayoutStyle {
   return (s in STYLE ? s : 'dungeon') as LayoutStyle;
 }
 
-/** Layouts a caller may turn down before it gets the last of them (`generateLayout`'s `accept`). */
-const REFUSALS = 12;
-
-/**
- * Generate a layout. Deterministic for a given params object. `accept`: what else the caller asks of
- * one (null: it will do, else why not). One it refuses is tried again like any other, `REFUSALS`
- * times; the last of those is what it gets.
- */
-export function generateLayout(params: LayoutParams, accept: (layout: Layout) => string | null = () => null): Layout {
+/** Generate a layout. Deterministic for a given params object. */
+export function generateLayout(params: LayoutParams): Layout {
   const style = asStyle(params.style);
   const root = new Rng(params.seed).fork(`layout:${style}`);
   let size = Math.max(32, Math.round(params.size));
   const reasons = new Map<string, number>();
-  let refused = 0;
   for (let attempt = 0; attempt < 40; attempt++) {
     if (attempt > 0 && attempt % 6 === 0) size = Math.round(size * 1.1);
     const rng = root.fork(`attempt:${attempt}`);
     const rooms = style === 'arena' ? Math.min(params.rooms, 5) : params.rooms;
     const layout = style === 'town' ? generateTown(rng, rooms, size, params.seed) : generateRooms(rng, style, rooms, size, params.seed);
-    let problem = typeof layout === 'string' ? layout : finish(layout);
+    const problem = typeof layout === 'string' ? layout : finish(layout);
     if (!problem && typeof layout !== 'string') {
       layout.attempts = attempt + 1;
-      problem = accept(layout);
-      if (!problem || ++refused === REFUSALS) return layout;
+      return layout;
     }
     reasons.set(problem!, (reasons.get(problem!) ?? 0) + 1);
   }

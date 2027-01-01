@@ -55,7 +55,6 @@ function geo<T extends BufferGeometry>(key: string, make: () => T): T {
 
 function mesh(g: BufferGeometry, color: PaletteColor): Mesh {
   const m = new Mesh(g, glow(color));
-  m.renderOrder = 2; // after the hero's silhouette (actors/silhouette.ts): a pip before the hero shows whole
   m.castShadow = false;
   m.receiveShadow = false;
   m.userData.noFlash = true;

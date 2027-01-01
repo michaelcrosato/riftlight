@@ -84,7 +84,7 @@ export class Ragdoll {
   readonly parts: readonly RagdollPart[];
   readonly o: Required<RagdollOptions>;
   private built: Built[] = [];
-  private unsubscribe: (() => void)[] = [];
+  private unsubscribe: (() => void) | null = null;
   private readonly q = new Quaternion();
   private readonly q2 = new Quaternion();
   private readonly v = new Vector3();
@@ -105,9 +105,13 @@ export class Ragdoll {
     });
   }
 
-  /** Whether the bodies exist (a `physics.clear()`, a level unload, removes them, and one of them removed takes the rest along: then it is off). */
+  /** Whether the bodies exist (a `physics.clear()`, a level unload, removes them: then it is off). */
   get active(): boolean {
-    if (this.built.length && !this.physics.isAlive(this.built[0]!.body)) this.disable();
+    if (this.built.length && !this.physics.isAlive(this.built[0]!.body)) {
+      this.unsubscribe?.();
+      this.unsubscribe = null;
+      this.built = [];
+    }
     return this.built.length > 0;
   }
 
@@ -180,12 +184,7 @@ export class Ragdoll {
       byBone.set(part.bone, built);
       for (let a: Built | null = built; a; a = a.parent) a.subtree.push(built);
     }
-    this.unsubscribe = [
-      this.physics.onStep(() => this.afterStep()),
-      this.physics.onRemove((body) => {
-        if (this.built.some((b) => b.body === body)) this.disable(); // a part fell into a kill zone: the rest can't hold on without it
-      }),
-    ];
+    this.unsubscribe = this.physics.onStep(() => this.afterStep());
   }
 
   /**
@@ -322,11 +321,10 @@ export class Ragdoll {
 
   /** Remove the bodies (the joints keep the last pose). */
   disable(): void {
-    for (const off of this.unsubscribe) off();
-    this.unsubscribe = [];
-    const built = this.built;
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    for (const b of [...this.built].reverse()) this.physics.remove(b.body); // skips one already gone
     this.built = [];
-    for (const b of built.reverse()) this.physics.remove(b.body); // skips one already gone
   }
 
   /** Hold each ball joint's swing inside its cone, then keep the last two poses. */
@@ -408,7 +406,6 @@ export class Ragdoll {
       const av = body.angvel();
       t.set(av.x, av.y, av.z).applyQuaternion(turn);
       body.setAngvel({ x: t.x, y: t.y, z: t.z }, true);
-      this.physics.moved(body);
     }
   }
 }

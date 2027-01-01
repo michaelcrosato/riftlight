@@ -166,6 +166,7 @@ export const STAT_NAMES: Readonly<Record<string, string>> = {
   'minion.damage': 'minion damage',
   'minion.life': 'minion life',
   'minion.speed': 'minion attack, cast and movement speed',
+  'minion.count': 'maximum minions',
   minions: 'additional minions',
   'totem.count': 'totems you can summon',
   'totem.life': 'totem life',
@@ -180,10 +181,6 @@ export const STAT_NAMES: Readonly<Record<string, string>> = {
   'curse.duration': 'curse duration',
   'curse.count': 'curses you can apply',
   'curse.immune': 'unaffected by curses',
-  // the flask
-  'flask.charges': 'draughts your flask holds',
-  'flask.effect': 'life and mana from your flask',
-  'flask.fill': 'flask filled by kills',
   // charges
   'endurance.max': 'maximum endurance charges',
   'frenzy.max': 'maximum frenzy charges',
@@ -231,7 +228,6 @@ export const STAT_NAMES: Readonly<Record<string, string>> = {
   'weapon.wand': 'wielding a wand',
   'weapon.sceptre': 'wielding a sceptre',
   'weapon.twohand': 'wielding a two-handed weapon',
-  'weapon.dual': 'wielding two weapons',
   // Riftlight's level mechanics (docs/game/levels.md *The 12 designed levels*)
   'brazier.damage': 'brazier explosion damage',
   'brazier.area': 'brazier explosion area',
@@ -250,7 +246,7 @@ export const STAT_NAMES: Readonly<Record<string, string>> = {
   'thorns.immune': 'immune to vine traps',
   'pylon.chain': 'additional pylon chains',
   'collapse.bonusLoot': 'collapse bonus loot',
-  'collapse.fallImmune': 'falls don’t hurt you',
+  'collapse.fallImmune': 'crumbling floors hold under you',
   'gate.damage': 'damage after crossing a riftgate',
   // monsters (parts, plans, elite modifiers)
   thorns: 'damage dealt back to melee attackers',
@@ -261,6 +257,8 @@ export const STAT_NAMES: Readonly<Record<string, string>> = {
   stunImmune: 'cannot be stunned',
   mass: 'mass',
   'aggro.radius': 'notice range',
+  'aura.empower': 'its aura makes nearby monsters hit harder',
+  'aura.halo': 'its halo shields nearby monsters',
 };
 
 /**
@@ -301,24 +299,6 @@ export const SCOPES: Readonly<Record<string, string>> = {
   charge: 'charges',
 };
 
-/** Bonuses that count things, one or several more of them: whole lines of their own, since a count bends its noun. */
-export const COUNTED: Readonly<Record<string, { readonly one: string; readonly other: string }>> = {
-  projectiles: { one: '+{count} projectile', other: '+{count} projectiles' },
-  chain: { one: 'chains {count} more time', other: 'chains {count} more times' },
-  fork: { one: 'forks {count} more time', other: 'forks {count} more times' },
-  pierce: { one: 'pierces {count} more enemy', other: 'pierces {count} more enemies' },
-  repeats: { one: 'repeats {count} more time', other: 'repeats {count} more times' },
-  minions: { one: '+{count} minion', other: '+{count} minions' },
-  'totem.count': { one: '+{count} totem', other: '+{count} totems' },
-  'trap.count': { one: '+{count} trap', other: '+{count} traps' },
-  'curse.count': { one: '+{count} curse at a time', other: '+{count} curses at a time' },
-  'flask.charges': { one: '+{count} draught in your flask', other: '+{count} draughts in your flask' },
-  'endurance.max': { one: '+{count} maximum endurance charge', other: '+{count} maximum endurance charges' },
-  'frenzy.max': { one: '+{count} maximum frenzy charge', other: '+{count} maximum frenzy charges' },
-  'power.max': { one: '+{count} maximum power charge', other: '+{count} maximum power charges' },
-  'pylon.chain': { one: 'pylons chain {count} more time', other: 'pylons chain {count} more times' },
-};
-
 /** The words of skill and support tags, shown in gem tooltips ("attack, melee, area"). */
 export const TAG_WORDS: Readonly<Record<string, string>> = {
   area: 'area',
@@ -348,7 +328,6 @@ export const TAG_WORDS: Readonly<Record<string, string>> = {
   nova: 'nova',
   physical: 'physical',
   projectile: 'projectile',
-  rain: 'rain',
   slam: 'slam',
   spell: 'spell',
   strike: 'strike',
@@ -365,7 +344,6 @@ export const TAG_WORDS: Readonly<Record<string, string>> = {
 /** Conditions (`Mod.when`), as they follow "while" ("30% more damage while in the dark"). */
 export const CONDITIONS: Readonly<Record<string, string>> = {
   lowLife: 'on low life',
-  berserk: 'below half life',
   fullLife: 'on full life',
   moving: 'moving',
   inDark: 'in the dark',
@@ -411,13 +389,6 @@ const SHAPES: Readonly<Record<string, string>> = {
   'mod.skill_level.minus': '-{value} to level of {gems}',
   'mod.skill_gems.all': 'all skill gems',
   'mod.skill_gems.tagged': '{tags} skill gems',
-  'mod.charge.on_kill': '{value}% chance to gain {charge} on kill',
-  'mod.charge.on_hit': '{value}% chance to gain {charge} on hit',
-  'mod.charge.on_crit': '{value}% chance to gain {charge} on critical strike',
-  'mod.charge.on_stun': '{value}% chance to gain {charge} when you stun',
-  'mod.charge.endurance': 'an endurance charge',
-  'mod.charge.frenzy': 'a frenzy charge',
-  'mod.charge.power': 'a power charge',
   'mod.added': 'Adds {min} to {max} {type} damage',
   'mod.added.attacks': 'Adds {min} to {max} {type} damage to attacks',
   'mod.added.spells': 'Adds {min} to {max} {type} damage to spells',
@@ -433,22 +404,16 @@ const NOTES: Readonly<Record<string, string>> = {
   'mod.scope.and': 'Two scopes a bonus needs at once: "two-handed weapons and melee skills".',
   'mod.list': 'Two bonuses of one choice, in a list.',
   'mod.skill_gems.tagged': '{tags} are skill tag words (tag.*): "+1 to level of fire skill gems".',
-  'mod.charge.on_kill': 'A bonus, whole: "60% chance to gain a frenzy charge on kill". {charge} is a mod.charge.* line ("a frenzy charge").',
-  'mod.charge.frenzy': 'Inside mod.charge.on_kill and its like: one charge of a kind, as what is gained ("a frenzy charge").',
   'mod.added': 'Damage an item or a gem adds to every hit; {type} is a damage.* line (lowercase: "fire").',
 };
 
 /** Every mod line (the mods area: lang/mods.ts `MODS`). */
 export function modLines(): LineArea {
-  const lines: Record<string, LineArea['lines'][string]> = { ...SHAPES };
+  const lines: Record<string, string> = { ...SHAPES };
   const notes: Record<string, string> = { ...NOTES };
   for (const [stat, name] of Object.entries(STAT_NAMES)) {
     lines[lineKey('stat', stat)] = name;
     if (/^[a-z]/.test(name) && stat !== name) notes[lineKey('stat', stat)] = `A stat's name, inside mod lines ("+{value} {stat}", "{value}% increased {stat}"): lowercase.${isPercentStat(stat) ? ' Counted in percent.' : ''}`;
-  }
-  for (const [stat, line] of Object.entries(COUNTED)) {
-    lines[lineKey('mod.count', stat)] = line;
-    notes[lineKey('mod.count', stat)] = `A bonus of {count} more, a whole line of its own like "+12 maximum life" (an item, a passive, a gem, a shrine). What it counts: ${STAT_NAMES[stat]}.`;
   }
   for (const [tag, scope] of Object.entries(SCOPES)) lines[lineKey('mod.scope', tag)] = scope;
   for (const [tag, word] of Object.entries(TAG_WORDS)) {
@@ -504,9 +469,6 @@ export function tagWord(tag: string, l: In = modLanguage()): string {
   return lineOr(l, lineKey('tag', tag), humanize(tag));
 }
 
-/** The chances to gain a charge of one kind (the mod's tag), each a line that names it. */
-const GAINS: Readonly<Record<string, string>> = { 'charge.onKill': 'mod.charge.on_kill', 'charge.onHit': 'mod.charge.on_hit', 'charge.onCrit': 'mod.charge.on_crit', 'charge.onStun': 'mod.charge.on_stun' };
-
 /** A mod's tags as its scope ("two-handed weapons and melee skills"). */
 export function scopeName(tags: readonly string[], l: In = modLanguage()): string {
   return tags.map((tag) => lineOr(l, lineKey('mod.scope', tag), humanize(tag))).reduce((first, second) => l.t('mod.scope.and', { first, second }));
@@ -556,11 +518,6 @@ export function modText(m: Mod, l: In = modLanguage()): string {
     case 'flag':
       return scoped(stat, m, l);
     case 'flat': {
-      const counted = lineKey('mod.count', canonicalStat(m.stat));
-      if (m.value > 0 && Number.isInteger(m.value) && l.has(counted)) return scoped(l.t(counted, { count: m.value }), m, l);
-      const [charge, ...others] = m.tags ?? [];
-      const gained = GAINS[canonicalStat(m.stat)];
-      if (gained && charge && !others.length && up && l.has(`mod.charge.${charge}`)) return scoped(l.t(gained, { value: modPercent(m.value), charge: l.t(`mod.charge.${charge}`) }), { when: m.when }, l);
       const pct = isPercentStat(m.stat);
       const id = pct ? (up ? 'mod.flat.percent' : 'mod.flat.percent_minus') : up ? 'mod.flat' : 'mod.flat.minus';
       return scoped(l.t(id, { value: pct ? modPercent(Math.abs(m.value)) : modNumber(Math.abs(m.value)), stat }), m, l);

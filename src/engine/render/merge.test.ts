@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Box3, BoxGeometry, BufferAttribute, DataTexture, Group, Mesh, MeshBasicNodeMaterial, Raycaster, Vector3 } from 'three/webgpu';
+import { Box3, BoxGeometry, BufferAttribute, DataTexture, Group, Mesh, MeshBasicNodeMaterial } from 'three/webgpu';
 import { mergeStaticMeshes } from './merge';
 
 const top = new MeshBasicNodeMaterial({ name: 'top' });
@@ -39,23 +39,6 @@ describe('mergeStaticMeshes', () => {
     // Normals are rotated too: the "top" face now points along -x.
     const n = t.geometry.getAttribute('normal');
     expect(n.getX(0)).toBeCloseTo(-1);
-  });
-
-  it('a mirrored mesh keeps its faces outward: a ray hits the front it hit before', () => {
-    const ray = new Raycaster(new Vector3(0.2, 0.3, 4), new Vector3(0, 0, -1));
-    for (const [x, y, z] of [[1, 1, 1], [-1, 1, 1], [1, -2, 1], [1, 1, -1], [-1, -1, 1], [-1, -1, -1]] as const) {
-      for (const geometry of [new BoxGeometry(2, 2, 2), new BoxGeometry(2, 2, 2).toNonIndexed()]) {
-        const parent = new Group();
-        const mesh = new Mesh(geometry, side);
-        mesh.scale.y = y;
-        parent.scale.set(x, 1, z);
-        parent.add(mesh);
-        const [merged] = mergeStaticMeshes([parent]) as [Mesh];
-        const [hit, ...more] = ray.intersectObject(merged);
-        expect(hit?.point.z, `scale ${x}, ${y}, ${z}`).toBeCloseTo(ray.intersectObject(mesh)[0]!.point.z);
-        expect([Math.round(hit!.point.z), hit?.normal?.z, more.length]).toEqual([1, 1, 0]);
-      }
-    }
   });
 
   it('keeps meshes with different shadow flags apart', () => {

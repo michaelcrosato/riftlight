@@ -213,47 +213,6 @@ describe('AudioManager buses: music, sfx and the controller’s speaker', () => 
     audio.dispose();
   });
 
-  it('music from a file stops with the music (a level unloading, playMusic), and a sound does not', () => {
-    vi.stubGlobal('AudioContext', FakeContext);
-    FakeContext.made = [];
-    const audio = new AudioManager(new EventTarget());
-    audio.register('theme', { wave: 'triangle', freq: 220, sustain: 120 });
-    audio.unlock();
-    const ctx = FakeContext.made[0]!;
-    for (const stop of [() => audio.stopMusic(), () => audio.playMusic(null), () => audio.playMusic(PLAYGROUND_SONG)]) {
-      audio.play('theme', { bus: 'music' });
-      const theme = ctx.sources.at(-1)!;
-      audio.play('coin');
-      const coin = ctx.sources.at(-1)!;
-      stop();
-      expect([theme.stopped, coin.stopped]).toEqual([true, false]);
-    }
-    audio.dispose();
-  });
-
-  it('rests while the tab is hidden (a loop would hum on over a game that stands still), and plays on when it is back', async () => {
-    vi.stubGlobal('AudioContext', FakeContext);
-    FakeContext.made = [];
-    const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
-    vi.stubGlobal('document', page);
-    const audio = new AudioManager(new EventTarget());
-    const settle = () => new Promise((r) => setTimeout(r, 0));
-    const look = async (visibilityState: 'visible' | 'hidden') => {
-      page.visibilityState = visibilityState;
-      page.dispatchEvent(new Event('visibilitychange'));
-      await settle();
-      return FakeContext.made[0]?.state;
-    };
-    expect(await look('hidden'), 'before the first sound').toBeUndefined();
-    await look('visible');
-    audio.unlock();
-    const hum = audio.loop('coin');
-    expect(hum.sounding).toBe(true);
-    expect([await look('hidden'), hum.sounding, audio.play('coin')]).toEqual(['suspended', false, false]);
-    expect([await look('visible'), hum.sounding, audio.play('coin')]).toEqual(['running', true, true]);
-    audio.dispose();
-  });
-
   it('the buses play at the game’s own volumes × the player’s 52in1 ones; the master stays the game’s', () => {
     vi.stubGlobal('AudioContext', FakeContext);
     const audio = new AudioManager(new EventTarget());

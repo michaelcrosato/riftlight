@@ -93,6 +93,6 @@ export function trialPause(h: TrialsHost, trial: TrialSpec, giveUp: () => void):
       { kind: 'gap', id: 'g' },
       { kind: 'button', id: 'quit', label: t('trial.give_up'), onClick: giveUp, accent: 'plum' },
     ],
-    { id: 'trial.pause', title: trialName(trial), width: 200, footer: () => h.notice?.() ?? '', footerColor: 'orange', onSound: (s) => h.sound(s) },
+    { id: 'trial.pause', title: trialName(trial), width: 200, onSound: (s) => h.sound(s) },
   );
 }

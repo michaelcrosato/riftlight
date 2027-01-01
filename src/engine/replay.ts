@@ -10,20 +10,18 @@
  *   engine.fingerprint() === fingerprintAtTheEnd;            // the same game, frame for frame
  *
  * What a replay can't reproduce: anything a game takes from outside `ctx.input` and its frames
- * (DOM events it listens to itself, a model that finishes loading mid-play, the wall clock).
- * Data a game must take from the page (a save in
+ * (DOM events it listens to itself, a model that finishes loading mid-play, the wall clock, a
+ * camera left turned by the level before). Data a game must take from the page (a save in
  * storage, a text field) goes through `ctx.input.send()`, which the recording keeps.
  * docs/engine/determinism.md *Recording and replay*.
  */
-import type { CameraRigState } from './camera';
 import type { Viewport } from './framing';
-import { type InputFrame, type InputStart, INPUT_DEVICES, MAX_PADS } from './input';
+import { type InputDevice, type InputFrame, INPUT_DEVICES, MAX_PADS } from './input';
 import { type Snapshot, snapshotProblem } from './snapshot';
 
 export type { InputFrame } from './input';
 
-/** The input the level began with (`InputStart`: `device`, `gamepad`, `pointer`, `joined`) is what its setup read before the first frame. */
-export interface Recording extends InputStart {
+export interface Recording {
   readonly format: 1;
   /** The engine version that recorded it (a different one may not replay the same). */
   readonly engine: string;
@@ -35,23 +33,23 @@ export interface Recording extends InputStart {
   readonly seed: number;
   /** Game time when the level began (`ctx.time` carries on across levels). */
   readonly time: number;
-  /** Every frame the level ran, from its first (or from the save-state in `from`). */
+  /** Every frame the level ran, from its first. */
   readonly frames: readonly InputFrame[];
   /** True when the level ran longer than a recording keeps (the frames are its start). */
   readonly truncated?: boolean;
-  /** The save-state the frames start from, if any: one restored (`engine.restore()`), or taken as a long level ran (src/engine/recorder.ts). */
+  /** The save-state the frames start from (`engine.restore()` began this recording), if any. */
   readonly from?: Snapshot;
+  /**
+   * The input used last when the level began (`input.device`), what its setup read before the
+   * first frame; left out for the keyboard (and by recordings made before it was kept).
+   */
+  readonly device?: InputDevice;
   /**
    * The viewport it was recorded on, as it was when the level began (CSS pixels and DPR): the art
    * resolution, pointer aim and the HUD's layout follow it. A headless replay frames for it; a page
    * warns when its own differs. A page resized during the level is not followed.
    */
   readonly view?: Viewport;
-  /**
-   * The camera as the level before left it (its zoom, an orbit's turn): the mouse aims through it. A
-   * replay's camera of the same preset starts there; left out by recordings made before it was kept.
-   */
-  readonly camera?: CameraRigState;
   /**
    * The touch density it framed with (`EngineOptions.touchDensity`, on a page with touch controls:
    * about how many CSS pixels per art pixel on a phone, `touchScale`); left out for none. A headless
@@ -71,9 +69,6 @@ export const MAX_FRAMES = 216_000;
 
 const pair = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'number' && Number.isFinite(x));
 const codes = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === 'string');
-const pointer = (v: unknown) => Array.isArray(v) && v.length === 4 && v.every((x) => typeof x === 'number' && Number.isFinite(x));
-const slot = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < MAX_PADS;
-const slots = (v: unknown) => Array.isArray(v) && v.every(slot);
 
 /** Is `v` a recording this engine can replay? Returns the problem, or null. */
 export function recordingProblem(v: unknown): string | null {
@@ -90,10 +85,6 @@ export function recordingProblem(v: unknown): string | null {
     if (!v || typeof v !== 'object' || !size(v.width) || !size(v.height) || !(size(v.dpr) && v.dpr! > 0)) return 'view must be { width, height, dpr } (sizes from 0, dpr above 0)';
   }
   if (r.device !== undefined && !INPUT_DEVICES.includes(r.device)) return `device must be ${INPUT_DEVICES.join(', ')}`;
-  if (r.camera !== undefined && (!r.camera || typeof r.camera !== 'object' || typeof r.camera.preset !== 'string')) return 'camera must be a rig\'s state';
-  if (r.gamepad !== undefined && r.gamepad !== true) return 'gamepad must be true when there';
-  if (r.pointer !== undefined && !pointer(r.pointer)) return 'pointer must be four numbers';
-  if (r.joined !== undefined && !slots(r.joined)) return `joined must be pad slots (0 to ${MAX_PADS - 1})`;
   if (r.density !== undefined && !(typeof r.density === 'number' && Number.isFinite(r.density) && r.density > 0)) return 'density must be a number above 0';
   if (r.touch !== undefined && typeof r.touch !== 'boolean') return 'touch must be true or false';
   if (r.from !== undefined) {
@@ -107,19 +98,19 @@ export function recordingProblem(v: unknown): string | null {
     if (typeof f.dt !== 'number' || !(f.dt >= 0) || f.dt > 1) return bad('dt must be 0..1 s');
     if (f.held !== undefined && !codes(f.held)) return bad('held must be key codes');
     if (f.pressed !== undefined && !codes(f.pressed)) return bad('pressed must be key codes');
-    if (f.drop !== undefined && !codes(f.drop)) return bad('drop must be key codes');
     for (const k of ['analog', 'pad', 'look', 'turn', 'trig', 'delta'] as const) if (f[k] !== undefined && !pair(f[k])) return bad(`${k} must be two numbers`);
     if (f.wheel !== undefined && !(typeof f.wheel === 'number' && Number.isFinite(f.wheel))) return bad('wheel must be a number');
-    if (f.pointer !== undefined && !pointer(f.pointer)) return bad('pointer must be four numbers');
+    if (f.pointer !== undefined && !(Array.isArray(f.pointer) && f.pointer.length === 4 && f.pointer.every((x) => typeof x === 'number' && Number.isFinite(x)))) return bad('pointer must be four numbers');
     if (f.gamepad !== undefined && typeof f.gamepad !== 'boolean') return bad('gamepad must be true or false');
     if (f.device !== undefined && !INPUT_DEVICES.includes(f.device)) return bad(`device must be ${INPUT_DEVICES.join(', ')}`);
     if (f.touch !== undefined && typeof f.touch !== 'boolean') return bad('touch must be true or false');
     if (f.commands !== undefined && !Array.isArray(f.commands)) return bad('commands must be a list');
     if (f.clicks !== undefined && !(Array.isArray(f.clicks) && f.clicks.every((c) => Array.isArray(c) && c.length === 4 && typeof c[0] === 'string' && (c[1] === 0 || c[1] === 1) && Number.isFinite(c[2]) && Number.isFinite(c[3])))) return bad('clicks must be [key, 0 or 1, x, y] lists');
     if (f.sync !== undefined && f.sync !== true) return bad('sync must be true when there');
+    const slot = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < MAX_PADS;
     if (f.pads !== undefined && !(Array.isArray(f.pads) && f.pads.every((p) => Array.isArray(p) && p.length === 8 && slot(p[0]) && codes(p[1]) && p.slice(2).every((x) => typeof x === 'number' && Number.isFinite(x))))) return bad('pads must be [slot, key codes, six numbers] lists');
     if (f.padPressed !== undefined && !(Array.isArray(f.padPressed) && f.padPressed.every((p) => Array.isArray(p) && slot(p[0]) && codes(p.slice(1))))) return bad('padPressed must be [slot, ...key codes] lists');
-    if (f.join !== undefined && !slots(f.join)) return bad(`join must be pad slots (0 to ${MAX_PADS - 1})`);
+    if (f.join !== undefined && !(Array.isArray(f.join) && f.join.every(slot))) return bad(`join must be pad slots (0 to ${MAX_PADS - 1})`);
   }
   return null;
 }

@@ -10,8 +10,7 @@
 //                             frame: smithy, market, tent, stash, obelisk, plaza, house (house-red,
 //                             house-teal, house-plum), lantern
 //   monster:<seed|boss id>    a monster body at its game scale (src/riftlight/monsters/); a boss by
-//                             id (vorgath, nyx-hollow…), else a generated monster's seed, its
-//                             archetype after it to keep it as archetypes are added (7:swarm)
+//                             id (vorgath, nyx-hollow…), else a generated monster's seed
 //   asset:<name>              a generated GLB in public/assets/ (tree, coin, hero)
 //
 // Code-built sources become meshes here, at the moment they are traced: nothing binary is
@@ -58,7 +57,7 @@ export interface ResolveOptions {
 }
 
 /** The kinds `--against` takes, for messages. */
-export const SOURCE_KINDS = 'a .glb/.gltf file, pack:<pack>/<model>, gate-a:<file>, town:<building>, monster:<seed[:archetype]|boss id>, asset:<name>';
+export const SOURCE_KINDS = 'a .glb/.gltf file, pack:<pack>/<model>, gate-a:<file>, town:<building>, monster:<seed|boss id>, asset:<name>';
 
 const AUTHOR = 'riftlight';
 const NAME = /^[A-Za-z0-9][\w-]*$/;
@@ -162,12 +161,10 @@ async function gateA(file: string, root: string): Promise<{ mesh: SourceMesh; ur
 }
 
 async function monster(arg: string): Promise<Object3D> {
-  const { ARCHETYPES, BOSSES, buildBoss, buildMonster, generateGenome } = await import('../../src/riftlight/monsters');
+  const { BOSSES, buildBoss, buildMonster, generateGenome } = await import('../../src/riftlight/monsters');
   const { Rng } = await import('../../src/riftlight/core/rng');
   const boss = BOSSES.all().find((b) => b.id === arg);
-  const [seed, archetype] = arg.split(':') as [string, string?];
-  if (archetype && !ARCHETYPES.has(archetype)) fail(`monster:${arg}: no archetype '${archetype}' (${ARCHETYPES.all().map((a) => a.id).join(', ')})`);
-  const m = boss ? buildBoss(boss) : buildMonster(generateGenome(new Rng(/^\d+$/.test(seed) ? Number(seed) : seed), archetype ? { archetype } : {}));
+  const m = boss ? buildBoss(boss) : buildMonster(generateGenome(new Rng(/^\d+$/.test(arg) ? Number(arg) : arg)));
   m.object.scale.setScalar(m.genome.scale); // its size in the game
   const aura = m.object.getObjectByName('EliteAura'); // a rank's ground ring, not the body (as monsters.test.ts measures it)
   if (aura) aura.visible = false;

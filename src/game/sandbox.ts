@@ -107,10 +107,12 @@ export class Sandbox implements Game {
     this.hero = new PlatformerCharacter(physics, { position: [0, 0, 3], lockDepth: ctx.camera.lockDepth });
     const rest = restPoseOf(this.heroModel, HERO_RIG);
     this.hero.attachModel(this.heroModel, HERO_CLIPS.map((d) => compileClip(d, HERO_RIG, rest)), HERO_RIG);
+    this.heroModel.visible = !ctx.camera.hidesTarget;
   }
 
   onCameraChange(ctx: GameContext): void {
     this.hero.setLockDepth(ctx.camera.lockDepth);
+    this.heroModel.visible = !ctx.camera.hidesTarget;
   }
 
   fixedUpdate(ctx: GameContext, dt: number): void {
@@ -119,7 +121,6 @@ export class Sandbox implements Game {
 
   update(ctx: GameContext, dt: number): void {
     this.hero.updateVisual(this.heroModel, dt, ctx.physics.alpha);
-    this.heroModel.visible = !ctx.camera.hidesTarget;
     if (this.hero.feet.y < -10) this.hero.teleport([0, 0, 3]);
     ctx.hud.clear();
     ctx.hud.text(6, 6, 'SANDBOX', { color: 'cyan' });

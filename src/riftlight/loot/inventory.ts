@@ -8,8 +8,8 @@
  */
 import type { Item, SaveData } from '../core/types';
 import type { ReasonId } from '../lang/items';
-import { CURRENCY } from './content';
-import { baseOf, EQUIP_SLOTS, type EquipSlot, type Equipment, isEquipment, isEitherHanded, isTwoHanded, requiredLevel } from './itemMods';
+import { BASES, CURRENCY } from './content';
+import { baseOf, EQUIP_SLOTS, type EquipSlot, type Equipment, isEquipment, isTwoHanded, requiredLevel } from './itemMods';
 import type { Reason } from './names';
 
 export const INVENTORY_SIZE = { w: 12, h: 5 } as const;
@@ -125,17 +125,7 @@ export function canPlace(grid: Grid, item: Item, x: number, y: number, ignoreUid
 
 /** First free top-left cell for `item`, scanning columns left to right (PoE order). */
 export function findSpace(grid: Grid, item: Item): { x: number; y: number } | null {
-  const taken = new Uint8Array(grid.w * grid.h);
-  for (const p of grid.items) {
-    const s = itemSize(p.item);
-    for (let y = p.y; y < p.y + s.h; y++) taken.fill(1, y * grid.w + p.x, y * grid.w + p.x + s.w);
-  }
-  const { w, h } = itemSize(item);
-  const free = (x: number, y: number) => {
-    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (taken[j * grid.w + i]) return false;
-    return true;
-  };
-  for (let x = 0; x + w <= grid.w; x++) for (let y = 0; y + h <= grid.h; y++) if (free(x, y)) return { x, y };
+  for (let x = 0; x < grid.w; x++) for (let y = 0; y < grid.h; y++) if (canPlace(grid, item, x, y)) return { x, y };
   return null;
 }
 
@@ -181,34 +171,6 @@ export function addItem(grid: Grid, item: Item): { grid: Grid; rest: Item | null
   return { grid: { ...g, items: [...g.items, { item: rest, x: at.x, y: at.y }] }, rest: null };
 }
 
-/** Where an item goes in a tidy bag: gear first, the tallest and widest of it, then gems, then orbs; the rarer and higher of two alike before the other. */
-function tidyOrder(a: Item, b: Item): number {
-  const kind = (it: Item) => (CURRENCY.has(it.base) ? 2 : it.gem ? 1 : 0);
-  const rarity = (it: Item) => ['unique', 'rare', 'magic', 'normal'].indexOf(it.rarity);
-  const sa = itemSize(a);
-  const sb = itemSize(b);
-  return kind(a) - kind(b) || sb.h - sa.h || sb.w - sa.w || rarity(a) - rarity(b) || b.level - a.level || (a.base < b.base ? -1 : a.base > b.base ? 1 : 0);
-}
-
-/** The bag packed again in order (`tidyOrder`), its free cells together; as it is when its things don't all fit that way. */
-export function tidy(grid: Grid): Grid {
-  let out = emptyGrid(grid.w, grid.h);
-  for (const item of grid.items.map((p) => p.item).sort(tidyOrder)) {
-    const a = addItem(out, item);
-    if (a.rest) return grid;
-    out = a.grid;
-  }
-  return out;
-}
-
-/** `grid`, tidied, has no room left for a piece of armour (2 × 2 cells). */
-export function isFull(grid: Grid): boolean {
-  const packed = tidy(grid);
-  const taken = (x: number, y: number) => !!itemAt(packed, x, y);
-  for (let x = 0; x + 1 < grid.w; x++) for (let y = 0; y + 1 < grid.h; y++) if (!taken(x, y) && !taken(x + 1, y) && !taken(x, y + 1) && !taken(x + 1, y + 1)) return false;
-  return true;
-}
-
 /**
  * Drop `item` at (x, y): places it, merges a stack onto the same orb, or swaps with the one
  * item it covers (returned as `swapped`, e.g. to go back on the cursor).
@@ -238,14 +200,13 @@ export function slotsFor(item: Item): EquipSlot[] {
   if (!isEquipment(item)) return [];
   const slot = baseOf(item).slot;
   if (slot === 'ring') return ['ring1', 'ring2'];
-  if (slot === 'weapon' && isEitherHanded(item)) return ['weapon', 'offhand'];
   return (EQUIP_SLOTS as readonly string[]).includes(slot) ? [slot as EquipSlot] : [];
 }
 
-/** The slot a right-click equips into: the item's slot, or the first empty ring slot (a weapon goes to the main hand; the off hand is for you to fill). */
+/** The slot a right-click equips into: the item's slot, or the first empty ring slot. */
 export function defaultSlot(item: Item, equipment: Equipment): EquipSlot | null {
   const slots = slotsFor(item);
-  return (slots[0] === 'weapon' ? undefined : slots.find((s) => !equipment[s])) ?? slots[0] ?? null;
+  return slots.find((s) => !equipment[s]) ?? slots[0] ?? null;
 }
 
 /** Why `item` can't go in `slot` (null = it can). Two-handers and offhands push each other out instead. */
@@ -258,9 +219,8 @@ export function equipBlocker(item: Item, slot: EquipSlot, heroLevel: number): Re
 
 /** True when a weapon and an offhand can be held together. */
 export function compatibleHands(weapon: Item | undefined, offhand: Item | undefined): boolean {
-  if (!weapon || !offhand) return true;
-  if (baseOf(offhand).slot === 'weapon') return isEitherHanded(weapon);
-  return !isTwoHanded(weapon) || (baseOf(weapon).look === 'bow' && baseOf(offhand).look === 'quiver');
+  if (!weapon || !offhand || !isTwoHanded(weapon)) return true;
+  return baseOf(weapon).look === 'bow' && baseOf(offhand).look === 'quiver';
 }
 
 /**
@@ -340,21 +300,11 @@ export function setGrid(state: LootState, where: 'inventory' | number, grid: Gri
   return { ...state, stash: state.stash.map((g, i) => (i === where ? grid : g)) };
 }
 
-/** Pick up an item from the ground into the inventory: a bag with no spot its size left is packed again first (`tidy`). */
+/** Pick up an item from the ground into the inventory. */
 export function pickUp(state: LootState, item: Item): Result<LootState> {
-  let a = addItem(state.inventory, item);
-  if (a.rest) a = addItem(tidy(state.inventory), item);
+  const a = addItem(state.inventory, item);
   if (a.rest) return no('inventory_full');
   return okr({ ...state, inventory: a.grid });
-}
-
-/** Put an item from the ground straight into the stash: the first tab with room for it. */
-export function stow(state: LootState, item: Item): Result<LootState> {
-  for (const [i, tab] of state.stash.entries()) {
-    const a = addItem(tab, item);
-    if (!a.rest) return okr(setGrid(state, i, a.grid));
-  }
-  return no('stash_full');
 }
 
 export function addGold(state: LootState, amount: number): LootState {
@@ -395,41 +345,32 @@ export function writeSave(save: SaveData, state: LootState): SaveData {
   return { ...save, hero: { ...save.hero, ...l.hero }, stash: l.stash, positions: l.positions };
 }
 
-/** Rebuild the loot state from a save. */
-export const lootFromSave = (save: LootSave): LootState => unpackSave(save).state;
-
-/**
- * The loot state a save's things make: what has no position, or a clashing one, is packed into the
- * first free cells of where it was, else of anywhere; so is what is worn where it doesn't go. `rest`:
- * what finds no room even so (more than the bags hold, or a base bigger than it was).
- */
-export function unpackSave(save: LootSave): { state: LootState; rest: Item[] } {
+/** Rebuild the loot state from a save. Items with no (or a clashing) position are packed. */
+export function lootFromSave(save: LootSave): LootState {
   let state = emptyLoot();
-  const rest: Item[] = [];
   const pos = save.positions ?? {};
-  const put = (wheres: readonly ('inventory' | number)[], item: Item) => {
+  const known = (it: Item) => BASES.has(it.base);
+  const put = (where: 'inventory' | number, item: Item) => {
     const p = pos[item.uid];
-    const at = p && wheres[0] === (p.tab ?? 'inventory') ? gridOf(state, wheres[0]) : undefined;
-    if (at && canPlace(at, item, p!.x, p!.y)) state = setGrid(state, wheres[0]!, { ...at, items: [...at.items, { item, x: p!.x, y: p!.y }] });
+    let grid = gridOf(state, where);
+    if (p && canPlace(grid, item, p.x, p.y)) grid = { ...grid, items: [...grid.items, { item, x: p.x, y: p.y }] };
     else {
-      for (const where of wheres) {
-        const a = addItem(gridOf(state, where), item);
-        if (a.rest) continue;
-        state = setGrid(state, where, a.grid);
-        return;
-      }
-      rest.push(item);
+      const a = addItem(grid, item);
+      grid = a.grid;
+      if (a.rest) return false;
     }
+    state = setGrid(state, where, grid);
+    return true;
   };
-  const tabs = state.stash.map((_, i) => i);
-  const worn = Object.entries(save.hero.equipment).filter((e): e is [string, Item] => !!e[1]);
-  const fits = ([slot, item]: [string, Item]) => slotsFor(item).includes(slot as EquipSlot) && (slot !== 'offhand' || compatibleHands(save.hero.equipment.weapon, item));
-  const equipment: Equipment = Object.fromEntries(worn.filter(fits));
-  for (const item of save.hero.inventory) put(['inventory', ...tabs], item);
-  for (const item of save.stash) {
-    const tab = Math.min(STASH_TABS - 1, Math.max(0, pos[item.uid]?.tab ?? 0));
-    put([tab, ...tabs, 'inventory'], item);
+  for (const item of save.hero.inventory.filter(known)) put('inventory', item);
+  for (const item of save.stash.filter(known)) {
+    const tab = pos[item.uid]?.tab ?? 0;
+    if (!put(Math.min(STASH_TABS - 1, Math.max(0, tab)), item)) state.stash.some((_, t) => put(t, item));
   }
-  for (const [, item] of worn.filter((e) => !fits(e))) put(['inventory', ...tabs], item);
-  return { state: { ...state, equipment, gold: Math.max(0, Math.round(save.hero.gold ?? 0)) }, rest };
+  const equipment: Equipment = {};
+  for (const s of EQUIP_SLOTS) {
+    const it = save.hero.equipment[s];
+    if (it && known(it)) equipment[s] = it;
+  }
+  return { ...state, equipment, gold: Math.max(0, Math.round(save.hero.gold ?? 0)) };
 }

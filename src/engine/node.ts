@@ -37,27 +37,6 @@ export async function stepUntil(engine: Engine, done: () => boolean, o: { max?: 
   throw new Error(`stepUntil: ${what} did not hold within ${max} frames`);
 }
 
-/** Where each engine's `liveLoop` stands (ms). */
-const loops = new WeakMap<Engine, number>();
-
-/**
- * The page's render loop driven by hand, for what `step()` (manual time, a tool's own) leaves out: a
- * pause holds the game, `maxFps` caps the frames, a hook's error is reported instead of thrown. Each
- * call of the function it gives runs `n` display frames, `ms` milliseconds after one another, the
- * first after the last one this engine had.
- */
-export function liveLoop(engine: Engine): (n?: number, ms?: number) => void {
-  engine.manual = false;
-  const loop = engine as unknown as { tick(timeMs: number): void };
-  return (n = 1, ms = 1000 / 60) => {
-    for (let i = 0; i < n; i++) {
-      const time = (loops.get(engine) ?? 0) + ms;
-      loops.set(engine, time);
-      loop.tick(time);
-    }
-  };
-}
-
 /** Let promise callbacks run out (a task boundary), as a page does between two animation frames. */
 export function settle(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));

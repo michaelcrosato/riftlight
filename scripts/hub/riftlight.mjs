@@ -68,10 +68,10 @@ export const TAGS = ['3d', 'pixel art', 'low-poly', 'isometric', 'combat', 'boss
 /** The card before a round draws each control on a row of its own, keys first (at most 80 characters). */
 const HOWTO = 'WASD to move; click to attack; 1–4 for skills; Space to dodge';
 
-/** What the hub's card says, per mode's word (goal at most 60 characters, controls 80): what decides the round, as the game scores it (src/riftlight/session/card.test.ts). */
+/** What the hub's card says, per mode's word (goal at most 60 characters, controls 80). */
 export const CARD = {
   'co-op': { goal: 'Slay the rift boss together before time runs out', howto: HOWTO },
-  versus: { goal: 'Most points: 1 per kill, up to 50 for damage to the boss', howto: HOWTO },
+  versus: { goal: 'Outscore the others: most kills, and hit the boss hardest', howto: HOWTO },
   ghost: { goal: 'Slay the rift boss first; most kills if time runs out', howto: HOWTO },
   parallel: { goal: 'Slay the rift boss first; most kills if time runs out', howto: HOWTO },
   moments: { goal: 'Reach the goal, and quicker than your friends', howto: HOWTO },

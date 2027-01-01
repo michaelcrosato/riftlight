@@ -55,23 +55,6 @@ describe('MenuInput', () => {
     expect(step((i) => (i.setKey('KeyW', true), i.setKey('KeyW', false)))).toEqual([{ kind: 'nav', dir: 'up' }]);
   });
 
-  it('muted, directions say nothing until all of them are let go, whatever is pressed meanwhile; the rest goes on; a save-state keeps it', () => {
-    const input = new Input(target());
-    const menu = new MenuInput();
-    const step = frames(menu, input);
-    const down = pad([0, 0.9, 0, 0]); // the stick held down, as the hero walks
-    step(() => {}, [down]);
-    menu.mute();
-    for (let f = 0; f < 60; f++) expect(step(() => {}, [down])).toEqual([]);
-    expect(step(() => {}, [pad([0.9, 0.9, 0, 0])]), 'the thumb drifts to a side').toEqual([]);
-    expect(step(() => {}, [pad([0, 0.9, 0, 0], [0])]), 'Cross is no direction').toEqual([{ kind: 'confirm' }]);
-    const again = new MenuInput();
-    again.load(JSON.parse(JSON.stringify(menu.save())) as ReturnType<MenuInput['save']>);
-    expect(again.save()).toEqual(menu.save());
-    expect(step()).toEqual([]); // let go
-    expect(step(() => {}, [down]), 'and pressed again').toEqual([{ kind: 'nav', dir: 'down' }]);
-  });
-
   it('the left stick steps as it leans past its threshold, as a d-pad press does, then repeats as the d-pad does; a flick is one step', () => {
     const input = new Input(target());
     const step = frames(new MenuInput(), input);

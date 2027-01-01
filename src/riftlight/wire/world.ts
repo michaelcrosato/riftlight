@@ -7,9 +7,6 @@ import { Combat, type CombatState, type WallQuery } from '../combat/Combat';
 import type { ActorIndex } from '../core/saved';
 import type { ActorLike, Hit, HitResult, LightRequest } from '../core/types';
 import type { ShellServices, StageWorld } from '../game/ports';
-import type { ResolvedSkill } from '../skills/types';
-import { raisedBody } from './raised';
-import { StageMover } from './stage';
 
 /**
  * The combat world of one stage: one `ActorManager` and one `Combat` shared by the hero,
@@ -36,10 +33,6 @@ export interface CombatWorldOptions {
   readonly depth: number;
   /** Walls between two points (projectiles, line of sight for area hits). */
   readonly wall?: WallQuery;
-  /** The stage it is in: its floor is what minions walk on. */
-  readonly stage?: StageWorld;
-  /** A hero is out of this world: on to another stage, home, or the world is gone. */
-  readonly left?: (hero: Actor) => void;
 }
 
 /** A stage's combat world as data (`CombatWorld.save`). */
@@ -56,13 +49,10 @@ export class CombatWorld {
   host: unknown = null;
   /** The heroes in this world: the player's first (the primary), then other players' in a shared world. */
   private heroes: Actor[] = [];
-  /** What each of them casts by hand (`bar`). */
-  private readonly bars = new Map<Actor, () => readonly (ResolvedSkill | null)[]>();
   private readonly claims: { req: LightRequest; handle: LightHandle; age: number }[] = [];
   private readonly offs: (() => void)[] = [];
   private readonly tmp = new Vector3();
   private disposed = false;
-  private readonly left: CombatWorldOptions['left'];
 
   /**
    * Its actors' clock, order and hash, and its combat (save-states: `CombatState`, with the
@@ -95,8 +85,6 @@ export class CombatWorld {
     const index = actors ?? this.index();
     this.combat.make(s.combat, index);
     this.actors.load(s.actors);
-    const order = new Map(s.actors.order.map((id, i) => [id, i]));
-    this.heroes.sort((a, b) => order.get(a.id)! - order.get(b.id)!); // as they came in
     for (const c of this.claims) c.handle.release();
     this.claims.length = 0;
     this.combat.load(s.combat, index);
@@ -104,7 +92,6 @@ export class CombatWorld {
 
   constructor(o: CombatWorldOptions) {
     this.services = o.services;
-    this.left = o.left;
     const ctx = o.services.ctx;
     this.actors = new ActorManager(o.services.events, o.root);
     this.actors.depth = o.depth;
@@ -117,10 +104,8 @@ export class CombatWorld {
       audio: ctx.audio,
       particles: ctx.particles as never,
       wall: o.wall,
-      ...(o.stage ? { mover: (at: Vector3, radius: number, pushed: () => boolean) => new StageMover(o.stage!, at, radius, pushed) } : {}),
       rng: o.services.rng.fork(`combat:${o.depth}`),
       hero: () => this.heroes[0] ?? null,
-      minionBody: raisedBody,
     });
     // Combat's trauma becomes the shell's shake (which honours the screen-shake setting).
     this.combat.shake.add = (amount: number) => {
@@ -128,34 +113,30 @@ export class CombatWorld {
     };
   }
 
-  /** A hero joins this world (stage entry), with its `bar`: the first is the player's; more are other players' (a couch, a shared world). */
-  addHero(actor: Actor, bar: () => readonly (ResolvedSkill | null)[] = () => []): void {
-    this.bars.set(actor, bar);
+  /** A hero joins this world (stage entry): the first is the player's; more are other players' (a shared world). */
+  addHero(actor: Actor): void {
     if (this.heroes.includes(actor)) return;
     this.heroes.push(actor);
     if (!this.actors.actors.includes(actor)) this.actors.add(actor);
     actor.depth = this.actors.depth;
   }
 
-  /**
-   * A hero leaves, for the next stage or for good, and everything of its own here with it
-   * (`Combat.dismiss`): the one way out, as `addHero` is the one way in. Default the primary.
-   */
+  /** A hero leaves (without being disposed: it lives on in the next stage); default the primary. */
   removeHero(actor: Actor | null = this.heroes[0] ?? null): void {
     const h = actor;
     if (!h || !this.heroes.includes(h)) return;
     this.heroes.splice(this.heroes.indexOf(h), 1);
     const i = this.actors.actors.indexOf(h);
     if (i >= 0) this.actors.actors.splice(i, 1);
-    this.combat.dismiss(h);
-    this.bars.delete(h);
+    // its effects (channels, auras, projectiles in flight) end with the stage it leaves
+    for (let k = this.combat.effects.length - 1; k >= 0; k--) {
+      const e = this.combat.effects[k]!;
+      if (e.caster === h) {
+        e.dispose();
+        this.combat.effects.splice(k, 1);
+      }
+    }
     h.endMotion(true);
-    this.left?.(h);
-  }
-
-  /** The skills a hero here casts by hand: its basic attack and its bar (none for anyone else). */
-  bar(actor: ActorLike): readonly (ResolvedSkill | null)[] {
-    return this.bars.get(actor as Actor)?.() ?? [];
   }
 
   /** The player's hero (the primary). */
@@ -210,12 +191,12 @@ export class CombatWorld {
 
   dispose(): void {
     if (this.disposed) return;
-    this.combat.dispose(); // first: what the heroes leave behind ends unheard
     for (const h of [...this.heroes]) this.removeHero(h);
     for (const off of this.offs) off();
     for (const c of this.claims) c.handle.release();
     this.claims.length = 0;
     this.actors.clear();
+    this.combat.dispose();
     this.disposed = true;
   }
 }
@@ -234,11 +215,6 @@ export class Worlds {
 
   delete(stage: StageWorld): void {
     this.map.delete(stage);
-  }
-
-  /** How many stages there are. */
-  get size(): number {
-    return this.map.size;
   }
 
   /** Drop every stage that maps to `world`. */

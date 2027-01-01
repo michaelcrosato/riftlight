@@ -323,9 +323,6 @@ function collectMods(tree: PassiveTree, owned: Iterable<string>, masteries: Read
   return out;
 }
 
-/** A keystone's id (`generate.ts`): a trade made for one way to fight. */
-export const isKeystone = (id: string): boolean => id.startsWith('k:');
-
 /**
  * The mods a saved allocation grants: the StatSheet source `tree`.
  *   hero.stats.set('tree', treeMods(save.hero.allocated));
@@ -394,7 +391,7 @@ export type SummaryGroupId = 'rules' | 'offence' | 'ailments' | 'defence' | 'lif
 
 const GROUPS: readonly [SummaryGroupId, RegExp][] = [
   ['ailments', /^(ignite|poison|bleed|freeze|chill|shock|ailment)\./],
-  ['minions', /^(minions$|minion\.|totem\.)/],
+  ['minions', /^(minion|totem)\./],
   ['auras', /^(aura|curse)\.|^mana\.reservation$/],
   ['defence', /^(armour|evasion|block|res\.|damage\.taken|dodge|stun\.threshold|immune)/],
   ['life', /^(life|mana|energy\.shield|es\.)/],

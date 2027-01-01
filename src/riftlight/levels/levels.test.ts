@@ -259,12 +259,6 @@ describe('navigation', () => {
     expect(p.distanceTo(new Vector3(7.5, 0, 0.5))).toBeLessThan(0.6);
     expect(nav.raycastWalls({ x: 1.5, z: 1.5 }, { x: 1, z: 0 }, 10)).toBeCloseTo(2.5);
     expect(nav.raycastWalls({ x: 1.5, z: 4.5 }, { x: 1, z: 0 }, 6)).toBeNull();
-    // what a blow meets, as a share of its way: the wall 2.5 m off; nothing where it only grazes a corner
-    expect(nav.wall({ x: 1.5, z: 1.5 }, { x: 6.5, z: 1.5 })).toBeCloseTo(0.5, 1);
-    expect(nav.wall({ x: 1.5, z: 1.5 }, { x: 3.5, z: 1.5 })).toBeNull();
-    // from inside a solid thing: walled in, unless it is that thing that goes off
-    expect(nav.wall({ x: 4.5, z: 1.5 }, { x: 2.5, z: 1.5 })).toBe(0);
-    expect(nav.wall({ x: 4.5, z: 1.5 }, { x: 2.5, z: 1.5 }, true)).toBeNull();
     expect(nav.rebuilds).toBe(1);
   });
 

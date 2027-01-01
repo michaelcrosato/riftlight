@@ -1,7 +1,7 @@
 import { Box3, Color, type Material, type Mesh, type Object3D, SRGBColorSpace, Vector3 } from 'three/webgpu';
 import { analyzeClip, validateClip, type ClipReport, type SheetImage } from '../../engine/animation';
 import { Canvas, outlineId, presetTriangleColour, type RGB } from '../../engine/animation/raster';
-import { buildMonster, MonsterSkins } from './build';
+import { buildMonster } from './build';
 import type { BuiltMonster, Genome } from './types';
 
 /**
@@ -193,14 +193,13 @@ export interface MonsterCheck {
  * unscaled copy), no NaNs anywhere, sane bounds and budget.
  */
 export function checkMonster(genome: Genome, built?: BuiltMonster): MonsterCheck {
-  const skins = new MonsterSkins();
-  const m = built ?? buildMonster(genome, { skins });
+  const m = built ?? buildMonster(genome);
   const t0 = performance.now(); // real time: timing
   const defs = m.defs;
   const compiled = m.clips;
   const clipMs = performance.now() - t0; // real time: timing
   const t = performance.now(); // real time: timing
-  const probe = buildMonster(genome, { skins }).object;
+  const probe = buildMonster(genome).object;
   const msCached = performance.now() - t; // real time: timing
   probe.scale.setScalar(1);
   probe.updateMatrixWorld(true);

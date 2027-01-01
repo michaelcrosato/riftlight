@@ -24,6 +24,5 @@ scrubs without firing (going back re-arms the cues). While playing, a cue that s
 pauses decides what fires next (the rest of the frame's cues wait); while skipping, a cue's seek
 is ignored, so a looping scene still skips to its end. The game owns the camera: swap a `fixed`
 perspective rig in (`engine.setCamera({ preset: 'fixed', projection: 'perspective', ... })`),
-set its position, `lookAt` and `fov` from `camera()` each frame (`shotFov(shot.fov, rig.aspect)`: on
-an upright phone the shot keeps what it shows across), and swap the game's preset back
+set its position, `lookAt` and `fov` from `camera()` each frame, and swap the game's preset back
 in `onEnd`. The Cutscene Stage room (`src/world/rooms/cutscene.ts`) is the whole pattern.

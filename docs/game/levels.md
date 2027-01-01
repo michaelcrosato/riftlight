@@ -42,10 +42,9 @@ LevelSpec ──planLevel──▶ LevelPlan (layout, mechanic elements, props, 
 | `layout/generate.ts` | the graph grammar (`GRAMMAR`), placement, style passes, critical path |
 | `layout/geometry.ts` | floors, walls, cliffs, props → a few merged meshes; greedy-merged colliders |
 | `themes/themes.ts` · `palette.ts` · `props.ts` | 12 themes, the rift palette shifter, prop builders |
-| `mechanics/*.ts` | the 12 mechanics (`MECHANICS` registry, `compatible`, `playable`) |
+| `mechanics/*.ts` | the 12 mechanics (`MECHANICS` registry, `compatible`, `pickCompatible`) |
 | `plan.ts` | `planLevel`: layout + mechanics + packs + chests/shrines (`SHRINES`) + props |
 | `Level.ts` · `nav.ts` | `buildLevel`, the runtime, walkability, wall raycasts, the flow field |
-| `marks.ts` | all a level puts on its actors' stat sheets, and takes off again |
 | `designed.ts` · `rift.ts` | the 12 designed `LevelSpec`s, `riftSpec(seed, depth)`, `levelSpec(depth)` |
 | `validate.ts` | the checks behind `npm run level -- validate` and the unit tests |
 | `levelLab.ts` | `/?game=levellab&depth=N` with placeholder capsule actors |
@@ -110,24 +109,12 @@ encounter budget, overlaps and build time) for `npm run level -- validate 1..60`
 unit tests. Mechanics still place their best spots next to the road (haste pads two cells
 away, wisps lighting it, lanes aimed at pits), so exploiting them is always one step aside.
 
-The other half of the promise: **a mechanic a level is named after is in it**. Each names the element
-its rule is played by (`LevelMechanicDef.element`: a gale's lane, a pair's gate). `planLevel` lays a
-level out again (`generateLayout`'s `accept`) while one has none (`playable`), that one placed first the
-next time, or while its solid elements wall a piece of its floor in (`floorShut`: nothing stands out of
-reach); a style with no room for them (an arena's five rooms)
-gives way to a dungeon. `validate.ts` refuses a plan that lacks one.
-
 ## Encounters
 
 Each room gets packs by area × `SCALING.density(depth)`; each pack has a power budget
 `SCALING.monsterBudget(depth)`: a rare or magic leader by chance, normals up to 4–7 members,
 and the rest as per-member `power` for the monsters system (bigger bodies, parts, elite
 mods), so deep packs get stronger rather than bigger. The boss room holds the boss plus packs.
-None stands within `QUIET` (18) metres' walk of the entrance, or in plain view that near (seen from either
-end), unless its whole room does; nobody notices a hero from farther than 16 m, nor one who has come in
-and done nothing yet (docs/game/combat.md *Fair fights*). From
-depth 3 a pack may bring an escort (`ESCORTS`: docs/game/monsters.md). The maps point to the boss from
-the start (`LevelHandle.bossAt`).
 The game spawns the monsters system's boss there: `designedBoss(depth)` for depths 1–12,
 `generateBoss` for rifts (`wire/levels.ts`, docs/game/monsters.md). The spec's `boss` genome is a
 placeholder (`bossGenome`): the plan takes the boss pack's archetype from it, nothing builds it.
@@ -135,16 +122,10 @@ Validation keeps spending within 80–120% of the budget.
 
 ## Rifts (endless)
 
-`riftSpec(seed, depth)` (depth > 12) combines `SCALING.riftMechanics(depth)` (2–4) mutually
-compatible mechanics, the home theme of one of them with a palette
+`riftSpec(seed, depth)` (depth > 12) picks `SCALING.riftMechanics(depth)` (2–4) mutually
+compatible mechanics, a theme (half the time the first mechanic's home theme) with a palette
 shift that swings wider deeper, a weighted layout style, 3–5 archetypes, a boss genome
 placeholder, and names it after its mechanics: *Rift 37: Frostglass Embers Gloom*.
-**No rift is like the one before it** (nor the first like level 12): they share no mechanic, theme or
-layout style and hardly an archetype, their floors are far apart in hue (`SHIFTS`), and a set of
-mechanics comes back after ten rifts at the soonest.
-Rifts are dealt five at a time (`dealt`): a chapter's last one is known from the seed and the chapter
-alone (`closing`), and the four before it keep off each other, it, and the chapter before's last, so any
-depth is found from its seed without those before it (0.2 ms at depth 1,000).
 `levelSpec(depth, runSeed)` gives designed levels for 1–12 and rifts beyond. `core/scaling.ts`
 gives monster life, damage, XP, item level and gold for any depth, with no cap.
 

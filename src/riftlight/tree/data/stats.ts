@@ -81,7 +81,7 @@ export const MOD_COSTS: Readonly<Record<string, number>> = {
   'inc:minion.damage': 0.014,
   'inc:minion.life': 0.014,
   'inc:minion.speed': 0.008,
-  'flat:minions': 0.05,
+  'flat:minion.count': 0.05,
   'inc:aura.effect': 0.006,
   'inc:aura.radius': 0.02,
   'inc:curse.effect': 0.006,

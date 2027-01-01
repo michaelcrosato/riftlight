@@ -169,11 +169,7 @@ export class TrialRun {
     return Math.min(0.99, Math.max(0, 1 - a.life / Math.max(1, a.maxLife ?? a.stats.get('life'))));
   }
 
-  /**
-   * How far the player is after `seconds` of play; true when the goal is reached (or, `bosses`, this
-   * stage's). The seconds are the game's own (`SessionRound.playTime`): what is to last is lasted in
-   * what its monsters were given, never in the time a stalled page slept through.
-   */
+  /** How far the player is, `seconds` into play; true when the goal is reached (or, `bosses`, this stage's). */
   update(seconds: number): boolean {
     const { aim } = this.spec;
     const fallen = this.targets.filter((m) => !m.actor.alive).length;
@@ -186,10 +182,8 @@ export class TrialRun {
     } else if (aim.is === 'kills') {
       now = Math.min(aim.n, this.host.session.kills);
       there = now >= aim.n;
-    } else if (aim.is === 'survive') {
-      now = Math.min(this.target, Math.floor(seconds * 10 + 1e-6) / 10);
-      there = now >= this.target;
-    } else if (aim.is === 'gold') now = this.host.session.gold;
+    } else if (aim.is === 'survive') now = Math.min(this.target, Math.floor(seconds * 10) / 10);
+    else if (aim.is === 'gold') now = this.host.session.gold;
     else if (aim.is === 'bosses') {
       now = this.stage + (all ? 1 : 0);
       there = all;

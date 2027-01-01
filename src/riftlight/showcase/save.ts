@@ -138,58 +138,7 @@ export function recordArcadeRun(r: ArcadeRecord, run: { time: number; coins: num
   return { reward, newBest };
 }
 
-const COLOURS = ['primary', 'secondary', 'accent', 'glow', 'dark'] as const;
-
-/**
- * The showcase as a save stores it (docs/game/saves.md *The format*): a species is [name, rank, kills,
- * first, last, genome] and a genome [seed, plan, scale, archetype, rank, [socket, part, socket, ...],
- * genes, the palette's five colours, elite], about half of what they take with every name. The key
- * follows from the rest, and comes after it where it doesn't.
- */
-export function packShowcase(s: ShowcaseSave): unknown {
-  return {
-    ...s,
-    bestiary: s.bestiary.map(({ key, name, rank, kills, first, last, genome: g }) => [
-      name, rank, kills, first, last,
-      [g.seed, g.plan, g.scale, g.archetype, g.rank, g.parts.flatMap((p) => [p.socket, p.part]), g.genes, COLOURS.map((c) => g.palette[c]), g.elite],
-      ...(key === speciesKey(g, name) ? [] : [key]),
-    ]),
-  };
-}
-
-/** A species as `packShowcase` stores it, by name (one stored whole, by a build before that: as it is). */
-function named(e: unknown): Record<string, unknown> {
-  if (!Array.isArray(e)) return (e ?? {}) as Record<string, unknown>;
-  const [name, rank, kills, first, last, g, key] = e as unknown[];
-  const [seed, plan, scale, archetype, rankIn, parts, genes, colours, elite] = (Array.isArray(g) ? g : []) as unknown[];
-  const flat = Array.isArray(parts) ? (parts as unknown[]) : [];
-  return {
-    key, name, rank, kills, first, last,
-    genome: { seed, plan, parts: flat.flatMap((socket, i) => (i % 2 ? [] : [{ socket, part: flat[i + 1] }])), genes, palette: Object.fromEntries(COLOURS.map((c, i) => [c, (colours as unknown[] | undefined)?.[i]])), scale, archetype, elite, rank: rankIn },
-  };
-}
-
-const RANKS: readonly unknown[] = Object.keys(RANK_ORDER);
-
-/** A genome read from a save, whole, whatever wrote it; null for what is none. */
-function readGenome(raw: unknown, num: (v: unknown) => number): Genome | null {
-  const g = raw as Partial<Record<keyof Genome, unknown>> | null | undefined;
-  if (!g || typeof g.plan !== 'string' || !Array.isArray(g.parts) || !g.parts.every((p: Partial<Genome['parts'][number]> | null) => typeof p?.socket === 'string' && typeof p.part === 'string')) return null;
-  const palette = (g.palette ?? {}) as Record<string, unknown>;
-  return {
-    seed: num(g.seed),
-    plan: g.plan,
-    parts: g.parts as Genome['parts'],
-    genes: Object.fromEntries(Object.entries((g.genes ?? {}) as object).filter((e): e is [string, number] => typeof e[1] === 'number')),
-    palette: Object.fromEntries(COLOURS.map((c) => [c, num(palette[c])])) as unknown as Genome['palette'],
-    scale: num(g.scale) || 1,
-    archetype: typeof g.archetype === 'string' ? g.archetype : '',
-    elite: Array.isArray(g.elite) ? g.elite.filter((x): x is string => typeof x === 'string') : [],
-    rank: RANKS.includes(g.rank) ? (g.rank as Rank) : 'normal',
-  };
-}
-
-/** Clean a showcase section read from a save (any shape, packed or whole) into a valid one. */
+/** Clean a showcase section read from a save (any shape) into a valid one. */
 export function sanitizeShowcase(raw: unknown): ShowcaseSave {
   const out = emptyShowcase();
   if (!raw || typeof raw !== 'object') return out;
@@ -198,12 +147,14 @@ export function sanitizeShowcase(raw: unknown): ShowcaseSave {
   const a = (r.arcade && typeof r.arcade === 'object' ? r.arcade : {}) as Record<string, unknown>;
   out.arcade = { best: num(a.best), coins: Math.floor(num(a.coins)), plays: Math.floor(num(a.plays)), clears: Math.floor(num(a.clears)), paid: Math.floor(num(a.paid)) };
   out.bred = Math.floor(num(r.bred));
-  for (const e of Array.isArray(r.bestiary) ? r.bestiary.map(named) : []) {
-    const genome = readGenome(e.genome, num);
-    if (!genome) continue;
-    const name = typeof e.name === 'string' ? e.name : 'Unknown';
-    const key = typeof e.key === 'string' ? e.key : speciesKey(genome, name);
-    out.bestiary.push({ key, name, rank: RANKS.includes(e.rank) ? (e.rank as Rank) : 'normal', kills: Math.max(1, Math.floor(num(e.kills))), first: Math.floor(num(e.first)), last: Math.floor(num(e.last)), genome });
+  if (Array.isArray(r.bestiary)) {
+    for (const e of r.bestiary as Record<string, unknown>[]) {
+      const g = e?.genome as Genome | undefined;
+      if (!e || typeof e.key !== 'string' || !g || typeof g !== 'object' || typeof g.plan !== 'string' || !Array.isArray(g.parts)) continue;
+      const rank = (['normal', 'magic', 'rare', 'boss'] as const).includes(e.rank as Rank) ? (e.rank as Rank) : 'normal';
+      out.bestiary.push({ key: e.key, name: typeof e.name === 'string' ? e.name : 'Unknown', rank, kills: Math.max(1, Math.floor(num(e.kills))), first: Math.floor(num(e.first)), last: Math.floor(num(e.last)), genome: g });
+      if (out.bestiary.length >= BESTIARY_LIMIT) break;
+    }
   }
   return out;
 }

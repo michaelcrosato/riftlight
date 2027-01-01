@@ -15,8 +15,6 @@ export interface HubChallenge {
 export function pageModes(html: string): { modes: HubOfferMode[]; challenges: HubChallenge[] };
 /** The harness runs (each a query) for each online mode a page offers; `full`: the hub's own set. */
 export function protocolRuns(offer: { readonly modes: readonly HubOfferMode[]; readonly challenges: readonly HubChallenge[] }, options?: { full?: boolean }): string[];
-/** How long the harness run at `url` may take (ms). */
-export function runTimeout(url: string): number;
 /** Where the `hub` suite's runs that fail leave their evidence (CI keeps it). */
 export const EVIDENCE: string;
 /** An empty evidence folder at `dir`; returns where the run `query`, the `index`th of its set, leaves its evidence there. */

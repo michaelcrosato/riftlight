@@ -7,12 +7,10 @@ import { COMBAT_TIMING, stringEngage } from '../../game/hero/clips/combat';
 import { HERO_RIG } from '../../game/hero/rig';
 import type { Mod } from '../core/mods';
 import type { Combat } from '../combat/Combat';
-import { payCost } from '../combat/cost';
 import type { CastOptions } from '../combat/deliveries/types';
 import { StatQuery } from '../combat/stats';
-import { TRIGGER, WEAPON_CLASSES } from '../combat/tuning';
+import { WEAPON_CLASSES } from '../combat/tuning';
 import { buildSkill } from '../skills/build';
-import { clipPoints } from '../skills/timing';
 import { loadSkill, type SavedSkill, saveSkill } from '../skills/saved';
 import type { ResolvedSkill, SupportLink } from '../skills/types';
 import { Actor, type ActorState } from './Actor';
@@ -22,7 +20,7 @@ import { HERO_KEYS } from './controls';
 import { HeroAnimator, type HeroAnimatorState } from './heroAnimator';
 import { ControllerMover, type Mover } from './movers';
 import { MouseAim, type PointerSource } from './mouseAim';
-import { HeroWeapons, offhandOf, weaponClassOf } from './weapons';
+import { HeroWeapons, weaponClassOf } from './weapons';
 
 /** Every timing and speed of the controller, documented and tunable in one place. */
 export const HERO_TUNING = {
@@ -170,8 +168,6 @@ export interface HeroControllerState {
   readonly lastAnim: readonly (readonly [string, string])[];
   readonly specs: { basic: SlotSpec; slots: (SlotSpec | null)[] };
   readonly counters: HeroController['stats'];
-  /** What its triggers have answered to: critical strikes landed, damage taken. */
-  readonly answered?: { readonly crits: number; readonly hurt: number };
   readonly feedback: { text: string; until: number } | null;
   readonly animator: HeroAnimatorState;
   /** How the body is drawn (gait clocks, hips, hop, spin): the picture, but later frames read it. */
@@ -253,7 +249,7 @@ export class HeroController {
   private hitReact = 0;
   private deathT = 0;
   private victoryT = 0;
-  /** Victory poses end by themselves after this long, or as soon as the player moves or does anything. */
+  /** Victory poses end by themselves after this long, or as soon as the player moves. */
   static readonly VICTORY_HOLD = 1.6;
   private statsVersion = -1;
   private camera: Camera | null = null;
@@ -334,14 +330,8 @@ export class HeroController {
 
   // ------------------------------------------------------------------ skills
 
-  /** Re-resolve every skill for the hero's current stats (after gear / tree / level changes); what is on goes on as the bar has it now. */
+  /** Re-resolve every skill for the hero's current stats (after gear / tree / level changes). */
   rebuild(): void {
-    const was = this.slots;
-    this.resolve();
-    this.keepAuras(was);
-  }
-
-  private resolve(): void {
     const s = this.actor.stats;
     const r = (spec: SlotSpec) => buildSkill(spec.skill, spec.supports ?? [], s, { level: spec.level });
     this.basic = r(this.specs.basic);
@@ -353,27 +343,8 @@ export class HeroController {
     const far = Math.max(0.25, q.scale('dodge.distance'));
     this.dodgeSkill = { ...roll, castTime: roll.castTime / quick, delivery: roll.delivery.kind === 'dash' ? { ...roll.delivery, distance: roll.delivery.distance * far } : roll.delivery };
     this.statsVersion = s.version;
-    // what the hands hold shows
-    const has = (flag: string) => s.has(flag);
-    this.weapons.equip(weaponClassOf(has), s.has('weapon.twohand'));
-    this.weapons.hold(offhandOf(has));
-  }
-
-  /**
-   * An aura that is on is the bar's: with its gem out of the bar it goes off, with other links, a
-   * level or another sheet it goes on with those (its reach, its buff, what it reserves), and where
-   * the pool has no room for it any more it goes off too. `was`: the bar it was on: of two gems of a
-   * kind it goes on as the one it was cast from.
-   */
-  private keepAuras(was: readonly (ResolvedSkill | null)[]): void {
-    for (const e of [...this.combat.effects]) {
-      if (!e.refit || e.caster !== this.actor) continue;
-      const own = this.slots[was.findIndex((s) => s !== null && s === e.as)];
-      const now = own?.id === e.skill ? own : this.slots.find((s) => s?.id === e.skill);
-      if (now && e.refit(now)) continue;
-      this.combat.stop(this.actor, e.skill);
-      if (now) this.fail(this.actor.reservesLife ? 'NO LIFE' : 'NO MANA');
-    }
+    // the equipped weapon's class shows in hand
+    this.weapons.equip(weaponClassOf((flag) => s.has(flag)), s.has('weapon.twohand'));
   }
 
   /** The controller as data (save-states). */
@@ -402,7 +373,6 @@ export class HeroController {
       lastAnim: [...this.lastAnim],
       specs: structuredClone(this.specs),
       counters: { ...this.stats },
-      answered: { ...this.answered },
       feedback: this.feedback ? { ...this.feedback } : null,
       animator: this.animator.save(),
       drawn: { hips: this.hips, backpedal: this.backpedal, lift: this.lift, lastClip: this.lastClip, gaitLegs: this.gaitLegs, gaitPhase: this.gaitPhase, gaitRun: this.gaitRun, gaitRate: this.gaitRate, gaitHold: this.gaitHold, startT: this.startT, lastSpeed: this.lastSpeed, viewYaw: this.viewYaw, snapView: this.snapView, hop: this.hop ? { ...this.hop } : null, spinAngle: this.spinAngle, spinT: this.spinT, spinRate: this.spinRate },
@@ -417,7 +387,7 @@ export class HeroController {
   load(s: HeroControllerState, actors: ActorIndex): void {
     this.actor.load(s.actor, actors);
     this.specs = structuredClone(s.specs) as HeroControllerState['specs'];
-    this.resolve(); // (the combat on now is not this moment's yet: its effects load last)
+    this.rebuild();
     this.statsVersion = s.statsVersion;
     this.state = s.state;
     this.cooldowns.clear();
@@ -441,7 +411,6 @@ export class HeroController {
     this.lastAnim.clear();
     for (const [k, v] of s.lastAnim) this.lastAnim.set(k, v);
     Object.assign(this.stats, s.counters);
-    Object.assign(this.answered, s.answered ?? { crits: this.actor.counters.crits, hurt: this.actor.counters.damageTaken });
     this.feedback = s.feedback ? { ...s.feedback } : null;
     this.animator.load(s.animator);
     const d = s.drawn;
@@ -450,14 +419,7 @@ export class HeroController {
 
   /** Put a gem in a slot (0..4 = RMB / 1 / Q, 2 / E, 3 / R, 4 / T, the Arena's F). */
   setSlot(i: number, spec: SlotSpec | null): void {
-    const slots = [...this.specs.slots];
-    slots[i] = spec;
-    this.setSlots(slots);
-  }
-
-  /** The whole bar at once, so a gem moved from one slot to another is never out of it. */
-  setSlots(specs: readonly (SlotSpec | null)[]): void {
-    this.specs.slots = [...specs];
+    this.specs.slots[i] = spec;
     this.rebuild();
   }
 
@@ -497,14 +459,9 @@ export class HeroController {
     if (combat === this.combat) return;
     this.combat = combat;
     combat.wire(this.actor, (w) => this.wiring(w));
-    this.drop();
-    this.cooldowns.clear();
-  }
-
-  /** The action in progress is dropped, and the press that waited behind it. */
-  drop(): void {
     this.action = null;
     this.buffered = null;
+    this.cooldowns.clear();
     if (this.state !== 'dead') this.state = 'idle';
   }
   get facing(): number {
@@ -561,8 +518,7 @@ export class HeroController {
     this.input = input;
     if (this.state === 'victory') {
       const axis = input.moveAxis();
-      const acts = input.anyDown(HERO_KEYS.attack) || input.anyDown(HERO_KEYS.dodge) || HERO_KEYS.slots.some((codes) => input.anyDown(codes));
-      if (this.victoryT < HeroController.VICTORY_HOLD && !acts && Math.hypot(axis.x, axis.y) < 0.2) {
+      if (this.victoryT < HeroController.VICTORY_HOLD && Math.hypot(axis.x, axis.y) < 0.2) {
         a.velocity.set(0, 0, 0);
         return;
       }
@@ -590,7 +546,6 @@ export class HeroController {
       return;
     }
     if (this.state === 'hit' && !a.stopped) this.state = 'idle';
-    this.castThemselves();
 
     const speed = a.actionSpeed;
     if (this.action) this.stepAction(dt * speed, input);
@@ -711,26 +666,6 @@ export class HeroController {
     if (this.state !== 'dodge') this.state = 'idle';
   }
 
-  private readonly answered = { crits: 0, hurt: 0 };
-
-  /** Skills with a trigger support go off by themselves: a critical strike landed, or enough life lost, since they last did. */
-  private castThemselves(): void {
-    const { counters, maxLife, maxEs } = this.actor;
-    const crit = counters.crits > this.answered.crits;
-    const hurt = counters.damageTaken - this.answered.hurt >= (maxLife + maxEs) * TRIGGER.hurt; // (the shield is part of what a hero stands on, all of it for one who gave up life)
-    this.answered.crits = counters.crits;
-    if (hurt) this.answered.hurt = counters.damageTaken;
-    if (this.follows || !(crit || hurt)) return; // (another player's hero does what its own copy says)
-    for (const s of this.slots) {
-      if (!s?.trigger || !(s.trigger === 'crit' ? crit : hurt)) continue;
-      const again = `trigger:${s.id}`;
-      if (this.cooldowns.has(again)) continue;
-      this.cooldowns.set(again, TRIGGER.again);
-      const tags = [...s.tags, TRIGGER.tag];
-      this.combat.cast(this.actor, { ...s, tags, ...(s.damage ? { damage: { ...s.damage, tags: [...s.damage.tags, TRIGGER.tag] } } : {}) }, this.aim.clone(), {});
-    }
-  }
-
   private startSlot(i: number): void {
     const s = this.slots[i];
     if (s) this.startSkill(s, i, HERO_KEYS.slots[i]!);
@@ -764,8 +699,11 @@ export class HeroController {
     const withWeapon = WEAPON_CASTS[clip];
     if (pointer && withWeapon && this.animator.has(withWeapon)) clip = withWeapon;
     const len = this.animator.duration(clip);
+    const timing = COMBAT_TIMING[clip];
+    const frames = Math.max(1, len * 30);
     const duration = skill.castTime;
-    const { hit: hitAt, cancel: cancelAt } = clipPoints(clip, len * 30, skill.def.hitAt);
+    const hitAt = skill.def.hitAt ?? (timing ? timing.hit / frames : 0.5);
+    const cancelAt = timing ? Math.max(hitAt, timing.cancel / frames) : Math.max(hitAt, 0.7);
     // turn instantly toward the aim
     a.facing = Math.atan2(this.aim.x - a.position.x, this.aim.z - a.position.z);
     const anim = this.fresh(clip);
@@ -1206,6 +1144,25 @@ export interface InputLike {
   readonly lookAxis?: { readonly x: number; readonly y: number };
   /** Optional: the game's own aim point (fills `out`, returns true); skips mouse / stick / auto-aim. */
   aimAt?(out: Vector3): boolean;
+}
+
+/**
+ * Pay a skill cost, honouring the keystones (KEYSTONE_FLAGS): `skills.costLife` pays from life
+ * (never the last point), `es.protectsMana` takes it from energy shield first. False when the
+ * actor can't afford it (nothing is paid).
+ */
+export function payCost(a: Actor, cost: number): boolean {
+  if (cost <= 0) return true;
+  if (a.stats.has('skills.costLife')) {
+    if (a.life - cost < 1) return false;
+    a.life -= cost;
+    return true;
+  }
+  const fromEs = a.stats.has('es.protectsMana') ? Math.min(a.es, cost) : 0;
+  if (a.mana + fromEs < cost) return false;
+  a.es -= fromEs;
+  a.mana -= cost - fromEs;
+  return true;
 }
 
 /** An angle in (−π, π]. */

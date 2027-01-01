@@ -10,14 +10,13 @@ art. Read only the topic file you need. Stack and hard constraints: AGENTS.md.
 | docs/engine/looks.md | filters (art vs display space, parameters, presets) and per-layer looks |
 | docs/engine/camera.md | camera presets, free → fixed workflow, `CameraConfig`, screen shake |
 | docs/engine/character.md | `PlatformerCharacter`: the moveset, touch controls (stepping aside for a pad or keys, the floating stick, a phone's touch density), states, tuning, hurt, teleport |
-| docs/engine/levels.md | `engine.loadGame`: doors, redirects, a level that fails; a pause menu of the game's own (`Game.paused`); what ends with a level (`ctx.signal`, `ctx.onUnload`), what unloading frees and resets, what carries over |
-| docs/engine/game-api.md | `Game` and `Engine.start`, `?game=` ids, shipping options, player settings, mouse picking, gamepads (the one pad scheme, the device used last, triggers, rumble, swipes) and press timing, menus on every device (`MenuInput`, `FocusList`), prompts, glyphs and legends (`Game.controls`, `engine.controls`, `hud.glyph` / `hud.prompt` / `hud.legend`), the ten-foot settings panel, game speed and hitstop |
+| docs/engine/game-api.md | `Game` and `Engine.start`, `loadGame` and unloading, `?game=` ids, shipping options, player settings, mouse picking, gamepads (the one pad scheme, the device used last, triggers, rumble, swipes) and press timing, menus on every device (`MenuInput`, `FocusList`), prompts, glyphs and legends (`Game.controls`, `engine.controls`, `hud.glyph` / `hud.prompt` / `hud.legend`), the ten-foot settings panel, game speed and hitstop |
 | docs/engine/couch.md | couch co-op: each pad on its own (`input.player`), joining (`joinWith`, `joined`), recorded per pad |
 | docs/engine/touch.md | touch controls: a game's own buttons, stepping aside for a pad or keys, the floating stick, a phone's art size (`touchDensity`) |
 | docs/engine/physics.md | triggers, movers and conveyors, force fields, joints, destruction, `InstancedBodies`, vehicles, bullets |
 | docs/engine/physics-soft.md | cloth, ropes, jelly, ragdolls, water and buoyancy |
 | docs/engine/audio.md | sound effects and songs as data, audio unlock, spatial sound and looping voices, the buses and the player's 52in1 volumes |
-| docs/engine/effects.md | impacts, particles, the pixel HUD, moods, weather and fog, grass, trails and decals, pixel sprites, screen transitions, tweens |
+| docs/engine/effects.md | particles, the pixel HUD, weather and fog, grass, trails and decals, pixel sprites, screen transitions, tweens |
 | docs/engine/ai.md | `NavGrid`, flow fields, boids, behaviour trees |
 | docs/engine/cinematic.md | `Timeline` cutscenes |
 | docs/engine/headless.md | `Engine.headless`: games in Node without a page or GPU, `View` and `engine.gpu`, assets in Node (`nodeAssets`), writing headless tests |

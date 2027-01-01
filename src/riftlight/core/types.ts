@@ -90,13 +90,12 @@ export interface Hit {
   readonly accuracy?: number;
   /** Resistance penetration per type (0..1), subtracted from the target's resistance. */
   readonly penetration?: Partial<Record<DamageType, number>>;
-  /** What its damage over time is sized from, where that isn't `damage`: without its crit and what only hits gain. */
-  readonly lingering?: Partial<Record<DamageType, number>>;
-  /** Multipliers for the ailments this hit applies (1 = base; 0: it applies none). */
+  /** Multipliers for the ailments this hit applies (1 = base). */
   readonly ailmentEffect?: number;
   /** Per-ailment multipliers on top (`bleed.damage`, `chill.effect`...; 1 = base). */
   readonly ailmentEffects?: Partial<Record<AilmentType, number>>;
-  /** Per-ailment duration multipliers (`ailment.duration`, `stun.duration`...; 1 = base). */
+  readonly ailmentDuration?: number;
+  /** Per-ailment duration multipliers on top (`stun.duration`, `freeze.duration`...; 1 = base). */
   readonly ailmentDurations?: Partial<Record<AilmentType, number>>;
   /** Culling strike: a target left below this fraction of its life dies. */
   readonly cull?: number;
@@ -105,10 +104,6 @@ export interface Hit {
 /** What a hit did after mitigation. */
 export interface HitResult {
   readonly total: number;
-  /** As much of `total` as took nothing: there was no more life to take, or it stopped at a boss's next phase (`Actor.floor`). */
-  readonly spared?: number;
-  /** Of `total`, what mana took in life's place (`damage.toMana`). */
-  readonly mana?: number;
   readonly byType: Partial<Record<DamageType, number>>;
   readonly crit: boolean;
   readonly killed: boolean;
@@ -292,8 +287,6 @@ export interface UniqueDef extends Entry {
   readonly mods: readonly Mod[];
   readonly flavour: string;
   readonly level: number;
-  /** A trophy: only this boss drops it (its id, `monsters/bosses/designed.ts`), the first time it falls and now and then after. */
-  readonly boss?: string;
 }
 
 // ------------------------------------------------------------------ monsters ("Spore")
@@ -478,8 +471,7 @@ export interface LightRequest {
 export type GameEventBus = import('./events').EventBus<GameEvents>;
 
 export interface SaveData {
-  /** The shape's version (`SAVE_VERSION`, game/save.ts). */
-  readonly version: number;
+  readonly version: 1;
   hero: {
     level: number;
     xp: number;
@@ -495,21 +487,13 @@ export interface SaveData {
    * items without a position are packed into the first free cells on load.
    */
   positions?: Record<string, { tab?: number; x: number; y: number }>;
-  /** Things of the hero's that wait for a build that has them (a newer one's), or for room in the stash, where the next load puts them (`game/save.ts` migrate). */
-  aside?: Item[];
   /** Highest depth cleared; designed levels unlock in order, rifts after 12. */
   deepest: number;
-  /** The run has had its ending (game/ending.ts: home from the twelfth level). Optional: older saves lack it. */
-  ended?: boolean;
   difficulty: DifficultyTuning;
   seed: number;
   settings: Record<string, unknown>;
   /** Mechanic ids the codex has unlocked (first seen). Optional: older saves lack it. */
   codex?: string[];
-  /** What was bought on this visit to town (its vendors' key), by uid: gone from their stock however often the save is opened. */
-  bought?: { visit: string; uids: string[] };
-  /** Steps of the first rift's guide the player has done (game/guide.ts), and bosses whose hint they have had (`boss:<id>`). Optional: older saves lack it. */
-  taught?: string[];
   /** Lifetime counters for the save slot (game shell). Optional: older saves lack it. */
   stats?: SaveStats;
   /** The best result of each trial played from the board (trials/record.ts), by its id. Optional: older saves lack it. */

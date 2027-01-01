@@ -414,7 +414,7 @@ bt.sequence('recharge', bt.condition('battery low?', (b) => (b.needsCharge ||= b
         const b = bots[watched]!;
         const hud = ctx.hud;
         const line = room.hudLine(`DELIVERED ${delivered} · ${crystals.length} CRYSTALS LEFT`, 'cyan');
-        // the tree top left, under the room's title on a narrow screen, where it is indented less too
+        // the tree top left, under a phone's ≡ GO ? and the room's title, on a narrow screen indented less
         const indent = hud.width < 200 ? 4 : 8;
         const max = hud.width - 8;
         const measure = (s: string) => hud.measure(s).width;

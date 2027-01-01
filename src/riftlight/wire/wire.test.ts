@@ -2,7 +2,7 @@ import { Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { parseSong } from '../../engine/audio/music';
 import { Actor } from '../actors/Actor';
-import { payCost } from '../combat/cost';
+import { payCost } from '../actors/HeroController';
 import { mitigate, rollHit, type DamageSpec } from '../combat/damage';
 import { ownerMinionMods } from '../combat/minions';
 import { StatQuery } from '../combat/stats';

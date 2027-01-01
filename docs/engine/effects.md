@@ -1,20 +1,4 @@
-# Effects: impacts, particles, HUD, moods, weather, grass, trails, sprites, screen effects, tweens
-
-## Impacts: a hit in one call (`src/engine/impact.ts`)
-
-```ts
-engine.impact('heavy', hit.point);                                      // freeze, shake, flash, particles, sound, rumble
-engine.impact('light', hit.point, { direction: [dir.x, 0.3, dir.z] });  // the particles fly that way
-engine.impact('slam', hero.feet, { power: 0.5 });                       // half of everything
-engine.impact({ ...IMPACTS.heavy, flash: null }, at);                   // your own, from one of them
-```
-
-`IMPACTS`: `light` (a jab, an arrow), `heavy` (a kick, the last hit of a combo), `critical`,
-`blocked` (steel on a shield), `slam` (a ground pound) and `explosion`. An `Impact` is plain data
-over what a game could call itself (`engine.hitstop`, `shake.add`, `screen.flash` and `shockwave`,
-`particles.burst`, `audio.play`, `input.rumble`), so the player's settings hold. What the hit does
-to bodies stays the game's: `applyImpulse`, `physics.explode`. In a crowd give the small hits
-`light`: the longest freeze counts, shakes add up. Engine World's Game Feel Lab has a pad for each.
+# Effects: particles, HUD, weather, grass, trails, sprites, screen effects, tweens
 
 ## Particles (`src/engine/particles/`)
 
@@ -64,27 +48,6 @@ repaints when the content or layout changed, and `renderer.capture()` does not i
 Button prompts (`hud.glyph`, `hud.glyphWidth`, `hud.prompt`: a key cap or a pad button for the
 device in use) are in docs/engine/game-api.md *Prompts*.
 
-## Moods: light, sky, mist and grade by one name
-
-```ts
-engine.setMood('dusk');                              // in setup (costs nothing extra), or any time after
-engine.setMood('storm', { seconds: 4 });             // eases there on game time, from what is on screen
-engine.setMood({ ...MOODS.night!, mist: 0.6 });      // your own, from one of them
-engine.setMood({ ...MOODS.noon!, ...skyAt(hour) });  // a running day, once a frame
-engine.setMood(null);                                // the light the level had before
-```
-
-`MOODS` (`src/engine/render/mood.ts`): `noon`, `dawn`, `golden`, `dusk`, `night`, `overcast`,
-`storm`, `misty`, `winter`, `desert`, `dungeon` (dark: `ctx.lights` do the rest), `haunted`, `neon`,
-`underwater`. A `Mood` is plain data: a `SkyState` (sun, ambient, background, `night` for the
-lanterns), `mist` and `mistTop` (`groundFog`), and a `grade` (the `adjust` and `vignette` filters
-over the whole picture, on top of whatever look is set, and no part of it: `engine.look` and
-`engine.filters` are the game's own; a look the player chose is left as it is). All uniforms: a
-change of mood compiles nothing after the first. It goes with the level, and a save-state holds it,
-on its way from one to another too; `engine.mood` and `state().mood` name it. A level's own fog
-(`scene.fog`, `scene.fogNode`) stays; its own sky, a texture too, is back with `setMood(null)`.
-Engine World's Tweak panel tries each in any room.
-
 ## Weather, sky and fog
 
 ```ts
@@ -102,7 +65,7 @@ crosses and sets in the west, warm at dawn and dusk, a dim blue moon at night (`
 for lamps). `Precipitation` is one instanced draw: each drop's place comes from a hash of its
 index and its fall from time, in the vertex shader, in a box of air around a centre that
 wraps in world space; `intensity` hides the drops above a share (a uniform: no buffers, no
-recompiles). A rain streak lies along its fall, slanted by `wind`, one art pixel wide. `groundFog` is a `scene.fogNode` with uniforms: mist below `top` plus distance
+recompiles). `groundFog` is a `scene.fogNode` with uniforms: mist below `top` plus distance
 haze, up to `amount`.
 
 ## Grass, wind sway
@@ -166,7 +129,7 @@ await engine.screen.cover('iris', { center: hero.position, duration: 0.4 }); // 
 await engine.loadGame(new Level2());
 await engine.screen.reveal('iris');
 await engine.screen.transition('diamonds', () => teleport());   // cover, run, reveal
-engine.screen.flash('white', { duration: 0.12, strength: 0.8 });       // palette names or hex; fades from 0.8 in four steps
+engine.screen.flash('white', { duration: 0.12, strength: 0.8 });       // palette names or hex
 engine.screen.shockwave(blast, { radius: 0.45, duration: 0.6, strength: 1 });
 engine.screen.set('fade', 1);                                     // jump (no animation)
 ```
@@ -200,11 +163,9 @@ ctx.tweens.value(0, 1, { duration: 2, ease: 'steps4' }, (v) => (fade = v));
 ctx.tweens.call(1.5, () => spawnWave());                       // a timer on game time
 ```
 
-`ctx.tweens` (`src/engine/tween.ts`, pure, unit-tested) runs on game time: tweens pause, slow down
-and freeze with the game, and are cleared when the level unloads (their `done` promises resolve
-`false`: completed tweens resolve `true`, so code awaiting one knows whether to carry on). One whose
-callback throws (what it moved is gone) ends there and is reported once; the rest go on. A new tween
-of the same property takes over from the old one. Eases (`EASES`): `linear`, quad / cubic / sine /
-expo in, out and in-out, `inBack` `outBack` `inOutBack`, `outElastic`, `outBounce`, `smooth`, and
-`steps2` / `steps4` / `steps8` (motion that holds poses, like sprite animation), or any
-`(u) => number`.
+`ctx.tweens` (`src/engine/tween.ts`, pure, unit-tested) runs on game time: tweens pause, slow
+down and freeze with the game, and are cleared when the level unloads (their `done` promises
+resolve `false`: completed tweens resolve `true`, so code awaiting one knows whether to carry on). A new tween of the same property takes over from the old one. Eases (`EASES`):
+`linear`, quad / cubic / sine / expo in, out and in-out, `inBack` `outBack` `inOutBack`,
+`outElastic`, `outBounce`, `smooth`, and `steps2` / `steps4` / `steps8` (motion that holds
+poses, like sprite animation), or any `(u) => number`.

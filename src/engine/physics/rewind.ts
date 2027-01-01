@@ -12,9 +12,8 @@
  *   // rewind.fill (0..1): how much history is left
  *
  * Putting bodies back runs ahead of every other step listener (`onStep(f, { first: true })`),
- * so instanced bodies, ragdolls, bound meshes and triggers all see the rewound pose: a trigger a body
- * goes back through hears it enter and leave. A body removed while recorded is skipped from then on,
- * on the way back too.
+ * so instanced bodies, ragdolls and bound meshes all see the rewound pose. A body removed while
+ * recorded is skipped from then on, on the way back too.
  */
 import type RAPIER_TYPE from '@dimforge/rapier3d';
 import { isAlive } from './alive';
@@ -159,7 +158,6 @@ export class Rewind {
       b.setRotation({ x: f[k + 3]!, y: f[k + 4]!, z: f[k + 5]!, w: f[k + 6]! }, true);
       b.setLinvel({ x: f[k + 7]!, y: f[k + 8]!, z: f[k + 9]! }, true);
       b.setAngvel({ x: f[k + 10]!, y: f[k + 11]!, z: f[k + 12]! }, true);
-      this.physics.moved(b);
       // asleep then, asleep now: a ball that had not been pushed yet stays put when you let go
       if (f[k + 13]) {
         b.sleep();

@@ -74,13 +74,9 @@ villagers use the hero's Idle and Walk). `npm run anim -- check` measures them w
 At runtime (`npcs.ts`) they turn their heads toward the hero, bark when you come near, react
 when talked to (Brann rests his hammer and nods, Oru blesses, Vex points at the obelisk;
 Ilsa waves as you come near) and open their view: Brann the crafting bench, Ilsa the vendor, Oru the tree respec,
-Vex the rift menu, the chest the stash; the obelisk opens the rift menu itself. A person is in reach
-from any side, the obelisk from all round (`Interactable.around`, `Town.reach`). Home from a trip,
-each says once what they make of it, passing by or talked to (`NpcDef.news`, `Town.tell`): a bag that
-holds no more, the twelfth level or the first one cleared, a new level's boss dead (by name), a
-death. Their bubbles go through the HUD's layout, the speaker
-nearest the hero first, so none covers another (or the HUD, the prompt, a window the town goes on behind). The line one says as their
-view opens has no bubble: it is laid out in free space (`talkPlace`: clear of the item windows or the panel and its
+Vex the rift menu, the chest the stash. Their bubbles go through the HUD's layout, the speaker
+nearest the hero first, so none covers another (or the HUD, the prompt). The line one says as their
+view opens is laid out in free space (`talkPlace`: clear of the item windows or the panel and its
 legend, and of the HUD; between two windows it wraps to the gap); a phone held upright has none, so
 it goes over the windows a while (`talkSeconds`) and goes with them; the passive tree's view shows Oru's under its top bar.
 Only the view a townsperson opened shows their line (`PanelHost.talk`: the tree opened over Ilsa's vendor shows none).

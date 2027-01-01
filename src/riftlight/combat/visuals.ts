@@ -52,7 +52,6 @@ export function glow(color: PaletteColor | number): MeshBasicNodeMaterial {
 
 function mesh(geometry: BufferGeometry, material: Material, cast = false): Mesh {
   const m = new Mesh(geometry, material);
-  m.renderOrder = 2; // after the hero's silhouette (actors/silhouette.ts): what flies before the hero shows whole
   m.castShadow = cast;
   m.receiveShadow = false;
   m.userData.noFlash = true;

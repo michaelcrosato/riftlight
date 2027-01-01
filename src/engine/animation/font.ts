@@ -79,8 +79,8 @@ const GLYPHS: Record<string, number[]> = {
 };
 
 /**
- * Letters, punctuation and signs that lines and the languages Riftlight is translated into need,
- * that don't decompose into a letter and marks (accented capitals are composed: `glyphFor`).
+ * Letters and punctuation the languages Riftlight is translated into need, that don't decompose
+ * into a letter and marks (accented capitals are composed: `glyphFor`).
  */
 const EXTRA: Record<string, number[]> = {
   '¡': [0x04, 0, 0x04, 0x04, 0x04, 0x04, 0x04],
@@ -99,7 +99,6 @@ const EXTRA: Record<string, number[]> = {
   '×': [0, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0],
   '÷': [0, 0x04, 0, 0x1f, 0, 0x04, 0],
   '•': [0, 0, 0x0e, 0x0e, 0x0e, 0, 0],
-  '≡': [0, 0x1f, 0, 0x1f, 0, 0x1f, 0], // a touch page's menu button, as prompts name it
   'Æ': [0x0f, 0x14, 0x14, 0x1f, 0x14, 0x14, 0x17],
   'Œ': [0x0f, 0x14, 0x14, 0x17, 0x14, 0x14, 0x0f],
   'Ø': [0x0e, 0x13, 0x13, 0x15, 0x19, 0x19, 0x0e],
@@ -197,7 +196,6 @@ export const PIXEL_LANGUAGES: readonly string[] = ['en', 'es', 'fr', 'pt', 'de',
  */
 export function setTextLocale(locale: string | undefined): void {
   upperLocale = locale;
-  lines.clear();
   const language = (locale ?? 'en').split('-')[0]!.toLowerCase();
   const test = locale === 'en-XA' ? false : locale === 'zh-XC' || locale === 'ar-XB';
   deviceLetters = test || !PIXEL_LANGUAGES.includes(language);
@@ -222,46 +220,14 @@ export function clusters(text: string): string[] {
   return text.normalize('NFC').match(/\P{M}\p{M}*|\p{M}+/gu) ?? [];
 }
 
-const QUESTION: Glyph = { rows: GLYPHS['?']!, over: [0, 0] };
-
-/** What the font makes of a line: a HUD draws the same few dozen every frame, so each is worked out once. */
-interface Line {
-  /** It can draw every character (`pixelCovers`). */
-  readonly covers: boolean;
-  /** The cells it takes (`textCells`). */
-  readonly cells: number;
-  /** Its lit pixels from the line's top-left: x, y, x, y... */
-  readonly pixels: Int16Array;
-}
-const lines = new Map<string, Line>();
-const MOST_LINES = 1000;
-
-function lineOf(text: string): Line {
-  let line = lines.get(text);
-  if (line) return line;
-  let covers = !(deviceLetters && /\p{L}/u.test(text));
-  let cells = 0;
-  const pixels: number[] = [];
-  for (const ch of clusters(fontCase(text))) {
-    if (ZERO_WIDTH.test(ch)) continue;
-    const own = glyphFor(ch);
-    covers &&= own !== null;
-    const g = own ?? QUESTION;
-    for (let row = -2; row < g.rows.length; row++) {
-      const bits = row < 0 ? g.over[row + 2]! : g.rows[row]!;
-      for (let col = 0; bits && col < 5; col++) if (bits & (0x10 >> col)) pixels.push(cells * GLYPH_W + col, row);
-    }
-    cells++;
-  }
-  if (lines.size >= MOST_LINES) lines.clear();
-  lines.set(text, (line = { covers, cells, pixels: Int16Array.from(pixels) }));
-  return line;
-}
-
 /** Can the pixel font draw every character of `text` (after its capitals)? Else draw it with the device's font. */
 export function pixelCovers(text: string): boolean {
-  return lineOf(text).covers;
+  if (deviceLetters && /\p{L}/u.test(text)) return false;
+  for (const c of clusters(fontCase(text))) if (!ZERO_WIDTH.test(c) && !glyphFor(c)) return false;
+  return true;
 }
+
+const QUESTION: Glyph = { rows: GLYPHS['?']!, over: [0, 0] };
 
 /**
  * Tools see every text drawn (docs/engine/lang.md, *Finding text that isn't a line*): set
@@ -282,24 +248,28 @@ export const GLYPH_H = 8;
  */
 export function drawText(text: string, x: number, y: number, plot: (x: number, y: number) => void, scale = 1): number {
   noteText(text);
-  const { cells, pixels } = lineOf(text);
-  for (let i = 0; i < pixels.length; i += 2) {
-    const px = x + pixels[i]! * scale;
-    const py = y + pixels[i + 1]! * scale;
-    for (let sy = 0; sy < scale; sy++) for (let sx = 0; sx < scale; sx++) plot(px + sx, py + sy);
+  let cx = x;
+  for (const ch of clusters(fontCase(text))) {
+    if (ZERO_WIDTH.test(ch)) continue;
+    const g = glyphFor(ch) ?? QUESTION;
+    for (let row = -2; row < g.rows.length; row++) {
+      const bits = row < 0 ? g.over[row + 2]! : g.rows[row]!;
+      if (!bits) continue;
+      for (let col = 0; col < 5; col++) {
+        if (!(bits & (0x10 >> col))) continue;
+        for (let sy = 0; sy < scale; sy++) for (let sx = 0; sx < scale; sx++) plot(cx + col * scale + sx, y + row * scale + sy);
+      }
+    }
+    cx += GLYPH_W * scale;
   }
-  return cells * GLYPH_W * scale;
-}
-
-/** The lit pixels of `text` at scale 1 from its top-left, as x, y, x, y...: for a surface that fills them faster than `drawText` can ask. */
-export function textPixels(text: string): Int16Array {
-  noteText(text);
-  return lineOf(text).pixels;
+  return cx - x;
 }
 
 /** How many cells `text` takes in the pixel font (its capitals; marks ride on their letter). */
 export function textCells(text: string): number {
-  return lineOf(text).cells;
+  let n = 0;
+  for (const c of clusters(fontCase(text))) if (!ZERO_WIDTH.test(c)) n++;
+  return n;
 }
 
 export function textWidth(text: string, scale = 1): number {

@@ -15,14 +15,14 @@
  * Leaving: walk back out of the door, or Esc.
  */
 import { Color, type Object3D, PerspectiveCamera, Vector3 } from 'three/webgpu';
-import { type CameraConfig, disposeObject, FirstPersonRig, FreeRig, KEYMAP, type LightHandle, PALETTE, type PaletteColor, readMoveInput, wrapText } from '../../../engine';
 import { pow } from '../../../engine/math';
+import { type CameraConfig, FirstPersonRig, FreeRig, KEYMAP, type LightHandle, PALETTE, type PaletteColor, readMoveInput, wrapText } from '../../../engine';
 import { setLookLayer } from '../../../engine/render/lookLayer';
 import { Rng } from '../../core/rng';
 import type { Genome } from '../../core/types';
 import { lang, lineKey, t } from '../../lang';
 import { archetypeName, bossNameShown, partName, planName } from '../../lang/monsters';
-import { buildMonster, type BuiltMonster, crossover, MonsterRuntime, mutate, PLANS, validateGenome } from '../../monsters';
+import { buildMonster, type BuiltMonster, crossover, MonsterRuntime, mutate, validateGenome } from '../../monsters';
 import type { UiCanvas, UiEvent, Rect } from '../../ui/kit';
 import { clip, inside, miniCovers, miniWidth, wrap } from '../../ui/kit';
 import { monsterName } from '../../wire/monsters';
@@ -140,9 +140,8 @@ export class BestiaryMode implements ShowcaseMode {
 
   constructor(private readonly host: Showcase) {}
 
-  /** The species on show, in order: a body this build doesn't have (a newer one's save) stays in the save alone. */
   get entries(): BestiaryEntry[] {
-    return exhibitOrder(showcaseOf(this.host.game.save).bestiary).filter((e) => PLANS.has(e.genome.plan));
+    return exhibitOrder(showcaseOf(this.host.game.save).bestiary);
   }
 
   get wings(): number {
@@ -218,7 +217,7 @@ export class BestiaryMode implements ShowcaseMode {
   }
 
   private makeExhibit(genome: Genome, at: Vector3, yaw: number, maxHeight: number, entry: BestiaryEntry | null): Exhibit {
-    const built = buildMonster(genome, { whole: true });
+    const built = buildMonster(genome);
     const runtime = new MonsterRuntime(built);
     const fit = Math.min(1, maxHeight / Math.max(0.2, built.height), 2.2 / Math.max(0.2, built.radius * 2));
     built.object.scale.multiplyScalar(fit);
@@ -233,7 +232,6 @@ export class BestiaryMode implements ShowcaseMode {
   private release(ex: Exhibit): void {
     ex.runtime.dispose();
     ex.built.object.removeFromParent();
-    disposeObject(ex.built.object);
     ex.light?.release();
   }
 

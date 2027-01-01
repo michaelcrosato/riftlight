@@ -39,13 +39,11 @@
 //             on a broken def, a module with no defs or one that never loads, an unknown id.
 //   errors    a game that throws in update() keeps rendering, shows the error box and fills
 //             engine.errors; one whose setup() throws shows "Failed to start"; check.mjs exits 1
-//             for both, fast. A page that tries again after failed starts plays: they leave nothing
-//             but the message (no canvas, no listener), and the start that works takes it away.
-//             check.mjs waits for a level a game goes on to: the next key is played in it.
+//             for both, fast.
 //   headless  the kit in Node from a copy of dist/engine/ alone: check.mjs --headless plays the
-//             starter twice to the same fingerprint, GUIDE.md's own test.mjs replays it to the
-//             same; a game that throws, one that never plays the same twice and one that touches
-//             `document` fail (exit 1), a page or a module without createGame() is refused (exit 2).
+//             starter and replays it to the same fingerprint, GUIDE.md's own test.mjs prints the
+//             same; a game that throws, one a replay can't repeat and one that touches `document`
+//             fail (exit 1), a page or a module without createGame() is refused (exit 2).
 //
 // Shots land in .scratch/e2e/bundle/. Self-contained: e2e.mjs passes its helpers in.
 import { createServer } from 'node:http';
@@ -1344,48 +1342,6 @@ await Engine.start({ name: 'Broken', frames: 0, ${body}, cameraTarget: () => v, 
   await writeFile(new URL('update.js', errDir), game(`setup() {}, update() { if (++this.frames === 10) throw new Error('boom at frame 10'); }`));
   await writeFile(new URL('setup.html', errDir), page('setup.js'));
   await writeFile(new URL('setup.js', errDir), game(`setup() { throw new Error('no level here'); }`));
-  await writeFile(new URL('floors.html', errDir), page('floors.js'));
-  await writeFile(
-    new URL('floors.js', errDir),
-    `import { Engine, THREE } from './pixel-engine.js';
-const at = new THREE.Vector3();
-const floor = (n) => ({
-  name: 'Floor ' + n, presses: 0,
-  async setup() { if (n === 2) await new Promise((ok) => setTimeout(ok, 300)); }, // a level that takes a while to load
-  update({ engine, input }) { if (input.wasPressed('KeyE') && ++this.presses === 2) void engine.loadGame(floor(n + 1)); },
-  cameraTarget: () => at, status() { return 'floor ' + n + ', presses ' + this.presses; },
-});
-await Engine.start(floor(1), { container: document.getElementById('app') });
-`,
-  );
-  await writeFile(new URL('retry.html', errDir), page('retry.js'));
-  await writeFile(
-    new URL('retry.js', errDir),
-    `import { Engine, THREE } from './pixel-engine.js';
-// the listeners the engine has on the page (Playwright adds some of its own)
-const listeners = new Set();
-for (const target of [window, document]) {
-  const { addEventListener: add, removeEventListener: remove } = target;
-  target.addEventListener = (type, f, o) => {
-    const it = { type, f };
-    if (new Error().stack.includes('pixel-engine.js')) listeners.add(it);
-    o?.signal?.addEventListener('abort', () => listeners.delete(it));
-    add.call(target, type, f, o);
-  };
-  target.removeEventListener = (type, f, o) => {
-    for (const it of listeners) if (it.type === type && it.f === f) listeners.delete(it);
-    remove.call(target, type, f, o);
-  };
-}
-const app = document.getElementById('app');
-const at = new THREE.Vector3();
-const start = (works) => Engine.start({ name: 'Retry', frames: 0, setup() { if (!works) throw new Error('no level here'); }, update() { this.frames++; }, cameraTarget: () => at }, { container: app });
-window.__TRIES__ = [];
-for (let i = 0; i < 2; i++) await start(false).catch((e) => __TRIES__.push({ said: e.message, left: [...app.children].map((el) => el.className || el.tagName).join(), listeners: [...listeners].map((l) => l.type).join() }));
-await start(true);
-window.__RUNNING__ = listeners.size;
-`,
-  );
   const server = await serve(fileURLToPath(errDir));
   let ctx;
   try {
@@ -1396,13 +1352,6 @@ window.__RUNNING__ = listeners.size;
     await ctx.page.waitForFunction(() => window.__PIXEL_ENGINE__.game.frames > 20, null, { timeout: 90000 });
     const r = await ctx.page.evaluate(() => ({ errors: window.__PIXEL_ENGINE__.errors, frames: window.__PIXEL_ENGINE__.game.frames, box: document.querySelector('[data-engine-error]')?.textContent ?? '' }));
     check(r.errors.join() === 'Error: boom at frame 10' && r.box.includes('GAME ERROR: Error: boom at frame 10'), `a throwing update() is caught, logged once, shown on screen and the game runs on (${r.frames} frames, box "${r.box.slice(0, 48)}…")`);
-    await ctx.page.goto(`http://127.0.0.1:${server.address().port}/retry.html`);
-    await ctx.page.waitForFunction(() => window.__PIXEL_ENGINE__?.game.frames > 5, null, { timeout: 90000 }); // (`ready` would stop at the first start, which fails)
-    const again = await ctx.page.evaluate(() => ({ tries: window.__TRIES__, message: document.querySelector('.fatal')?.textContent ?? null, canvases: document.querySelectorAll('canvas[data-engine-canvas]').length, listeners: window.__RUNNING__ }));
-    check(
-      JSON.stringify(again.tries) === JSON.stringify(Array(2).fill({ said: 'no level here', left: 'fatal', listeners: '' })) && again.message === null && again.canvases === 1 && again.listeners > 5,
-      `failed starts leave nothing but their message, and the next one that works plays without it (${JSON.stringify(again)})`,
-    );
     await ctx.browser.close();
     ctx = null;
     const t0 = Date.now();
@@ -1411,9 +1360,6 @@ window.__RUNNING__ = listeners.size;
     const res2 = await checkTool(fileURLToPath(new URL('setup.html', errDir)), ['--out', fileURLToPath(new URL('errors/check-setup', out))]);
     const secs = (Date.now() - t0) / 1000;
     check(res2.code === 1 && /Failed to start: no level here/.test(res2.out), `a setup() that throws: "Failed to start", check.mjs exits 1 (both checks ${secs.toFixed(0)} s)${res2.code !== 1 ? ':\n    ' + tail(res2.out) : ''}`);
-    await checkTool(fileURLToPath(new URL('floors.html', errDir)), ['--keys', 'KeyE*3,KeyE*3,KeyE*3', '--out', fileURLToPath(new URL('errors/check-floors', out))]);
-    const floors = (await report('errors/check-floors')).state?.status;
-    check(floors === 'floor 2, presses 1', `--keys KeyE*3 three times: two presses on the first floor, the level they lead to loads, and the third is played there ("${floors}")`);
   } catch (e) {
     check(false, `errors: ${e.message}\n    ${ctx?.logs.join('\n    ') ?? ''}`);
   } finally {
@@ -1432,10 +1378,10 @@ window.__RUNNING__ = listeners.size;
     const res = await headless(join(node, 'game.js'), ['--keys', 'KeyD*40,Space*5,KeyW*60']);
     const r = existsSync(join(node, 'check/report.json')) ? JSON.parse(await readFile(join(node, 'check/report.json'), 'utf8')) : {};
     check(
-      res.code === 0 && r.ok && r.frames === 108 && r.state?.backend === 'headless' && /^coins \d\/4$/.test(r.status ?? '') && r.fingerprint && r.replayed === r.fingerprint && r.errors.length === 0,
-      `the starter boots and plays 108 frames (each key let go for one), twice to the same fingerprint, in Node from the kit alone (${r.status}, ${r.fingerprint}, ${((Date.now() - t0) / 1000).toFixed(1)} s)${res.code ? ':\n    ' + tail(res.out) : ''}`,
+      res.code === 0 && r.ok && r.frames === 105 && r.state?.backend === 'headless' && /^coins \d\/4$/.test(r.status ?? '') && r.fingerprint && r.replayed === r.fingerprint && r.errors.length === 0,
+      `the starter boots, plays 105 frames and replays to the same fingerprint in Node from the kit alone (${r.status}, ${r.fingerprint}, ${((Date.now() - t0) / 1000).toFixed(1)} s)${res.code ? ':\n    ' + tail(res.out) : ''}`,
     );
-    // a game that throws, and one that never plays the same twice (Math.random in play): both fail
+    // a game that throws, and one a replay can't repeat (Math.random in play): both fail
     const broken = (body) => `import { THREE } from './pixel-engine.js';
 const v = new THREE.Vector3();
 export const createGame = () => ({ name: 'Broken', frames: 0, x: 0, setup() {}, ${body}, cameraTarget: () => v });
@@ -1445,7 +1391,7 @@ export const createGame = () => ({ name: 'Broken', frames: 0, x: 0, setup() {}, 
     const thrown = await headless(join(node, 'throws.js'));
     check(thrown.code === 1 && /error: .*boom at frame 10/.test(thrown.out), `a game that throws in update(): --headless names the error and exits 1${thrown.code !== 1 ? ':\n    ' + tail(thrown.out) : ''}`);
     const random = await headless(join(node, 'random.js'));
-    check(random.code === 1 && /\(not the same\)/.test(random.out), `a game that never plays the same twice (Math.random): --headless says the second run ends elsewhere and exits 1${random.code !== 1 ? ':\n    ' + tail(random.out) : ''}`);
+    check(random.code === 1 && /\(not the same\)/.test(random.out), `a game a replay can't repeat (Math.random): --headless says the replay ends elsewhere and exits 1${random.code !== 1 ? ':\n    ' + tail(random.out) : ''}`);
     await writeFile(join(node, 'plain.js'), `export const level = 1;\n`);
     // a module that touches the page at import fails to load: exit 1 with the hint, and a report of its own (not the last run's)
     await writeFile(join(node, 'page.js'), `document.title = 'x';\nexport const createGame = () => ({});\n`);

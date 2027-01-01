@@ -27,7 +27,6 @@ import {
   type Look,
   LOOK_PRESETS,
   MenuInput,
-  MOOD_NAMES,
   type MoveInput,
   PALETTE,
   PIXEL_SIZES,
@@ -36,7 +35,6 @@ import {
   TRANSITIONS,
   type TouchButtonState,
   type TransitionKind,
-  wrapText,
 } from '../engine';
 import { HERO_MODEL } from '../game/hero';
 import { MENU_BINDINGS, ndcToArt, Pointer } from '../riftlight/game/controls';
@@ -69,10 +67,6 @@ const HINTS: Readonly<Record<'keyboard' | 'pad', readonly (readonly [WorldAction
     ['rooms', 'ROOMS'],
   ],
 };
-/** Seconds the screen takes to cover a room the player leaves, and to open on the next. */
-const TRANSITION_S = 0.4;
-/** The widest line of a small label (art pixels): about a pad's picture from the default camera. */
-const SMALL_LABEL = 44;
 const percent = (v: number) => `${Math.round(v * 100)}%`;
 /** What the hero and the rooms read held (`KEYMAP`, `WORLD_KEYS`): a press of one a panel took stays the panel's while held (`WorldShell.held`). */
 const HELD_CODES: readonly string[] = [...new Set<string>([...Object.values(KEYMAP).flat(), ...Object.values(WORLD_KEYS).flat()])];
@@ -110,22 +104,19 @@ export class WorldShell {
   readonly visited = new Set<string>();
   /** The room on screen. */
   room: RoomGame | null = null;
-  /** The player leaves the room on screen: it is being covered, or the next one loads. */
-  private leaving = false;
+  /** A transition or a load is under way: doors and keys wait. */
+  busy = false;
   /** Room changes cover the screen with this. */
   transition: TransitionKind = 'iris';
   /** The player's own look (rooms with a look of their own put it back when they unload). */
   baseLook: Look | null = null;
-  /** The mood the player picked for every room (Tweak), or null: each room's own. */
-  mood: string | null = null;
   private cardTime = 0;
   private toastText = '';
   private toastTime = 0;
   /** Where the card and the toast were drawn last (a tap on one sends it away). */
   private cardRect: Rect | null = null;
   private toastRect: Rect | null = null;
-  /** Where the room placed its own lines this frame (`lineTop`): the toast goes over them. */
-  private linesRect: Rect | null = null;
+  private lastNow = -1;
   /** Game speed while a modal panel froze the room. */
   private frozenSpeed: number | null = null;
   /** The last engine frame that began with a panel open or a room change under way (or whose click hid the card): its presses were theirs. */
@@ -139,7 +130,7 @@ export class WorldShell {
   /** The engine frame `begin` ran in. */
   private begun = -1;
 
-  /** Once per engine: the UI canvas, pointer, sounds and claimed keys. */
+  /** Once per page: the UI canvas, pointer, sounds and claimed keys. */
   attach(engine: Engine): void {
     if (this.engine === engine) return;
     this.engine = engine;
@@ -151,17 +142,12 @@ export class WorldShell {
     this.baseLook = engine.look;
   }
 
-  /** A transition or a load is under way: doors and keys wait. */
-  get busy(): boolean {
-    return this.leaving || this.room?.opening === true;
-  }
-
   /** Go to a room: cover the screen, load it, uncover. */
   async goto(id: string, o: { from?: string | null; instant?: boolean } = {}): Promise<boolean> {
     const engine = this.engine;
     const def = roomById(id);
     if (!engine || !def || this.busy) return false;
-    this.leaving = true;
+    this.busy = true;
     this.layer.closeAll();
     this.unfreeze();
     const from = o.from === undefined ? (this.room?.def.id ?? null) : o.from;
@@ -171,14 +157,14 @@ export class WorldShell {
       const hero = this.room?.visitor?.position;
       // something else may take over the screen mid-cover (a room's own transition): the load
       // still only happens behind a fully covered screen
-      if (o.instant || !(await engine.screen.cover(kind, { duration: TRANSITION_S, center: hero ? hero.clone().setY(hero.y + 0.9) : undefined }))) engine.screen.set(kind, 1);
-      await engine.loadGame(new RoomGame(def, from, !o.instant));
+      if (o.instant || !(await engine.screen.cover(kind, { duration: 0.4, center: hero ? hero.clone().setY(hero.y + 0.9) : undefined }))) engine.screen.set(kind, 1);
+      await engine.loadGame(new RoomGame(def, from));
     } finally {
-      this.leaving = false; // the room waits for the screen itself (`RoomGame.opening`)
       // uncovered also when the load failed (the error shows instead of a black screen)
       const next = this.room?.visitor?.position;
       if (o.instant) engine.screen.set(null, 0);
-      else await engine.screen.reveal(kind, { duration: TRANSITION_S, center: next ? next.clone().setY(next.y + 0.9) : undefined });
+      else await engine.screen.reveal(kind, { duration: 0.4, center: next ? next.clone().setY(next.y + 0.9) : undefined });
+      this.busy = false;
     }
     return true;
   }
@@ -206,7 +192,7 @@ export class WorldShell {
 
   /** The room's card is on screen. */
   get cardShown(): boolean {
-    return this.cardTime > 0 && !this.cinematic;
+    return this.cardTime > 0;
   }
 
   /** `{key:action}` in the World's words, for the device in use. */
@@ -320,7 +306,7 @@ export class WorldShell {
     if (!room || !this.engine) return;
     this.layer.open(
       // the footer says how to change a row, and how to close the panel where no legend under it says so (a phone)
-      tweakMenu(`Tweak: ${room.def.title}`, () => room.logic.knobs ?? [], this.engineKnobs(), () => this.layer.close('tweak'), () => this.keys(this.layer.legendsOn(this.ui.device) ? '{key:change} change' : '{key:change} change · {key:back} closes'), () => this.resetSettings()),
+      tweakMenu(`Tweak: ${room.def.title}`, room.logic.knobs ?? [], this.engineKnobs(), () => this.layer.close('tweak'), () => this.keys(this.layer.legendsOn(this.ui.device) ? '{key:change} change' : '{key:change} change · {key:back} closes'), () => this.resetSettings()),
       { modal: false, dock: 'right', dim: false },
     );
   }
@@ -423,18 +409,6 @@ export class WorldShell {
       },
       {
         kind: 'choice',
-        id: 'engine-mood',
-        label: 'Mood',
-        options: ["the room's", ...MOOD_NAMES],
-        get: () => MOOD_NAMES.indexOf(this.mood ?? '') + 1,
-        set: (i) => {
-          this.mood = MOOD_NAMES[i - 1] ?? null;
-          e.setMood(this.mood ?? this.room?.def.mood ?? null, { seconds: 1 });
-        },
-        hint: 'engine.setMood(name): the sun, the fill light, the sky, the mist and a grade together, eased over a second. In every room, until you pick the room\'s again.',
-      },
-      {
-        kind: 'choice',
         id: 'engine-camera',
         label: 'Camera',
         options: cams,
@@ -491,15 +465,13 @@ export class WorldShell {
 
   /**
    * A room's level starts (`RoomGame.setup`, a replay's too): nothing the last one held is still the
-   * shell's or a panel's (no click that sent a card away, no press a panel took, no direction a menu
-   * repeats), and no card or toast drawn before it can take this level's first click. A recording
-   * starts from nothing held.
+   * shell's or a panel's (no click that sent a card away, no press a panel took), and no card or
+   * toast drawn before it can take this level's first click. A recording starts from nothing held.
    */
   roomStarted(): void {
     this.taken.clear();
     this.panelHeld.clear();
     this.presses.clear();
-    this.menuInput.load([]);
     this.swallowed = -1;
     this.begun = -1;
     this.cardRect = this.toastRect = null;
@@ -521,14 +493,16 @@ export class WorldShell {
   // ------------------------------------------------------------------ per frame
 
   /**
-   * UI input and hotkeys (from the room's `update`; `dt`: its game seconds). All of it runs on the
-   * frame's recorded time, so a replay agrees at any live frame rate: whether the card or a toast is
-   * still up to take a click or a tap (`shownTime`: not while a menu freezes the room), and which row a
-   * direction held in a menu has come to (`Engine.realDt`: then too).
+   * UI input and hotkeys (from the room's `update`; `dt`: its game seconds). The card and a toast
+   * count down on the frame's recorded time, unscaled (`shownTime`), so whether one is still up to
+   * take a click or a tap is input-derived and a replay agrees at any live frame rate; the panels'
+   * animations and key repeat run on real time, also while a menu freezes the room.
    */
   frame(ctx: GameContext, dt: number): void {
     const e = ctx.engine;
-    const real = e.realDt;
+    const now = performance.now() / 1000; // real time: UI timers run while the game is paused
+    const real = e.manual ? 1 / 60 : this.lastNow < 0 ? 1 / 60 : Math.min(0.1, Math.max(0, now - this.lastNow));
+    this.lastNow = now;
     const shown = shownTime(dt, e.timeScale);
     this.cardTime = Math.max(0, this.cardTime - shown);
     this.toastTime = Math.max(0, this.toastTime - shown);
@@ -554,7 +528,7 @@ export class WorldShell {
     // keys pressed for a panel (Space, J, F confirm) must not reach the hero when it closes, nor
     // while they are held after (Circle's crouch, Cross's handbrake)
     if (hadPanel || this.busy) this.presses.take(input);
-    this.syncTouch(hadPanel || this.cinematic);
+    this.syncTouch(hadPanel);
     if (hadPanel) {
       const top = this.layer.top!.panel.id;
       // the key that opened a panel closes it again
@@ -608,17 +582,18 @@ export class WorldShell {
   private touchShown: Readonly<Record<string, TouchButtonState>> | null = null;
 
   /**
-   * The phone's controls on screen, in art pixels: where the page lays them out (`touch.rects()`),
-   * or, without a page (headless, a replay of a phone's recording), where their data puts them
-   * (`worldTouchLayout`) while a page would show them (touch controls on: headless `touch: true`, or
-   * as the replayed recording kept them, `Recording.touch`; a finger the device in use, recorded; no
-   * panel or room change). None otherwise. The HUD (the card, a room's line and panels) keeps clear
-   * of them.
+   * The phone's controls on screen, in art pixels, each `high` when it is along the top (≡ GO ?):
+   * where the page lays them out (`touch.rects()`), or, without a page (headless, a replay of a
+   * phone's recording), where their data puts them (`worldTouchLayout`) while a page would show
+   * them (touch controls on: headless `touch: true`, or as the replayed recording kept them,
+   * `Recording.touch`; a finger the device in use, recorded; no panel or room change). None otherwise.
+   * The HUD (the card, the title, a room's line and panels) keeps clear of them.
    */
-  touchBoxes(): Rect[] {
+  touchBoxes(): (Rect & { high: boolean })[] {
     const e = this.engine;
     if (!e) return [];
-    const out: Rect[] = [];
+    const h = e.hud.height;
+    const out: (Rect & { high: boolean })[] = [];
     const touch = e.touch;
     if (touch) {
       if (!touch.visible || !this.pointer) return out;
@@ -628,7 +603,7 @@ export class WorldShell {
         const a = this.pointer.toArt(r.left, r.top);
         const b = this.pointer.toArt(r.right, r.bottom);
         if (a.x < 0 && b.x < 0) continue; // no canvas laid out yet
-        out.push({ x: a.x, y: a.y, w: b.x - a.x + 1, h: b.y - a.y + 1 });
+        out.push({ x: a.x, y: a.y, w: b.x - a.x + 1, h: b.y - a.y + 1, high: a.y < h / 3 });
       }
       return out;
     }
@@ -640,24 +615,19 @@ export class WorldShell {
     for (const c of worldTouchLayout(width, height, this.touchShown)) {
       const x = ax(c.x);
       const y = ay(c.y);
-      out.push({ x, y, w: ax(c.x + c.w) - x + 1, h: ay(c.y + c.h) - y + 1 });
+      out.push({ x, y, w: ax(c.x + c.w) - x + 1, h: ay(c.y + c.h) - y + 1, high: y < h / 3 });
     }
     return out;
   }
 
   /**
    * The lowest art row a HUD block across columns `x0`..`x1` can reach: over the phone's controls
-   * that share its columns (`touchBoxes`), else the screen's last row.
+   * along the bottom that share its columns (`touchBoxes`), else the screen's last row.
    */
   floor(x0: number, x1: number): number {
     let floor = this.engine?.hud.height ?? 0;
-    for (const b of this.touchBoxes()) if (b.x + b.w > x0 && b.x < x1) floor = Math.min(floor, b.y - 2);
+    for (const b of this.touchBoxes()) if (!b.high && b.x + b.w > x0 && b.x < x1) floor = Math.min(floor, b.y - 2);
     return floor;
-  }
-
-  /** A scene owns the screen (`RoomLogic.cinematic`). */
-  private get cinematic(): boolean {
-    return this.room?.logic.cinematic?.() === true;
   }
 
   /**
@@ -668,9 +638,7 @@ export class WorldShell {
    */
   lineTop(width: number, rows = 1): number {
     const h = this.engine?.hud.height ?? 0;
-    const top = Math.min(h - 25, this.floor(4, 4 + width) - 9) - (rows - 1) * 9;
-    this.linesRect = { x: 4, y: top, w: width, h: rows * 9 };
-    return top;
+    return Math.min(h - 25, this.floor(4, 4 + width) - 9) - (rows - 1) * 9;
   }
 
   /**
@@ -691,17 +659,9 @@ export class WorldShell {
     const hud = ctx.hud;
     const ui = this.ui;
     hud.clear();
-    // covered by a transition: nothing of the room on top. A menu still shows: it holds the game's
-    // time, and with it a transition a room runs on it (Screen Transitions)
-    if (this.engine?.screen.state().progress === 1) return this.layer.draw(ui, ui.time);
-    this.linesRect = null;
-    const film = this.cinematic;
-    if (!film) this.drawLabels(ctx, room);
+    if (this.engine?.screen.state().progress === 1) return; // covered: nothing on top
+    this.drawLabels(ctx, room);
     room.logic.draw?.();
-    if (film) {
-      this.cardRect = this.toastRect = null;
-      return this.layer.draw(ui, ui.time);
-    }
     const def = room.def;
     // top-right: where you are
     const w = wing(def.wing);
@@ -738,22 +698,49 @@ export class WorldShell {
     return total;
   }
 
-  /** Where the room's title and its wing go (top right). A room's panel along the top keeps clear of it (`RoomRuntime.hudTop`). */
+  /**
+   * Where the room's title and its wing go (top right): under a phone's top-left buttons when it
+   * would run into them (a long title on a narrow screen). A room's panel along the top keeps clear
+   * of it (`RoomRuntime.hudTop`).
+   */
   titleRect(def: RoomDef): Rect {
     const ui = this.ui;
-    const w = Math.max(ui.measure(def.title.toUpperCase()), miniWidth(wing(def.wing).title.toUpperCase()));
-    return { x: ui.w - 4 - w, y: 4, w, h: 16 };
+    const title = def.title.toUpperCase();
+    const w = Math.max(ui.measure(title), miniWidth(wing(def.wing).title.toUpperCase()));
+    const corner = this.touchCorner();
+    const y = ui.w - 4 - ui.measure(title) < corner.right + 4 ? corner.bottom + 1 : 4;
+    return { x: ui.w - 4 - w, y, w, h: 16 };
   }
 
   /**
-   * The first art row a panel along the top left, `width` art pixels wide, may use: under the room's
-   * title where that reaches into its columns (a phone held upright), else 1.
+   * The first art row a panel along the top left, `width` art pixels wide, may use: under a
+   * phone's ≡ GO ?, and under the room's title where the title came down under them into its
+   * columns (a phone held upright). 1 on a screen without either in its way.
    */
   hudTop(width: number): number {
     const room = this.room;
-    if (!room || this.cardTime > 0 || this.layer.top) return 1;
-    const t = this.titleRect(room.def);
-    return t.x < 1 + width ? t.y + t.h + 2 : 1;
+    let top = Math.max(1, this.touchCorner().bottom + 1);
+    if (room && this.cardTime <= 0 && !this.layer.top) {
+      const t = this.titleRect(room.def);
+      if (t.y > 4 && t.x < 1 + width) top = Math.max(top, t.y + t.h + 2);
+    }
+    return top;
+  }
+
+  /**
+   * Where the top-left touch buttons (≡ GO ?) end, in art pixels (`touchBoxes`): the card and a
+   * room's panel along the top (`RoomRuntime.hudTop`) start under them and a long title keeps clear.
+   * Zero without touch controls on screen.
+   */
+  touchCorner(): { right: number; bottom: number } {
+    const out = { right: 0, bottom: 0 };
+    const w = this.engine?.hud.width ?? 0;
+    for (const b of this.touchBoxes()) {
+      if (!b.high || b.x > w / 2) continue;
+      out.right = Math.max(out.right, b.x + b.w - 1);
+      out.bottom = Math.max(out.bottom, b.y + b.h + 1);
+    }
+    return out;
   }
 
   /**
@@ -763,7 +750,7 @@ export class WorldShell {
   private drawCard(def: RoomDef, device: InputDevice): Rect {
     const ui = this.ui;
     const x = 4;
-    const y = 4;
+    const y = Math.max(4, this.touchCorner().bottom + 1);
     const about = this.keys(def.about).toUpperCase();
     const layout = (w: number) => {
       const inner = w - 12;
@@ -798,11 +785,8 @@ export class WorldShell {
     const h = lines.length * 9 + 8;
     const w = Math.min(width, Math.max(...lines.map((l) => ui.measure(l))) + 12);
     const x = Math.floor((ui.w - w) / 2);
-    // on a phone over the controls (the buttons fill the bottom right corner, the joystick and ≡ GO ?
-    // the left), and over the room's own line: it often says what the pad just changed
-    let y = (device === 'touch' ? Math.min(ui.h - Math.min(Math.floor(ui.h * 0.3), 90), this.floor(x, ui.w / 2)) : ui.h - 14) - h;
-    const line = this.linesRect;
-    if (line && line.x < x + w && x < line.x + line.w) y = Math.min(y, line.y - h - 3);
+    // on a phone over the controls' row (the joystick and the buttons fill the bottom corners)
+    const y = ui.h - h - (device === 'touch' ? Math.min(Math.floor(ui.h * 0.3), 90) : 14);
     ui.panel(x, y, w, h, 'ink', 'sand');
     lines.forEach((l, i) => ui.text(ui.w / 2, y + 5 + i * 9, l, { align: 'center', color: 'white' }));
     return { x, y, w, h };
@@ -838,14 +822,8 @@ export class WorldShell {
     const x = Math.round(((v.x + 1) / 2) * ui.w);
     const y = Math.round(((1 - v.y) / 2) * ui.h);
     const text = this.keys(l.text).toUpperCase();
-    if (small) {
-      // on an ink plate (at 3×5 a shadow fills the letters), no wider than a pad: its neighbours' stay clear
-      const rows = wrapText(text, SMALL_LABEL, miniWidth);
-      const w = Math.max(...rows.map(miniWidth));
-      const top = y - 2 - (rows.length - 1) * 3;
-      ui.rect(x - Math.floor(w / 2) - 2, top - 2, w + 4, rows.length * 6 + 3, 'ink');
-      rows.forEach((r, i) => ui.mini(x, top + i * 6, r, l.color === 'white' ? 'mist' : l.color, 'center'));
-    } else {
+    if (small) ui.mini(x, y - 2, text, l.color === 'white' ? 'mist' : l.color, 'center', 'ink');
+    else {
       // kept on screen: a label wider than the screen (a phone in portrait) wraps, one near an edge slides in
       const scale = l.scale ?? 1;
       const rows = wrap(text, ui.w - 8, scale);
@@ -856,8 +834,8 @@ export class WorldShell {
   }
 }
 
-/** The shell of the engine that runs Engine World: a page's only one; in Node, where one follows another, each starts with its own. */
-export let shell = new WorldShell();
+/** The one shell of the page. */
+export const shell = new WorldShell();
 
 /** A room as a `Game`: the hero, the room's build and logic, the shell's UI. */
 export class RoomGame implements Game {
@@ -876,14 +854,10 @@ export class RoomGame implements Game {
   private readonly target = new Vector3();
   private disposed = false;
   private crushes = 0;
-  /** Seconds the room has run, on the player's clock. */
-  private ran = 0;
 
-  /** `covered`: a transition covered the screen as the room loaded, and opens on it. */
   constructor(
     readonly def: RoomDef,
     readonly arrivedFrom: string | null = null,
-    private readonly covered = false,
   ) {
     this.name = `Engine World: ${def.title}`;
     this.controls = def.controls ? { ...WORLD_CONTROLS, ...def.controls } : WORLD_CONTROLS;
@@ -892,20 +866,14 @@ export class RoomGame implements Game {
     this.spawnFacing = def.facing ?? 0;
   }
 
-  /** The room, the door it was entered by and whether through a transition (`Game.args`): a recording of it rebuilds the same room. */
-  get args(): { room: string; from: string | null; covered?: true } {
-    return { room: this.def.id, from: this.arrivedFrom, ...(this.covered ? { covered: true as const } : {}) };
-  }
-
-  /** The screen still opens on the room: the hero, the keys and the clicks wait. Counted on its recorded frames, so they wait as long in a replay, where no transition runs. */
-  get opening(): boolean {
-    return this.covered && this.ran < TRANSITION_S;
+  /** The room and the door it was entered by (`Game.args`): a recording of it rebuilds the same room. */
+  get args(): { room: string; from: string | null } {
+    return { room: this.def.id, from: this.arrivedFrom };
   }
 
   async setup(ctx: GameContext): Promise<void> {
     this.ctx = ctx;
     const e = ctx.engine;
-    if (shell.engine && shell.engine !== e) shell = new WorldShell();
     shell.attach(e);
     shell.roomStarted();
     shell.room = this;
@@ -927,10 +895,8 @@ export class RoomGame implements Game {
     this.kit.finish();
     this.spawn();
     const look = this.def.look;
-    if (look) e.setLook(look);
+    if (look) e.setLook(typeof look === 'string' ? (LOOK_PRESETS[look] ?? e.look) : look);
     else if (shell.baseLook) e.setLook(shell.baseLook);
-    const mood = shell.mood ?? this.def.mood;
-    if (mood) e.setMood(mood);
     // longer on a fresh start (no door behind it): by the recorded args alone, so a replay shows it as long
     shell.showCard(this.arrivedFrom === null ? 14 : 8);
   }
@@ -970,17 +936,14 @@ export class RoomGame implements Game {
     if (facing !== undefined) this.spawnFacing = facing;
   }
 
-  /** The hero stepped on `pad` (or an agent did, `__WORLD__.pad`): false while it does nothing (`PadDef.enabled`). */
-  padStepped(pad: Pad): boolean {
-    if (pad.def.enabled?.() === false) return false;
+  private padStepped(pad: Pad): void {
+    if (pad.def.enabled?.() === false) return;
     const group = pad.def.group;
     for (const p of this.kit.pads) if (p !== pad && (group ? p.def.group === group : p.def.label === pad.def.label)) this.kit.lightPad(p, false);
     if (group) this.kit.lightPad(pad, true);
-    // first what the pad is for: a toast of its action's own, what came of it, takes its place
-    if (!pad.def.quiet) shell.toast(`${pad.def.label}: ${pad.def.note}`, 6);
     pad.def.apply(this.runtime, pad);
+    if (!pad.def.quiet) shell.toast(`${pad.def.label}: ${pad.def.note}`, 6);
     this.ctx.audio.play('pad');
-    return true;
   }
 
   fixedUpdate(ctx: GameContext, dt: number): void {
@@ -1015,7 +978,6 @@ export class RoomGame implements Game {
     }
     this.logic.update?.(dt);
     shell.draw(ctx, this);
-    this.ran += ctx.engine.realDt;
   }
 
   /** Where labels measure "near" from: the hero, or what the camera follows. */

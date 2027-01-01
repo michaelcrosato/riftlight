@@ -4,9 +4,7 @@
  * offhand the new item pushes out), and every stat either item touches is read before and
  * after. The hero's own sheet is never modified.
  */
-import { StatQuery } from '../combat/stats';
 import type { Mod, StatSheet } from '../core/mods';
-import { canonicalStat } from '../core/stats';
 import type { Item } from '../core/types';
 import { t } from '../lang';
 import { defaultSlot, equipItem } from './inventory';
@@ -27,14 +25,8 @@ export interface StatDelta {
   readonly text: string;
 }
 
-/** The stat source of the sword a hero carries until gear brings a weapon (wire/hero.ts). */
-export const STARTER_SOURCE = 'starter';
-
 /** Stats where less is better. */
 export const LOWER_IS_BETTER: ReadonlySet<string> = new Set(['mana.cost', 'echo.delay']);
-
-/** Stats counted in points: an increase of one is told as the points it gives (+12 maximum life), of any other in percent. */
-const POINTS: ReadonlySet<string> = new Set(['life', 'mana', 'es', 'armour', 'evasion']);
 
 /** An independent copy of a StatSheet (base values, sources, conditions): `sheet.clone()`. */
 export function cloneSheet(sheet: StatSheet): StatSheet {
@@ -65,7 +57,6 @@ export function diffEquipment(sheet: StatSheet, before: Equipment, after: Equipm
   const b = cloneSheet(sheet);
   applyEquipment(a, before);
   applyEquipment(b, after);
-  if (after.weapon) b.remove(STARTER_SOURCE); // the sword a hero starts with goes as the first weapon is worn
   const out: StatDelta[] = [];
   const multStats = new Set<string>();
   for (const m of [...keys.values()].sort((x, y) => keyOf(x).localeCompare(keyOf(y)))) {
@@ -93,9 +84,7 @@ export function diffEquipment(sheet: StatSheet, before: Equipment, after: Equipm
     const delta = Math.round((after0 - before0) * 10000) / 10000;
     if (Math.abs(delta) < 1e-6) continue;
     const better = LOWER_IS_BETTER.has(m.stat) ? delta < 0 : delta > 0;
-    // an increase of a stat with a value of its own (movement speed, rarity of items found) reads as the item says it
-    const rise = !mult && before0 > 0 && (m.kind === 'inc' || m.kind === 'more') && !POINTS.has(canonicalStat(m.stat));
-    const shown: Mod = { stat: m.stat, kind: mult || rise ? 'inc' : m.kind === 'flag' ? 'flag' : 'flat', value: rise ? (delta * new StatQuery(a).scale(m.stat, tags)) / before0 : delta, ...(m.tags ? { tags: m.tags } : {}), ...(m.when ? { when: m.when } : {}) };
+    const shown: Mod = { stat: m.stat, kind: mult ? 'inc' : m.kind === 'flag' ? 'flag' : 'flat', value: delta, ...(m.tags ? { tags: m.tags } : {}), ...(m.when ? { when: m.when } : {}) };
     const text = m.kind === 'flag' ? t(delta > 0 ? 'item.compare.gain' : 'item.compare.lose', { mod: describeItemMod(shown) }) : describeItemMod(shown);
     out.push({ stat: m.stat, ...(m.tags ? { tags: m.tags } : {}), ...(m.when ? { when: m.when } : {}), before: before0, after: after0, delta, better, text });
   }

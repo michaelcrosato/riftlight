@@ -19,7 +19,8 @@ import {
   WebGPURenderer,
 } from 'three/webgpu';
 import { SCREEN_LAYER } from './renderView';
-import { convertToTexture, float, min, pass, renderOutput, rtt, screenUV, select, textureSize, uniform } from 'three/tsl';
+import { convertToTexture, float, min, pass, renderOutput, rtt, screenUV, select, uniform } from 'three/tsl';
+import { pixelationPass } from 'three/addons/tsl/display/PixelationPassNode.js';
 import { type AspectMode, type Framing, type Resolution, RESOLUTIONS, touchScale, type Viewport, frameView } from '../framing';
 import { droppedScopes } from './deviceLoss';
 import { FILTERS, type FilterContext, applyFilter, filterParams, getFilter } from './filters';
@@ -30,9 +31,8 @@ import {
   type LookPlan,
   type LookSource,
   type LookTarget,
+  activeIds,
   cloneLook,
-  filterStrength,
-  gradeLook,
   lookFilters,
   lookFromFilters,
   lookLayerOf,
@@ -42,11 +42,7 @@ import {
   paramsOf,
   planLook,
 } from './look';
-import { type Bookkeeping, type GpuMemory, keepBooks } from './bookkeeping';
-import { ContactShade } from './contact';
-import { EdgeDepth, PixelPass } from './edgeDepth';
 import { ScreenFx } from './screenFx';
-import { Sight } from './sight';
 import { vertexSnap } from './toon';
 import { installWebGPUCompat } from './webgpuCompat';
 import type { View } from './view';
@@ -79,7 +75,7 @@ export interface PixelRendererOptions {
   /** Post filters (ids from FILTERS), applied in order in Pixel mode, on the whole scene. */
   filters?: readonly string[];
   /** A full look (per-layer pixel art and filters); wins over `filters` and `edges`. */
-  look?: Look | string;
+  look?: Look;
   /** About how many CSS pixels per art pixel on a phone (`touchScale`; `EngineOptions.touchDensity`), 0 for none. */
   touchDensity?: number;
 }
@@ -89,19 +85,6 @@ export interface CapturedFrame {
   height: number;
   /** Tightly packed RGBA8, top row first, sRGB-encoded (exactly what is presented). */
   pixels: Uint8Array;
-}
-
-/**
- * The pixels the GPU handed back (`raw`) as a `CapturedFrame` holds them: no padding between rows
- * (WebGPU pads each to 256 bytes), the top one first (WebGL reads from the bottom up).
- */
-export function capturedRows(raw: Uint8Array, width: number, height: number, bottomUp: boolean): Uint8Array {
-  const row = width * 4;
-  const padded = Math.ceil(row / 256) * 256;
-  const stride = raw.length >= (height - 1) * padded + row ? padded : row;
-  const pixels = new Uint8Array(row * height);
-  for (let y = 0; y < height; y++) pixels.set(raw.subarray(y * stride, y * stride + row), (bottomUp ? height - 1 - y : y) * row);
-  return pixels;
 }
 
 export interface GpuErrorRecord {
@@ -115,12 +98,6 @@ interface OutputEntry {
   node: Node;
   /** Art-resolution render targets of this graph (resized on layout). */
   artTargets: RTTNode[];
-  /**
-   * Where a walk to free it starts: the textures it renders into and the colour they end in. (From
-   * `node` alone it would find none of them: the screen effects are a function around the colour,
-   * and a sample of a texture doesn't lead back to what fills it.)
-   */
-  parts: Node[];
 }
 
 type NumberUniform = UniformNode<'float', number>;
@@ -138,7 +115,6 @@ interface Source {
   size: NumberUniform;
   depthEdge: NumberUniform;
   normalEdge: NumberUniform;
-  contact: NumberUniform;
 }
 
 /** An image while a graph is built: a node, the resolution it is evaluated at and its depth. */
@@ -203,18 +179,14 @@ export class PixelRenderer implements View {
    * `engine.screen`, render/screenFx.ts).
    */
   readonly screen = new ScreenFx();
-  private readonly contact = new ContactShade();
-  private readonly edgeDepth = new EdgeDepth();
 
   private _renderer!: WebGPURenderer;
-  private books!: Bookkeeping;
   private _pipeline!: RenderPipeline;
   private pixelNode!: PassNode;
   private rawNode!: PassNode;
   private readonly scene: Scene;
   private camera: Camera;
   private readonly beforeRender = new Set<() => void>();
-  private readonly sight = new Sight();
   private readonly reported = new WeakSet<() => void>();
   /** Where a throwing `onBeforeRender` listener is reported (the engine shows it on screen). */
   onError: ((e: unknown) => void) | null = null;
@@ -226,9 +198,6 @@ export class PixelRenderer implements View {
   /** Device pixels per art pixel (the framing's integer scale). */
   private readonly scale = uniform(1);
   private _look: Look;
-  private grade: readonly LookFilter[] = [];
-  /** What is drawn: the look with the grade over it. */
-  private graded: Look;
   private plan: LookPlan;
   /** The whole-scene filter ids (stable array until they change: the debug UI compares it). */
   private _filters: readonly string[] = [];
@@ -241,8 +210,6 @@ export class PixelRenderer implements View {
   private dprQuery: MediaQueryList | null = null;
   private captureTarget: RenderTarget | null = null;
   private loop: ((time: number) => void) | null = null;
-  /** Frames drawn on the canvas so far. */
-  drawn = 0;
   private disposed = false;
   private recovering = false;
   private warnedStaleCapture = false;
@@ -259,7 +226,6 @@ export class PixelRenderer implements View {
     this._aspect = options.aspect ?? 'fill';
     this._touchDensity = options.touchDensity ?? 0;
     this._look = startingLook({ look: options.look, filters: options.filters, edges: options.edges ?? DEFAULT_EDGES });
-    this.graded = this._look;
     this.plan = planLook(this._look);
     this.syncLookState();
     this.createRenderer();
@@ -280,10 +246,6 @@ export class PixelRenderer implements View {
   /** The one WebGPURenderer (replaced only when a lost GPU device is recovered). */
   get renderer(): WebGPURenderer {
     return this._renderer;
-  }
-
-  get memory(): GpuMemory {
-    return this.books.memory();
   }
 
   get pipeline(): RenderPipeline {
@@ -330,7 +292,6 @@ export class PixelRenderer implements View {
       renderer.dispose();
       throw new Error(NO_WEBGPU);
     }
-    this.books = keepBooks(renderer);
     // three ignores a device lost with reason 'destroyed'; we want to know about every loss
     // that we didn't cause ourselves (dispose).
     void backend.device?.lost.then((info) => this.handleDeviceLoss(renderer, info.message));
@@ -356,7 +317,7 @@ export class PixelRenderer implements View {
         p.getTextureNode('depth');
         await p.compileAsync(r);
       }
-      if (this._mode === 'raw') await this.rawNode.compileAsync(r); // a mode for looking at a game, compiled as it is chosen
+      await this.rawNode.compileAsync(r);
     } catch (e) {
       console.info('[PixelRenderer] precompile skipped:', e);
     }
@@ -402,22 +363,8 @@ export class PixelRenderer implements View {
   setLook(look: Look): void {
     this._look = normalizeLook(look);
     this.lookVersion++;
-    this.syncGrade();
-  }
-
-  /**
-   * Filters over the whole picture on top of whatever look is set, now or later (a mood's): no part
-   * of `look` or `filters`. One the look has itself stays as the look has it.
-   */
-  setGrade(grade: readonly LookFilter[]): void {
-    this.grade = grade;
-    this.syncGrade();
-  }
-
-  private syncGrade(): void {
-    this.graded = gradeLook(this._look, this.grade);
     const before = this.plan.key;
-    this.plan = planLook(this.graded);
+    this.plan = planLook(this._look);
     this.syncLookState();
     if (this.plan.key !== before) this.rebuildOutput();
     else this.syncFilterEffects();
@@ -426,7 +373,7 @@ export class PixelRenderer implements View {
   /** Mirror the look into uniforms: parameter values, pixel sizes and edges, the scene filter ids. */
   private syncLookState(): void {
     for (const target of LOOK_TARGETS) {
-      for (const f of lookFilters(this.graded, target)) {
+      for (const f of lookFilters(this._look, target)) {
         for (const [key, value] of Object.entries(paramsOf(f))) this.paramNode(target, f.id, key).value = value;
       }
     }
@@ -445,7 +392,6 @@ export class PixelRenderer implements View {
       s.pixelSize.value = p ? scale * p.size : 1;
       s.depthEdge.value = p ? p.outline : 0;
       s.normalEdge.value = p ? p.crease : 0;
-      s.contact.value = p ? p.contact : 0;
     }
   }
 
@@ -471,8 +417,8 @@ export class PixelRenderer implements View {
    * the whole-scene filters between passes, plus a layer's own filters while its pass draws.
    */
   private syncFilterEffects(layer?: LookLayer): void {
-    const targets: LookTarget[] = this._mode === 'raw' ? [] : layer ? ['scene', layer] : ['scene'];
-    for (const f of FILTERS) f.setStrength?.(filterStrength(this.graded, f.id, targets));
+    const on = this._mode === 'pixel' ? new Set([...activeIds(this._look, 'scene'), ...(layer ? activeIds(this._look, layer) : [])]) : new Set<string>();
+    for (const f of FILTERS) f.setActive?.(on.has(f.id));
   }
 
   toggleMode(): RenderMode {
@@ -595,34 +541,13 @@ export class PixelRenderer implements View {
     return () => this.beforeRender.delete(f);
   }
 
-  cull(root: Object3D, radius: number): () => void {
-    return this.sight.cull(root, radius);
-  }
-
-  /** Drop every `onBeforeRender` listener and `cull` (the engine does this when a level unloads). */
+  /** Drop every `onBeforeRender` listener (the engine does this when a level unloads). */
   clearBeforeRender(): void {
     this.beforeRender.clear();
-    this.sight.clear();
   }
 
-  /** Where everything is, the views, then the frame. */
+  /** The views first, then the frame; the main camera always sees the screens' layer. */
   private renderFrame(): void {
-    const { scene } = this;
-    this.sight.walk(scene, this.camera);
-    scene.matrixWorldAutoUpdate = false; // else three walks it again for each render in it
-    try {
-      this.renderViews();
-      if (this.beforeRender.size) this.sight.walk(scene, this.camera); // a listener may have moved something
-      this.contact.update(this.camera);
-      this.edgeDepth.update(this.camera);
-      this.camera.layers.enable(SCREEN_LAYER); // the main camera always sees the screens' layer
-      this._pipeline.render();
-    } finally {
-      scene.matrixWorldAutoUpdate = true;
-    }
-  }
-
-  private renderViews(): void {
     const target = this._renderer.getRenderTarget();
     for (const f of this.beforeRender) {
       // a broken view must not stop the frame (and with it input and the HUD): the frame's
@@ -638,12 +563,12 @@ export class PixelRenderer implements View {
         }
       }
     }
+    this.camera.layers.enable(SCREEN_LAYER);
+    this._pipeline.render();
   }
 
   render(): void {
-    this.books.sweep();
     this.renderFrame();
-    this.drawn++;
   }
 
   /**
@@ -678,9 +603,15 @@ export class PixelRenderer implements View {
     r.setRenderTarget(previous);
     const raw = (await r.readRenderTargetPixelsAsync(target, 0, 0, width, height)) as Uint8Array;
 
-    // (52in1 draws this on WebGL where a device has no WebGPU, and its backend says it is WebGPU's: its context tells)
-    const webgl = !!(r.backend as { gl?: unknown }).gl;
-    return { width, height, pixels: capturedRows(raw, width, height, webgl) };
+    // WebGPU pads rows to 256 bytes
+    const row = width * 4;
+    const stride = raw.length >= (height - 1) * Math.ceil(row / 256) * 256 + row && row % 256 !== 0 ? Math.ceil(row / 256) * 256 : row;
+    const pixels = new Uint8Array(row * height);
+    for (let y = 0; y < height; y++) {
+      const src = y * stride;
+      pixels.set(raw.subarray(src, src + row), y * row);
+    }
+    return { width, height, pixels };
   }
 
   /**
@@ -719,7 +650,7 @@ export class PixelRenderer implements View {
       this.outputCache.set(key, entry);
       return entry.node;
     }
-    entry = mode === 'pixel' ? this.buildPixelOutput(this.plan) : { node: this.buildRawOutput(), artTargets: [], parts: [] };
+    entry = mode === 'pixel' ? this.buildPixelOutput(this.plan) : { node: this.buildRawOutput(), artTargets: [] };
     this.outputCache.set(key, entry);
     // Bound the cache; evicted graphs free their render targets.
     for (const k of this.outputCache.keys()) {
@@ -747,7 +678,6 @@ export class PixelRenderer implements View {
    */
   private buildPixelOutput(plan: LookPlan): OutputEntry {
     const artTargets: RTTNode[] = [];
-    const parts: Node[] = [];
     const artTexture = (node: Node): RTTNode => {
       const t = rtt(node, this._resolution.width, this._resolution.height, {
         minFilter: NearestFilter,
@@ -757,21 +687,11 @@ export class PixelRenderer implements View {
       });
       this.sizeArtTarget(t);
       artTargets.push(t);
-      parts.push(t);
-      return t;
-    };
-    const deviceTexture = (node: Node): RTTNode => {
-      const t = convertToTexture(node) as unknown as RTTNode;
-      parts.push(t);
       return t;
     };
     // The one upscale: the art target sampled per device pixel (through the shockwaves).
     const toDevice = (img: Img): Img => (img.art ? { ...img, node: this.screen.sampleNode(artTexture(img.node), this.scale) as Node, art: false, px: img.devicePx } : img);
-    const finish = (img: Img): OutputEntry => {
-      const { node } = toDevice(img);
-      parts.push(node);
-      return { node: this.screen.colorNode(node, this.scale) as Node, artTargets, parts };
-    };
+    const finish = (img: Img): OutputEntry => ({ node: this.screen.colorNode(toDevice(img).node, this.scale) as Node, artTargets });
     const chain = (start: Img, filters: readonly LookFilter[], target: LookTarget): Img => {
       let img = start;
       for (const f of filters) {
@@ -780,7 +700,7 @@ export class PixelRenderer implements View {
         if (img.art && def.space === 'display') img = toDevice(img);
         const fx: FilterContext = {
           pixelSize: img.px,
-          texture: img.art ? artTexture : deviceTexture,
+          texture: img.art ? artTexture : (node: Node) => convertToTexture(node) as unknown as RTTNode,
           param: (id, key) => this.paramNode(target, id, key),
           depth: img.depth,
         };
@@ -791,9 +711,8 @@ export class PixelRenderer implements View {
     const start = (src: LookSource): Img => {
       const s = this.source(src.layer);
       const depthTex = s.pass.getTextureNode('depth');
-      const depth = (uv: Node) => this.edgeDepth.at(depthTex as unknown as Node, uv);
-      const scene = src.pixel ? this.contact.node(s.pass, { color: s.pass.getTextureNode(), normal: s.pass.getTextureNode('normal'), depth: depthTex, size: textureSize(depthTex as never) as unknown as Node }, s.contact as unknown as Node) : s.pass;
-      const node = renderOutput(scene as never, this._renderer.toneMapping, this._renderer.outputColorSpace) as unknown as Node;
+      const depth = (uv: Node) => (depthTex.sample(uv as never) as unknown as { r: Node }).r;
+      const node = renderOutput(s.pass, this._renderer.toneMapping, this._renderer.outputColorSpace) as unknown as Node;
       return src.pixel
         ? { node, art: true, px: s.size as unknown as Node, devicePx: s.pixelSize as unknown as Node, depth }
         : { node, art: false, px: this.scale as unknown as Node, devicePx: this.scale as unknown as Node, depth };
@@ -827,10 +746,9 @@ export class PixelRenderer implements View {
     const size = uniform(1);
     const depthEdge = uniform(0);
     const normalEdge = uniform(0);
-    const contact = uniform(0);
-    const pass = new PixelPass(this.scene, this.camera, pixelSize as unknown as Node, normalEdge as unknown as Node, depthEdge as unknown as Node, this.edgeDepth) as unknown as PassNode;
+    const pass = pixelationPass(this.scene, this.camera, pixelSize, normalEdge, depthEdge) as unknown as PassNode;
     if (layer !== 'all') this.drawOnly(pass, layer);
-    s = { pass, pixelSize, size, depthEdge, normalEdge, contact };
+    s = { pass, pixelSize, size, depthEdge, normalEdge };
     this.sources.set(layer, s);
     this.syncSources();
     return s;
@@ -885,7 +803,7 @@ export class PixelRenderer implements View {
     // with a visited set: filter graphs share sub-nodes heavily (palette searches).
     const shared = new Set<Node>([this.rawNode, ...[...this.sources.values()].map((s) => s.pass as unknown as Node)]);
     const seen = new Set<Node>();
-    const stack: Node[] = [...entry.parts];
+    const stack: Node[] = [entry.node];
     while (stack.length) {
       const n = stack.pop()!;
       if (seen.has(n) || shared.has(n)) continue;

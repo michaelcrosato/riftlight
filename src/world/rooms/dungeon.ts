@@ -1,8 +1,8 @@
 /**
- * Dungeon Forge: wave function collapse builds a dungeon from twelve 3 x 3 tiles (and their
+ * Dungeon Forge: wave function collapse builds a dungeon from ten 3 x 3 tiles (and their
  * turns) whose edges must match. Watch it decide one cell at a time, least certain last, each
- * choice ruling out tiles next door; rooms left sealed off get a way in, and a flood fill from
- * the entrance checks it. Walls become colliders when it is done, and you can walk in.
+ * choice ruling out tiles next door; then a flood fill from the entrance finds the rooms you
+ * can't reach. Walls become colliders when it is done, and you can walk in.
  */
 import { BoxGeometry, Color, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three/webgpu';
 import { PALETTE, patternTiles, type RAPIER, toonMaterial, Wfc } from '../../engine';
@@ -21,7 +21,7 @@ const CX = 0;
 const CZ = -4.2;
 const WALL = 1.4;
 
-/** Each look's tile weights: rock, hall, corner, tee, cross, end, floor, wall, nook, door (the last two patterns are only for joining rooms: 0). */
+/** Each look's tile weights: rock, hall, corner, tee, cross, end, floor, wall, nook, door. */
 const LOOKS: readonly { name: string; weights: readonly number[] }[] = [
   { name: 'Mixed', weights: [2.5, 2, 1, 0.5, 0.3, 0.3, 2, 1, 1, 0.5] },
   { name: 'Mazes', weights: [2, 4, 3, 1.2, 0.6, 0.4, 0.2, 0.2, 0.2, 0.05] },
@@ -38,9 +38,6 @@ const PATTERNS: readonly { name: string; pattern: readonly string[] }[] = [
   { name: 'wall', pattern: ['###', '...', '...'] },
   { name: 'nook', pattern: ['###', '#..', '#..'] },
   { name: 'door', pattern: ['#.#', '...', '...'] },
-  // a room's corner with a door in either wall: what a sealed little room is opened with
-  { name: 'nook-door', pattern: ['#.#', '#..', '#..'] },
-  { name: 'nook-side-door', pattern: ['###', '...', '#..'] },
 ];
 
 export const DUNGEON: RoomDef = {
@@ -48,8 +45,8 @@ export const DUNGEON: RoomDef = {
   title: 'Dungeon Forge',
   wing: 'procedural',
   about:
-    'A dungeon built by wave function collapse: twelve little tiles (and their turns) whose edges must match their neighbours. Watch it decide one square at a time, always the least certain one next, each choice ruling out tiles next door. Then walk in: rooms left sealed off get a way in at the end.',
-  try: ['Step on SOLVE and watch it collapse', 'NEW SEED, then walk the halls', 'JOIN ROOMS off: find the sealed ones (dark floor)', 'Mazes, Halls or Mixed in Tweak ({key:tweak})'],
+    'A dungeon built by wave function collapse: ten little tiles (and their turns) whose edges must match their neighbours. Watch it decide one square at a time, always the least certain one next, each choice ruling out tiles next door. Then walk in. A flood fill from the door finds the rooms nobody can reach.',
+  try: ['Step on SOLVE and watch it collapse', 'NEW SEED, then walk the halls', 'Mazes, Halls or Mixed in Tweak ({key:tweak})', 'Find a sealed room (dark floor)'],
   spawn: [0, 0, 11],
   facing: Math.PI,
   background: 'night',
@@ -62,32 +59,30 @@ export const DUNGEON: RoomDef = {
       'Every square starts able to be any tile (the "wave"). Its entropy is how undecided it is: many likely options, high; one option, zero.',
       'Each step decides the square with the least entropy (ties broken at random) by picking one of its tiles, weighted. Then constraint propagation: each neighbour drops the tiles that no longer fit anything left here, and if that changed it, its neighbours check again, and so on.',
       'If a square runs out of options (a contradiction), it starts again with the next seed. Squares on the edge must show wall outward, except the entrance, fixed to a hall going south.',
-      'The rules are only local: two squares fit, but nothing promises every room joins up. With connected on, what is left sealed is joined at the end: the shortest way to it, each square on it swapped for the tile with the same edges and one more opening (or filled in, where no tile allows one). A flood fill from the entrance checks: floor it can\'t reach is dark.',
+      'The rules are only local: two squares fit, but nothing promises every room joins up. A flood fill from the entrance walks every floor square it can reach; the rest (dark) are sealed. A game would regenerate, or knock a door through.',
     ],
     uses: [
       'Townscaper and Bad North build with it; Caves of Qud generates levels with it; Oskar Stalberg\'s and Maxim Gumin\'s demos made it famous.',
       'Tile-based level generation in roguelikes, texture synthesis, and puzzle solvers (sudoku is the same propagation).',
     ],
     ask: ['wave function collapse level generation', 'a dungeon from tiles that must fit together', 'procedural dungeon with a seed', 'check every room is reachable (flood fill)'],
-    cost: 'Each step looks at every undecided square for the least entropy and propagates through its neighbours: a few milliseconds for the whole 11 x 6 grid of 37 tiles, about a quarter of a second for 96 x 96. Drawing is one instanced mesh of 594 boxes; the walls become merged box colliders.',
+    cost: 'Each step looks at every square for the least entropy and propagates through its neighbours: a few milliseconds for the whole 11 x 6 grid of 29 tiles. Drawing is one instanced mesh of 594 boxes; the walls become merged box colliders.',
     code: [
       {
         title: 'Observe: the least entropy, a hair of noise to break ties',
         file: 'src/engine/procgen/wfc.ts',
-        src: `const e = this.entropies[c]! + this.rand() * 1e-6;`,
+        src: `const e = this.entropy(c) + this.rand() * 1e-6;`,
       },
       {
         title: 'Propagate: a neighbour\'s tile goes when nothing here fits it',
         file: 'src/engine/procgen/wfc.ts',
-        src: `for (let a = 0; a < T; a++) if (this.wave[c * T + a]) for (let k = 0; k < words; k++) open[k]! |= fits[a * words + k]!;
-...
-if (!this.wave[n * T + b] || (open[b >> 5]! >>> (b & 31)) & 1) continue;
+        src: `for (let a = 0; a < T && !supported; a++) supported = this.wave[c * T + a] === 1 && fits[a * T + b] === 1;
 this.ban(n, b);`,
       },
       {
         title: 'Two tiles fit when the edges that touch are the same',
         file: 'src/engine/procgen/wfc.ts',
-        src: `if (tiles[a]!.edges[d] === tiles[b]!.edges[OPP[d]!]) f[a * this.words + (b >> 5)]! |= 1 << (b & 31);`,
+        src: `for (let a = 0; a < T; a++) for (let b = 0; b < T; b++) f[a * T + b] = tiles[a]!.edges[d] === tiles[b]!.edges[OPP[d]!] ? 1 : 0;`,
       },
     ],
     words: ['wave function collapse', 'entropy', 'constraint propagation', 'flood fill', 'seed', 'procedural generation'],
@@ -110,19 +105,18 @@ this.ban(n, b);`,
     let look = 0;
     let speed = 40; // collapses per second while watching
     let watching = false;
-    let connected = true;
     let budget = 0;
     let wfc: Wfc;
-    let tiles = patternTiles(PATTERNS.map((p, i) => ({ ...p, weight: LOOKS[look]!.weights[i] ?? 0 })));
+    let tiles = patternTiles(PATTERNS.map((p, i) => ({ ...p, weight: LOOKS[look]!.weights[i] })));
     const entry = Math.floor(TW / 2) + (TH - 1) * TW;
     let colliders: RAPIER.Collider[] = [];
     let reach = { floor: 0, reachable: 0 };
     const sealed = new Uint8Array(SW * SH); // floor squares the flood fill never reached
 
     const start = () => {
-      tiles = patternTiles(PATTERNS.map((p, i) => ({ ...p, weight: LOOKS[look]!.weights[i] ?? 0 })));
+      tiles = patternTiles(PATTERNS.map((p, i) => ({ ...p, weight: LOOKS[look]!.weights[i] })));
       const hall = tiles.findIndex((t) => t.name === 'hall');
-      wfc = new Wfc(tiles, TW, TH, { seed, border: '###', fixed: { [entry]: hall }, connected });
+      wfc = new Wfc(tiles, TW, TH, { seed, border: '###', fixed: { [entry]: hall } });
       for (const c of colliders) ctx.physics.remove(c);
       colliders = [];
       sealed.fill(0);
@@ -238,18 +232,7 @@ this.ban(n, b);`,
     };
     kit.pad([-6, 0, 12.5], { label: 'SOLVE', color: 'sky', note: 'Collapse it a square at a time: the least certain square last, each choice spreading to its neighbours.', apply: watch });
     kit.pad([-2, 0, 12.5], { label: 'INSTANT', color: 'lime', note: 'The same seed solved at once (the same dungeon you would watch).', apply: solveNow });
-    kit.pad([2, 0, 12.5], { label: 'NEW SEED', color: 'orange', note: 'Another seed: another dungeon from the same twelve tiles.', apply: () => ((seed = (seed % 999) + 1), watch()) });
-    const joinPad = kit.pad([6, 0, 12.5], {
-      label: 'JOIN ROOMS',
-      color: 'plum',
-      note: 'connected: what the local rules leave sealed off gets a way in, the shortest there is. Off, the flood fill shows it dark.',
-      apply: (_r, pad) => {
-        connected = !connected;
-        kit.lightPad(pad, connected);
-        solveNow();
-      },
-    });
-    kit.lightPad(joinPad, connected);
+    kit.pad([2, 0, 12.5], { label: 'NEW SEED', color: 'orange', note: 'Another seed: another dungeon from the same ten tiles.', apply: () => ((seed = (seed % 999) + 1), watch()) });
     const knobs: Knob[] = [
       { kind: 'choice', id: 'look', label: 'Tiles', options: LOOKS.map((l) => l.name), get: () => look, set: (i) => ((look = i), watch()), hint: 'The same tiles, weighted differently: twisty mazes, open halls, or both.' },
       { id: 'speed', label: 'Watch speed', min: 5, max: 200, step: 5, get: () => speed, set: (v) => (speed = v), format: (v) => `${v} per s`, initial: 40 },
@@ -278,7 +261,7 @@ this.ban(n, b);`,
           ? 'NO DUNGEON: CONTRADICTIONS EVERY TIME'
           : !wfc.done
             ? `COLLAPSING · ${undecided} SQUARES UNDECIDED · ATTEMPT ${wfc.attempt}`
-            : `SEED ${seed} · ${wfc.choices} CHOICES · ${wfc.attempt - 1} CONTRADICTIONS · ${wfc.joins} ${wfc.joins === 1 ? 'WAY' : 'WAYS'} OPENED · ${Math.round((100 * reach.reachable) / Math.max(1, reach.floor))}% OF THE FLOOR REACHABLE`;
+            : `SEED ${seed} · ${wfc.choices} CHOICES · ${wfc.attempt - 1} CONTRADICTIONS · ${Math.round((100 * reach.reachable) / Math.max(1, reach.floor))}% OF THE FLOOR REACHABLE`;
         room.hudLine(line, 'sand');
       },
       status: () => `seed ${seed} done ${wfc.done} attempt ${wfc.attempt} reach ${reach.reachable}/${reach.floor}`,
@@ -292,9 +275,6 @@ this.ban(n, b);`,
         attempts: () => wfc.attempt,
         undecided: () => wfc.options.reduce((n, o) => n + (o > 1 ? 1 : 0), 0),
         reach: () => ({ ...reach }),
-        /** Whether sealed rooms are joined (the JOIN ROOMS pad), and the ways opened this time. */
-        connected: () => connected,
-        joins: () => wfc.joins,
         walls: () => colliders.length,
         /** The dungeon as rows of # and . (null squares undecided as ?). */
         map: () => Array.from({ length: SH }, (_, sy) => Array.from({ length: SW }, (_, sx) => charAt(sx, sy) ?? '?').join('')),

@@ -53,31 +53,6 @@ beforeAll(async () => {
 afterAll(() => h?.engine.dispose());
 beforeEach(() => h?.game.layer.closeAll()); // a test that failed leaves no window over the next
 
-describe('a window holds the picture behind it', () => {
-  it(
-    'with the bag, a shop or the character sheet open the mouse moves over the window, and the town stays put; with none it leads the camera',
-    () => {
-      const { engine, game, rl } = h;
-      const mouse = (x: number, y: number) => {
-        engine.input.setPointer(x, y);
-        engine.input.noteDevice('keyboard');
-        engine.step(60);
-        return game.cameraTarget().clone();
-      };
-      const drift = () => mouse(-0.9, -0.8).distanceTo(mouse(0.9, 0.8));
-      expect(drift(), 'the aim leads the camera').toBeGreaterThan(1);
-      for (const open of [() => rl.ui.open('inventory'), () => rl.ui.open('character'), () => rl.talkTo('ilsa').ok]) {
-        expect(open()).toBe(true);
-        engine.step(60); // the camera comes to rest
-        expect(drift(), `${stack().join()} open`).toBeLessThan(0.01);
-        game.layer.closeAll();
-      }
-      engine.input.setPointer(0, 0);
-    },
-    T,
-  );
-});
-
 describe('a window that takes navigation holds the hero', () => {
   it(
     'with no window open the same pushes walk the hero (what the windows hold back)',

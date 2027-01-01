@@ -1,13 +1,11 @@
 /**
  * Seeded randomness. Everything random in a game comes from an `Rng`, so the same seed always
  * gives the same result (docs/DOCTRINE.md, principle 1). Each level gets one, `ctx.random`,
- * seeded from the engine's seed and the game's name; fork it by purpose, before drawing from it, so
- * one stream's draws never move another's:
+ * seeded from the engine's seed and the game's name; fork it by purpose so streams stay
+ * independent of how many numbers each one drew:
  *
  *   const level = ctx.random.fork(`level:${n}`);
- *   const rooms = ids.map((id) => level.fork(`room:${id}`));  // then draw: an extra number in one room changes that room alone
- *
- * A fork starts from where its parent is: made after the parent has drawn, it depends on how many.
+ *   const room = level.fork(`room:${i}`);   // independent of how many numbers `level` drew
  *
  * Never use Math.random in game or engine code (the lint refuses it).
  */
@@ -35,7 +33,7 @@ export class Rng {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
 
-  /** A child generator for one purpose, from this one's state now (fork before drawing); does not advance this one. */
+  /** A child generator for one purpose; does not advance this one. */
   fork(purpose: string | number): Rng {
     return new Rng(hashString(`${this.s}:${purpose}`));
   }

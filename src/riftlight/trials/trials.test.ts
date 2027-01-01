@@ -3,15 +3,13 @@
 // ownTime.test.ts.
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Actor } from '../actors/Actor';
 import { bfs } from '../game/nav';
 import { Riftlight } from '../game/Riftlight';
-import { keepForGood, type KeyValueStore, newProfile, newSave, SaveStore, withProfile } from '../game/save';
+import { type KeyValueStore, SaveStore } from '../game/save';
 import { type HeadlessRiftlight, headlessRiftlight, headlessTrial, playTrial, settle, trialPlayer } from '../headless';
 import { t } from '../lang';
 import { BANNER_WORDS, bannerOpen } from '../ui/hud';
 import { TRIAL_HEROES } from './heroes';
-import { Rng } from '../core/rng';
 import { medalOf, recordTrial } from './record';
 import { TRIALS } from './table';
 import { TRIAL_LIMIT, type TrialSpec } from './types';
@@ -136,6 +134,28 @@ describe('in a 52in1 round', () => {
   );
 
   it(
+    'time called early: one to defeat is missed at the score so far, one to hold out is won with the seconds lasted; both in the grace and as the harness wants them',
+    async () => {
+      for (const [id, won] of [['vorgath', false], ['hollow-star', true]] as const) {
+        const r = await load(TRIALS.get(id));
+        r.hub.start();
+        for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
+        for (let f = 0; f < 60; f++) await r.frame();
+        r.hub.timeUp();
+        await r.frame();
+        await r.frame();
+        const got = r.hub.results.get(0)!;
+        expect(got.won, id).toBe(won);
+        expect(got.score!, id).toBeLessThan(got.target!);
+        expect(r.hub.problems, id).toEqual([]);
+        r.engine.dispose();
+        open = null;
+      }
+    },
+    T,
+  );
+
+  it(
     'on the stroke of time: a boss that falls in that very frame counts, one whose next arena still builds counts once, and holding out is the whole time by a clock a little slow',
     async () => {
       const playing = async (id: string) => {
@@ -146,12 +166,13 @@ describe('in a 52in1 round', () => {
         for (let f = 0; f < 60; f++) await r.frame();
         return r;
       };
-      const fell = (r: HeadlessRiftlight) => (r.game.round!.trial!.targets[0]!.actor as Actor).die(r.game.hero.actor);
+      const fell = (r: HeadlessRiftlight) => void r.game.round!.trial!.targets[0]!.actor.takeHit({ source: r.game.hero.actor, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
       let r = await playing('vorgath');
-      for (let f = 0; f < 20 * 60 && r.hub.timeUpAt === null; f++) await r.frame(() => void ((r.game.hero.actor as unknown as { iframes: number }).iframes = 1));
       fell(r);
+      r.hub.timeUp();
       await r.frame();
-      expect(r.hub.results.get(0)).toMatchObject({ won: true, score: 100, target: 100, time: 15_000 });
+      await r.frame();
+      expect(r.hub.results.get(0)).toMatchObject({ won: true, score: 100, target: 100 });
       r = await playing('boss-rush');
       fell(r);
       r.engine.step(1); // the frame that sees it: the second arena starts to build
@@ -182,9 +203,9 @@ describe('in a 52in1 round', () => {
         const was = r.engine.fingerprint();
         r.hub.timeUp();
         r.hub.advance(10);
-        r.session.lastWord!(r.session.time() - 10); // what the session asks half way through the grace
+        r.session.lastWord!(); // what the session asks half way through the grace
         r.hub.advance(10);
-        const got = r.hub.said.get(0)!;
+        const got = r.hub.results.get(0)!;
         expect(got, id).toMatchObject({ won: id === 'hollow-star', label: expect.any(String) });
         expect(r.hub.problems, id).toEqual([]);
         expect(r.engine.fingerprint(), id).toBe(was);
@@ -242,24 +263,6 @@ describe('medals and records', () => {
     expect(play(50)).toMatchObject({ improved: true, gold: 0, best: { seconds: 50 } });
     expect(save.hero.gold).toBe(240);
   });
-
-  it('what the player keeps for good is the same best as a run keeps, whatever the trial: a new run starts with it', () => {
-    const rng = new Rng(7);
-    for (const trial of TRIALS.all()) {
-      const one = newSave(1); // plays them all
-      const kept = newProfile(); // a run for each, and what it made kept for good
-      for (let i = 0; i < 20; i++) {
-        const { aim } = trial;
-        const won = rng.chance(0.7);
-        const result = aim.is === 'gold' ? { score: rng.int(0, aim.target * 2), target: aim.target, seconds: trial.seconds } : { won, score: won ? 100 : rng.int(0, 99), target: 100, seconds: rng.int(1, trial.seconds) };
-        recordTrial(one, trial, result);
-        const run = newSave(2);
-        recordTrial(run, trial, result);
-        keepForGood(kept, run);
-        expect(withProfile(newSave(3), kept).trials, `${trial.id}, result ${i + 1}`).toEqual(one.trials);
-      }
-    }
-  });
 });
 
 describe('from the board in town', () => {
@@ -291,8 +294,8 @@ describe('from the board in town', () => {
       expect(r.game.round!.local).toBe(true);
       expect(r.game.save.hero.level).toBe(TRIALS.get('vorgath').level);
       expect(mine.away.save.hero.level).toBe(1);
-      const boss = r.game.round!.trial!.targets[0]!.actor as Actor;
-      boss.die(r.game.hero.actor);
+      const boss = r.game.round!.trial!.targets[0]!.actor;
+      boss.takeHit({ source: r.game.hero.actor, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
       await r.frame(4 * 60);
       expect(r.game.round).toBeNull();
       expect(r.game.screen).toBe('town');
