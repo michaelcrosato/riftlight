@@ -1663,7 +1663,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       const hit = { source: this.hero.actor, tags: ['dev'], damage: { chaos: a.life * 10 + 1e6 }, crit: false };
       const result = a.takeHit(hit);
       // an Actor emits its own hit and (through die) its kill: drops, XP, the bot's count, once each
-      if (a instanceof Actor) continue;
+      if (a instanceof Actor) {
+        a.die(this.hero.actor); // (one blow stops at a boss's next phase)
+        continue;
+      }
       this.events.emit('hit', { target: a, result, hit });
       if (result.killed) this.events.emit('kill', { target: a, killer: this.hero.actor, rank: m.rank, depth: this.level!.spec.depth });
     }

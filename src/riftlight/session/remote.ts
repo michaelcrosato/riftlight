@@ -248,6 +248,7 @@ export class OtherHeroes implements RoundMode {
         if (!hero) return;
         if (this.remotes.get(p.id) !== remote) return hero.dispose(); // left meanwhile
         remote.attach(hero, { see });
+        hero.shelter?.(shell.hero.sheltered ?? 0); // they arrived as we did
       });
     }
   }

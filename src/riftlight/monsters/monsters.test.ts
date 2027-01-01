@@ -39,7 +39,9 @@ import {
   type MonsterBody,
   type MonsterEvent,
 } from '.';
+import { AIM_RANGE } from '../combat/tuning';
 import { attackSkill } from './bosses';
+import { NOTICES } from './brains/brain';
 import { auraMaterial } from './geometry';
 import { skinGlowMaterial, skinMaterial, skinOf, skinRegion } from './skin';
 
@@ -362,7 +364,7 @@ class FakeActor implements ActorLike {
   static next = 1;
   readonly id = FakeActor.next++;
   readonly stats = new StatSheet({ life: 100 });
-  readonly radius = 0.4;
+  radius = 0.4;
   life = 100;
   mana = 0;
   level = 1;
@@ -484,11 +486,68 @@ describe('brains', () => {
     run([brain], [body], w, 2);
     expect(brain.state).toBe('combat');
     expect(body.used, 'not a shot into the wall').toEqual([]);
-    expect(brain.action).toBe('approach');
+    expect(brain.action).toBe('seek');
+    expect(body.actor.position.length(), 'nearer than it would stand in sight of them').toBeLessThan(5);
     open = true;
     body.actor.position.copy(at);
     run([brain], [body], w, 2);
     expect(body.used).toContain('firebolt');
+  });
+
+  it('chased too far it goes home; held by a wall on its way, it settles there, as awake as before', () => {
+    const hero = new FakeActor('hero', new Vector3(60, 0, 0));
+    const walk = (held: boolean) => {
+      const body = new FakeBody(new FakeActor('monster', new Vector3(0, 0, 0)));
+      const brain = new MonsterBrain({ body, archetype: 'skirmisher', skills: ['bite'] });
+      const w = world(hero, [brain]);
+      hero.position.set(60, 0, 0);
+      body.actor.position.set(25, 0, 0);
+      brain.alert(hero);
+      run([brain], [body], w, 1);
+      expect(brain.state).toBe('leash');
+      const at = body.actor.position.clone();
+      if (held) body.moveTo = () => body.stop();
+      run([brain], [body], w, held ? 2 : 12);
+      expect(brain.state).toBe('idle');
+      // and there it notices whoever comes by
+      const home = brain.home.clone();
+      hero.position.copy(body.actor.position).add(new Vector3(0, 0, 5));
+      run([brain], [body], w, 1);
+      expect(brain.state).toBe('combat');
+      return { home, at };
+    };
+    expect(walk(false).home.length()).toBe(0);
+    const { home, at } = walk(true);
+    expect(home.distanceTo(at)).toBeLessThan(0.2);
+  });
+
+  it('nobody notices from off the screen, however big it is and its eyes', () => {
+    const hero = new FakeActor('hero', new Vector3(0, 0, 0));
+    const sees = (d: number) => {
+      const body = new FakeBody(new FakeActor('monster', new Vector3(d, 0, 0)));
+      const brain = new MonsterBrain({ body, archetype: 'sniper', skills: [], scale: 2, sight: 1.6, params: { strafe: 0 } });
+      brain.update(1 / 30, world(hero, [brain]));
+      return brain.state === 'combat';
+    };
+    expect(sees(NOTICES - 0.5)).toBe(true);
+    expect(sees(NOTICES + 0.5)).toBe(false);
+  });
+
+  it('what it lobs, leaps or throws along a line, it starts only at what that reaches, and comes as near as it must', () => {
+    for (const [archetype, skill, far] of [['mortar', 'mortar', AIM_RANGE], ['binder', 'hex', AIM_RANGE], ['leaper', 'leap', MONSTER_SKILLS.get('leap').range + 1], ['sniper', 'snipe', MONSTER_SKILLS.get('snipe').telegraph!.size * Math.SQRT2]] as const) {
+      const hero = new FakeActor('hero', new Vector3(0, 0, 0));
+      hero.radius = 1;
+      const body = new FakeBody(new FakeActor('monster', new Vector3(20, 0, 0)));
+      body.actor.radius = 1.6;
+      const brain = new MonsterBrain({ body, archetype, skills: [skill], scale: 2 }); // (its reach grows with it; what it throws doesn't)
+      const from: number[] = [];
+      const use = body.useSkill.bind(body);
+      body.useSkill = (id, ...rest) => (from.push(body.actor.position.length()), use(id, ...rest));
+      brain.alert(hero);
+      run([brain], [body], world(hero, [brain]), 20);
+      expect(from.length, `${archetype} gets to it`).toBeGreaterThan(0);
+      expect(Math.max(...from), archetype).toBeLessThanOrEqual(far);
+    }
   });
 
   it('while four others aim long shots at the hero, nobody starts a fifth: a player reads so many lines and no more', () => {
@@ -573,24 +632,24 @@ describe('bosses', () => {
       const body = new FakeBody(new FakeActor('monster', new Vector3(4, 0, 0)));
       const brain = new BossBrain(BOSSES.get('vorgath'), { body, skills: [], maxLife: 1000 });
       brain.alert(hero);
-      return { body, brain, w: world(hero, [brain]) };
+      return { body, brain };
     };
     for (const a of BOSS_ATTACKS.all()) {
-      const { body, brain, w } = fresh();
+      const { body, brain } = fresh();
       const skill = MONSTER_SKILLS.get(attackSkill(a));
-      const hurts = skill.delivery.kind === 'nova' || skill.delivery.kind === 'slam' || skill.delivery.kind === 'dash';
-      expect(brain.fire(a.id, w), a.id).toBe(true);
+      const hurts = skill.delivery.kind !== 'summon'; // (rocks that fall after it show where themselves)
+      expect(brain.fire(a.id), a.id).toBe(true);
       expect(body.telegraphs, `${a.id} plays ${skill.id}`).toBe(hurts || a.telegraph ? 1 : 0);
       // mid-attack it can start nothing, so it shows nothing
-      expect(brain.fire(a.id, w)).toBe(false);
+      expect(brain.fire(a.id)).toBe(false);
       expect(body.telegraphs).toBe(hurts || a.telegraph ? 1 : 0);
       // its script sets its pace, not the borrowed skill's cooldown
       body.tick(5);
-      expect(brain.fire(a.id, w), `${a.id} again`).toBe(true);
+      expect(brain.fire(a.id), `${a.id} again`).toBe(true);
     }
     // a gust is told how long and wide its cone was drawn
-    const { body, brain, w } = fresh();
-    brain.fire('gust', w);
+    const { body, brain } = fresh();
+    brain.fire('gust');
     const gust = body.events.at(-1) as { data: Record<string, number> };
     expect(gust.data.size).toBeCloseTo(10 * 0.6);
     expect(gust.data.width).toBe(60);

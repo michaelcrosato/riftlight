@@ -71,6 +71,20 @@ export const WIRE_TUNING = {
     reach: 1.0,
     life: 30,
   },
+  /** Seconds between a sign on the ground and what it warns of (docs/game/combat.md *Fair fights*). */
+  warn: {
+    /** The least there ever is, however fast whoever strikes. */
+    least: 0.45,
+    /** An elite's burst (as it dies, as it is hurt). */
+    nova: 0.6,
+    /** A patch of ground before it burns: one a monster leaves where it walks; one a boss makes (ice, thorns). */
+    trail: 0.5,
+    patch: 1.1,
+    /** Beams: drawn, standing still, before they turn. */
+    beams: 0.9,
+    /** A gravity well's last pull, before what it gathered blows. */
+    collapse: 1.2,
+  },
   hazard: {
     /** Average damage of a boss/elite hazard at depth 1 (× the source's damage scaling). */
     damage: 10,

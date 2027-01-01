@@ -224,8 +224,10 @@ export interface HeroPort {
   restore(): void;
   /** Full life, mana and shield, all else going on as it is; nothing for one who is down (a level-up). */
   refill?(): void;
-  /** Nothing hurts the hero for `seconds`, or until it first does something (arriving in a level). */
+  /** Nothing hurts the hero for `seconds`, and nobody notices it, till it first does something (arriving in a level). */
   shelter?(seconds: number): void;
+  /** Seconds of that left, and never quite 0 while nobody notices it yet (who comes in beside it has as many). */
+  readonly sheltered?: number;
   /** Cosmetic: 'wave' | 'victory' | 'hurt' | 'death'. */
   emote(name: string): void;
   /** Move by (dx, dz) without disturbing the hero's action (a phantom following its player). */

@@ -10,14 +10,14 @@ import type { ActorLike, Genome, Hit, LevelSpec, Rarity } from '../core/types';
 import type { BossView, KillInfo, LevelDeps, LevelHandle, LevelPort, MechanicInfo, MonsterHandle, MonsterKind, ShellServices, Telegraph } from '../game/ports';
 import { buildLevel, type Level, type LevelHooks, type LevelState, type MonsterSpawn } from '../levels/Level';
 import { type LevelPlan, planLevel } from '../levels/plan';
-import { FLOOR, VOID, WALL } from '../levels/layout/grid';
+import { FLOOR, VOID } from '../levels/layout/grid';
 import { MECHANIC_ORDER } from '../levels/mechanics';
 import { mechanicText } from '../lang/levels';
 import { levelSpec } from '../levels/rift';
 import { ARCHETYPES, BOSS_ATTACKS, type BossDef, bossSkills, type BrainWorld, buildMonster, designedBoss, generateBoss, generateGenome, genomeBudget, MonsterSkins, Pack, type PackState, PLANS, type MonsterEvent } from '../monsters';
 import type { Slot } from '../monsters/types';
 import type { ResolvedSkill } from '../skills/types';
-import { RealHero } from './hero';
+import { justArrived, RealHero } from './hero';
 import { Globes, type GlobesState } from './globes';
 import { Hazards, type HazardHost, type HazardsState } from './hazards';
 import { initialUnits, MECHANIC_TAGS, type MonsterHost, type MonsterObserver, MonsterUnit, type MonsterUnitState, registerBoss, unitOf } from './monsters';
@@ -188,7 +188,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
         return actors.time;
       },
       rng: this.rng.fork('brains'),
-      enemies: (of, r) => actors.query(of.position, r, [], (x) => x.alive && !isProp(x) && (of as Actor).hostileTo(x)),
+      enemies: (of, r) => actors.query(of.position, r, [], (x) => x.alive && !isProp(x) && !justArrived(x) && (of as Actor).hostileTo(x)),
       sees: (from, to) => this.level.nav.lineOfSight(from, to),
       aimed: () => this.list.reduce((n, u) => n + (u.actor.alive && u.aiming ? 1 : 0), 0),
       allies: (of, r) => this.list.filter((u) => u.actor !== of && u.actor.alive && u.actor.position.distanceTo(of.position) < r).map((u) => u.brain),
@@ -608,6 +608,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     this.hazards.fixedUpdate(dt);
     this.globes.fixedUpdate(dt, this.heroActor());
     this.level.fixedUpdate(dt);
+    for (const u of this.list) if (u.boss) u.stand();
     const h = this.heroActor();
     // a fall puts the hero back here: solid floor only (a crumbling Collapse tile under the
     // hero would drop it again and again)
@@ -757,26 +758,9 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     return this.world.actors.actors.filter((a) => !isProp(a));
   }
 
-  /**
-   * Walls between two points, as the fraction of the way where the line goes into one. A line
-   * must run 0.25 m inside a wall to count, so grazing a corner between two diagonal floor
-   * cells doesn't stop a sword or a fireball (pits never block).
-   */
+  /** Where the way between two points goes into a wall, as a share of it, or null (`LevelNav.wall`). */
   wall(from: Vector3, to: Vector3): number | null {
-    const dx = to.x - from.x;
-    const dz = to.z - from.z;
-    const len = Math.hypot(dx, dz);
-    if (len < 1e-4) return null;
-    const L = this.layout;
-    const n = Math.ceil(len / 0.08);
-    let inside = 0;
-    for (let k = 1; k < n; k++) {
-      const f = k / n;
-      if (L.cell(Math.floor(from.x + dx * f), Math.floor(from.z + dz * f)) === WALL) {
-        if (++inside * (len / n) >= 0.25) return Math.max(0, f - (inside * (len / n)) / len);
-      } else inside = 0;
-    }
-    return null;
+    return this.level.nav.wall(from, to);
   }
 
   /** Level props (braziers, pylons) join the combat world as `PropActor`s. */

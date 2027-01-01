@@ -163,7 +163,7 @@ describe('LevelStage.saveRuntime / loadRuntime', () => {
     monsters.at(-1)!.die(null); // a kill (counted, globes maybe)
     const prop = a.world.actors.actors.find(isProp)!;
     (prop as Actor).addBuff('hexed', [inc('damage.taken', 0.2)], 60); // something on a prop's combat actor
-    frames(a, 30);
+    frames(a, 40);
     a.globes.drop('boss', a.level.start.clone().add(new Vector3(0, 0, 2)));
     const at = a.saveRuntime();
     expect(at.globes.globes.length).toBeGreaterThan(0);

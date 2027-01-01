@@ -69,14 +69,22 @@ The build systems below read the last of them; `dodge.cooldown` (the roll has no
 
 ## Fair fights
 
-What a player may rely on (`wire/fair.test.ts`, `actors/status.test.ts` and `combat/worth.headless.test.ts` hold them):
+What a player may rely on (`wire/fair*.test.ts`, `actors/status.test.ts` and `combat/worth.headless.test.ts`
+hold it):
 
-- **What hits is what was shown.** A monster's telegraphed attack lands on its telegraph, to where
-  someone's feet stand (`onTarget`, `wire/monsters.ts`); one with none reaches from the edge of its
-  body. A boss draws no telegraph for an attack that never comes, and at most four long shots or
-  shells are aimed at once (`MOST_AIMED`).
-- **Walls stop everything**: shots, waves, curses, blasts, minions, totems. Nobody notices or shoots at
-  what a wall hides.
+- **What hits is what was shown**, to where someone's feet stand and no further (`covers`,
+  `combat/footprint.ts`): a monster's area its circle, a shot or a charge its line, wherever whoever
+  strikes has been shoved by then (`CastOptions.within`, `onTarget` in `wire/monsters.ts`); a hazard's
+  strike, wave, beam or patch as it is drawn. Nobody starts what would land short of its target
+  (`MonsterBrain.farthest`). An attack with no telegraph reaches from the edge of the body. At most four
+  long shots or shells are aimed at once (`MOST_AIMED`).
+- **What hurts a lot shows itself first.** Between a sign on the ground and its blow there are never
+  less than `WIRE_TUNING.warn.least` seconds (0.45), however fast whoever strikes is. A boss's pattern
+  comes with the blow it winds up for: later when that is slowed, never when the boss falls first.
+- **Walls stop everything**: shots, curses, minions, totems; a blast, a wave, a beam, a gale or a pull
+  reaches whom no wall hides from where it starts (`Hazards.victims`, a level's own blasts `inBlast`),
+  and its sign leaves out the floor behind (`wallCut`, `combat/telegraph.ts`). Nobody notices, shoots at,
+  calls lightning on or stages a boss's attack for whom a wall hides from it: it comes round (`seek`).
 - **Freeze and stun** come from a real share of the target's life (`stun.threshold`, `freeze.threshold`,
   base 1), and leave a pause before the next (`stop.recovery`: the hero 0.8 s, a boss 4 s).
 - **Hit-stop** holds a body at most `HIT_STOP.most` frames in half a second (a boss `HIT_STOP.boss`),
@@ -87,10 +95,13 @@ What a player may rely on (`wire/fair.test.ts`, `actors/status.test.ts` and `com
 - **One volley** gives a target its first projectile whole and `VOLLEY_REPEAT` of each after it.
 - **What costs mana is worth it**: every skill that deals damage does more than the free attack on one foe,
   on three abreast or on eight all around (not Molten Shell, Dash, nor Discharge with no charges).
-- **A boss entering a phase** takes 80% less for 2.5 s and blinks (`WIRE_TUNING.monster.steeled`), so its
-  new attack is seen however strong the hero is.
-- **Arriving**: nobody stands within `QUIET` metres' walk of the entrance or in plain view that near, and nothing hurts the hero
-  for `ARRIVAL` seconds or until they act.
+- **A boss's phases come in turn and are seen**, however strong the hero and whatever state it is in:
+  nothing takes its life below a phase's line before that phase has begun (`Actor.floor`), and then it
+  shakes off what holds it, takes 80% less for 2.5 s and blinks (`WIRE_TUNING.monster.steeled`); the next
+  waits till that is over. So no one blow fells a boss: a test does with `actor.die(by)`.
+- **Arriving**: nobody stands within `QUIET` metres' walk of the entrance or in plain view that near,
+  nobody notices from farther than `NOTICES` (16 m), a hero who has done nothing yet isn't noticed at
+  all, and nothing hurts them for `ARRIVAL` seconds (`HeroPort.shelter`).
 
 ## Build systems: charges, curses, totems, traps, auras
 

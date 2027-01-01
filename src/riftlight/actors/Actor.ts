@@ -204,6 +204,8 @@ export class Actor implements ActorLike {
   life: number;
   mana: number;
   es: number;
+  /** Life nothing takes it below for now (a boss's, till its next phase begins: `MonsterUnit.stand`); 0 for anyone who may die. */
+  floor = 0;
   readonly ailments: AilmentInstance[] = [];
   /** Buff key → game time it expires (Infinity = until removed). */
   readonly buffs = new Map<string, number>();
@@ -539,8 +541,8 @@ export class Actor implements ActorLike {
       const toMana = this.manaTakes(toLife);
       this.mana -= toMana;
       toLife -= toMana;
-      this.life -= toLife;
-      if (toMana > 0 && this.life > 0) result = { ...result, killed: false };
+      this.lose(toLife);
+      if ((toMana > 0 || this.floor > 0) && this.life > 0) result = { ...result, killed: false };
       this.counters.hitsTaken++;
       this.counters.damageTaken += result.total;
       this.sinceHit = 0;
@@ -562,6 +564,11 @@ export class Actor implements ActorLike {
     this.events?.emit('hit', { target: this, result, hit });
     if (result.killed) this.die(hit.source);
     return result;
+  }
+
+  /** Lose so much life, as far as its floor. */
+  private lose(amount: number): void {
+    this.life = Math.max(this.life - amount, Math.min(this.life, this.floor));
   }
 
   /** How much of `damage` to life mana takes instead (keystone: Mind over Matter). */
@@ -648,7 +655,7 @@ export class Actor implements ActorLike {
       const toMana = this.manaTakes(dot - toEs);
       this.es -= toEs;
       this.mana -= toMana;
-      this.life -= dot - toEs - toMana;
+      this.lose(dot - toEs - toMana);
       this.dotShown += dot;
       this.counters.damageTaken += dot;
     }

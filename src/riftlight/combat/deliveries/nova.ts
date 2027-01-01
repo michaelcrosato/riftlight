@@ -2,7 +2,7 @@ import { type Mesh, Vector3 } from 'three/webgpu';
 import type { Vec } from '../../core/saved';
 import { payCost } from '../cost';
 import { arcDecal, ringDecal } from '../visuals';
-import { areaCenter } from './slam';
+import { areaCenter, areaShown } from './slam';
 import { EffectBase, type CastContext, type CombatEffect, type EffectState, vec } from './types';
 
 /** A channel pays its cost per second (as any skill does: `payCost`) and stops when the key is released or its caster can't. */
@@ -95,7 +95,7 @@ class Nova extends EffectBase {
       return;
     }
     const k = Math.min(1, this.age / 0.2);
-    this.ring.scale.setScalar(Math.max(0.05, this.radius * (0.2 + 0.8 * k)));
+    this.ring.scale.setScalar(Math.max(0.05, areaShown(this.c, this.radius) * (0.2 + 0.8 * k)));
     this.ring.visible = this.age < 0.28;
   }
 }

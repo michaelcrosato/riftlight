@@ -57,24 +57,26 @@ runtime: `save()` and `load(state, actors)` always (docs/game/save-states.md), a
 of `update(dt)`, `affect(actor, dt)` (every fixed step, each living actor) and `dispose()`.
 `asMechanicLevel(raw)` types what `install` receives, a `MechanicLevel`: the core
 `LevelRuntimeContext` plus the theme, its elements, `light`, `burst`, `sound`, `emit`, `damage`
-(through `hooks.applyHit`), `buff` (timed stat sources), `addTarget` (hittable objects), `setCell`
-(runtime grid changes) and the `env` lighting multipliers. Effects on actors go through
+(through `hooks.applyHit`), `wall` (what stands between two points: `inBlast` in `common.ts` asks it for
+a blast), `buff` (timed stat sources), `addTarget` (hittable objects), `setCell`
+(runtime grid changes) and the `env` lighting multipliers. What hurts by itself shows on the floor first,
+with the monsters' telegraphs (`createTelegraph`; docs/game/combat.md *Fair fights*). Effects on actors go through
 `ActorLike.push` and the `StatSheet`: what holds while an actor stands in something is a source
 `mechanic:<id>` whose mods use a condition (`when`) toggled with `stats.setCondition`. Every
 mechanic emits `mechanic { id, event, at }`.
 
 | mechanic | elements | affects actors | events | speedrun / power-level reward |
 | --- | --- | --- | --- | --- |
-| Embers | braziers (solid, hittable) | fire blast + knockback, chains | explode, chain, relight, selfIgnite (with `brazier.selfIgnite`) | chain buff: xp.gain, fire damage |
+| Embers | braziers (solid, hittable) | fire blast + knockback half a second after a circle shows it, chains | explode, chain, relight, selfIgnite (with `brazier.selfIgnite`) | chain buff: xp.gain, fire damage |
 | Gloom | lanterns (solid), wisps beside the main road | `inDark`: monsters more damage, hero more damage taken | lanternLit, allLit | xp.gain per lantern; all lit: shrine buff |
 | Gale | wind lanes (aimed at pits when possible) | gust pushes; `tailwind` +move.speed | gust, blownIntoPit | tailwind speed, pit kills |
 | Frostglass | ice sheets | momentum push; `onIce`: +speed, cold vulnerability | shatter, shatterChain | shatter-chain buff |
 | Thornweave | thorn patches | physical ticks + bleed; `inThorns` slow | thornHit, harvest | harvest xp.gain per thorn kill |
-| Stormspire | pylon pairs (solid, hittable) + arcs | lightning + shock on the arc | arc, overcharge, zap, conduct, chain (with `pylon.chain`) | overcharge: monsters-only arcs; conductor buff |
+| Stormspire | pylon pairs (solid, hittable) + arcs | lightning + shock on the arc, its line on the floor while it charges | arc, overcharge, zap, conduct, chain (with `pylon.chain`) | overcharge: monsters-only arcs; conductor buff |
 | Mire | mud pools, haste pads beside the road | `inMud` slow | haste, hasteChain | chained haste (move/attack speed) |
 | Echoes | resonance crystals (solid) | replays hero skills 2 s later (`hooks.replaySkill`) | record, replay | full-damage echoes + damage buff near crystals |
 | Riftgates | paired gates in far-apart critical rooms | teleports any actor (`hooks.teleport`) | teleport, tear (with `gate.damage`) | shortcuts + rift-haste |
-| Bloodmoon | blood altars (solid) | monsters explode on death (`kill`), red tint; blasts landing on the hero together hurt 1/k each | explode, chain, pact | chain xp.gain; pact spares + heals the hero |
+| Bloodmoon | blood altars (solid) | monsters explode on death (`kill`) after a red circle, red tint; blasts landing on the hero together hurt 1/k each | explode, chain, pact | chain xp.gain; pact spares + heals the hero |
 | Gravewell | wells (radius 2–3) | pulsing pull (hero resists) | pulse, shard | gravity shards: area, xp.gain |
 | Collapse | crumbling floor zones (+ loot caches) | floor drops into the void behind the hero and rises back 9 s later (nothing is cut off for good); a fall returns the hero to solid floor | crumble, cache, bonusLoot | caches; bonus loot for clears under par |
 

@@ -6,7 +6,8 @@ import { type Cell, FLOOR, findPath, type Layout, MinHeap, N8, WALL } from './la
  *
  *  - `isWalkable(x, z)`: world position on walkable floor;
  *  - `raycastWalls(from, dir, max)`: distance to the first wall along a ground ray (line of
- *    sight, projectiles); voids don't block unless asked;
+ *    sight); voids don't block unless asked;
+ *  - `wall(from, to)`: where a blow between two points meets a wall (shots, blasts, waves, beams);
  *  - a **flow field** to one target (the hero): one Dijkstra out to `radius` metres, rebuilt
  *    only when the target changes cell or the grid changes (Collapse), so any number of
  *    monsters read `direction(x, z)` for free each frame;
@@ -89,6 +90,33 @@ export class LevelNav {
   lineOfSight(a: { x: number; z: number }, b: { x: number; z: number }): boolean {
     const d = Math.hypot(b.x - a.x, b.z - a.z);
     return this.raycastWalls(a, { x: b.x - a.x, z: b.z - a.z }, d) === null;
+  }
+
+  /**
+   * Where the way from one ground point to another goes into a wall, as a share of it (null: it
+   * doesn't). It counts once it has run 0.25 m inside one, so grazing a corner between two diagonal
+   * floor cells doesn't stop a sword or a fireball; pits never do. `own`: what goes off at `from` is
+   * something solid (a brazier), and the cell it fills is no wall to it.
+   */
+  wall(from: { x: number; z: number }, to: { x: number; z: number }, own = false): number | null {
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-4) return null;
+    const L = this.layout;
+    const n = Math.ceil(len / 0.08);
+    const ox = own ? Math.floor(from.x) : NaN;
+    const oz = own ? Math.floor(from.z) : NaN;
+    let inside = 0;
+    for (let k = 1; k < n; k++) {
+      const f = k / n;
+      const x = Math.floor(from.x + dx * f);
+      const z = Math.floor(from.z + dz * f);
+      if (L.cell(x, z) === WALL && !(x === ox && z === oz)) {
+        if (++inside * (len / n) >= 0.25) return Math.max(0, f - (inside * (len / n)) / len);
+      } else inside = 0;
+    }
+    return null;
   }
 
   /** Floor all the way between two ground points (no wall, no pit): a straight walk. */

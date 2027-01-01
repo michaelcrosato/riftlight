@@ -2,6 +2,7 @@ import { type Mesh, type Object3D, Vector3 } from 'three/webgpu';
 import type { Actor, Motion } from '../../actors/Actor';
 import type { Vec } from '../../core/saved';
 import { createTelegraph, type Telegraph, telegraphType } from '../telegraph';
+import { AIM_RANGE } from '../tuning';
 import { boxMesh, projectileMesh, ringDecal } from '../visuals';
 import { EffectBase, type CastContext, type CombatEffect, type EffectState, vec } from './types';
 
@@ -26,12 +27,12 @@ export function resumeMotion(caster: Actor, m: SavedMotion, links: Omit<Motion, 
 
 /** Gravity used for leap arcs (matches the movers). */
 export const LEAP_GRAVITY = 30;
-/** Max distance an aimed area can land from the caster. */
-export const AIM_RANGE = 12;
 
-/** Where an area skill lands: at the caster, ahead of it, or at the (clamped) aim point. */
+/** Where an area skill lands: where it was shown to, else at the caster, ahead of it, or at the (clamped) aim point. */
 export function areaCenter(c: CastContext, radius: number): Vector3 {
   const p = c.caster.position;
+  const shown = c.opts.within;
+  if (shown?.kind === 'circle') return new Vector3(shown.x, p.y, shown.z);
   const target = c.skill.def.target ?? 'self';
   if (target === 'ahead') return new Vector3(p.x + c.dir.x * radius * 0.75, p.y, p.z + c.dir.z * radius * 0.75);
   if (target === 'aim') {
@@ -42,6 +43,11 @@ export function areaCenter(c: CastContext, radius: number): Vector3 {
     return end;
   }
   return p.clone();
+}
+
+/** How wide an area is drawn as it lands: as it was shown, else its radius. */
+export function areaShown(c: CastContext, radius: number): number {
+  return c.opts.within?.kind === 'circle' ? c.opts.within.size : radius;
 }
 
 /** A slam as data: where it lands, its phase and clock, whether it landed, the leap still in the air. */
@@ -104,20 +110,22 @@ class Slam extends EffectBase {
     this.decals();
   }
 
-  /** The leap ends: slam where the caster came down (at once when it was cut short). */
+  /** The leap ends: slam where the caster came down, at once when it was cut short (one that showed where it would: there, or not at all). */
   private landAt(a: Actor, interrupted: boolean): void {
     if (this.phase !== 'leap') return;
-    this.center.copy(a.position);
+    this.center.copy(this.c.opts.within ? areaCenter(this.c, this.radius) : a.position);
     this.phase = interrupted ? 'impact' : 'telegraph';
     this.t = interrupted ? 99 : 0;
   }
 
-  /** Telegraph: a pixel rim at the target and a sweep that fills it during the delay (and the meteor or bolt that falls in). */
+  /** Telegraph: a pixel rim at the target and a sweep that fills it during the delay, unless it was shown already (and the meteor or bolt that falls in). */
   private decals(): void {
     if (this.delay <= 0) return;
-    this.tele = createTelegraph({ shape: 'circle', size: this.radius }, telegraphType(this.c.skill.tags));
-    this.show(this.tele.object);
-    this.place();
+    if (!this.c.opts.within) {
+      this.tele = createTelegraph({ shape: 'circle', size: this.radius }, telegraphType(this.c.skill.tags));
+      this.show(this.tele.object);
+      this.place();
+    }
     if (this.look.shape === 'rock' || this.look.shape === 'bolt') {
       this.faller = this.show(this.look.shape === 'rock' ? projectileMesh(this.look) : boxMesh(this.look.glow?.[0] ?? 'white'));
       if (this.look.shape === 'bolt') this.faller.scale.set(0.35, 12, 0.35);
@@ -150,7 +158,7 @@ class Slam extends EffectBase {
       this.t = 0;
       return true;
     }
-    if (this.t > 1 && this.c.skill.def.leap && !this.burstRing) this.impact(); // interrupted leap still lands
+    if (this.t > 1 && this.c.skill.def.leap && !this.burstRing && !this.c.opts.within) this.impact(); // interrupted leap still lands
     return this.t < 0.3;
   }
 
@@ -174,13 +182,13 @@ class Slam extends EffectBase {
     if (this.faller) this.faller.visible = false;
     this.burstRing = this.show(ringDecal(this.look.glow?.[0] ?? this.look.color, 0.7));
     this.burstRing.position.set(this.center.x, this.center.y + 0.05, this.center.z);
-    this.burstRing.scale.setScalar(this.radius * 0.3);
+    this.burstRing.scale.setScalar(areaShown(this.c, this.radius) * 0.3);
   }
 
   render(): void {
-    if (this.phase === 'telegraph' && this.tele) {
+    if (this.phase === 'telegraph') {
       const k = Math.min(1, this.t / Math.max(0.01, this.delay));
-      this.tele.update(k);
+      this.tele?.update(k);
       if (this.faller) {
         // falls during the last 40% of the delay
         const f = Math.max(0, (k - 0.6) / 0.4);
@@ -192,7 +200,7 @@ class Slam extends EffectBase {
     }
     if (this.burstRing) {
       const k = Math.min(1, this.t / 0.25);
-      this.burstRing.scale.setScalar(this.radius * (0.3 + 0.75 * k));
+      this.burstRing.scale.setScalar(areaShown(this.c, this.radius) * (0.3 + 0.75 * k));
       this.burstRing.visible = k < 1;
     }
     if (this.phase === 'leap') this.place();

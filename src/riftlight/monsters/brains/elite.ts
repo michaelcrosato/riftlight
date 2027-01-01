@@ -85,6 +85,12 @@ const every = (c: EliteContext, dt: number, key: string, seconds: number): boole
   return true;
 };
 
+/** Its target, while no wall hides them from it. */
+const inSight = (c: EliteContext): ActorLike | null => {
+  const t = c.host.target;
+  return t && (c.world.sees?.(c.host.body.actor.position, t.position) ?? true) ? t : null;
+};
+
 /** Behaviour hooks by id; a behaviour id may carry a parameter after ':' ('aura:chill'). */
 export const ELITE_BEHAVIOURS: Readonly<Record<string, EliteBehaviour>> = {
   vampiric: {
@@ -171,7 +177,7 @@ export const ELITE_BEHAVIOURS: Readonly<Record<string, EliteBehaviour>> = {
   },
   strikes: {
     update(c, dt) {
-      const t = c.host.target;
+      const t = inSight(c);
       if (t && every(c, dt, 'cd', 3.5)) c.host.body.emit?.({ type: 'strike', at: t.position.clone(), radius: 1.4, delay: 1.1, damage: c.param || 'lightning' });
     },
   },
@@ -201,10 +207,10 @@ export const ELITE_BEHAVIOURS: Readonly<Record<string, EliteBehaviour>> = {
       if (c.host.target && every(c, dt, 'cd', 6)) c.host.body.emit?.({ type: 'pull', at: pos(c), radius: 7, force: 6 });
     },
   },
-  /** 'hex:<curse gem>': curse its target every 8 s while it is within 10 m (heroes with `curse.immune` shrug it off). */
+  /** 'hex:<curse gem>': curse its target every 8 s while it sees them within 10 m (heroes with `curse.immune` shrug it off). */
   hex: {
     update(c, dt) {
-      const t = c.host.target;
+      const t = inSight(c);
       if (t && every(c, dt, 'cd', 8) && t.position.distanceTo(c.host.body.actor.position) < 10) c.host.body.emit?.({ type: 'hex', at: t.position.clone(), curse: c.param || 'enfeeble' });
     },
   },

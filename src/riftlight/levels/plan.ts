@@ -188,7 +188,11 @@ function planPacks(spec: LevelSpec, layout: Layout, rng: Rng, taken: Uint8Array)
   const nav = new LevelNav(layout);
   const start = { x: layout.start.x + 0.5, z: layout.start.z + 0.5 };
   // in plain view of the entrance and near enough to notice who comes in, whatever the way round
-  const seen = (x: number, z: number) => Math.hypot(x + 0.5 - start.x, z + 0.5 - start.z) < QUIET && nav.lineOfSight(start, { x: x + 0.5, z: z + 0.5 });
+  // (a line past a corner may be clear one way and not the other)
+  const seen = (x: number, z: number) => {
+    const at = { x: x + 0.5, z: z + 0.5 };
+    return Math.hypot(at.x - start.x, at.z - start.z) < QUIET && (nav.lineOfSight(start, at) || nav.lineOfSight(at, start));
+  };
   const quiet = (x: number, z: number) => (walk[z * W + x]! >= 0 && walk[z * W + x]! < QUIET) || seen(x, z);
   const free = (x: number, z: number) => layout.inBounds(x, z) && layout.cells[z * W + x] === FLOOR && !taken[z * W + x];
   let target = 0;

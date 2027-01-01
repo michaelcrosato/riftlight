@@ -2,6 +2,7 @@
 // real game headless on a storage of the test's own, closed at any moment and opened again.
 import { afterEach, describe, expect, it } from 'vitest';
 import { type HeadlessRiftlight, headlessRiftlight, pointAtArt, settle } from '../headless';
+import type { Actor } from '../actors/Actor';
 import { Rng } from '../core/rng';
 import type { Item } from '../core/types';
 import { BASES } from '../loot/content';
@@ -330,7 +331,7 @@ describe('the player’s progress', () => {
       const before = disk();
       r.game.chooseTrial('vorgath');
       for (let f = 0; f < 900 && !r.game.round?.playing; f++) await step(r, 1);
-      r.game.round!.trial!.targets[0]!.actor.takeHit({ source: r.game.hero.actor, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
+      (r.game.round!.trial!.targets[0]!.actor as Actor).die(r.game.hero.actor);
       await step(r, 30); // its boss fell, which ends the level too: the banner shows
       expect(r.game.round!.outcome).toBe('cleared');
       const { run, profile } = disk();

@@ -152,6 +152,8 @@ export interface MechanicLevel extends LevelRuntimeContext {
   /** Change a cell at runtime (Collapse): nav, colliders and walkability follow. */
   setCell(x: number, z: number, value: number): void;
   isWalkable(x: number, z: number): boolean;
+  /** Where the way from `from` to `to` goes into a wall, as a share of it, or null (`LevelNav.wall`): the solid thing at `from` (a brazier) is none. */
+  wall(from: Vector3, to: Vector3): number | null;
   /**
    * Deal mechanic damage (depth-scaled by the caller) to an actor, through
    * `hooks.applyHit` when the game has a combat pipeline. Returns what the hit did.

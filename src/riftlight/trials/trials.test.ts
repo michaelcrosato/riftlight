@@ -3,6 +3,7 @@
 // ownTime.test.ts.
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Actor } from '../actors/Actor';
 import { bfs } from '../game/nav';
 import { Riftlight } from '../game/Riftlight';
 import { type KeyValueStore, SaveStore } from '../game/save';
@@ -166,7 +167,7 @@ describe('in a 52in1 round', () => {
         for (let f = 0; f < 60; f++) await r.frame();
         return r;
       };
-      const fell = (r: HeadlessRiftlight) => void r.game.round!.trial!.targets[0]!.actor.takeHit({ source: r.game.hero.actor, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
+      const fell = (r: HeadlessRiftlight) => (r.game.round!.trial!.targets[0]!.actor as Actor).die(r.game.hero.actor);
       let r = await playing('vorgath');
       fell(r);
       r.hub.timeUp();
@@ -294,8 +295,8 @@ describe('from the board in town', () => {
       expect(r.game.round!.local).toBe(true);
       expect(r.game.save.hero.level).toBe(TRIALS.get('vorgath').level);
       expect(mine.away.save.hero.level).toBe(1);
-      const boss = r.game.round!.trial!.targets[0]!.actor;
-      boss.takeHit({ source: r.game.hero.actor, tags: ['test'], damage: { chaos: 1e9 }, crit: false });
+      const boss = r.game.round!.trial!.targets[0]!.actor as Actor;
+      boss.die(r.game.hero.actor);
       await r.frame(4 * 60);
       expect(r.game.round).toBeNull();
       expect(r.game.screen).toBe('town');
