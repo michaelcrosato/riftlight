@@ -9,7 +9,7 @@
 import { type HudColor, textWidthPx, wrapText } from '../../engine';
 import type { Panel } from '../game/ports';
 import { t } from '../lang';
-import { BUTTON_TWO_ROWS, clip, inside, miniCovers, miniWidth, type Rect, UI, type UiCanvas, type UiEvent, wrapTo } from './kit';
+import { BUTTON_TWO_ROWS, clip, inside, miniCovers, miniWidth, type Rect, scrollBar, UI, type UiCanvas, type UiEvent, wrapTo } from './kit';
 
 export type Widget =
   | {
@@ -467,23 +467,7 @@ export class Menu implements Panel {
       }
       y = y0 + h;
     });
-    // a scroll bar in the gutter beside the rows (inside a panel's frame): how much more there is,
-    // and where the view is; a small arrow over its top while there is more above, under its foot
-    // while there is more below (in the gutter too, beside the footer's rows: never over their words)
-    if (this.scrolls) {
-      const bx = Math.min(r.x + r.w + 1, ui.w - 3);
-      const th = Math.max(6, Math.round((view * view) / total));
-      ui.rect(bx, r.y + 2, 2, view, 'night');
-      ui.rect(bx, r.y + 2 + Math.round(((view - th) * this.scroll) / Math.max(1, total - view)), 2, th, 'sand');
-      if (this.scroll > 0) {
-        ui.rect(bx, r.y - 1, 2, 1, 'sand');
-        ui.rect(bx - 1, r.y, 4, 1, 'sand');
-      }
-      if (this.scroll < total - view) {
-        ui.rect(bx - 1, r.y + view + 3, 4, 1, 'sand');
-        ui.rect(bx, r.y + view + 4, 2, 1, 'sand');
-      }
-    }
+    if (this.scrolls) scrollBar(ui, r, r.y + 2, view, total, this.scroll);
     this.drawFooter(ui, r, foot);
   }
 

@@ -103,6 +103,7 @@ export const PANELS: LineArea = {
     'panel.loot.still_on_floor': 'Still on the floor',
     'panel.loot.nothing_left': 'Nothing left behind',
     'panel.loot.bag_full': 'Your bag is full: these stay behind',
+    'panel.loot.no_room': 'no room in the bag',
     'panel.loot.more': { one: '+{count} more', other: '+{count} more' },
   },
   notes: {
@@ -169,7 +170,8 @@ export const PANELS: LineArea = {
     'panel.loot.still_on_floor': 'Heading of the list of items left on the ground.',
     'panel.loot.nothing_left': 'When no item is left on the ground.',
     'panel.loot.bag_full': 'Over the list after "Take all" (or taking one) when the hero’s bag has no room for the rest: they are lost if the player goes home now.',
-    'panel.loot.more': 'Under the list: how many more items are left than it shows.',
+    'panel.loot.no_room': 'In the list, in small letters beside or under the name of an item the hero’s bag has no room for. Short.',
+    'panel.loot.more': 'Under the list: how many more items come below the ones it shows.',
   },
   max: {
     ...Object.fromEntries(Object.keys(STATS).map((id) => [`panel.character.stat.${id}`, 18])),

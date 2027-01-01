@@ -437,8 +437,10 @@ export interface LootPort {
   spawn(drops: readonly Drop[], at: Vector3, stage: StageWorld, rng: Rng): WorldLoot[];
   /** Everything lying in the stage (`filtered` follows `services.settings().lootFilter`). */
   ground(): readonly WorldLoot[];
-  /** Pick up one drop: items go to the inventory, gold is returned. False when full. */
-  pickup(loot: WorldLoot): { ok: boolean; gold: number; item?: Item };
+  /** Pick up one drop: items go to the bag, or straight `into` the stash, gold is returned. False when there is no room. */
+  pickup(loot: WorldLoot, into?: 'bag' | 'stash'): { ok: boolean; gold: number; item?: Item };
+  /** Where there is room for a drop now: in the bag (however it is packed), in the stash. Optional: left out, there is no way into the stash from a level. */
+  room?(loot: WorldLoot): { readonly bag: boolean; readonly stash: boolean };
   /** Gold on its way to `to` (the hero): moved for `dt` seconds; true once it is there. Optional. */
   pull?(loot: WorldLoot, to: Vector3, dt: number): boolean;
   /** Per-frame visuals (bob, beams, labels). */
@@ -449,7 +451,7 @@ export interface LootPort {
   gearMods(): Readonly<Record<string, readonly Mod[]>>;
   /** Restore from a save. */
   load(save: SaveData): void;
-  /** Write into a save, changing nothing of its own (saves are taken while the player plays: an item on the cursor is saved where it came from, and stays on the cursor). */
+  /** Write into a save, changing nothing of its own (saves are taken while the player plays: an item in hand is saved where it was picked up, and stays in hand). */
   write(save: SaveData): void;
   /** The bags, gear and sockets as data, changing nothing (a fingerprint). Optional. */
   peek?(): unknown;

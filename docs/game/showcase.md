@@ -97,7 +97,7 @@ Both stages walk with it.
 
 - **Records**: every hero kill is counted by species in `save.showcase.bestiary`
   (`showcase/save.ts`: `speciesKey` is plan + archetype + parts, bosses by name; the genome is kept
-  so the exhibit can be rebuilt; at most `BESTIARY_LIMIT` species, bosses always stay). The
+  so the exhibit can be rebuilt, and stored packed: docs/game/saves.md *The format*; at most `BESTIARY_LIMIT` species, bosses always stay). The
   monster's genome reaches the kill event through `object.userData.genome`
   (`wire/monsters.ts`).
 - **The hall** (`hall.ts`) is primitives from the town's kit, Rapier boxes and cylinders, ten

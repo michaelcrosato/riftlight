@@ -21,6 +21,8 @@ import { usePeriod } from '../skills/timing';
 import type { ResolvedSkill } from '../skills/types';
 import { GEMS } from './content';
 import { rollUid } from './generate';
+import type { Result } from './inventory';
+import { requiredLevel } from './itemMods';
 import { gemName, itemName, type Reason } from './names';
 import type { Rng } from '../core/rng';
 import { gemXpToNext, SCALING } from '../core/scaling';
@@ -113,12 +115,19 @@ export function gemAt(s: Sockets, ref: SocketRef): Item | null {
 }
 
 /** Why `item` can't go in `ref` (null = it can). Supports that don't fit the skill still socket (they just don't apply). */
-export function socketBlocker(item: Item, ref: SocketRef): Reason | null {
+export function socketBlocker(item: Item, ref: SocketRef, heroLevel: number): Reason | null {
   if (ref.slot < 0 || ref.slot >= SKILL_SLOTS || ref.link < -1 || ref.link >= SUPPORT_LINKS) return { id: 'no_socket' };
   if (!isGem(item)) return { id: 'gems_only' };
   if (ref.link < 0 && !isActive(item)) return { id: 'support_in_link' };
   if (ref.link >= 0 && !isSupport(item)) return { id: 'skill_in_socket' };
-  return null;
+  const need = requiredLevel(item);
+  return heroLevel < need ? { id: 'requires_level', values: { level: need } } : null;
+}
+
+/** Put a free-floating gem (not in any grid) into a socket, as `equipItem` puts gear on; the gem that was there is `displaced`. */
+export function socketItem(s: Sockets, ref: SocketRef, item: Item, heroLevel: number): Result<{ sockets: SkillSocket[]; displaced: Item | null }> {
+  const blocked = socketBlocker(item, ref, heroLevel);
+  return blocked ? { ok: false, reason: blocked } : { ok: true, value: setSocket(s, ref, item) };
 }
 
 /** Put `item` (or nothing) in a socket; the gem that was there is `displaced`. */

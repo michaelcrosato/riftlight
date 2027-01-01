@@ -87,7 +87,8 @@ canvas (never in a replay: `TreeViewOptions.hidePointer`); the mouse moving on i
 | passive tree / respec | P, pause → Passive tree / Oru | click takes the path; only Oru refunds (`respecCost` gold a point) |
 
 Keys and pads step a cursor between cells, slots and sockets (arrows / d-pad / stick), confirm
-is a click, X a right-click, V / pad Y a Ctrl-click, back puts a held item back then closes.
+is a click, X a right-click, V / pad Y a Ctrl-click, back puts what is in hand back where it was
+(and whatever it changed places with), then closes.
 Touch: a tap shows the tooltip, a second tap acts, a long press is a right-click. A narrow
 screen (a phone in portrait, 124 art pixels) stacks the left window over a compact bag.
 

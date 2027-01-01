@@ -1,8 +1,10 @@
 /**
- * Loot on the ground as the shell handles it: gold comes to the hero from a few metres off, and
- * which drops have a label, in the order they get their places (`HudLayout`). Pure over the loot port.
+ * Loot on the ground as the shell handles it: gold comes to the hero from a few metres off, which
+ * drops have a label, in the order they get their places (`HudLayout`), and what is left at the
+ * portal. Pure over the loot port.
  */
 import type { Vector3 } from 'three/webgpu';
+import { bestFirst } from '../loot/filter';
 import type { LootPort, WorldLoot } from './ports';
 
 /** Metres from the hero: gold flies in from `pull` (`LootPort.pull`), and is picked up by walking within `walk` of it where it doesn't. */
@@ -35,4 +37,10 @@ export function labelled(ground: readonly WorldLoot[], hero: Vector3, focus: Wor
   if (!fight) return all;
   const nearest = focus ?? all.find((l) => l.tier !== 'loud');
   return all.filter((l) => l === nearest || l.tier === 'loud');
+}
+
+/** What the hero leaves in the level unless they take it, the best first: the window at the portal lists it, and Take all takes it, in this order. */
+export function leftBehind(loot: LootPort): WorldLoot[] {
+  const things = loot.ground().flatMap((l) => (l.drop.kind === 'item' && !l.filtered ? [{ l, item: l.drop.item }] : []));
+  return things.sort((a, b) => bestFirst(a.item, b.item)).map(({ l }) => l);
 }

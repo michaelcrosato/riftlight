@@ -474,7 +474,8 @@ export interface LightRequest {
 export type GameEventBus = import('./events').EventBus<GameEvents>;
 
 export interface SaveData {
-  readonly version: 1;
+  /** The shape's version (`SAVE_VERSION`, game/save.ts). */
+  readonly version: number;
   hero: {
     level: number;
     xp: number;
@@ -490,6 +491,8 @@ export interface SaveData {
    * items without a position are packed into the first free cells on load.
    */
   positions?: Record<string, { tab?: number; x: number; y: number }>;
+  /** Things of the hero's that wait for a build that has them (a newer one's), or for room in the stash, where the next load puts them (`game/save.ts` migrate). */
+  aside?: Item[];
   /** Highest depth cleared; designed levels unlock in order, rifts after 12. */
   deepest: number;
   /** The run has had its ending (game/ending.ts: home from the twelfth level). Optional: older saves lack it. */

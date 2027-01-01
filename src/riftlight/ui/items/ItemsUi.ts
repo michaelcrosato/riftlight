@@ -16,7 +16,9 @@
  * between cells and slots, in the window that last gained focus: confirm = click, X = right-click,
  * Y / V = Ctrl-click, tab = the next tab, back = put the held item back / close; the right stick
  * scrolls a tooltip taller than the screen). Every change is a pure
- * `loot/inventory` or `loot/sockets` operation committed to the ItemsStore.
+ * `loot/inventory` or `loot/sockets` operation committed to the ItemsStore; what is carried on the
+ * cursor is a move (`loot/move.ts`), committed once nothing is in hand: until then the windows alone
+ * show it, the store has everything where it was, and putting it back undoes the whole move.
  *
  * The mouse and touch come from `ctx.input`: the canvas takes no pointer events itself, so a
  * recording of the game replays what was done here. Hosted, the shell's pointer events
@@ -48,10 +50,11 @@ import { CURRENCY } from '../../loot/content';
 import { applyCurrency, craftBlocker } from '../../loot/craft';
 import { LOOT_SOUNDS } from '../../loot/data/sounds';
 import { itemClass, itemColour } from '../../loot/filter';
-import { addItem, dropAt, emptyGrid, equip, equipItem, findItem, type Grid, gridOf, itemAt, itemSize, type LootState, removeItem, replaceItem, setGrid, STASH_TABS, transfer, unequip } from '../../loot/inventory';
+import { addItem, emptyGrid, equip, findItem, findSpace, type Grid, gridOf, itemAt, itemSize, type LootState, removeItem, replaceItem, setGrid, STASH_TABS, transfer, unequip } from '../../loot/inventory';
 import { baseOf, EQUIP_SLOTS, type EquipSlot, isEquipment, requiredLevel } from '../../loot/itemMods';
+import { again, finish, lay, lift, type Move, type Owned, type Place } from '../../loot/move';
 import { currencyDescription, currencyName, currencyShort, damageName, goldLabel, itemName, rarityName, type Reason, reasonText } from '../../loot/names';
-import { autoSocket, gemAt, gemProgress, isGem, setSocket, SKILL_SLOTS, skillNumbers, socketBlocker, SUPPORT_LINKS, supportApplies, type SkillNumbers } from '../../loot/sockets';
+import { autoSocket, gemAt, gemProgress, isGem, setSocket, SKILL_SLOTS, skillNumbers, socketItem, SUPPORT_LINKS, supportApplies, type SkillNumbers } from '../../loot/sockets';
 import { askingPrice, buy, BUY_BACK, sell, sellPrice, type VendorKind } from '../../loot/vendor';
 import { type Verdict, verdict } from '../../loot/worth';
 import { SKILLS } from '../../skills/actives';
@@ -96,6 +99,8 @@ const SKILLS_H = 164;
  */
 const LEFT_WIDE_W = 176;
 const VENDOR_SIZE = { w: 12, h: 10 };
+/** What a second row of the vendor's tabs adds to its window. */
+const TAB_ROW = 10;
 /** Screens narrower than this stack the windows (phones in portrait). */
 const WIDE = PANEL_W * 2 + 12;
 /**
@@ -150,7 +155,19 @@ export type Target =
   | { kind: 'button'; id: 'skills' }
   | { kind: 'panel' };
 
-type Origin = { kind: 'grid'; where: 'inventory' | number; x: number; y: number } | { kind: 'slot'; slot: EquipSlot } | { kind: 'socket'; slot: number; link: number };
+/** A press: where and when, a touch's, moved, picked an item up; `scroll` the tooltip's scroll when it landed on a picked item's tooltip taller than the screen (a drag scrolls it). */
+interface Press {
+  readonly x: number;
+  readonly y: number;
+  readonly t: number;
+  readonly touch: boolean;
+  moved: boolean;
+  picked: boolean;
+  scroll?: number;
+}
+
+/** What a change leaves the hero with (`ItemsUi.commit`). */
+type Changed = Pick<Owned, 'state'> & Partial<Pick<Owned, 'skills'>>;
 
 export type LeftPanel = 'stash' | 'vendor' | 'bench' | 'skills' | null;
 
@@ -257,8 +274,8 @@ export class ItemsUi {
   inventoryOpen = false;
   left: LeftPanel = null;
   stashTab = 0;
-  /** Item on the cursor (picked up, not yet placed). */
-  held: { item: Item; origin: Origin } | null = null;
+  /** What is in hand, on the cursor, and what the move so far makes of the rest. The store has it all as it was until nothing is. */
+  held: Move | null = null;
   /** Currency being applied (right-clicked orb's uid). */
   applying: string | null = null;
   /** The crafting bench's item (uid, in the inventory or equipped). */
@@ -289,8 +306,8 @@ export class ItemsUi {
   private messageTime = 0;
   /** Where the pointer was at the last `update`. */
   private pointerAt = { x: -1, y: -1 };
-  /** The press now: where and when, a touch's, moved, picked an item up; `scroll` the tooltip's scroll when it landed on a picked item's tooltip taller than the screen (a drag scrolls it). */
-  private downAt: { x: number; y: number; t: number; touch: boolean; moved: boolean; picked: boolean; scroll?: number } | null = null;
+  /** The press now. */
+  private downAt: Press | null = null;
   private longPressed = false;
   private time = 0;
   private compareCache = { key: '', deltas: [] as StatDelta[], verdict: null as Verdict | null };
@@ -332,6 +349,15 @@ export class ItemsUi {
     }
     for (const [id, def] of Object.entries(LOOT_SOUNDS)) ctx.audio.register(id, def);
     ctx.input.preventKeys.add('AltLeft').add('AltRight'); // Alt shows affix tiers, not the browser's menu bar
+    // gold, a find or a gem's experience while something is in hand: the same move, on the hero's things as they are now
+    this.unwatch = store.onChange(() => (this.held &&= again(this.held, store, store.heroLevel)));
+  }
+
+  private readonly unwatch: () => void;
+
+  /** What the windows show: the hero's bags, gear and sockets, as the move on makes them while something is in hand. */
+  private get owned(): Owned {
+    return this.held?.rest ?? this.store;
   }
 
   /** What stays when the windows close, as data (save-states: a snapshot is taken with them closed). */
@@ -341,6 +367,7 @@ export class ItemsUi {
   }
 
   setViewState(s: ItemsViewState): void {
+    this.held = null; // (a move on the bags that were there before these)
     this.closeAll();
     this.stashTab = s.stashTab;
     this.skillSlot = s.skillSlot;
@@ -453,7 +480,7 @@ export class ItemsUi {
     this.padInto(this.left ? 'left' : 'right');
   }
 
-  /** Close one side (or everything); the item on the cursor goes back. */
+  /** Close one side (or everything); with the last one, the item in hand finds its place (`finish`) or goes back. */
   close(which: 'inventory' | 'stash' | 'vendor' | 'bench' | 'skills' | 'all' = 'all'): void {
     if (which === 'all' || which === 'inventory') {
       this.inventoryOpen = false;
@@ -463,7 +490,9 @@ export class ItemsUi {
       this.padInto('right');
     }
     if (!this.inventoryOpen && !this.left) {
-      this.returnHeld();
+      const owned = this.held && finish(this.held, this.store.heroLevel);
+      this.held = null;
+      if (owned) this.commit(owned, null);
       this.applying = null;
       this.benchItem = null;
       this.touchPick = null;
@@ -482,6 +511,7 @@ export class ItemsUi {
   }
 
   dispose(): void {
+    this.unwatch();
     this.ctx.input.preventKeys.delete('AltLeft');
     this.ctx.input.preventKeys.delete('AltRight');
     this.canvas?.remove();
@@ -503,6 +533,32 @@ export class ItemsUi {
     return this.narrow && this.left !== null;
   }
 
+  /**
+   * How the vendor's tabs lie, whether or not anything is sold yet (the window never changes as that
+   * tab comes): side by side where the window holds the widest of their names four times, made wider
+   * for them where the screen has the room; else in two rows, two and two (a phone held upright, in
+   * a language with longer words than the mini font's).
+   */
+  private tabLayout(): { rows: 1 | 2; w: number } {
+    const own = this.tenFoot() ? Math.max(PANEL_W, Math.min(LEFT_WIDE_W, this.size.w - PANEL_W - 12)) : this.panelW();
+    const names = VENDOR_TABS.map((tab) => t(tab.label));
+    const key = `${names.join()}|${this.size.w}|${own}`;
+    if (this.tabCache.key !== key) {
+      const widest = Math.max(...names.map((name) => (miniCovers(name) ? miniWidth(name) : textWidth(name))));
+      const need = 8 + 4 * (widest + 4);
+      const room = this.narrow ? this.size.w : this.size.w - PANEL_W - 12;
+      this.tabCache = { key, layout: need <= own ? { rows: 1, w: own } : need <= room ? { rows: 1, w: need } : { rows: 2, w: own } };
+    }
+    return this.tabCache.layout;
+  }
+
+  private tabCache: { key: string; layout: { rows: 1 | 2; w: number } } = { key: '', layout: { rows: 1, w: PANEL_W } };
+
+  /** How much lower the left window's grid starts: under the vendor's second row of tabs. */
+  private tabsExtra(): number {
+    return this.left === 'vendor' && this.tabLayout().rows === 2 ? TAB_ROW : 0;
+  }
+
   private leftH(): number {
     if (this.left === 'vendor') {
       // the window holds the hint in rows: the pad's; on a page with touch controls the taller of a
@@ -513,7 +569,7 @@ export class ItemsUi {
       const mode = this.hintMode();
       const keys = this.opts.hosted ? (['keys', 'mouse'] as const) : (['mouse'] as const);
       const modes: readonly HintMode[] = mode === 'pad' ? [mode] : this.ctx.engine.renderer.touchDensity > 0 ? ['touch', ...keys] : mode === 'touch' ? [mode] : keys;
-      return VENDOR_H + Math.max(...modes.map((m) => extra(this.vendorHint(m))));
+      return VENDOR_H + this.tabsExtra() + Math.max(...modes.map((m) => extra(this.vendorHint(m))));
     }
     return this.left === 'bench' ? BENCH_H : this.left === 'skills' ? SKILLS_H : STASH_H;
   }
@@ -577,7 +633,7 @@ export class ItemsUi {
   leftRect(): Rect {
     const h = this.leftH();
     if (this.narrow) {
-      const w = this.panelW();
+      const w = this.leftW();
       const total = h + 3 + INV_COMPACT_H;
       return { x: Math.floor((this.size.w - w) / 2), y: Math.max(1, Math.floor((this.size.h - total) / 2)), w, h };
     }
@@ -586,11 +642,10 @@ export class ItemsUi {
     return { x: Math.max(0, Math.min(4, r.x - w - 4)), y: r.y, w, h };
   }
 
-  /** A left window's width on a wide screen: the skill panel's and the vendor's at ten feet (`LEFT_WIDE_W`) as wide as the room beside the bag allows, else the bag's. */
+  /** A left window's width: the skill panel's at ten feet (`LEFT_WIDE_W`) as wide as the room beside the bag allows, the vendor's as its tabs ask (`tabLayout`), else the bag's. */
   private leftW(): number {
-    const w = this.panelW();
-    const wide = this.tenFoot() && (this.left === 'skills' || this.left === 'vendor');
-    return wide ? Math.max(w, Math.min(LEFT_WIDE_W, this.size.w - PANEL_W - 12)) : w;
+    if (this.left === 'vendor') return this.tabLayout().w;
+    return this.tenFoot() && this.left === 'skills' ? Math.max(PANEL_W, Math.min(LEFT_WIDE_W, this.size.w - PANEL_W - 12)) : this.panelW();
   }
 
   /** Left edge of a 12-cell grid inside a window of width w. */
@@ -605,7 +660,7 @@ export class ItemsUi {
 
   leftGridOrigin(): { x: number; y: number } {
     const r = this.leftRect();
-    return { x: this.gridX(r), y: r.y + HEADER + 16 };
+    return { x: this.gridX(r), y: r.y + HEADER + 16 + this.tabsExtra() };
   }
 
   slotRect(slot: EquipSlot): Rect {
@@ -618,7 +673,11 @@ export class ItemsUi {
   tabRect(i: number): Rect {
     const r = this.leftRect();
     if (this.left === 'vendor') {
-      // at most 42 apart, closer where the window's tabs would run onto its frame (wares, gems, gamble)
+      if (this.tabLayout().rows === 2) {
+        const step = Math.floor((r.w - 8) / 2);
+        return { x: r.x + 4 + (i % 2) * step, y: r.y + HEADER + 1 + Math.floor(i / 2) * 12, w: step - 2, h: 11 };
+      }
+      // at most 42 apart, closer where the window's tabs would run onto its frame
       const step = Math.min(42, Math.floor((r.w - 8) / Math.max(1, this.vendorTabs().length)));
       return { x: r.x + 4 + i * step, y: r.y + HEADER + 1, w: step - 2, h: 12 };
     }
@@ -669,7 +728,7 @@ export class ItemsUi {
 
   /** Grid shown on the left (stash tab or the vendor's packed stock). */
   leftGrid(): Grid | null {
-    if (this.left === 'stash') return this.store.state.stash[this.stashTab] ?? null;
+    if (this.left === 'stash') return this.owned.state.stash[this.stashTab] ?? null;
     if (this.left === 'vendor') return this.vendorGrid();
     return null;
   }
@@ -677,8 +736,12 @@ export class ItemsUi {
   private vendorGrid(): Grid {
     const stock = this.store.vendor.stock;
     if (this.vendorCache.stock !== stock) {
+      // (each on cells of its own: a stack is bought and priced as it was sold, never with another of its kind)
       let g = emptyGrid(VENDOR_SIZE.w, VENDOR_SIZE.h);
-      for (const it of stock) g = addItem(g, it).grid;
+      for (const item of stock) {
+        const at = findSpace(g, item);
+        if (at) g = { ...g, items: [...g.items, { item, ...at }] };
+      }
       this.vendorCache = { stock, grid: g };
     }
     return this.vendorCache.grid;
@@ -746,10 +809,10 @@ export class ItemsUi {
   /** The item under a target, if any. */
   itemAtTarget(t: Target | null): Item | null {
     if (!t) return null;
-    if (t.kind === 'grid') return itemAt(gridOf(this.store.state, t.where), t.cx, t.cy)?.item ?? null;
-    if (t.kind === 'slot') return this.store.state.equipment[t.slot] ?? null;
+    if (t.kind === 'grid') return itemAt(gridOf(this.owned.state, t.where), t.cx, t.cy)?.item ?? null;
+    if (t.kind === 'slot') return this.owned.state.equipment[t.slot] ?? null;
     if (t.kind === 'vendor') return itemAt(this.vendorGrid(), t.cx, t.cy)?.item ?? null;
-    if (t.kind === 'socket') return gemAt(this.store.skills, t);
+    if (t.kind === 'socket') return gemAt(this.owned.skills, t);
     if (t.kind === 'bench') return this.benchTarget();
     return null;
   }
@@ -794,7 +857,7 @@ export class ItemsUi {
   }
 
   itemCenter(uid: string): { x: number; y: number } | null {
-    const inv = findItem(this.store.state.inventory, uid);
+    const inv = findItem(this.owned.state.inventory, uid);
     const left = this.leftGrid();
     const lp = left ? findItem(left, uid) : undefined;
     const p = inv ?? lp;
@@ -899,19 +962,19 @@ export class ItemsUi {
     this.cursorMode = 'pointer';
     const touch = e.touch;
     this.lastTouch = touch;
-    this.downAt = { x: p.x, y: p.y, t: this.time, touch, moved: false, picked: false };
+    const press: Press = (this.downAt = { x: p.x, y: p.y, t: this.time, touch, moved: false, picked: false });
     this.longPressed = false;
     if (touch) {
       // on a picked item's tooltip taller than the screen: a drag scrolls it
       const laid = this.pickLayout();
-      if (laid && laid.max > 0 && inside(laid.shown, p.x, p.y)) this.downAt.scroll = this.tipScroll;
+      if (laid && laid.max > 0 && inside(laid.shown, p.x, p.y)) press.scroll = this.tipScroll;
       return; // taps resolve on pointerup (long-press = right-click)
     }
     if (e.button === 2) this.secondary(p.x, p.y);
     else if (e.button === 0) {
       const had = !!this.held;
-      this.primary(p.x, p.y, { ctrl: e.ctrl, shift: e.shift });
-      this.downAt.picked = !had && !!this.held;
+      this.primary(p.x, p.y, { ctrl: e.ctrl, shift: e.shift }); // (on the close box: the windows are shut, and the press forgotten)
+      press.picked = !had && !!this.held;
     }
   }
 
@@ -939,14 +1002,18 @@ export class ItemsUi {
     if (button === 0 && d.picked && d.moved && this.held) this.primary(p.x, p.y, { ctrl: false, shift: false });
   }
 
-  /** Touch tap: the first tap on an item shows its tooltip, a second tap acts (empty cells and buttons act at once). */
+  /**
+   * Touch tap: the first tap on an item shows its tooltip (its price, at the vendor's), a second acts
+   * on it while that still shows: a phone turned on its side lays the windows out anew, and the next
+   * tap is a first one again. Empty cells and buttons act at once.
+   */
   tap(x: number, y: number): void {
     // a button of the picked item's action row does what it says, on the item where it was picked
     const act = this.touchActions().find((a) => inside(a.rect, x, y));
     if (act) return this.touchAct(act.id);
     const t = this.hit(x, y);
     const item = this.held || this.applying ? null : this.itemAtTarget(t);
-    if (item && this.touchPick !== item.uid && t?.kind !== 'bench') {
+    if (item && this.picked()?.item.uid !== item.uid && t?.kind !== 'bench') {
       this.touchPick = item.uid;
       this.touchAt = { x, y };
       this.tipScroll = 0;
@@ -1138,12 +1205,9 @@ export class ItemsUi {
         else this.primary(Math.floor(this.cursor.x), Math.floor(this.cursor.y), { ctrl: false, shift: false });
         return true;
       case 'back':
-        if (this.held || this.applying) {
-          this.applying = null;
-          this.returnHeld();
-          return true;
-        }
-        return false;
+        if (!this.held && !this.applying) return false;
+        this.putBack();
+        return true;
       case 'tab':
         this.cycleTab(e.dir);
         return true;
@@ -1188,11 +1252,11 @@ export class ItemsUi {
       for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) out.push({ x: o.x + x * CELL + 5, y: o.y + y * CELL + 5, uid: itemAt(g, x, y)?.item.uid ?? null });
     };
     if (this.inventoryOpen) {
-      if (!this.compact()) for (const s of EQUIP_SLOTS) add(this.slotRect(s), this.store.state.equipment[s] ?? null);
-      grid(this.store.state.inventory, this.inventoryGridOrigin());
+      if (!this.compact()) for (const s of EQUIP_SLOTS) add(this.slotRect(s), this.owned.state.equipment[s] ?? null);
+      grid(this.owned.state.inventory, this.inventoryGridOrigin());
     }
     if (this.left === 'stash' || this.left === 'vendor') grid(this.leftGrid()!, this.leftGridOrigin());
-    if (this.left === 'skills') for (let s = 0; s < SKILL_SLOTS; s++) for (let l = -1; l < SUPPORT_LINKS; l++) add(this.socketRect(s, l), gemAt(this.store.skills, { slot: s, link: l }));
+    if (this.left === 'skills') for (let s = 0; s < SKILL_SLOTS; s++) for (let l = -1; l < SUPPORT_LINKS; l++) add(this.socketRect(s, l), gemAt(this.owned.skills, { slot: s, link: l }));
     if (this.left === 'bench') {
       add(this.benchFrame());
       CURRENCY.all().forEach((_, i) => add(this.orbRect(i)));
@@ -1304,8 +1368,10 @@ export class ItemsUi {
     if (sound) this.ctx.audio.play(sound);
   }
 
-  private commit(state: LootState, sound: string | null = 'loot-pickup'): void {
-    this.store.set(state);
+  /** What the hero owns from now on (`skills` left out: the sockets stay as they are). */
+  private commit({ state, skills = this.store.skills }: Changed, sound: string | null = 'loot-pickup'): void {
+    if (skills !== this.store.skills) this.store.setSkills(skills, state);
+    else this.store.set(state);
     if (sound) this.ctx.audio.play(sound);
   }
 
@@ -1356,7 +1422,7 @@ export class ItemsUi {
     }
     if (t.kind === 'socket') {
       this.skillSlot = t.slot;
-      this.pick(t);
+      this.pickUp(t);
       return;
     }
     if (mods.ctrl) {
@@ -1367,15 +1433,14 @@ export class ItemsUi {
       this.buyAt(t);
       return;
     }
-    this.pick(t);
+    this.pickUp(t);
   }
 
   /** Right click / long-press / pad X. */
   secondary(x: number, y: number): void {
     const t = this.hit(x, y);
     if (this.applying || this.held) {
-      this.applying = null;
-      if (this.held) this.returnHeld();
+      this.putBack();
       return;
     }
     if (!t) return;
@@ -1384,13 +1449,13 @@ export class ItemsUi {
     const s = this.store.state;
     if (t.kind === 'slot') {
       const r = unequip(s, t.slot);
-      if (r.ok) this.commit(r.value);
+      if (r.ok) this.commit({ state: r.value });
       else this.say(why(r.reason));
     } else if (t.kind === 'vendor') this.buyAt(t);
     else if (t.kind === 'socket') this.unsocket(t);
     else if (t.kind === 'grid' && t.where !== 'inventory') {
       const r = transfer(s, item.uid, t.where, 'inventory');
-      if (r.ok) this.commit(r.value);
+      if (r.ok) this.commit({ state: r.value });
       else this.say(why(r.reason));
     } else if (t.kind === 'grid') {
       if (itemClass(item) === 'currency') {
@@ -1406,7 +1471,7 @@ export class ItemsUi {
         this.socketFromBag(item, ref);
       } else if (isEquipment(item)) {
         const r = equip(s, item.uid, this.store.heroLevel);
-        if (r.ok) this.commit(r.value);
+        if (r.ok) this.commit({ state: r.value });
         else this.say(why(r.reason));
       }
     }
@@ -1420,11 +1485,11 @@ export class ItemsUi {
     if (t.kind === 'grid' && t.where === 'inventory') {
       if (this.left === 'stash') {
         const r = transfer(s, item.uid, 'inventory', this.stashTab);
-        if (r.ok) this.commit(r.value);
+        if (r.ok) this.commit({ state: r.value });
         else this.say(why(r.reason));
       } else if (this.left === 'vendor') {
         const r = sell(s, item.uid);
-        if (r.ok) this.sold(r.value.item, r.value.state);
+        if (r.ok) this.sold(r.value.item, { state: r.value.state });
         else this.say(why(r.reason));
       } else if (this.left === 'skills' && isGem(item)) {
         const ref = autoSocket(this.store.skills, item, this.skillSlot, this.sheet());
@@ -1432,23 +1497,23 @@ export class ItemsUi {
       }
     } else if (t.kind === 'grid') {
       const r = transfer(s, item.uid, t.where, 'inventory');
-      if (r.ok) this.commit(r.value);
+      if (r.ok) this.commit({ state: r.value });
       else this.say(why(r.reason));
     } else if (t.kind === 'vendor') this.buyAt(t);
     else if (t.kind === 'slot') {
       const r = unequip(s, t.slot);
-      if (r.ok) this.commit(r.value);
+      if (r.ok) this.commit({ state: r.value });
       else this.say(why(r.reason));
     } else if (t.kind === 'socket') this.unsocket(t);
   }
 
-  /** `item` was sold: it can be had back for what it brought, from the vendor's last tab (the `BUY_BACK` sold last). */
-  private sold(item: Item, state: LootState): void {
+  /** `item` was sold, which leaves `owned`: it can be had back for what it brought, from the vendor's last tab (the `BUY_BACK` sold last). */
+  private sold(item: Item, owned: Changed): void {
     const { vendor, stocks } = this.store;
     const last = [item, ...(vendor.kind === 'sold' ? vendor.stock : (stocks.sold ?? []))].slice(0, BUY_BACK);
     if (vendor.kind === 'sold') this.store.vendor = { kind: 'sold', stock: last };
     this.store.stocks = { ...stocks, sold: last };
-    this.commit(state, 'loot-gold');
+    this.commit(owned, 'loot-gold');
   }
 
   private buyAt(t: Target): void {
@@ -1457,27 +1522,24 @@ export class ItemsUi {
     const r = buy(this.store.state, this.store.vendor.stock, item.uid, this.store.vendor.kind);
     if (!r.ok) return this.say(why(r.reason));
     this.store.vendor = { ...this.store.vendor, stock: r.value.stock };
-    this.commit(r.value.state, 'loot-gold');
+    this.commit({ state: r.value.state }, 'loot-gold');
   }
 
   /** A gem from the bag into a socket; whatever was there goes back into the bag. */
   private socketFromBag(item: Item, ref: { slot: number; link: number }): void {
-    const blocked = socketBlocker(item, ref);
-    if (blocked) return this.say(why(blocked));
-    const need = requiredLevel(item);
-    if (need > this.store.heroLevel) return this.say(why({ id: 'requires_level', values: { level: need } }));
     const s = this.store.state;
-    const r = setSocket(this.store.skills, ref, item);
+    const r = socketItem(this.store.skills, ref, item, this.store.heroLevel);
+    if (!r.ok) return this.say(why(r.reason));
+    const { sockets, displaced } = r.value;
     let inv = removeItem(s.inventory, item.uid);
-    if (r.displaced) {
-      const a = addItem(inv, r.displaced);
+    if (displaced) {
+      const a = addItem(inv, displaced);
       if (a.rest) return this.say(why({ id: 'inventory_full' }));
       inv = a.grid;
     }
     this.skillSlot = ref.slot;
-    this.store.setSkills(r.sockets, { ...s, inventory: inv });
-    this.ctx.audio.play('loot-gem');
-    this.noteSupport(r.sockets[ref.slot]!, item);
+    this.commit({ state: { ...s, inventory: inv }, skills: sockets }, 'loot-gem');
+    this.noteSupport(sockets[ref.slot]!, item);
   }
 
   private unsocket(t: { slot: number; link: number }): void {
@@ -1485,9 +1547,7 @@ export class ItemsUi {
     if (!gem) return;
     const a = addItem(this.store.state.inventory, gem);
     if (a.rest) return this.say(why({ id: 'inventory_full' }));
-    const r = setSocket(this.store.skills, t, null);
-    this.store.setSkills(r.sockets, { ...this.store.state, inventory: a.grid });
-    this.ctx.audio.play('loot-pickup');
+    this.commit({ state: { ...this.store.state, inventory: a.grid }, skills: setSocket(this.store.skills, t, null).sockets });
   }
 
   private noteSupport(socket: (typeof this.store.skills)[number], item: Item): void {
@@ -1495,108 +1555,47 @@ export class ItemsUi {
       this.say(socket.gem ? { id: 'item.say.not_supported', values: { support: itemName(item), skill: itemName(socket.gem) } } : { id: 'item.say.not_supported_here', values: { support: itemName(item) } }, null);
   }
 
-  private pick(t: Target): void {
-    const s = this.store.state;
-    if (t.kind === 'grid') {
-      const p = itemAt(gridOf(s, t.where), t.cx, t.cy);
-      if (!p) return;
-      this.held = { item: p.item, origin: { kind: 'grid', where: t.where, x: p.x, y: p.y } };
-      this.commit(setGrid(s, t.where, removeItem(gridOf(s, t.where), p.item.uid)), null);
-    } else if (t.kind === 'slot') {
-      const item = s.equipment[t.slot];
-      if (!item) return;
-      const equipment = { ...s.equipment };
-      delete equipment[t.slot];
-      this.held = { item, origin: { kind: 'slot', slot: t.slot } };
-      this.commit({ ...s, equipment }, null);
-    } else if (t.kind === 'socket') {
-      const gem = gemAt(this.store.skills, t);
-      if (!gem) return;
-      this.held = { item: gem, origin: { kind: 'socket', slot: t.slot, link: t.link } };
-      this.store.setSkills(setSocket(this.store.skills, t, null).sockets);
-    }
+  /** What is at `t` into the hand. */
+  private pickUp(t: Target): void {
+    const at: Place | null = t.kind === 'grid' ? { kind: 'grid', where: t.where, x: t.cx, y: t.cy } : t.kind === 'slot' || t.kind === 'socket' ? t : null;
+    if (at) this.held = lift(this.store, at);
   }
 
+  /** Where `item` would be laid down at `t`: on a grid centred on the cursor, within its edges; null where nothing can. */
+  private placeAt(t: Target | null, item: Item): Place | null {
+    if (t?.kind === 'slot' || t?.kind === 'socket') return t;
+    if (t?.kind !== 'grid') return null;
+    const { w, h } = itemSize(item);
+    const grid = gridOf(this.owned.state, t.where);
+    return { kind: 'grid', where: t.where, x: Math.max(0, Math.min(grid.w - w, Math.round(t.gx - w / 2))), y: Math.max(0, Math.min(grid.h - h, Math.round(t.gy - h / 2))) };
+  }
+
+  /** What is in hand laid down at `t`, or what lies there taken up in exchange; on the vendor's goods: sold. */
   private dropHeld(t: Target): void {
     const held = this.held!;
-    const s = this.store.state;
-    if (t.kind === 'grid') {
-      const size = itemSize(held.item);
-      const x = Math.round(t.gx - size.w / 2);
-      const y = Math.round(t.gy - size.h / 2);
-      const grid = gridOf(s, t.where);
-      const r = dropAt(grid, held.item, Math.max(0, Math.min(grid.w - size.w, x)), Math.max(0, Math.min(grid.h - size.h, y)));
-      if (!r.ok) return this.say(why(r.reason));
-      const swapped = r.value.swapped;
-      this.held = swapped ? { item: swapped, origin: held.origin } : null;
-      this.commit(setGrid(s, t.where, r.value.grid));
-    } else if (t.kind === 'slot') {
-      const r = equipItem(s.equipment, held.item, t.slot, this.store.heroLevel);
-      if (!r.ok) return this.say(why(r.reason));
-      const [first, ...rest] = r.value.displaced;
-      let inv = s.inventory;
-      for (const d of rest) {
-        const a = addItem(inv, d);
-        if (a.rest) return this.say(why({ id: 'inventory_full' }));
-        inv = a.grid;
-      }
-      this.held = first ? { item: first, origin: { kind: 'slot', slot: t.slot } } : null;
-      this.commit({ ...s, inventory: inv, equipment: r.value.equipment });
-    } else if (t.kind === 'socket') {
-      const blocked = socketBlocker(held.item, t);
-      if (blocked) return this.say(why(blocked));
-      const need = requiredLevel(held.item);
-      if (need > this.store.heroLevel) return this.say(why({ id: 'requires_level', values: { level: need } }));
-      const r = setSocket(this.store.skills, t, held.item);
-      this.held = r.displaced ? { item: r.displaced, origin: held.origin } : null;
-      this.skillSlot = t.slot;
-      this.store.setSkills(r.sockets);
-      this.ctx.audio.play('loot-gem');
-      this.noteSupport(r.sockets[t.slot]!, held.item);
-    } else if (t.kind === 'vendor') {
-      // Dropping on the vendor sells it.
+    if (t.kind === 'vendor') {
+      const { state, skills } = held.rest;
       this.held = null;
-      this.sold(held.item, { ...s, gold: s.gold + sellPrice(held.item) });
+      this.sold(held.item, { state: { ...state, gold: state.gold + sellPrice(held.item) }, skills });
+      return;
     }
+    const at = this.placeAt(t, held.item);
+    if (!at) return;
+    const r = lay(held, at, this.store.heroLevel);
+    if (!r.ok) return this.say(why(r.reason));
+    const { owned, hand } = r.value;
+    this.held = hand;
+    if (!hand) this.commit(owned, null);
+    this.ctx.audio.play(at.kind === 'socket' ? 'loot-gem' : 'loot-pickup');
+    if (at.kind !== 'socket') return;
+    this.skillSlot = at.slot;
+    this.noteSupport(owned.skills[at.slot]!, held.item);
   }
 
-  /** Put the item on the cursor back where it came from (or anywhere in the inventory); with nowhere to put it, it stays on the cursor. */
-  returnHeld(): void {
-    if (!this.held) return;
-    const { state, skills } = this.putBack();
-    if (state === this.store.state && skills === this.store.skills) return;
+  /** Back out: what was in hand, and whatever it changed places with, is where it was; an orb being applied is put away. */
+  putBack(): void {
+    this.applying = null;
     this.held = null;
-    if (skills !== this.store.skills) this.store.setSkills(skills);
-    else this.store.set(state);
-  }
-
-  /**
-   * The bags, gear and sockets with the item on the cursor put back, changing nothing: what a save
-   * keeps while the player is moving an item. As they are when nothing is held, or there is nowhere for it.
-   */
-  putBack(): { state: LootState; skills: ItemsStore['skills'] } {
-    const held = this.held;
-    const s = this.store.state;
-    const skills = this.store.skills;
-    if (!held) return { state: s, skills };
-    const o = held.origin;
-    if (o.kind === 'grid') {
-      const r = dropAt(gridOf(s, o.where), held.item, o.x, o.y);
-      if (r.ok && !r.value.swapped) return { state: setGrid(s, o.where, r.value.grid), skills };
-    } else if (o.kind === 'socket') {
-      if (!gemAt(skills, o) && !socketBlocker(held.item, o)) return { state: s, skills: setSocket(skills, o, held.item).sockets };
-    } else if (!s.equipment[o.slot]) {
-      // (what came out of the bag in exchange for it may not belong there: then into the bag)
-      const r = equipItem(s.equipment, held.item, o.slot, Number.POSITIVE_INFINITY);
-      if (r.ok && !r.value.displaced.length) return { state: { ...s, equipment: r.value.equipment }, skills };
-    }
-    const a = addItem(s.inventory, held.item);
-    if (!a.rest) return { state: { ...s, inventory: a.grid }, skills };
-    for (let tab = 0; tab < STASH_TABS; tab++) {
-      const b = addItem(s.stash[tab]!, held.item);
-      if (!b.rest) return { state: setGrid(s, tab, b.grid), skills };
-    }
-    return { state: s, skills };
   }
 
   private applyAt(t: Target, keep: boolean): void {
@@ -1649,7 +1648,7 @@ export class ItemsUi {
     }
     const left = (orb.quantity ?? 1) - 1;
     next = { ...next, inventory: left > 0 ? replaceItem(next.inventory, { ...orb, quantity: left }) : removeItem(next.inventory, orb.uid) };
-    this.commit(next, 'loot-craft');
+    this.commit({ state: next }, 'loot-craft');
     this.say(r.note ? { id: `item.craft.${r.note}` } : { id: 'item.say.orb_used', values: { orb: currencyName(orb.base) } }, null);
     return true;
   }
@@ -1670,11 +1669,16 @@ export class ItemsUi {
     return this.compareCache;
   }
 
+  /** The move on, for what is worked out again when it changes. */
+  private moveKey(): string {
+    return this.held ? JSON.stringify(this.held.steps) : '';
+  }
+
   /** Each slot's resolved numbers (cached per store and sheet version). */
   numbers(): (SkillNumbers | null)[] {
     const sheet = this.sheet();
-    const key = `${this.store.version}|${sheet?.version ?? -1}`;
-    if (this.skillCache.key !== key) this.skillCache = { key, numbers: this.store.skills.map((s) => skillNumbers(s, sheet)) };
+    const key = `${this.store.version}|${this.moveKey()}|${sheet?.version ?? -1}`;
+    if (this.skillCache.key !== key) this.skillCache = { key, numbers: this.owned.skills.map((s) => skillNumbers(s, sheet)) };
     return this.skillCache.numbers;
   }
 
@@ -1699,7 +1703,7 @@ export class ItemsUi {
     }
     Object.assign(c.style, { display: '', width: `${f.cssWidth}px`, height: `${f.cssHeight}px`, left: `${f.offsetX}px`, top: `${f.offsetY}px` });
     const sheet = this.sheet();
-    const key = `${this.store.version}|${this.inventoryOpen}|${this.left}|${this.stashTab}|${this.store.vendor.kind}|${Math.floor(this.cursor.x)},${Math.floor(this.cursor.y)}|${this.held?.item.uid}|${this.applying}|${this.benchItem}|${this.skillSlot}|${this.touchPick}|${this.tipScroll}|${this.tipRead.key}:${Math.floor(this.tipRead.scroll)}|${this.hoverOrb}|${this.altHeld}|${this.message ? JSON.stringify(this.message) : ''}|${this.said ? JSON.stringify(this.said) : ''}|${this.cursorMode}|${this.ctx.engine.controls.style}|${this.ctx.engine.controls.device}|${this.store.heroLevel}|${sheet?.version}|${c.width}x${c.height}`;
+    const key = `${this.store.version}|${this.inventoryOpen}|${this.left}|${this.stashTab}|${this.store.vendor.kind}|${Math.floor(this.cursor.x)},${Math.floor(this.cursor.y)}|${this.moveKey()}|${this.applying}|${this.benchItem}|${this.skillSlot}|${this.touchPick}|${this.tipScroll}|${this.tipRead.key}:${Math.floor(this.tipRead.scroll)}|${this.hoverOrb}|${this.altHeld}|${this.message ? JSON.stringify(this.message) : ''}|${this.said ? JSON.stringify(this.said) : ''}|${this.cursorMode}|${this.ctx.engine.controls.style}|${this.ctx.engine.controls.device}|${this.store.heroLevel}|${sheet?.version}|${c.width}x${c.height}`;
     if (key === this.drawnKey) return;
     this.drawnKey = key;
     const g = c.getContext('2d', { willReadFrequently: true });
@@ -1749,19 +1753,23 @@ export class ItemsUi {
 
   /** The starter sword's mods, while `slot` is the weapon's and the hero holds it for want of a weapon; else null. */
   private starter(slot: EquipSlot): readonly Mod[] | null {
-    if (slot !== 'weapon' || this.store.state.equipment.weapon) return null;
+    if (slot !== 'weapon' || this.owned.state.equipment.weapon) return null;
     const mods = this.sheet()?.entries().filter((e) => e.source === 'starter').map((e) => e.mod) ?? [];
     return mods.length ? mods : null;
   }
 
   /** What an empty equipment slot says under the pointer: which it is, and the starter sword's damage. */
   private emptyTip(slot: EquipSlot): TipLine[] {
-    const line = (text: string, color: number): TipLine => ({ text, color, center: true });
+    const lines = (text: string, color: number): TipLine[] => wrap(text, this.tipW()).map((l) => ({ text: l, color, center: true }));
     const sword = this.starter(slot);
-    const name = line(sourceLabel(`item:${slot}`), UI.text);
-    if (!sword) return [name, line(t('item.tip.empty_slot'), UI.dim)];
+    if (!sword) return [...lines(sourceLabel(`item:${slot}`), UI.text), ...lines(t('item.tip.empty_slot'), UI.dim)];
     const of = (stat: string) => sword.find((m) => m.stat === stat)?.value ?? 0;
-    return [line(sourceLabel('starter'), UI.text), line(t('item.tip.damage', { type: damageName('physical'), min: of('weapon.physical.min'), max: of('weapon.physical.max') }), UI.dim), ...wrap(t('item.tip.starter'), TIP_W).map((l) => line(l, UI.dim))];
+    return [...lines(sourceLabel('starter'), UI.text), ...lines(t('item.tip.damage', { type: damageName('physical'), min: of('weapon.physical.min'), max: of('weapon.physical.max') }), UI.dim), ...lines(t('item.tip.starter'), UI.dim)];
+  }
+
+  /** The widest line of a tooltip, art pixels: a narrow screen's own width, so none runs off it. */
+  private tipW(): number {
+    return this.narrow ? Math.max(72, this.size.w - 12) : TIP_W;
   }
 
   /** A window in the shell's chrome: bevelled frame, navy title bar, close box. */
@@ -1824,7 +1832,7 @@ export class ItemsUi {
         p.rect(b.x, b.y, b.w, b.h, on ? PALETTE.sand : PALETTE.slate);
         p.text(b.x + Math.floor((b.w - textWidth(label)) / 2), b.y + 2, label, on ? PALETTE.ink : PALETTE.white);
       }
-      const eq = this.store.state.equipment;
+      const eq = this.owned.state.equipment;
       const cur = this.hit(Math.floor(this.cursor.x), Math.floor(this.cursor.y));
       for (const slot of EQUIP_SLOTS) {
         const sr = this.slotRect(slot);
@@ -1841,11 +1849,11 @@ export class ItemsUi {
           const shape: Painter = { rect: (x, y, w, h) => p.rect(x, y, w, h, hot ? UI.panelEdge : EMPTY), text: () => 0 };
           drawIcon(shape, SLOT_LOOK[slot], sr.x + 2, sr.y + 2, sr.w - 4, sr.h - 4, EMPTY);
         }
-        if (this.held && cur?.kind === 'slot' && cur.slot === slot) outline(p, sr.x - 1, sr.y - 1, sr.w + 2, sr.h + 2, equipItem(eq, this.held.item, slot, this.store.heroLevel).ok ? UI.valid : UI.invalid);
+        if (this.held && cur?.kind === 'slot' && cur.slot === slot) outline(p, sr.x - 1, sr.y - 1, sr.w + 2, sr.h + 2, this.dropColour(cur));
       }
     }
     const g = this.inventoryGridOrigin();
-    this.drawGrid(p, this.store.state.inventory, g.x, g.y);
+    this.drawGrid(p, this.owned.state.inventory, g.x, g.y);
     const by = r.y + r.h - 12;
     const gold = goldLabel(this.store.state.gold);
     shadowText(p, r.x + 5, by, gold, UI.gold);
@@ -1885,12 +1893,12 @@ export class ItemsUi {
         if (textWidth(label) > tr.w - 2 && miniCovers(label)) miniText(p, tr.x + Math.floor((tr.w - miniWidth(label)) / 2), tr.y + 4, label, color);
         else {
           const shown = clip(label, tr.w - 1, textWidth);
-          p.text(tr.x + Math.floor((tr.w - textWidth(shown)) / 2), tr.y + 3, shown, color);
+          p.text(tr.x + Math.floor((tr.w - textWidth(shown)) / 2), tr.y + tr.h - 9, shown, color);
         }
       });
       const hint = this.vendorHint();
       if (hint.mini) miniText(p, r.x + 5, r.y + r.h - 10, hint.rows[0]!, PALETTE.mist);
-      else hint.rows.forEach((l, i) => p.text(r.x + 5, r.y + VENDOR_H - 11 + i * 9, l, PALETTE.mist));
+      else hint.rows.forEach((l, i) => p.text(r.x + 5, r.y + this.tabsExtra() + VENDOR_H - 11 + i * 9, l, PALETTE.mist));
     }
     const g = this.leftGridOrigin();
     this.drawGrid(p, this.leftGrid()!, g.x, g.y);
@@ -1901,7 +1909,7 @@ export class ItemsUi {
     const cur = this.hit(Math.floor(this.cursor.x), Math.floor(this.cursor.y));
     for (let s = 0; s < SKILL_SLOTS; s++) {
       const row = this.skillRowRect(s);
-      const sock = this.store.skills[s]!;
+      const sock = this.owned.skills[s]!;
       const on = s === this.skillSlot;
       if (on) p.rect(row.x, row.y, row.w, row.h, PALETTE.night);
       p.text(row.x + 1, row.y + 6, SLOT_KEYS[s]!, on ? UI.title : UI.dim);
@@ -1933,7 +1941,7 @@ export class ItemsUi {
     // details of the selected slot: a pocket `npm run combat -- dps`
     const top = r.y + HEADER + 2 + SKILL_SLOTS * 21 + 1;
     p.rect(r.x + 4, top, r.w - 8, 1, PALETTE.slate);
-    const lines = this.skillLines(nums[this.skillSlot] ?? null, r.w - 10, this.store.skills[this.skillSlot]?.gem ?? null).flatMap((l) => wrap(l.text, r.w - 10).map((text) => ({ text, color: l.color })));
+    const lines = this.skillLines(nums[this.skillSlot] ?? null, r.w - 10, this.owned.skills[this.skillSlot]?.gem ?? null).flatMap((l) => wrap(l.text, r.w - 10).map((text) => ({ text, color: l.color })));
     lines.slice(0, 6).forEach((l, i) => p.text(r.x + 5, top + 4 + i * 9, l.text, l.color));
   }
 
@@ -1982,7 +1990,13 @@ export class ItemsUi {
       outline(p, r.x + 2, r.y + 2, r.w - 4, r.h - 4, link < 0 ? PALETTE.slate : 0x3b4466);
     }
     if (bad) outline(p, r.x, r.y, r.w, r.h, PALETTE.red);
-    if (this.held && hot) outline(p, r.x - 1, r.y - 1, r.w + 2, r.h + 2, socketBlocker(this.held.item, { slot, link }) ? UI.invalid : UI.valid);
+    if (this.held && hot) outline(p, r.x - 1, r.y - 1, r.w + 2, r.h + 2, this.dropColour(cur));
+  }
+
+  /** The frame of where what is in hand would be laid down: whether it can be. */
+  private dropColour(t: Target): number {
+    const at = this.held && this.placeAt(t, this.held.item);
+    return at && lay(this.held!, at, this.store.heroLevel).ok ? UI.valid : UI.invalid;
   }
 
   private drawBench(p: Painter, r: Rect): void {
@@ -2042,16 +2056,16 @@ export class ItemsUi {
     const t = this.hit(cx, cy);
     if (this.held) {
       const s = itemSize(this.held.item);
-      if (t?.kind === 'grid') {
-        const grid = gridOf(this.store.state, t.where);
-        const x = Math.max(0, Math.min(grid.w - s.w, Math.round(t.gx - s.w / 2)));
-        const y = Math.max(0, Math.min(grid.h - s.h, Math.round(t.gy - s.h / 2)));
-        const o = t.where === 'inventory' ? this.inventoryGridOrigin() : this.leftGridOrigin();
-        const okDrop = dropAt(grid, this.held.item, x, y).ok;
-        outline(p, o.x + x * CELL - 1, o.y + y * CELL - 1, s.w * CELL + 1, s.h * CELL + 1, okDrop ? UI.valid : UI.invalid);
+      const at = this.placeAt(t, this.held.item);
+      if (t && at?.kind === 'grid') {
+        const o = at.where === 'inventory' ? this.inventoryGridOrigin() : this.leftGridOrigin();
+        outline(p, o.x + at.x * CELL - 1, o.y + at.y * CELL - 1, s.w * CELL + 1, s.h * CELL + 1, this.dropColour(t));
       }
       this.drawItem(p, this.held.item, cx - Math.floor((s.w * CELL) / 2), cy - Math.floor((s.h * CELL) / 2), s.w * CELL - 1, s.h * CELL - 1);
+      if (this.cursorMode === 'pad') this.drawFocus(p, null, cx, cy);
     } else {
+      // (under the tooltip: one across an upright phone lies over what it is about)
+      if (this.cursorMode === 'pad') this.drawFocus(p, this.targetRect(t), cx, cy);
       // a finger's picked item: its tooltip where it was tapped, and its row of action buttons clear of it
       // (else the pad's or the mouse's tooltip); one taller than the screen shows the part on screen,
       // scrolled where a finger's drag left it, or the right stick or the wheel
@@ -2067,22 +2081,24 @@ export class ItemsUi {
     if (this.applying) {
       drawIcon(p, 'orb', cx + 3, cy + 3, 7, 7, UI.dim);
     }
-    if (this.cursorMode === 'pad') {
-      // the pad's focus, read from the couch: a double white frame round what Cross would press
-      // (the item's whole footprint, a slot, a socket, an orb), ink between its lines (`FOCUS`: no
-      // item's frame is double, though some skill gems' are white); as wide as the old one, so it
-      // covers no more of a socket's slot number or the items beside it
-      const r = this.held ? null : this.targetRect(t);
-      if (r) {
-        outline(p, r.x - 3, r.y - 3, r.w + 6, r.h + 6, FOCUS);
-        outline(p, r.x - 2, r.y - 2, r.w + 4, r.h + 4, PALETTE.ink);
-        outline(p, r.x - 1, r.y - 1, r.w + 2, r.h + 2, FOCUS);
-      } else {
-        p.rect(cx - 4, cy - 1, 9, 3, PALETTE.ink);
-        p.rect(cx - 1, cy - 4, 3, 9, PALETTE.ink);
-        p.rect(cx - 3, cy, 7, 1, FOCUS);
-        p.rect(cx, cy - 3, 1, 7, FOCUS);
-      }
+  }
+
+  /**
+   * The pad's focus, read from the couch: a double white frame round what Cross would press (`r`: the
+   * item's whole footprint, a slot, a socket, an orb), ink between its lines (`FOCUS`: no item's frame
+   * is double, though some skill gems' are white), no wider than keeps it off a socket's slot number
+   * and the items beside it; where there is nothing to press, or something is in hand, a cross.
+   */
+  private drawFocus(p: Painter, r: Rect | null, cx: number, cy: number): void {
+    if (r) {
+      outline(p, r.x - 3, r.y - 3, r.w + 6, r.h + 6, FOCUS);
+      outline(p, r.x - 2, r.y - 2, r.w + 4, r.h + 4, PALETTE.ink);
+      outline(p, r.x - 1, r.y - 1, r.w + 2, r.h + 2, FOCUS);
+    } else {
+      p.rect(cx - 4, cy - 1, 9, 3, PALETTE.ink);
+      p.rect(cx - 1, cy - 4, 3, 9, PALETTE.ink);
+      p.rect(cx - 3, cy, 7, 1, FOCUS);
+      p.rect(cx, cy - 3, 1, 7, FOCUS);
     }
   }
 
@@ -2101,7 +2117,7 @@ export class ItemsUi {
     };
     switch (t.kind) {
       case 'grid':
-        return t.where === 'inventory' ? cell(this.inventoryGridOrigin(), this.store.state.inventory, t.cx, t.cy) : cell(this.leftGridOrigin(), this.leftGrid(), t.cx, t.cy);
+        return t.where === 'inventory' ? cell(this.inventoryGridOrigin(), this.owned.state.inventory, t.cx, t.cy) : cell(this.leftGridOrigin(), this.leftGrid(), t.cx, t.cy);
       case 'vendor':
         return cell(this.leftGridOrigin(), this.leftGrid(), t.cx, t.cy);
       case 'slot':
@@ -2207,7 +2223,7 @@ export class ItemsUi {
             : at.kind === 'socket'
               ? t('item.hint.take_out', { button })
               : undefined;
-    const width = this.narrow ? Math.max(72, this.size.w - 12) : TIP_W;
+    const width = this.tipW();
     let extra: { text: string; color: number }[] | undefined;
     if (at.kind === 'socket' && at.link < 0) extra = this.skillLines(this.numbers()[at.slot] ?? null, width, item).slice(1);
     else if (at.kind === 'socket') {
@@ -2230,9 +2246,9 @@ export class ItemsUi {
     let x: number;
     let y: number;
     if (this.narrow) {
-      // phones: across the screen, on the half away from the finger
+      // phones: across the screen, on the half away from the finger; one taller than that from the top, its name in view
       x = Math.max(1, Math.floor((this.size.w - size.w) / 2));
-      y = cy > this.size.h / 2 ? Math.max(1, cy - size.h - 12) : Math.min(this.size.h - size.h - 1, cy + 12);
+      y = Math.max(1, cy > this.size.h / 2 ? cy - size.h - 12 : Math.min(this.size.h - size.h - 1, cy + 12));
     } else {
       // beside the window the item is in (stash / vendor / bench / skills: to its right; the bag: to its left)
       const inside = (r: Rect) => cx >= r.x && cy >= r.y && cx < r.x + r.w && cy < r.y + r.h;

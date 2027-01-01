@@ -11,7 +11,7 @@ import { CLUSTERS } from '../tree/data/clusters';
 import { compareEquip, cloneSheet } from './compare';
 import { AFFIXES, affixFits, BASES, CORRUPTIONS, CURRENCY, equipmentBases, GEMS, UNIQUES } from './content';
 import { annul, applyCurrency, augment, chaos, corrupt, craftBlocker, divine, exalt, regal, scour, transmute } from './craft';
-import { filterTier } from './filter';
+import { bestFirst, filterTier } from './filter';
 import { reasonText } from './names';
 import {
   AFFIX_LIMITS,
@@ -42,6 +42,7 @@ import {
   lootToSave,
   pickUp,
   slotsFor,
+  stow,
   tidy,
   transfer,
   unequip,
@@ -49,6 +50,7 @@ import {
 } from './inventory';
 import { applyEquipment, defenceStats, DUAL_WIELD, type Equipment, equipmentMods, itemMods, requiredLevel, weaponStats } from './itemMods';
 import { describeItemMods } from './stats';
+import { gemItem } from './sockets';
 import { buy, BUY_MARKUP, buyPrice, gamblePrice, gemLevelCap, HONED_GEMS, revealGamble, sell, sellPrice, vendorStock } from './vendor';
 
 const rare = (seed: number, base?: string, itemLevel = 40): Item => rollItem(new Rng(seed), { itemLevel, rarity: 'rare', ...(base ? { base } : {}) });
@@ -572,6 +574,25 @@ describe('vendors', () => {
   });
 });
 
+describe('straight into the stash', () => {
+  it('takes the first tab with room, joins a stack, and changes nothing when every tab is full', () => {
+    const sword = (i: number) => rollItem(new Rng(i), { itemLevel: 20, base: 'greatsword', rarity: 'normal' });
+    let state = emptyLoot();
+    let n = 0;
+    for (let r = stow(state, sword(n)); r.ok; r = stow(state, sword(++n))) state = r.value;
+    const held = state.stash.map((g) => g.items.length);
+    expect([n, new Set(held).size], `as many in each tab: ${held}`).toEqual([held[0]! * held.length, 1]);
+    expect(state.inventory.items).toEqual([]);
+    const full = { ...state, stash: state.stash.map((g, i) => (i === 2 ? { ...g, items: g.items.slice(1) } : g)) };
+    const again = stow(full, sword(999));
+    expect(again.ok && again.value.stash[2]!.items.at(-1)?.item, 'the one with room').toEqual(sword(999));
+    const orb = (quantity: number) => currencyItem(new Rng(1), 'kindling-shard', quantity);
+    const two = stow(emptyLoot(), orb(3));
+    const five = stow(two.ok ? two.value : emptyLoot(), orb(2));
+    expect(five.ok && five.value.stash[0]!.items.map((p) => p.item.quantity)).toEqual([5]);
+  });
+});
+
 describe('loot filter', () => {
   it('hides normal items deeper and always shows uniques', () => {
     const n = rollItem(new Rng(1), { itemLevel: 30, rarity: 'normal', base: 'plate-vest' });
@@ -580,5 +601,27 @@ describe('loot filter', () => {
     expect(filterTier(makeUnique(new Rng(1), 'emberheart'), 50)).toBe('loud');
     expect(filterTier(currencyItem(new Rng(1), 'starfall-orb'), 50)).toBe('loud');
     expect(filterTier(currencyItem(new Rng(1), 'kindling-shard'), 50)).toBe('show');
+  });
+
+  it('the better thing first: a boss’s trophy, uniques, the loud orbs, orbs, rares, gems, magic, plain gear; of two alike the dearer', () => {
+    const rng = new Rng(8);
+    const gear = (rarity: Rarity, itemLevel: number) => rollItem(rng, { itemLevel, rarity, base: 'iron-ring' });
+    const inOrder = [
+      makeUnique(rng, UNIQUES.all().find((u) => u.boss)!.id),
+      makeUnique(rng, UNIQUES.all().find((u) => !u.boss)!.id),
+      currencyItem(rng, 'starfall-orb', 2),
+      currencyItem(rng, 'starfall-orb'),
+      currencyItem(rng, 'kindling-shard', 3),
+      currencyItem(rng, 'kindling-shard'),
+      gear('rare', 60),
+      gear('rare', 9),
+      gemItem(rng, 'cleave', 8),
+      gemItem(rng, 'cleave', 1),
+      gear('magic', 70),
+      gear('magic', 2),
+      gear('normal', 84),
+      gear('normal', 1),
+    ];
+    for (let i = 0; i < 50; i++) expect(rng.shuffle([...inOrder]).sort(bestFirst)).toEqual(inOrder);
   });
 });

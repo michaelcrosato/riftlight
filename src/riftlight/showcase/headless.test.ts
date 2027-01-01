@@ -212,7 +212,11 @@ describe('riftlight showcase: the arcade and the Hall of Beasts', () => {
       entries = rl.bestiary.entries();
       expect(entries.length).toBeGreaterThanOrEqual(3);
       expect(entries[0]!.rank).toBe('boss');
+      // (one a newer build kept, with a body this one doesn't have: the others stand all the same)
+      const { bestiary } = showcaseOf(h.game.save);
+      bestiary.push({ ...bestiary[0]!, key: 'newer', genome: { ...bestiary[0]!.genome, plan: 'a-newer-plan' } });
       const b = await rl.bestiary.open();
+      bestiary.pop();
       expect(b.active).toBe(true);
       expect(b.camera).toBe('first');
       expect(b.exhibits.length).toBe(Math.min(10, entries.length));

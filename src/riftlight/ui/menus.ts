@@ -440,10 +440,11 @@ export function slotFiles(h: MenuHost): boolean {
   return h.engine?.controls.device === 'keyboard' && !h.engine.hubSettings.present;
 }
 
-/** Ask before something is lost (52in1 has no browser dialogs, and a tap is easily wrong): what goes, then keep it (first) or not. */
-function askMenu(h: MenuHost, o: { title: string; loses: string; no?: string; yes: string; act: () => void }): Menu {
+/** Ask before something is lost (52in1 has no browser dialogs, and a tap is easily wrong): what goes (and why it is asked again), then keep it (first) or not. */
+function askMenu(h: MenuHost, o: { title: string; loses: string; why?: string; no?: string; yes: string; act: () => void }): Menu {
   return new Menu(
     [
+      ...(o.why ? [{ kind: 'label' as const, id: 'why', label: o.why, color: 'red' as const }] : []),
       { kind: 'label', id: 'loses', label: o.loses, color: 'orange' },
       { kind: 'gap', id: 'g' },
       { kind: 'button', id: 'no', label: o.no ?? t('menu.ask.keep'), onClick: () => h.closeMenu('ask'), accent: 'teal' },
@@ -459,12 +460,17 @@ export function slotsMenu(h: MenuHost, mode: 'new' | 'load'): Menu {
     const s = h.saves.slots[i]!;
     return s.empty ? null : s.error ? t('menu.slots.unreadable', { slot: i + 1 }) : t('menu.slots.saved', { slot: i + 1, level: s.level, depth: s.deepest });
   };
-  /** Do it, asking first when slot `i` holds something it would replace. */
-  const ask = (i: number, title: string, yes: string, act: () => void): void => {
+  /**
+   * Do it, asking first when slot `i` holds something it would replace. The answer is about the very
+   * save that was asked about: when another tab played on in it while the question stood, however
+   * little shows of that, it is asked again about what is there now.
+   */
+  const ask = (i: number, title: string, yes: string, act: () => void, why?: string): void => {
     const loses = holds(i);
-    if (loses === null) act();
-    // (another tab may play on in the slot while the question stands: then it is asked again, about what is there now)
-    else h.openMenu(askMenu(h, { title, loses: t('menu.ask.loses', { save: loses }), yes, act: () => (holds(i) === loses ? act() : ask(i, title, yes, act)) }));
+    if (loses === null) return act();
+    const { rev } = h.saves.slots[i]!;
+    const again = () => ask(i, title, yes, act, t('menu.slots.error.elsewhere'));
+    h.openMenu(askMenu(h, { title, loses: t('menu.ask.loses', { save: loses }), ...(why ? { why } : {}), yes, act: () => (h.saves.slots[i]!.rev === rev ? act() : again()) }));
   };
   const menu = new Menu(
     () => {

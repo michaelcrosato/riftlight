@@ -448,9 +448,11 @@ export function createApi(game: Riftlight) {
         return !!top?.activate?.(id);
       },
     },
+    /** Save the run, into another slot too: it goes on there, over what that slot holds. */
     save(slot = game.slot) {
+      const over = slot === game.slot ? undefined : game.store.rev(slot);
       game.slot = slot;
-      return game.autosave('api');
+      return game.autosave('api', over);
     },
     load(slot = game.slot) {
       return game.loadSlot(slot);

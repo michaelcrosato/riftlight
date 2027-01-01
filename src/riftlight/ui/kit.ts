@@ -312,6 +312,27 @@ export class UiCanvas {
 }
 
 /**
+ * The scroll bar of a list in `r` (in the gutter beside it, inside a panel's frame), from `y` down
+ * and `view` tall, as the list is: how much of its `total` height shows, and where (`scroll`: what is
+ * above it); a small arrow over its top while there is more above, under its foot while there is
+ * more below.
+ */
+export function scrollBar(ui: UiCanvas, r: Rect, y: number, view: number, total: number, scroll: number): void {
+  const x = Math.min(r.x + r.w + 1, ui.w - 3);
+  const h = Math.max(6, Math.round((view * view) / total));
+  ui.rect(x, y, 2, view, 'night');
+  ui.rect(x, y + Math.round(((view - h) * scroll) / Math.max(1, total - view)), 2, h, 'sand');
+  if (scroll > 0) {
+    ui.rect(x, y - 3, 2, 1, 'sand');
+    ui.rect(x - 1, y - 2, 4, 1, 'sand');
+  }
+  if (scroll < total - view) {
+    ui.rect(x - 1, y + view + 1, 4, 1, 'sand');
+    ui.rect(x, y + view + 2, 2, 1, 'sand');
+  }
+}
+
+/**
  * Wrap text to lines of at most `width` art pixels at `scale`, measured as it is drawn, broken
  * where the language breaks words (the engine's `wrapText`).
  */

@@ -155,9 +155,11 @@ describe('save', () => {
     save.codex = ['embers'];
     const text = exportSave(save, 0);
     expect(parseSave(text)).toEqual(save);
-    // grid positions (inventory / stash cells) survive the round trip
-    save.positions = { a: { x: 3, y: 1 }, b: { tab: 2, x: 5, y: 7 } };
-    expect(parseSave(exportSave(save, 0)).positions).toEqual(save.positions);
+    // items with their cells of the bag and the stash (loot/stored.test.ts has every kind)
+    const ring = (uid: string) => ({ uid, base: 'iron-ring', rarity: 'normal' as const, level: 1, name: 'Iron Ring', affixes: [] });
+    Object.assign(save.hero, { inventory: [ring('a')] });
+    Object.assign(save, { stash: [ring('b')], positions: { a: { x: 3, y: 1 }, b: { tab: 2, x: 5, y: 7 } } });
+    expect(parseSave(exportSave(save, 0))).toEqual(save);
     const v0 = { hero: { level: 4, xp: 3 }, gold: 55, deepest: 2, seed: 9 };
     const up = migrate(v0);
     expect(up.version).toBe(SAVE_VERSION);
