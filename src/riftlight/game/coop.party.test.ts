@@ -55,6 +55,7 @@ const send = (heroes: RealHero[], hero: RealHero, at: { x: number; z: number }, 
   const ways = Array.from({ length: 32 }, (_, k) => ({ x: at.x + Math.cos((k * Math.PI) / 16) * off, z: at.z + Math.sin((k * Math.PI) / 16) * off }));
   const away = ways.find((p) => nav.walkableLine(at, p)) ?? ways[0]!;
   for (const x of heroes) x.snap(x === hero ? new Vector3(at.x, 0, at.z) : new Vector3(away.x, 0, away.z), 0);
+  h!.engine.camera.teleport(new Vector3(at.x, 0.9, at.z)); // (whoever is out of the picture is put beside player 1)
 };
 const buffed = (x: RealHero, source: RegExp) => x.actor.stats.entries().some((e) => source.test(e.source));
 

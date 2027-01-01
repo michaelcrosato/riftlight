@@ -325,9 +325,10 @@ that chose Resume never reaches `fixedUpdate`.
 Several players on one device (`same-screen`, `split-screen`, `hot-seat`, CONTROLS.md section 7):
 the input is player 1's (keys, mouse, touch, every pad) until the game turns on
 `ctx.input.padPlayers` and, where joining is meant, `ctx.input.joinWith = ['PadA']`: a pad that
-presses Cross joins (`ctx.input.joinedNow`), stops moving player 1, and `ctx.input.player(slot)`
-reads it alone (recorded: it replays) and `.rumble()` shakes it alone. Same-screen keeps everyone in view; hot-seat says whose
-turn it is.
+presses Cross joins (`ctx.input.joinedNow`) and moves player 1 no more, and `ctx.input.player(slot)`
+reads it alone (recorded: it replays) and `.rumble()` shakes it alone. With player 1 on a pad, another
+moves nobody until it joins; with theirs gone (unplugged, flat), the next pad used is player 1's.
+Same-screen keeps everyone in view; hot-seat says whose turn it is.
 
 ### Physics queries and triggers
 

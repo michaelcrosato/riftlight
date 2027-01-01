@@ -2993,6 +2993,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     if (!('zoom' in rig)) return;
     const zoom = rig.zoom + (goal - rig.zoom) * (1 - Math.exp(-4 * dt));
     const held = this.coop.guests.length ? this.coop.hold(rig.focus, zoom) : zoom;
+    if (this.coop.guests.length) this.coop.hold(this.camTarget, held); // (and where it heads: the rig goes on toward it from here)
     if (held < zoom || Math.abs(rig.zoom - goal) > 1e-3) rig.setZoom(held);
   }
 
@@ -3014,6 +3015,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       aspect: this.ui.w / Math.max(1, this.ui.h),
       height: rig.viewHeight * rig.zoom,
       zoom: this.baseZoom(),
+      least: rig.minZoom,
       floor: row(this.geometry().top),
       roof: row(this.hudRoof),
       focus: rig.focus,

@@ -8,6 +8,7 @@
 import { Vector3 } from 'three/webgpu';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { GamepadLike } from '../../engine';
+import type { Viewport } from '../../engine/framing';
 import type { Actor } from '../actors/Actor';
 import { Rng } from '../core/rng';
 import { type HeadlessRiftlight, headlessRiftlight, settle } from '../headless';
@@ -33,6 +34,19 @@ const pad = (index: number, l: [number, number] = [0, 0], pressed: number[] = []
 
 afterAll(() => h?.engine.dispose());
 
+/** The middle of the widest floor of the level. */
+function widest({ level: { nav, layout } }: LevelStage): { x: number; z: number } {
+  let open = { n: 0, x: 0, z: 0 };
+  for (let z = 2; z < layout.height; z += 2)
+    for (let x = 2; x < layout.width; x += 2) {
+      const at = { x: x + 0.5, z: z + 0.5 };
+      if (!nav.isWalkable(at.x, at.z)) continue;
+      const n = Array.from({ length: 16 }, (_, k) => (k * Math.PI) / 8).reduce((sum, a) => sum + [3, 6, 9, 12].filter((d) => nav.walkableLine(at, { x: at.x + Math.cos(a) * d, z: at.z + Math.sin(a) * d })).length, 0);
+      if (n > open.n) open = { n, ...at };
+    }
+  return open;
+}
+
 describe('four heroes, every way at once', () => {
   it.each([
     ['a TV, 1920×1080', { width: 1920, height: 1080, dpr: 1 }, false],
@@ -41,15 +55,18 @@ describe('four heroes, every way at once', () => {
     ['a phone held upright, player 1 on touch', { width: 390, height: 844, dpr: 3 }, true],
     ['a phone on its side', { width: 844, height: 390, dpr: 3 }, false],
     ['a small phone on its side, player 1 on touch', { width: 568, height: 320, dpr: 2 }, true],
-  ] as const)(
+    ['a phone held upright, the camera set as near as it goes', { width: 390, height: 844, dpr: 3 }, false, 1.6],
+    ['a narrower one, the camera set as far as it goes', { width: 360, height: 800, dpr: 3 }, false, 0.6],
+  ] as [string, Viewport, boolean, number?][])(
     '%s: player 1 never leaves the picture, nobody else stays out of it, and who stands still stands clear of the HUD',
-    async (_, viewport, touch) => {
+    async (_, viewport, touch, zoom = 1) => {
       h?.engine.dispose();
       h = await headlessRiftlight({ seed: 4, viewport, options: { touch } });
       const { rl, game, engine } = h;
       const couch = new Couch(h);
       const rng = new Rng(7).fork('ways');
       engine.step(2);
+      game.settings.zoom = zoom;
       rl.newRun({ seed: 4 });
       const gem = (id: string) => gemItem(rng.fork(id), id, 1);
       game.save.hero.skills = emptySockets().map((s, i) => ({ ...s, gem: gem(['dash', 'blink', 'dash', 'blink'][i]!) }));
@@ -64,15 +81,7 @@ describe('four heroes, every way at once', () => {
       await rl.enterDepth(1);
       // out on the widest floor of the level, nobody after them
       for (const m of game.level!.monsters()) (m.actor as Actor).gone = true;
-      const { nav, layout } = (game.level as LevelStage).level;
-      let open = { n: 0, x: 0, z: 0 };
-      for (let z = 2; z < layout.height; z += 2)
-        for (let x = 2; x < layout.width; x += 2) {
-          const at = { x: x + 0.5, z: z + 0.5 };
-          if (!nav.isWalkable(at.x, at.z)) continue;
-          const n = Array.from({ length: 16 }, (_, k) => (k * Math.PI) / 8).reduce((sum, a) => sum + [3, 6, 9, 12].filter((d) => nav.walkableLine(at, { x: at.x + Math.cos(a) * d, z: at.z + Math.sin(a) * d })).length, 0);
-          if (n > open.n) open = { n, ...at };
-        }
+      const open = widest(game.level as LevelStage);
       game.hero.snap!(new Vector3(open.x, 0, open.z), 0);
       if (touch) engine.input.noteTouch();
       engine.step(60);
@@ -124,6 +133,91 @@ describe('four heroes, every way at once', () => {
     },
     T,
   );
+});
+
+/** A party of four at `depth`, nobody after them. */
+async function party(depth: number, viewport: Viewport, zoom: number) {
+  h?.engine.dispose();
+  h = await headlessRiftlight({ seed: 4, viewport });
+  const { rl, game, engine } = h;
+  const couch = new Couch(h);
+  engine.step(2);
+  game.settings.zoom = zoom;
+  rl.newRun({ seed: 4 });
+  couch.plug(0);
+  couch.tap(0, 'PadY');
+  for (const slot of [1, 2, 3]) {
+    couch.plug(slot);
+    engine.step(5);
+    await couch.join(slot);
+  }
+  await rl.enterDepth(depth);
+  for (const m of game.level!.monsters()) (m.actor as Actor).gone = true;
+  engine.step(2);
+  const cam = engine.camera.camera;
+  const reach = (p: Vector3) => [0, HEAD].reduce((m, y) => ((v) => Math.max(m, Math.abs(v.x), Math.abs(v.y)))(p.clone().setY(p.y + y).project(cam)), 0);
+  return { ...h, couch, reach };
+}
+
+describe('the picture goes along with player 1', () => {
+  it.each([1, 1.6])('through a rift gate twenty metres off, in every frame, the zoom at %d', { timeout: T }, async (zoom) => {
+    const { game, engine, reach } = await party(9, { width: 1920, height: 1080, dpr: 1 }, zoom);
+    const stage = game.level as LevelStage;
+    const gate = stage.level.plan.elements.find((e) => e.mechanic === 'riftgates')!;
+    const near = Array.from({ length: 8 }, (_, k) => (k * Math.PI) / 4).map((a) => ({ x: gate.x + Math.cos(a) * 2.4, z: gate.z + Math.sin(a) * 2.4 })).find((p) => stage.nav.isWalkable(p.x, p.z))!;
+    for (const x of [game.hero, ...game.coop.heroes]) x.snap!(new Vector3(near.x, 0, near.z), 0);
+    engine.step(120);
+    game.hero.snap!(new Vector3(gate.x + (near.x - gate.x) * 0.3, 0, gate.z + (near.z - gate.z) * 0.3), 0);
+    const before = game.hero.actor.position.clone();
+    const seen: number[] = [];
+    for (let f = 0; f < 30; f++) {
+      engine.step(1);
+      if (game.hero.actor.position.distanceTo(before) > 8) seen.push(reach(game.hero.actor.position));
+    }
+    expect(seen.length, 'through the gate').toBeGreaterThan(20);
+    expect(Math.max(...seen)).toBeLessThanOrEqual(1);
+  });
+
+  /** Everyone where the floor goes on farthest to both sides of the picture, the camera settled on them; the way to its right. */
+  function lane({ game, engine }: HeadlessRiftlight): { right: Vector3 } {
+    const { nav, layout } = (game.level as LevelStage).level;
+    const [right, up] = [new Vector3(), new Vector3()];
+    cameraBasis(engine, right, up);
+    const free = (x: number, z: number, way: number) => [2, 4, 6, 8, 10].filter((d) => nav.walkableLine({ x, z }, { x: x + right.x * d * way, z: z + right.z * d * way })).length;
+    let best = { n: 0, x: 0, z: 0 };
+    for (let z = 1.5; z < layout.height; z++) for (let x = 1.5; x < layout.width; x++) if (nav.isWalkable(x, z) && Math.min(free(x, z, 1), free(x, z, -1)) > best.n) best = { n: Math.min(free(x, z, 1), free(x, z, -1)), x, z };
+    const at = new Vector3(best.x, 0, best.z);
+    for (const hero of [game.hero, ...game.coop.heroes]) hero.snap!(at, 0);
+    engine.step(90);
+    return { right };
+  }
+
+  it('two guests on either side, farther apart than a phone shows at its nearest: one of them is put beside player 1', { timeout: T }, async () => {
+    const w = await party(1, { width: 390, height: 844, dpr: 3 }, 1.6);
+    const { right } = lane(w);
+    const at = w.game.hero.actor.position.clone(); // (they stood on one spot, and stepped apart)
+    const [two, three] = w.game.coop.heroes;
+    two!.snap!(at.clone().addScaledVector(right, 3.6), 0);
+    three!.snap!(at.clone().addScaledVector(right, -3.6), 0);
+    w.engine.step(20);
+    expect(Math.max(...[w.game.hero, two!, three!].map((x) => w.reach(x.actor.position)))).toBeLessThanOrEqual(1);
+  });
+
+  it('down, till the recap: the guests, running apart on a phone held upright, stay in it', { timeout: T }, async () => {
+    const w = await party(1, { width: 390, height: 844, dpr: 3 }, 1);
+    const { game, engine, couch, reach } = w;
+    lane(w);
+    (game.hero.actor as Actor).die(null, true);
+    let [out, most] = [0, 0];
+    for (let f = 0; f < 600 && !game.layer.has('death'); f++) {
+      for (const slot of [1, 2, 3]) couch.hold(slot, { move: [slot === 1 ? 1 : slot === 2 ? -1 : 0, 0] });
+      engine.step(1);
+      out = game.coop.heroes.some((x) => x.actor.alive && reach(x.actor.position) > 1) ? out + 1 : 0;
+      most = Math.max(most, out);
+    }
+    expect(game.layer.has('death'), 'the recap').toBe(true);
+    expect(most, 'frames in a row a guest was outside').toBeLessThan(12);
+  });
 });
 
 describe('couch co-op on a phone held upright', () => {
