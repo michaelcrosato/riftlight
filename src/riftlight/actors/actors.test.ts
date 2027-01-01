@@ -129,6 +129,23 @@ describe('Actor', () => {
     expect(told.every(([who]) => who !== undefined)).toBe(true);
     expect(told.reduce((n, [, , total]) => n + total, 0)).toBeCloseTo(1000 - hero.life, 5);
   });
+  it('a blow that kills comes after what an ailment had still to tell; healed or fallen, nothing is left to tell', () => {
+    for (const end of ['killed', 'cured'] as const) {
+      const m = new ActorManager();
+      const wisp = m.add(monster([5, 0, 0]));
+      const hero = m.add(new Actor({ faction: 'hero', base: { life: 100, 'life.regen': 0 } }));
+      const told: [number, boolean][] = [];
+      m.events.on('hit', ({ result }) => void told.push([Math.round(result.total), result.killed]));
+      hero.applyAilment({ id: 'poison', magnitude: 60, duration: 5 }, wisp);
+      steps(m, 20); // a third of a second: 20, not told yet
+      expect(told).toEqual([]);
+      if (end === 'killed') hero.takeHit({ source: wisp, tags: [], damage: { physical: 500 }, crit: false });
+      else hero.cure();
+      steps(m, 60);
+      expect(told, end).toEqual(end === 'killed' ? [[20, false], [500, true]] : []);
+    }
+  });
+
   it('dying of several ailments: slain by whoever’s did the most of it, and that is the killing blow', () => {
     for (const first of ['bleed', 'poison'] as const) {
       const m = new ActorManager();

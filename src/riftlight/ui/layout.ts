@@ -157,7 +157,7 @@ export class BannerQueue {
     if (!cur) this.current = b;
     else if (PRIORITY[kind] > PRIORITY[cur.kind]) {
       // cut the lower one short, but let it come back if it has time left
-      if (cur.duration - cur.age > 1 && cur.kind !== 'card') this.queue.unshift(cur);
+      if (cur.duration - cur.age > 1 && cur.kind !== 'card' && cur.kind !== 'boss') this.queue.unshift(cur); // (the boss has fallen)
       this.current = b;
     } else {
       this.queue.push(b);

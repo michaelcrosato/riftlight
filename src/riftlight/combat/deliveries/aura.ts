@@ -37,6 +37,10 @@ class Aura extends EffectBase {
     return d.kind === 'aura' ? d.radius : 0;
   }
 
+  get as(): ResolvedSkill {
+    return this.c.skill;
+  }
+
   /** It goes on as its gem, its links and the caster's sheet make it now; false: the pool has no room for what it reserves now. */
   refit(skill: ResolvedSkill): boolean {
     this.c = { ...this.c, skill };

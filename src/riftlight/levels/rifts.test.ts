@@ -90,6 +90,14 @@ describe('a rift’s rules are in it', () => {
     expect(lacking).toEqual([]);
   }, 60_000);
 
+  it('a pylon shuts no room off', () => {
+    // seeds whose first layout has the one way into a side room between two pylons
+    for (const seed of [180, 184, 813]) {
+      const plan = planLevel({ ...riftSpec(1, 27), mechanics: ['stormspire', 'frostglass'], seed, layout: { style: 'bridges', rooms: 12, size: 106 } });
+      expect(validatePlan(plan, 0).problems, `seed ${seed}`).toEqual([]);
+    }
+  });
+
   it('a style with no room for them gives way to one that has; the same level every time', () => {
     // five small rooms, and rules that each want the open floor of one
     const spec: LevelSpec = { ...riftSpec(1, 47), mechanics: ['gale', 'frostglass', 'stormspire', 'gravewell'], seed: 1954, layout: { style: 'arena', rooms: 15, size: 115 } };

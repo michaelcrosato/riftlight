@@ -24,6 +24,8 @@ export interface HeldKeys {
 export class HeldPresses {
   private readonly codes = new Set<string>();
   private readonly watch: Set<string>;
+  /** The last frame something on top owned (`Input.commands`: an array of its own each frame). */
+  private owned: unknown = null;
 
   /** `watch`: the codes the hero (or the game under the menu) reads held; `held` adds the ones it is asked about. */
   constructor(watch: readonly string[]) {
@@ -36,6 +38,7 @@ export class HeldPresses {
    * still that guest's play, and only the watched codes of player 1 are dropped.
    */
   take(input: Input, alone = false): void {
+    this.owned = input.commands;
     for (const c of this.watch) if (input.wasPressed(c) && input.isDown(c)) this.codes.add(c);
     if (alone) input.clearQueued(...this.watch);
     else input.clearQueued();
@@ -86,8 +89,9 @@ export class HeldPresses {
     for (const c of codes) this.codes.add(c);
   }
 
-  /** The ones let go are the hero's again. */
+  /** The ones let go are the hero's again, and those pressed anew within a frame that nothing on top owned. */
   private free(input: Input): void {
-    for (const c of this.codes) if (!input.isDown(c)) this.codes.delete(c);
+    if (input.commands === this.owned) return;
+    for (const c of this.codes) if (!input.isDown(c) || input.wasPressed(c)) this.codes.delete(c);
   }
 }

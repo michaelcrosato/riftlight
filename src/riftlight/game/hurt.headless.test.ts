@@ -154,4 +154,19 @@ describe('a blow at the hero', () => {
     expect(most).toBeLessThan(0.35);
     expect(felt().cries).toBe(1);
   });
+
+  it('a boss’s hint is for one being fought: not one nobody has touched, nor one that has fallen', () => {
+    const boss = h.game.stageNow()!.monsters().find((m) => m.rank === 'boss')!.actor as Actor;
+    const foe = h.game.level!.monsters()[0]!.actor;
+    const fall = (life: number) => {
+      boss.life = life;
+      const game = h.game as unknown as { recap: RecapTracker; dead: boolean };
+      game.recap.reset();
+      game.dead = false;
+      h.game.events.emit('hit', { target: hero(), hit: { source: foe, tags: [], damage: { physical: 9 }, crit: false }, result: { total: 9, byType: { physical: 9 }, crit: false, killed: true, ailments: [] } });
+      h.game.events.emit('death', { actor: hero() });
+      return game.recap.recap().hint?.boss ?? null;
+    };
+    expect([fall(boss.maxLife), fall(0), fall(1)]).toEqual([null, null, 'Vorgath']);
+  });
 });

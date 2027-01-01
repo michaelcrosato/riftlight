@@ -336,8 +336,9 @@ export class HeroController {
 
   /** Re-resolve every skill for the hero's current stats (after gear / tree / level changes); what is on goes on as the bar has it now. */
   rebuild(): void {
+    const was = this.slots;
     this.resolve();
-    this.keepAuras();
+    this.keepAuras(was);
   }
 
   private resolve(): void {
@@ -361,12 +362,14 @@ export class HeroController {
   /**
    * An aura that is on is the bar's: with its gem out of the bar it goes off, with other links, a
    * level or another sheet it goes on with those (its reach, its buff, what it reserves), and where
-   * the pool has no room for it any more it goes off too.
+   * the pool has no room for it any more it goes off too. `was`: the bar it was on: of two gems of a
+   * kind it goes on as the one it was cast from.
    */
-  private keepAuras(): void {
+  private keepAuras(was: readonly (ResolvedSkill | null)[]): void {
     for (const e of [...this.combat.effects]) {
       if (!e.refit || e.caster !== this.actor) continue;
-      const now = this.slots.find((s) => s?.id === e.skill);
+      const own = this.slots[was.findIndex((s) => s !== null && s === e.as)];
+      const now = own?.id === e.skill ? own : this.slots.find((s) => s?.id === e.skill);
       if (now && e.refit(now)) continue;
       this.combat.stop(this.actor, e.skill);
       if (now) this.fail(this.actor.reservesLife ? 'NO LIFE' : 'NO MANA');

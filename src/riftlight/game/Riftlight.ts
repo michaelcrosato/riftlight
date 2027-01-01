@@ -566,10 +566,9 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
 
   /** The hero lost life (or shield): the recap notes it, the screen flinches, once for all that lands in one step (the ailments of several monsters tick together). */
   private hurtBy(hit: Hit, result: HitResult): void {
-    const vitals = this.hero.vitals();
-    this.recap.record(hit, result, this.playtime, vitals); // (a pause is no time in the fight)
+    this.recap.record(hit, result, this.playtime, this.hero); // (a pause is no time in the fight)
     this.session.damageTaken += result.total;
-    const share = result.total / Math.max(1, vitals.maxLife);
+    const share = result.total / Math.max(1, this.hero.vitals().maxLife);
     const again = this.hurtAt === this.playtime;
     this.hurtAt = this.playtime;
     this.hurt = Math.min(1, this.hurt + (again ? 0 : 0.3) + share);
@@ -1001,7 +1000,8 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.layer.closeAll(); // the fight went on under the item windows: they shut as the hero falls (what was in hand goes back)
     this.motionAim = null;
     this.deathTimer = 0;
-    this.recap.fell(this.playtime, this.hero, this.level?.spec.depth ?? 0, (this.level?.boss() && this.level.bossDef?.()) || null);
+    const boss = this.level?.boss();
+    this.recap.fell(this.playtime, this.hero, this.level?.spec.depth ?? 0, (boss && boss.life > 0 && boss.life < boss.maxLife && this.level?.bossDef?.()) || null);
     this.session.deaths++;
     if (!this.round) {
       // what a death costs is taken at once and saved: closing the page before the recap keeps nothing back

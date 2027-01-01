@@ -9,8 +9,10 @@
  * Its state keeps what names an attacker (a monster's genome, a boss's id and English name), never
  * the name in some language (docs/game/lang.md): `recap()` names them in today's language.
  */
+import type { Actor } from '../actors/Actor';
 import { AILMENTS } from '../combat/ailments';
 import { physicalReduction, resistance, resistanceCap } from '../combat/damage';
+import type { StatSheet } from '../core/mods';
 import { SCALING } from '../core/scaling';
 import type { DamageType, Genome, Hit, HitResult } from '../core/types';
 import { DAMAGE_TYPES } from '../core/types';
@@ -20,7 +22,7 @@ import { bossHint, bossNameShown, bossShortName } from '../lang/monsters';
 import { ailmentName } from '../lang/skills';
 import { monsterNameParts } from '../monsters/names';
 import { monsterName, unitOf } from '../wire/monsters';
-import type { HeroPort, Vitals } from './ports';
+import type { HeroPort } from './ports';
 
 /** The recap's numbers: what counts as the last seconds, and what each tip asks of them before it is told. */
 export const RECAP = {
@@ -151,9 +153,15 @@ interface Blow {
   /** Of all the hero can lose (life and shield), the share they had before it, and the share it took. */
   readonly before: number;
   readonly took: number;
-  /** A direct hit's physical damage: as it came, and what landed (none of an ailment's: armour doesn't meet it). */
-  readonly physical: readonly [came: number, landed: number];
+  /** What it did, by type. */
+  readonly byType: HitResult['byType'];
+  /** A direct hit's physical damage: as it came, the share the hero's armour took off it, and what landed (none of an ailment's: armour doesn't meet it). */
+  readonly physical: readonly [came: number, stopped: number, landed: number];
 }
+
+type Resists = Readonly<Record<DamageType, readonly [has: number, cap: number]>>;
+
+const resistsOf = (stats: StatSheet): Resists => Object.fromEntries(DAMAGE_TYPES.map((d) => [d, [resistance(stats, d), resistanceCap(stats, d)]])) as unknown as Resists;
 
 /** What the hero had and could do as they fell. */
 interface Fall {
@@ -161,10 +169,10 @@ interface Fall {
   /** Whole draughts in the flask; none while one was going down (one at a time). */
   readonly draughts: number;
   readonly rolls: boolean;
-  /** Each type's resistance, and the most gear can make it (physical: `armour`). */
-  readonly resist: Readonly<Record<DamageType, readonly [has: number, cap: number]>>;
-  /** The share of the last seconds' physical hits their armour stopped. */
-  readonly armour: number;
+  /** Each type's resistance as the last blow met it, and the most gear can make it (physical: `Blow.physical`). */
+  readonly resist: Resists;
+  /** They had an energy shield beside their life. */
+  readonly shield: boolean;
   readonly level: number;
   readonly depth: number;
   /** The boss they fell to or fell fighting (its id). */
@@ -188,6 +196,8 @@ export class RecapTracker {
   private readonly sources = new Map<string, RecapSource>();
   private blows: Blow[] = [];
   private fall: Fall | null = null;
+  /** The sheet's resistances as the killing blow landed (what a fall ends, charges, counted): `fell` takes them. */
+  private stood: Resists | null = null;
 
   /** What it has counted, as data (save-states). */
   save(): RecapState {
@@ -211,10 +221,11 @@ export class RecapTracker {
     this.sources.clear();
     this.blows = [];
     this.fall = null;
+    this.stood = null;
   }
 
-  /** A hit the hero took at `at` (`hero`: as it has just left them). */
-  record(hit: Hit, result: HitResult, at: number, hero: Pick<Vitals, 'life' | 'es' | 'maxLife' | 'maxEs'>): void {
+  /** A hit the hero took at `at` (`hero`: as it has just left them, before they fall). */
+  record(hit: Hit, result: HitResult, at: number, hero: Pick<HeroPort, 'actor' | 'vitals'>): void {
     if (result.total <= 0) return;
     let type: DamageType = 'physical';
     for (const d of DAMAGE_TYPES) {
@@ -224,9 +235,15 @@ export class RecapTracker {
     }
     this.total += result.total;
     this.hits++;
-    const pool = Math.max(1, hero.maxLife + hero.maxEs);
+    // all they can have to lose: life (but what an aura holds of it) and a shield that stands before it
+    const { stats } = hero.actor;
+    const v = hero.vitals();
+    const shield = stats.has('es.protectsMana') ? 0 : 1;
+    const pool = Math.max(1, ((hero.actor as Partial<Actor>).unreservedLife ?? v.maxLife) + shield * v.maxEs);
     const lost = result.total - (result.mana ?? 0);
-    const before = Math.min(1, (hero.life + hero.es + lost) / pool); // (a killing blow leaves them under nothing)
+    const before = Math.min(1, (v.life + shield * v.es + lost) / pool); // (a killing blow leaves them under nothing)
+    const came = hit.tags.includes('dot') ? 0 : (hit.damage.physical ?? 0);
+    if (result.killed) this.stood = resistsOf(stats);
     const named = whoOf(hit);
     const s = this.sources.get(named.name) ?? { ...named, total: 0, hits: 0 };
     s.total += result.total;
@@ -243,23 +260,22 @@ export class RecapTracker {
       crit: result.crit,
       before,
       took: Math.min(before, lost / pool),
-      physical: hit.tags.includes('dot') ? [0, 0] : [hit.damage.physical ?? 0, result.byType.physical ?? 0],
+      byType: { ...result.byType },
+      physical: [came, came > 0 ? physicalReduction(stats, came) : 0, came > 0 ? (result.byType.physical ?? 0) : 0],
     });
   }
 
   /** The hero falls at `depth`: what they had left to do about it. `boss`: the one they were fighting. */
-  fell(at: number, hero: Pick<HeroPort, 'actor' | 'flask'>, depth: number, boss: { readonly id: string } | null): void {
+  fell(at: number, hero: Pick<HeroPort, 'actor' | 'vitals' | 'flask'>, depth: number, boss: { readonly id: string } | null): void {
     const { stats, level } = hero.actor;
     const flask = hero.flask?.();
     const killer = this.blows.at(-1)?.who;
-    const blows = this.within(at);
-    const came = blows.reduce((n, b) => n + b.physical[0], 0);
     this.fall = {
       at,
       draughts: flask && !flask.drinking ? flask.draughts : 0,
       rolls: !stats.has('cannotDodge'),
-      resist: Object.fromEntries(DAMAGE_TYPES.map((d) => [d, [resistance(stats, d), resistanceCap(stats, d)]])) as unknown as Fall['resist'],
-      armour: came > 0 ? blows.reduce((n, b) => n + b.physical[0] * physicalReduction(stats, b.physical[0]), 0) / came : 0,
+      resist: this.stood ?? resistsOf(stats),
+      shield: hero.vitals().maxEs > 0 && !stats.has('es.protectsMana'),
       level,
       depth,
       boss: (killer && 'boss' in killer ? killer.boss.id : boss?.id) ?? null,
@@ -315,7 +331,7 @@ function tipsOf(blows: readonly Blow[], fall: Fall): RecapTip[] {
   const crowd = new Set(blows.filter((b) => struck(b) && b.at >= fall.at - RECAP.crowd.seconds).map((b) => b.by)).size;
   if (hazard) tips.push({ id: `death.tip.${hazard}` });
   else if (ground >= RECAP.ground) tips.push({ id: 'death.tip.ground', values: { share: { share: ground } } });
-  else if (blow >= RECAP.blow && fall.rolls) tips.push({ id: 'death.tip.blow', values: { share: { share: blow } } });
+  else if (blow >= RECAP.blow && fall.rolls) tips.push({ id: fall.shield ? 'death.tip.blow_shield' : 'death.tip.blow', values: { share: { share: blow } } });
   else if (crowd >= RECAP.crowd.attackers) tips.push({ id: 'death.tip.crowd', values: { count: crowd, seconds: RECAP.crowd.seconds } });
 
   // under half since when: back from the fall to the blow that took them there
@@ -326,12 +342,14 @@ function tipsOf(blows: readonly Blow[], fall: Fall): RecapTip[] {
   }
   if (fall.draughts > 0 && fall.at - under >= RECAP.flask.seconds) tips.push({ id: 'death.tip.flask', values: { count: fall.draughts } });
 
-  const worst = DAMAGE_TYPES.reduce((a, b) => (share((x) => x.type === b) > share((x) => x.type === a) ? b : a));
-  const most = share((b) => b.type === worst);
+  const did = (d: DamageType) => blows.reduce((n, b) => n + (b.byType[d] ?? 0), 0) / all;
+  const worst = DAMAGE_TYPES.reduce((a, b) => (did(b) > did(a) ? b : a));
+  const most = did(worst);
   const [has, cap] = fall.resist[worst];
   if (worst !== 'physical' && most >= RECAP.resist.share && has <= cap - RECAP.resist.room) tips.push({ id: 'death.tip.resist', values: { type: { type: worst }, share: { share: most }, resist: { share: has }, cap: { share: cap } } });
-  const physical = blows.reduce((n, b) => n + b.physical[1], 0) / all;
-  if (physical >= RECAP.resist.share && fall.armour < RECAP.resist.armour) tips.push({ id: 'death.tip.armour', values: { share: { share: physical }, armour: { share: fall.armour } } });
+  const physical = blows.reduce((n, b) => n + b.physical[2], 0) / all;
+  const armour = blows.reduce((n, b) => n + b.physical[0] * b.physical[1], 0) / Math.max(1e-9, blows.reduce((n, b) => n + b.physical[0], 0));
+  if (physical >= RECAP.resist.share && armour < RECAP.resist.armour) tips.push({ id: 'death.tip.armour', values: { share: { share: physical }, armour: { share: armour } } });
 
   const area = SCALING.monsterLevel(fall.depth);
   if (area - fall.level > RECAP.behind(fall.depth)) tips.push({ id: 'death.tip.behind', values: { area, level: fall.level } });

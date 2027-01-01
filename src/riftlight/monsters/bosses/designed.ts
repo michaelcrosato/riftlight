@@ -90,5 +90,5 @@ export const DESIGNED_BOSSES: readonly BossDef[] = [
   boss('korrak', 12, 'Korrak, the Ruin Titan', ['collapse', 'gloom'],
     { plan: 'brute', archetype: 'tank', tags: ['earth', 'construct'], genes: { girth: 1, armLength: 0.8, legLength: 0.6, posture: 0.6 }, parts: { head: 'head.cyclops', eyes: 'eye.big', jaw: 'jaw.tusks', back: 'armour.back', shoulders: 'armour.pauldron', hands: 'hand.fist', helm: 'helm.iron', core: 'core.ember', weapon: null, tail: null, horns: null, feet: null } },
     [['cave-in', 'quake-slam'], ['cave-in', 'meteor-fall', 'snuff-lights'], ['cave-in', 'arena-charge', 'meteor-fall']],
-    { signature: 'cave-in', hazards: ['crumblingFloor', 'darkness'], flavour: 'Stand still when the floor caves in; run when rocks fall.', cadence: 5, onEnter: [['snuff-lights'], ['cave-in']] }),
+    { signature: 'cave-in', hazards: ['crumblingFloor', 'darkness'], flavour: 'Stand still when the floor caves in. Run when rocks fall.', cadence: 5, onEnter: [['snuff-lights'], ['cave-in']] }),
 ];

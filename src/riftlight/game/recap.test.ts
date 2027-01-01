@@ -10,6 +10,7 @@ import { MECHANICS } from '../levels/mechanics';
 import { DESIGNED_BOSSES } from '../monsters/bosses/designed';
 import { generateGenome } from '../monsters';
 import { monsterName } from '../wire/monsters';
+import type { HeroPort } from './ports';
 import { HOWS, LEVEL_CAUSES, RECAP, type RecapState, RecapTracker, recapTip } from './recap';
 
 const english = () => installLanguage(new Lang(riftlightLines()));
@@ -29,6 +30,8 @@ interface BlowOptions {
   crit?: boolean;
   /** Of it, what mana takes. */
   mana?: number;
+  /** What it did of its other types (`total` all told, `type` the rest of it). */
+  also?: HitResult['byType'];
 }
 
 /** A hero of 100 life and what strikes them. */
@@ -38,6 +41,9 @@ class Fight {
   at = 50;
   draughts = 0;
   drinking = 0;
+  /** The most life an aura leaves them, and the shield they can have. */
+  most = 100;
+  maxEs = 0;
   level = 30;
   readonly stats = new StatSheet({ armour: 1 });
 
@@ -47,13 +53,22 @@ class Fight {
     const type = o.type ?? 'physical';
     const source = o.by === null ? null : ({ name: o.by ?? 'Brute', id: o.id ?? 1, faction: 'monster' } as unknown as ActorLike);
     const hit: Hit = { source, skill: o.skill, tags: o.tags ?? ['attack', 'melee'], damage: { [type]: o.came ?? total }, crit: !!o.crit };
-    const result: HitResult = { total, byType: { [type]: total }, crit: !!o.crit, killed: this.life <= 0, ailments: [], mana: o.mana };
-    this.recap.record(hit, result, this.at, { life: this.life, es: 0, maxLife: 100, maxEs: 0 });
+    const result: HitResult = { total, byType: { [type]: total - Object.values(o.also ?? {}).reduce((n, x) => n + x, 0) }, crit: !!o.crit, killed: this.life <= 0, ailments: [], mana: o.mana };
+    if (o.also) Object.assign(result.byType, o.also);
+    this.recap.record(hit, result, this.at, this.hero);
     return this;
   }
 
+  get hero(): Pick<HeroPort, 'actor' | 'vitals' | 'flask'> {
+    return {
+      actor: { stats: this.stats, level: this.level, unreservedLife: this.most } as unknown as ActorLike,
+      vitals: () => ({ life: this.life, maxLife: 100, mana: 0, maxMana: 0, es: 0, maxEs: this.maxEs }),
+      flask: () => ({ draughts: this.draughts, size: 3, next: 0, drinking: this.drinking }),
+    };
+  }
+
   fell(depth = 1, boss: { id: string } | null = null) {
-    this.recap.fell(this.at, { actor: { stats: this.stats, level: this.level } as unknown as ActorLike, flask: () => ({ draughts: this.draughts, size: 3, next: 0, drinking: this.drinking }) }, depth, boss);
+    this.recap.fell(this.at, this.hero, depth, boss);
     return this.recap.recap();
   }
 }
@@ -120,6 +135,9 @@ describe('what would have helped', () => {
     expect(told(new Fight().blow(30, SOME).blow(5000, SOME).fell())).toContain('took 70%');
     expect(told(new Fight().blow(70, { ...SOME, mana: 30 }).blow(60, SOME).fell()), 'what mana took is no life').toContain('took 60%');
     expect(ids(new Fight().blow(30, SOME).blow(60, { ...SOME, mana: 20 }).blow(30, SOME).fell())).toEqual([]);
+    const shielded = Object.assign(new Fight(), { maxEs: 100 }).blow(99, SOME).blow(1, SOME).fell();
+    expect(ids(shielded), 'half of both').toEqual([]);
+    expect(told(Object.assign(new Fight(), { maxEs: 50, life: 150 }).blow(90, SOME).blow(60, SOME).fell())).toContain('60% of your life and shield');
     const still = new Fight();
     still.stats.set('tree', [{ stat: 'cannotDodge', kind: 'flag', value: 1 }]);
     expect(ids(still.blow(100, SOME).fell())).toEqual([]);
@@ -156,6 +174,7 @@ describe('what would have helped', () => {
     expect(fight(slow(), 2, 0.5), 'one going down').toEqual([]);
     expect(fight(new Fight().blow(40, SOME).blow(20, SOME).blow(40, { ...SOME, after: 1 }), 2), 'a second under half').toEqual([]);
     expect(fight(new Fight().blow(45, SOME).blow(45, { ...SOME, after: 3 }).blow(10, SOME), 3), 'over half until just now').toEqual([]);
+    expect(fight(Object.assign(new Fight(), { most: 45, life: 45 }).blow(5, SOME).blow(40, { ...SOME, after: 3 }), 2), 'as full as an aura paid with life lets them be').toEqual(['blow']);
     const paid = new Fight().blow(30, SOME); // then life spent, on a skill that costs it
     paid.life = 40;
     expect(fight(paid.blow(20, { ...SOME, after: 3 }).blow(20, SOME), 2), 'under half since a blow that found them there').toEqual([]);
@@ -172,6 +191,14 @@ describe('what would have helped', () => {
     expect(told(burnt(-0.2))).toContain('you resist -20%');
     expect(ids(burnt(0.6))).toEqual([]);
     expect(ids(burnt(0.12, 60)), 'others did more').toEqual([]);
+    // blows of two types at once count for each what it did
+    const both: BlowOptions = { type: 'fire', also: { cold: 24 }, tags: ['spell'] };
+    expect(told(new Fight().blow(50, both).blow(50, both).fell())).toContain('Fire did 52% of it');
+    const charged = new Fight(); // charges are gone by the time the fall is told: the blow met them
+    charged.stats.set('charges', [{ stat: 'res.fire', kind: 'flat', value: 0.12 }]);
+    charged.blow(50, { type: 'fire', tags: ['spell'] }).blow(50, { type: 'fire', tags: ['spell'] });
+    charged.stats.remove('charges');
+    expect(told(charged.fell())).toContain('you resist 12%');
     expect(ids(burnt(0.12, 60, 'cold')), 'the most, under half of it').toEqual([]);
   });
 

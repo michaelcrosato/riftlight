@@ -556,7 +556,7 @@ export class RealHero implements HeroPort {
     const a = this.actor;
     if (!a.alive || a.deadFor >= 0) this.hc.revive();
     for (const key of [...a.buffs.keys()]) a.removeBuff(key);
-    a.ailments.length = 0;
+    a.cure();
     a.charges.clear();
     a.curses.clear();
     a.hitStop = 0;

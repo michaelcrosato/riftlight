@@ -577,6 +577,7 @@ export class Actor implements ActorLike {
       const recovery = Math.max(0.1, new StatQuery(this.stats).scale('block.recovery'));
       this.hold(Math.round(BLOCK_STAGGER / recovery));
     }
+    if (result.killed) this.tellDots(null); // what was still to be told, before the blow that ends it
     this.events?.emit('hit', { target: this, result, hit });
     if (result.killed) this.die(hit.source);
     return result;
@@ -606,7 +607,7 @@ export class Actor implements ActorLike {
     this.life = 0;
     this.deadFor = 0;
     this.velocity.set(0, 0, 0);
-    this.ailments.length = 0;
+    this.cure();
     this.charges.clear();
     this.curses.clear();
     this.statusFx?.dispose();
@@ -723,6 +724,12 @@ export class Actor implements ActorLike {
   }
 
   /** A `hit` for each source's each ailment since the last telling; `killer` (what did most of the step that killed) last, as the killing blow. */
+  /** No ailment any more, nor anything left to tell of one. */
+  cure(): void {
+    this.ailments.length = 0;
+    this.dots = [];
+  }
+
   private tellDots(killer: Dot | null): void {
     const told = this.dots.filter((d) => d.total > 0).sort((a, b) => Number(a === killer) - Number(b === killer));
     this.dots = [];
