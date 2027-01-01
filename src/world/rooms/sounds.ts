@@ -166,7 +166,7 @@ export const SOUNDS: RoomDef = {
       },
       draw() {
         const hud = ctx.hud;
-        // the mixer under a phone's top-left buttons; its bars narrower on a narrow screen (a phone held upright)
+        // the mixer top left, under the room's title and its bars narrower on a narrow screen (a phone held upright)
         const narrow = hud.width < 172;
         const vx = narrow ? 8 + Math.max(...emitters.map((s) => hud.measure(s.name).width)) : 70;
         const vw = narrow ? 24 : 40;

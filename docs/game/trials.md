@@ -35,7 +35,7 @@ corridor before its floor falls, hold out against a pylon storm, raise an army o
 | --- | --- | --- |
 | `defeat` | every target fallen | how many of them; a boss alone: percent of its life taken |
 | `kills` | `n` monsters, whichever | how many |
-| `survive` | still standing when time runs out | the seconds |
+| `survive` | still standing when time runs out | the seconds, its own (*Whose clock*) |
 | `reach` | a marked spot: a cell, or `{ on: metres }` past the targets | metres of the way |
 | `clear` | the level's boss, from its start | hundredths of the level |
 | `bosses` | the boss of every stage | how many |
@@ -49,6 +49,33 @@ corridor before its floor falls, hold out against a pylon storm, raise an army o
 - Its name and goal are lines (`lang/trials.ts`: `trial.<words or id>.name` and `.goal`, the goal at most
   60 characters in English). Trials of one sort share theirs through `words` (every duel is "Defeat
   {boss}").
+
+## Whose clock
+
+Two clocks run in a 52in1 round, and each has one thing to say, in a trial and in every other mode:
+
+- **The hub's** (`session.time()`, the same on every device) says *when* something was done: a goal
+  reached, the boss's fall. It waits for nobody, so a copy that is slow gets there later, never earlier.
+- **The game's own** (`SessionRound.playTime`: the fixed steps this copy has played, and so what its
+  monsters had) says *how long* a trial has lasted: the seconds on the HUD. A trial is over when its
+  seconds have run out there, and what is to last is held out for all of them.
+
+The hub's time-up says hurry, no more: a copy whose own clock is behind by a hitch plays on for as long
+as it is behind, at most half the grace (a second in a challenge), then reports what it has. So nobody
+wins by being slow, and nobody honest loses by it:
+
+| This copy | Its game meanwhile | Its result |
+| --- | --- | --- |
+| draws slowly, down to 4 frames a second | keeps the hub's pace: a long frame plays more steps (`engine.longestFrame`) | as on any other |
+| stalls, up to a second in all | stands still | as on any other: it has the second in the grace |
+| stalls for longer, is hidden, or is slower still | stands still | what it had done; held out for the seconds it played, a miss |
+
+A round a player ends early (the hub calls time before the limit: `time-up`'s `at`) is cut short there:
+whoever still holds out is level with the others who do, and any other goal not reached yet is missed.
+
+A new aim gets this for nothing as long as `TrialRun.update(seconds)` judges it by what is in the level
+and by the seconds it is given, never by `session.time()`, `performance.now()` or frames. `clock.test.ts`
+plays one at 60, 10 and 5 frames a second, stalled, hidden and cut short.
 
 ## Tuning one
 
@@ -76,7 +103,8 @@ trial's seed, the level built, the hero placed and facing its target, whole agai
 - Everything stands still until play begins; the countdown shows the goal, and the seconds left show
   at the top (`HudModel.timeLeft`). A spot to reach is a ring on the ground with a chevron over it, or an
   arrow to it while it is off the screen.
-- The goal met wins it; a fall misses it; a trial shorter than its kind's round calls its own time.
+- The goal met wins it; a fall misses it; its own seconds end it (*Whose clock*), also where they are
+  fewer than its kind's round.
 - From the board it can be paused (its clock waits) and given up. After it the player is home, their
   own run exactly as they left it, with the result kept (`SaveData.trials`, `record.ts`): bronze for the
   goal, silver and gold for three quarters and half of the time (or 1¼ and 1½ times the target gold; to
@@ -92,5 +120,5 @@ trial's seed, the level built, the hero placed and facing its target, whole agai
    idle; `trials.test.ts` fails while one is in none).
 
 `trials.test.ts` holds the table to 52in1's own reader, the set-up to being the same on every copy, the
-end, the records, the board and the replays; `trials.hud.test.ts` keeps the clock, the goal and the
+end, the records, the board and the replays; `clock.test.ts` its time; `trials.hud.test.ts` keeps the clock, the goal and the
 arrow clear of the HUD on phones both ways, a laptop and 52in1's frame.

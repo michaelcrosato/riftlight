@@ -19,11 +19,11 @@
  * that moment, read from real time, enters the game as a recorded command too (`{ rl: 'round-go' }`).
  */
 import type { Camera, Vector3 } from 'three/webgpu';
-import { type GameContext, HUB_COLORS, type HubEvent, type HubInfo, type HubMode, hubEvents, type HubResult, type HubSession } from '../../engine';
+import { FIXED_DT, type GameContext, HUB_COLORS, type HubEvent, type HubInfo, type HubMode, hubEvents, type HubResult, type HubSession } from '../../engine';
 import type { HeroIntent } from '../game/ports';
 import type { GuestStrip } from '../ui/hud';
 import type { UiCanvas } from '../ui/kit';
-import { BANNER_OPENS } from '../ui/layout';
+import { BANNER_OPENS, type HudLayout } from '../ui/layout';
 import { t } from '../lang';
 import { TrialRun, type TrialHost } from '../trials/run';
 import { TRIALS } from '../trials/table';
@@ -47,13 +47,24 @@ export function roundDepth(round: number): number {
 /** Seconds a trial played from the board shows how it went before the board has it. */
 const SHOWN = 2.6;
 
+/** Seconds two devices' clocks, and the frames that read them, may differ by: time called this close to a trial's end is its end. */
+const APART = 0.25;
+
+/**
+ * When a trial's time is up: once it has been played for `until` seconds. `at`: the hub's clock as it
+ * called time (ms), once it has; `cut`: before the trial's own time was up (a player ended the round).
+ */
+interface TrialTime {
+  readonly until: number;
+  readonly at?: number;
+  readonly cut?: boolean;
+}
+
 /** What a round needs of the game shell (the `Riftlight` implements it). */
 export interface RoundHost extends TrialHost {
   readonly ctx: GameContext;
-  /** Start a run on `seed` with the hero at `level`, then enter `depth` with the hero at `seat`'s place (resolves when the level is built). */
+  /** Start a run on `seed` with the hero at `level`, then enter `depth` with the hero at `seat`'s place (0: the start itself; resolves when the level is built). */
   startRound(seed: number, depth: number, level: number, seat: number): Promise<void>;
-  /** The level's boss life as a fraction (1 untouched, 0 dead), or null when there is none. */
-  bossLife(): number | null;
   /** Kills, deaths and gold picked up in this level. */
   readonly session: { readonly kills: number; readonly deaths: number; readonly gold: number };
   /** Bring a fallen hero back at the level's start. */
@@ -101,8 +112,8 @@ export interface RoundMode {
    * others where its hero stands, so traffic flows and their clocks are matched from the start.
    */
   waiting?(dt: number): void;
-  /** Its overlays (names over ghosts), each frame of a level. */
-  draw?(ui: UiCanvas, camera: Camera): void;
+  /** Its overlays (names over ghosts), each frame of a level, placed through the HUD's layout. */
+  draw?(ui: UiCanvas, camera: Camera, layout: HudLayout): void;
   /** Another copy's data. */
   message?(data: unknown, from: number): void;
   /** A player left the round. */
@@ -133,8 +144,8 @@ export class SessionRound {
   /** Seconds of countdown left (the hub's clock), from its `start`. */
   countdown = 0;
   private goSent = false;
-  /** Seconds of play (game time). */
-  playTime = 0;
+  /** Fixed steps of play so far. */
+  private steps = 0;
   /** The hub's clock when the boss fell (the result), or null. */
   clearedAt: number | null = null;
   /** Seconds until a fallen hero rises, or null. */
@@ -145,6 +156,7 @@ export class SessionRound {
   trial: TrialRun | null = null;
   outcome: 'cleared' | 'failed' | null = null;
   result: TrialResult | null = null;
+  private time: TrialTime = { until: Infinity };
   /** The trial's next stage is being built. */
   private building = false;
   private shownFor = 0;
@@ -176,17 +188,19 @@ export class SessionRound {
       // the trial the hub named (every copy the same), its set-up drawn from the hub's seed for it
       const spec = info.moment && TRIALS.has(info.moment) ? TRIALS.get(info.moment) : TRIALS.all()[0]!;
       const trial = (this.trial = new TrialRun(spec, this.host));
+      this.time = { until: spec.seconds };
       this.depth = trial.on.depth;
       built = this.host.startTrial(trial, this.session.rng(spec.id).int(1, 2 ** 31 - 2));
     } else {
       this.depth = roundDepth(info.round);
-      const seat = info.server ? 0 : Math.max(0, info.players.findIndex((p) => p.id === info.me));
+      // one world has a place for each hero; copies that race each run alone start the same, to the step
+      const seat = this.mode === 'shared-world' ? Math.max(0, info.players.findIndex((p) => p.id === info.me)) : 0;
       built = this.host.startRound(info.seed, this.depth, roundHeroLevel(this.depth), seat);
     }
-    this.session.lastWord = () => this.lastWord();
+    this.session.lastWord = (at) => this.lastWord(at);
     void built
       .then(() => {
-        this.modes.push(...this.host.roundModes(info));
+        this.modes.push(...this.host.roundModes({ ...info, players: info.players.filter((p) => this.players.includes(p.id)) })); // who left while it loaded is not in it
         if (this.phase === 'loading') this.phase = 'waiting';
         if (this.local) this.event({ type: 'start', in: 3000 });
         this.session.ready();
@@ -202,6 +216,14 @@ export class SessionRound {
   /** Play is on (moving, fighting, scoring). */
   get playing(): boolean {
     return this.phase === 'playing' || this.phase === 'over';
+  }
+
+  /**
+   * Seconds of play in the game's own time: the fixed steps this copy has played, and so what its
+   * monsters had. A stalled page's stands still while the hub's clock (`session.time()`) runs on.
+   */
+  get playTime(): number {
+    return this.steps * FIXED_DT;
   }
 
   /** This frame's hub events and round commands (from `ctx.input.commands`), then the countdown and the score. */
@@ -229,8 +251,6 @@ export class SessionRound {
       }
     }
     if (this.playing) {
-      this.playTime += dt;
-      if (this.trial && this.outcome === null && !this.building) this.playTrial(this.trial);
       this.progress();
       if (this.respawnIn !== null) {
         this.respawnIn -= dt;
@@ -251,12 +271,14 @@ export class SessionRound {
 
   fixedUpdate(dt: number, intent?: HeroIntent): void {
     if (!this.playing) return;
+    this.steps++;
+    if (this.trial && this.outcome === null && !this.building) this.playTrial(this.trial);
     for (const m of this.modes) m.fixedUpdate?.(dt, intent);
   }
 
   /** The modes' overlays over the level. */
-  draw(ui: UiCanvas, camera: Camera): void {
-    for (const m of this.modes) m.draw?.(ui, camera);
+  draw(ui: UiCanvas, camera: Camera, layout: HudLayout): void {
+    for (const m of this.modes) m.draw?.(ui, camera, layout);
   }
 
   /**
@@ -266,18 +288,13 @@ export class SessionRound {
    */
   timeLeft(): number | null {
     if (!this.trial || !this.info || (this.phase !== 'countdown' && this.phase !== 'playing')) return null;
-    return Math.max(0, Math.ceil(Math.min(this.trial.spec.seconds, this.info.limitMs / 1000) - this.playTime));
+    return Math.max(0, Math.ceil(Math.min(this.time.until, this.info.limitMs / 1000) - this.playTime));
   }
 
-  /** The trial's time is this round's to call: with no hub behind it, or when it is shorter than its kind's round. */
-  private get ownTime(): boolean {
-    return this.local || this.trial!.spec.seconds * 1000 < this.info!.limitMs;
-  }
-
-  /** A frame of the trial: how far the player is, the next stage once this one's boss fell, and its own time. */
+  /** A step of the trial: how far the player is, the next stage once this one's boss fell, and its time. */
   private playTrial(run: TrialRun): void {
     if (run.update(this.playTime)) {
-      if (run.last) return this.finishTrial(true);
+      if (run.last) return this.finishTrial(run, true);
       this.building = true;
       run.next();
       this.depth = run.on.depth;
@@ -285,22 +302,36 @@ export class SessionRound {
         .nextStage(run)
         .then(() => (this.building = false))
         .catch((e: unknown) => this.session.fail(`Riftlight could not build the trial's next stage: ${e instanceof Error ? e.message : String(e)}`));
-      return;
-    }
-    if (this.ownTime && this.playTime >= run.spec.seconds) this.trialTimeUp(run);
+    } else if (this.playTime >= this.time.until) this.finishTrial(run, this.lasted(run, this.time));
   }
 
-  /** Time is up for the trial, its own or the hub's: reached when its goal is to last or to make the most of it. */
-  private trialTimeUp(run: TrialRun): void {
-    if (this.outcome !== null) return;
-    const there = this.phase === 'playing' && run.update(this.playTime) && run.last; // reached in this very frame
-    this.finishTrial(there || this.holdsAtTimeUp(run));
-  }
-
-  /** Time running out reaches the trial's goal: still standing where that is it, or enough made of the time. */
-  private holdsAtTimeUp(run: TrialRun): boolean {
+  /** Time running out, as `time` has it, wins the trial: still standing after so much play where that is the goal (give or take `slack` seconds), or enough made of it. */
+  private lasted(run: TrialRun, time: TrialTime, slack = 0): boolean {
     const { aim } = run.spec;
-    return this.phase === 'playing' && (aim.is === 'survive' || (aim.is === 'gold' && run.score >= run.target));
+    return this.phase === 'playing' && (aim.is === 'survive' ? this.playTime >= time.until - slack : aim.is === 'gold' && run.score >= run.target);
+  }
+
+  /**
+   * The trial's time once the hub has called it, at `at` on its clock (ms). Called before the trial's
+   * own was up, the round is cut short there: what is held out for is held until then, and nothing else
+   * can be won any more (the hub takes no goal reached after the cut).
+   */
+  private timeCalledAt(run: TrialRun, at: number): TrialTime {
+    if (!(at < this.info!.limitMs - APART * 1000)) return { until: run.spec.seconds, at };
+    return { until: run.spec.aim.is === 'survive' ? at / 1000 : this.playTime, at, cut: true };
+  }
+
+  /**
+   * The hub calls time by its own clock, which a hitch leaves ahead of this copy's: the trial plays on
+   * for as long as this copy is behind, at most half the grace, and ends with its own time
+   * (docs/game/trials.md *Whose clock*). Further behind, or with no stage to play on in, it is over as
+   * it stands.
+   */
+  private timeCalled(run: TrialRun, graceMs: number, at = Infinity): void {
+    if (this.outcome !== null) return;
+    this.time = this.timeCalledAt(run, at);
+    const behind = this.time.until - this.playTime;
+    if (behind <= 0 || behind > graceMs / 2000 || this.phase !== 'playing' || this.building) this.finishTrial(run, this.lasted(run, this.time));
   }
 
   /** A trial from the board, given up from its pause menu. */
@@ -308,12 +339,6 @@ export class SessionRound {
     if (!this.local || this.phase === 'ended') return;
     this.phase = 'ended';
     this.host.trialOver(this.trial!, this.result);
-  }
-
-  /** Score for the hub's board: kills, and the boss's lost life (it weighs most). */
-  score(): number {
-    const boss = this.host.bossLife();
-    return this.host.session.kills + Math.round((1 - (boss ?? 1)) * 50) + (this.clearedAt !== null ? 100 : 0);
   }
 
   /** Play begins (the round's `round-go`, live or replayed). */
@@ -325,7 +350,7 @@ export class SessionRound {
   /** The hero fell: up again after a while (a round never ends on a death); a trial is over. */
   heroDied(): void {
     if (this.trial) {
-      if (this.playing && this.outcome === null) this.finishTrial(false);
+      if (this.playing && this.outcome === null) this.finishTrial(this.trial, false);
       return;
     }
     if (this.playing && this.respawnIn === null) this.respawnIn = RESPAWN_SECONDS;
@@ -359,15 +384,14 @@ export class SessionRound {
    * hub's time then (with none, its game time): how far they got, out of the score that reaches the
    * goal, and what it counts (the session protocol's *The goal*).
    */
-  private finishTrial(won: boolean): void {
-    const run = this.trial;
-    if (this.outcome !== null || !run || !this.info) return;
+  private finishTrial(run: TrialRun, won: boolean): void {
+    if (this.outcome !== null) return;
     this.outcome = won ? 'cleared' : 'failed';
     this.phase = 'over';
     this.reported = true;
     const { spec } = run;
     const most = spec.aim.is === 'gold';
-    this.result = this.trialResult(run, won);
+    this.result = this.trialResult(run, won, this.time);
     if (this.local) this.host.trialDone(run, this.result);
     this.reportTrial(run, this.result);
     // already open: the last result in ends the round at once, and the end stills the game (its
@@ -376,38 +400,45 @@ export class SessionRound {
     if (won) this.host.ctx.audio.play('rl.clear');
   }
 
-  /** The trial over now, `won` or not: how far it got, out of the score that reaches the goal. */
-  private trialResult(run: TrialRun, won: boolean): TrialResult {
-    const { spec } = run;
-    const now = this.session.time();
-    const time = Math.round(Math.min(this.info!.limitMs, Math.max(0, Number.isFinite(now) ? now : this.playTime * 1000)));
-    const most = spec.aim.is === 'gold';
-    // time called early finds one who still holds out at the seconds they lasted; a miss is always short of the target
-    // (clocks differ by some hundredths of a second from device to device: the last quarter of one is the whole time)
-    const lasted = time / 1000 > run.target - 0.25 ? run.target : Math.floor(time / 100) / 10;
-    const score = most ? run.score : won ? (spec.aim.is === 'survive' ? lasted : run.target) : Math.min(run.score, run.target - (spec.aim.is === 'survive' ? 0.1 : 1));
-    return { ...(most ? {} : { won }), score: Math.max(0, score), target: run.target, seconds: time / 1000 };
+  /**
+   * The trial over now, `won` or not: how far it got, out of the score that reaches the goal, and when,
+   * on the hub's clock (with none, its own), at the latest as it called time.
+   */
+  private trialResult(run: TrialRun, won: boolean, time: TrialTime): TrialResult {
+    const { aim } = run.spec;
+    const clock = [time.at, this.session.time(), this.playTime * 1000].find((ms) => Number.isFinite(ms))!;
+    const ms = Math.round(Math.min(this.info!.limitMs, Math.max(0, clock)));
+    let score = run.score;
+    if (aim.is !== 'gold') {
+      if (!won) score = Math.min(score, run.target - (aim.is === 'survive' ? 0.1 : 1)); // a miss is short of the target
+      // cut short, the hub takes the least of the score and the cut: a tenth over, whoever still stood is level, whatever their clocks differ by
+      else score = time.cut ? Math.ceil(ms / 100 + 1) / 10 : run.target;
+    }
+    return { ...(aim.is === 'gold' ? {} : { won }), score: Math.max(0, score), target: run.target, seconds: ms / 1000 };
   }
 
   private reportTrial(run: TrialRun, { won, score, target, seconds }: TrialResult): void {
     this.session.result({ ...(won === undefined ? {} : { won }), time: Math.round(seconds * 1000), score, target, label: trialLabel(run.spec), stats: { [t('round.stat.kills')]: this.host.session.kills } });
   }
 
-  /** Time was called and no frame ran to say so (`HubSession.lastWord`): the report as things stand. */
-  private lastWord(): void {
+  /** The hub called time at `at` (ms on its clock) and no frame has ended the round (`HubSession.lastWord`): the report as things stand. */
+  private lastWord(at: number): void {
     if (this.trial) {
-      if (this.outcome === null) this.reportTrial(this.trial, this.trialResult(this.trial, this.holdsAtTimeUp(this.trial)));
+      if (this.outcome !== null) return;
+      const time = this.timeCalledAt(this.trial, at);
+      this.reportTrial(this.trial, this.trialResult(this.trial, this.lasted(this.trial, time, APART), time)); // no frame to play its last moment in
     } else if (this.mode !== 'shared-world') this.session.result(this.roundResult(false));
     else if (this.clearedAt === null) for (const m of this.modes) m.timeUp?.();
   }
 
+  /** Parallel and ghost: the kills so far, which are the score if time runs out (as the hub's card says: scripts/hub/riftlight.mjs `CARD`). */
   private progress(): void {
     if (this.mode === 'shared-world' || this.mode === 'moments' || this.reported) return;
-    const kills = this.host.session.kills;
-    this.session.progress(this.score(), t('round.kills', { count: kills })); // the hub shows it as written: in the player's language
+    const { kills } = this.host.session;
+    this.session.progress(kills, t('round.kills', { count: kills })); // the hub shows it as written: in the player's language
   }
 
-  /** Parallel and ghost: the result, once (a clear time, or the score when time ran out). */
+  /** Parallel and ghost: the result, once (a clear time, or the kills when time ran out). */
   report(clear: boolean): void {
     if (this.reported || this.mode === 'shared-world' || this.mode === 'moments') return;
     this.reported = true;
@@ -416,9 +447,10 @@ export class SessionRound {
 
   private roundResult(clear: boolean): HubResult {
     // the results show the stats' names as written: in the player's language
-    const stats = { [t('round.stat.kills')]: this.host.session.kills, [t('round.stat.deaths')]: this.host.session.deaths, [t('round.stat.depth')]: this.depth };
-    if (clear && this.clearedAt !== null && Number.isFinite(this.clearedAt)) return { time: Math.max(0, Math.round(this.clearedAt)), stats };
-    return { score: this.score(), stats };
+    const { kills, deaths } = this.host.session;
+    const stats = { [t('round.stat.kills')]: kills, [t('round.stat.deaths')]: deaths, [t('round.stat.depth')]: this.depth };
+    if (clear && this.clearedAt !== null && Number.isFinite(this.clearedAt)) return { time: Math.max(1, Math.round(this.clearedAt)), stats };
+    return { score: kills, stats };
   }
 
   private event(e: HubEvent): void {
@@ -434,7 +466,7 @@ export class SessionRound {
       this.players = this.players.filter((id) => id !== e.id);
       for (const m of this.modes) m.leave?.(e.id);
     } else if (e.type === 'time-up') {
-      if (this.trial) this.trialTimeUp(this.trial);
+      if (this.trial) this.timeCalled(this.trial, e.graceMs, e.at);
       else if (this.mode !== 'shared-world') this.report(false);
       else if (this.clearedAt === null) for (const m of this.modes) m.timeUp?.();
     } else if (e.type === 'end') {

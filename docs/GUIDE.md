@@ -235,7 +235,10 @@ puts one in a corner, thumb sized), `touchStick: 'floating'` brings the stick un
 `touchDensity: 2` keeps a phone's art at about two CSS pixels a pixel and at least 170 rows (fewer
 CSS pixels on a phone too short for them);
 `ctx.engine.touch?.rects()` says where they are (a floating stick rests low in its `zone`, which
-takes every touch in it).
+takes every touch in it). In 52in1 a touch, or the mouse, less than 90 CSS px from the top (`HUB_WAKE`)
+brings the hub's bar over the game: there the engine moves a top corner's buttons and the ⚙ down below
+it. Keep your HUD's own taps below it too, and your buttons low enough for a phone 300 px tall held
+sideways (a button's `at` takes a second place for that: `sideways: { x, y }`).
 
 `loadGame` works from anywhere (a trigger, `update`); the swap happens after the frame and
 frees the old game's scene objects, physics, triggers, particles, HUD, music and lights. During a

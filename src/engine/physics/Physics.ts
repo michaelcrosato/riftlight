@@ -11,7 +11,8 @@ import { Telling } from './telling';
 export { RAPIER, Trigger, type TriggerOptions, type TriggerShape };
 
 export const FIXED_DT = 1 / 60;
-const MAX_STEPS_PER_FRAME = 5;
+/** The fixed steps of a second, the longest frame there is (`Engine.step`). How long one of play may be is the render loop's to say: `Engine.longestFrame`. */
+const MAX_STEPS_PER_FRAME = 60;
 
 /** A conveyor belt: how fast it moves, and its collider's own friction (`stepBelts` is what uses it while it moves). */
 interface Belt {

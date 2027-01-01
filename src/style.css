@@ -161,13 +161,14 @@ canvas[data-engine-canvas] {
   pointer-events: none;
 }
 
+/* along the top: in 52in1 under the hub's wake band (--hub-wake, which the engine sets there: HUB_WAKE) */
 .settings-button[data-corner='top-right'] {
-  top: max(8px, env(safe-area-inset-top));
+  top: max(8px, env(safe-area-inset-top), var(--hub-wake, 0px));
   right: max(8px, env(safe-area-inset-right));
 }
 
 .settings-button[data-corner='top-left'] {
-  top: max(8px, env(safe-area-inset-top));
+  top: max(8px, env(safe-area-inset-top), var(--hub-wake, 0px));
   left: max(8px, env(safe-area-inset-left));
 }
 
@@ -183,7 +184,7 @@ canvas[data-engine-canvas] {
 
 /* the touch bar of hotkeys (debug mode on a phone) sits top right: the ⚙ goes under it */
 .touch-ui:has(> .bar) ~ .settings-button[data-corner='top-right'] {
-  top: calc(max(8px, env(safe-area-inset-top)) + 44px);
+  top: calc(max(8px, env(safe-area-inset-top), var(--hub-wake, 0px)) + 44px);
 }
 
 /* a touch screen: a ⚙ a thumb can hit */
@@ -699,14 +700,14 @@ canvas[data-engine-canvas] {
   left: 0;
   bottom: 0;
   width: 45%;
-  height: 75%;
+  height: min(75%, calc(100% - var(--hub-wake, 0px)));
   pointer-events: auto;
   touch-action: none;
 }
 
 @media (orientation: portrait) {
   .touch-ui .stick-zone {
-    height: 60%;
+    height: min(60%, calc(100% - var(--hub-wake, 0px)));
   }
 }
 
@@ -721,7 +722,7 @@ canvas[data-engine-canvas] {
 
 .touch-ui .bar {
   position: absolute;
-  top: max(8px, env(safe-area-inset-top));
+  top: max(8px, env(safe-area-inset-top), var(--hub-wake, 0px));
   right: max(8px, env(safe-area-inset-right));
   display: flex;
   gap: 6px;

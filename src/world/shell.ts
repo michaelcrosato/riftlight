@@ -602,18 +602,17 @@ export class WorldShell {
   private touchShown: Readonly<Record<string, TouchButtonState>> | null = null;
 
   /**
-   * The phone's controls on screen, in art pixels, each `high` when it is along the top (≡ GO ?):
-   * where the page lays them out (`touch.rects()`), or, without a page (headless, a replay of a
-   * phone's recording), where their data puts them (`worldTouchLayout`) while a page would show
-   * them (touch controls on: headless `touch: true`, or as the replayed recording kept them,
-   * `Recording.touch`; a finger the device in use, recorded; no panel or room change). None otherwise.
-   * The HUD (the card, the title, a room's line and panels) keeps clear of them.
+   * The phone's controls on screen, in art pixels: where the page lays them out (`touch.rects()`),
+   * or, without a page (headless, a replay of a phone's recording), where their data puts them
+   * (`worldTouchLayout`) while a page would show them (touch controls on: headless `touch: true`, or
+   * as the replayed recording kept them, `Recording.touch`; a finger the device in use, recorded; no
+   * panel or room change). None otherwise. The HUD (the card, a room's line and panels) keeps clear
+   * of them.
    */
-  touchBoxes(): (Rect & { high: boolean })[] {
+  touchBoxes(): Rect[] {
     const e = this.engine;
     if (!e) return [];
-    const h = e.hud.height;
-    const out: (Rect & { high: boolean })[] = [];
+    const out: Rect[] = [];
     const touch = e.touch;
     if (touch) {
       if (!touch.visible || !this.pointer) return out;
@@ -623,7 +622,7 @@ export class WorldShell {
         const a = this.pointer.toArt(r.left, r.top);
         const b = this.pointer.toArt(r.right, r.bottom);
         if (a.x < 0 && b.x < 0) continue; // no canvas laid out yet
-        out.push({ x: a.x, y: a.y, w: b.x - a.x + 1, h: b.y - a.y + 1, high: a.y < h / 3 });
+        out.push({ x: a.x, y: a.y, w: b.x - a.x + 1, h: b.y - a.y + 1 });
       }
       return out;
     }
@@ -635,18 +634,18 @@ export class WorldShell {
     for (const c of worldTouchLayout(width, height, this.touchShown)) {
       const x = ax(c.x);
       const y = ay(c.y);
-      out.push({ x, y, w: ax(c.x + c.w) - x + 1, h: ay(c.y + c.h) - y + 1, high: y < h / 3 });
+      out.push({ x, y, w: ax(c.x + c.w) - x + 1, h: ay(c.y + c.h) - y + 1 });
     }
     return out;
   }
 
   /**
    * The lowest art row a HUD block across columns `x0`..`x1` can reach: over the phone's controls
-   * along the bottom that share its columns (`touchBoxes`), else the screen's last row.
+   * that share its columns (`touchBoxes`), else the screen's last row.
    */
   floor(x0: number, x1: number): number {
     let floor = this.engine?.hud.height ?? 0;
-    for (const b of this.touchBoxes()) if (!b.high && b.x + b.w > x0 && b.x < x1) floor = Math.min(floor, b.y - 2);
+    for (const b of this.touchBoxes()) if (b.x + b.w > x0 && b.x < x1) floor = Math.min(floor, b.y - 2);
     return floor;
   }
 
@@ -733,49 +732,22 @@ export class WorldShell {
     return total;
   }
 
-  /**
-   * Where the room's title and its wing go (top right): under a phone's top-left buttons when it
-   * would run into them (a long title on a narrow screen). A room's panel along the top keeps clear
-   * of it (`RoomRuntime.hudTop`).
-   */
+  /** Where the room's title and its wing go (top right). A room's panel along the top keeps clear of it (`RoomRuntime.hudTop`). */
   titleRect(def: RoomDef): Rect {
     const ui = this.ui;
-    const title = def.title.toUpperCase();
-    const w = Math.max(ui.measure(title), miniWidth(wing(def.wing).title.toUpperCase()));
-    const corner = this.touchCorner();
-    const y = ui.w - 4 - ui.measure(title) < corner.right + 4 ? corner.bottom + 1 : 4;
-    return { x: ui.w - 4 - w, y, w, h: 16 };
+    const w = Math.max(ui.measure(def.title.toUpperCase()), miniWidth(wing(def.wing).title.toUpperCase()));
+    return { x: ui.w - 4 - w, y: 4, w, h: 16 };
   }
 
   /**
-   * The first art row a panel along the top left, `width` art pixels wide, may use: under a
-   * phone's ≡ GO ?, and under the room's title where the title came down under them into its
-   * columns (a phone held upright). 1 on a screen without either in its way.
+   * The first art row a panel along the top left, `width` art pixels wide, may use: under the room's
+   * title where that reaches into its columns (a phone held upright), else 1.
    */
   hudTop(width: number): number {
     const room = this.room;
-    let top = Math.max(1, this.touchCorner().bottom + 1);
-    if (room && this.cardTime <= 0 && !this.layer.top) {
-      const t = this.titleRect(room.def);
-      if (t.y > 4 && t.x < 1 + width) top = Math.max(top, t.y + t.h + 2);
-    }
-    return top;
-  }
-
-  /**
-   * Where the top-left touch buttons (≡ GO ?) end, in art pixels (`touchBoxes`): the card and a
-   * room's panel along the top (`RoomRuntime.hudTop`) start under them and a long title keeps clear.
-   * Zero without touch controls on screen.
-   */
-  touchCorner(): { right: number; bottom: number } {
-    const out = { right: 0, bottom: 0 };
-    const w = this.engine?.hud.width ?? 0;
-    for (const b of this.touchBoxes()) {
-      if (!b.high || b.x > w / 2) continue;
-      out.right = Math.max(out.right, b.x + b.w - 1);
-      out.bottom = Math.max(out.bottom, b.y + b.h + 1);
-    }
-    return out;
+    if (!room || this.cardTime > 0 || this.layer.top) return 1;
+    const t = this.titleRect(room.def);
+    return t.x < 1 + width ? t.y + t.h + 2 : 1;
   }
 
   /**
@@ -785,7 +757,7 @@ export class WorldShell {
   private drawCard(def: RoomDef, device: InputDevice): Rect {
     const ui = this.ui;
     const x = 4;
-    const y = Math.max(4, this.touchCorner().bottom + 1);
+    const y = 4;
     const about = this.keys(def.about).toUpperCase();
     const layout = (w: number) => {
       const inner = w - 12;
@@ -820,9 +792,9 @@ export class WorldShell {
     const h = lines.length * 9 + 8;
     const w = Math.min(width, Math.max(...lines.map((l) => ui.measure(l))) + 12);
     const x = Math.floor((ui.w - w) / 2);
-    // on a phone over the controls' row (the joystick and the buttons fill the bottom corners), and
-    // over the room's own line: it often says what the pad just changed
-    let y = ui.h - h - (device === 'touch' ? Math.min(Math.floor(ui.h * 0.3), 90) : 14);
+    // on a phone over the controls (the buttons fill the bottom right corner, the joystick and ≡ GO ?
+    // the left), and over the room's own line: it often says what the pad just changed
+    let y = (device === 'touch' ? Math.min(ui.h - Math.min(Math.floor(ui.h * 0.3), 90), this.floor(x, ui.w / 2)) : ui.h - 14) - h;
     const line = this.linesRect;
     if (line && line.x < x + w && x < line.x + line.w) y = Math.min(y, line.y - h - 3);
     ui.panel(x, y, w, h, 'ink', 'sand');

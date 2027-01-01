@@ -7,13 +7,16 @@ import { LocalHub } from './local';
 import { challengeProblems, headSession, HUB_PACKETS, type HubClient, HubSession, hubEvents, type HubEvent, type HubHost, type HubInfo, type HubMode, type HubResult, onlineModes, parseMultiplayer } from './session';
 
 /** A stand-in engine: commands land in a list, as `input.send` would queue them for the next frame. */
-function fakeEngine(): HubHost & { commands: unknown[]; muted: boolean; timeScale: number; letGo: boolean } {
+function fakeEngine(): HubHost & { commands: unknown[]; muted: boolean; timeScale: number; letGo: boolean; deaf: boolean; thumbs: boolean } {
   const host = {
     commands: [] as unknown[],
     muted: false,
     timeScale: 1,
     letGo: false,
-    input: { send: (c: unknown) => void host.commands.push(c) },
+    deaf: false,
+    thumbs: true,
+    input: { send: (c: unknown) => void host.commands.push(c), close: () => void (host.deaf = true) },
+    touch: { show: (on: boolean) => void (host.thumbs = on) },
     audio: { persist: true, setMuted: (m: boolean) => void (host.muted = m) },
     dualsense: { close: () => void (host.letGo = true) },
   };
@@ -65,6 +68,7 @@ describe('HubSession', () => {
     const engine = fakeEngine();
     a.attach(engine);
     hub.leave(1);
+    hub.advance(3000);
     hub.timeUp(4000);
     expect(events(engine.commands).map((e) => e.type)).toEqual(['start', 'leave', 'time-up']);
     expect(a.players.map((p) => p.id)).toEqual([0]);
@@ -171,7 +175,7 @@ describe('HubSession', () => {
     expect(shared.hub.problems).toEqual([]);
   });
 
-  it('at the end the engine goes quiet: still, muted without saving it, the DualSense the hub’s, nothing more sent', async () => {
+  it('at the end the engine goes quiet: still, deaf to the player, the touch controls gone, muted without saving it, the DualSense the hub’s, nothing more sent', async () => {
     const { hub, copies } = await round('ghost', 2);
     const [a] = copies;
     let ended = '';
@@ -181,6 +185,7 @@ describe('HubSession', () => {
     a!.session.flush();
     expect(hub.client(0).stats.sent).toBe(0);
     expect(a!.engine.timeScale).toBe(0);
+    expect([a!.engine.deaf, a!.engine.thumbs]).toEqual([true, false]);
     expect(a!.engine.muted).toBe(true);
     expect(a!.engine.audio!.persist).toBe(false);
     expect(a!.engine.letGo).toBe(true);
@@ -189,29 +194,61 @@ describe('HubSession', () => {
     expect(events(a!.engine.commands).at(-1)).toMatchObject({ type: 'end', reason: 'finished' });
   });
 
-  it('a real engine’s game reads the end, then stands still', async () => {
+  it('a real engine’s game reads the end, then stands still and hears no key, button, stick or click any more; its replay does too, past the end', async () => {
     const hub = new LocalHub({ mode: 'ghost', players: 2 });
     const session = (await HubSession.join({ mode: 'ghost', seats: [1, 4], client: hub.client(0), autoFlush: false }))!;
-    const seen: string[] = [];
-    let moved = 0;
-    const game: Game = {
-      name: 'Listener',
-      setup() {},
-      fixedUpdate: (_ctx: GameContext, dt: number) => void (moved += dt),
-      update: (ctx: GameContext) => void seen.push(...hubEvents(ctx.input.commands).map((e) => e.type)),
-      cameraTarget: () => new Vector3(),
+    /** What a game could hear, and how far it got. */
+    const listener = () => {
+      const g = { seen: [] as string[], heard: 0, moved: 0 };
+      const game: Game = {
+        name: 'Listener',
+        setup() {},
+        fixedUpdate: (_ctx: GameContext, dt: number) => void (g.moved += dt),
+        update: ({ input }: GameContext) => {
+          g.seen.push(...hubEvents(input.commands).map((e) => e.type));
+          const axis = input.moveAxis();
+          if (input.isDown('KeyM', 'PadA', 'MouseLeft') || input.wasPressed('KeyM', 'PadA') || input.buttonEvents.length || input.wheel || axis.x || axis.y) g.heard++;
+        },
+        cameraTarget: () => new Vector3(),
+        fingerprint: () => JSON.stringify(g),
+      };
+      return { g, game };
     };
-    const engine = await Engine.headless(game);
+    const live = listener();
+    const engine = await Engine.headless(live.game);
+    const pad = { connected: true, mapping: 'standard', index: 0, axes: [1, 0, 0, 0], buttons: Array.from({ length: 18 }, (_, i) => ({ pressed: i === 0 })) };
+    /** Everything a player can do at once, between two frames, the pointer at `x`. */
+    const mash = (x: number) => {
+      engine.input.setKey('KeyM', false);
+      engine.input.setKey('KeyM', true);
+      engine.input.setPointer(x, 0.5, true);
+      engine.input.addPointer(3, 3, 1);
+      engine.input.setGamepads([pad]);
+      engine.input.analog.x = 1; // the touch controls' stick
+    };
     try {
       session.attach(engine);
       hub.start();
       engine.step(2);
+      mash(0.5);
+      engine.step(2);
+      expect(live.g.heard).toBe(2);
+      mash(0.5); // pressed in the same gap as the end
       hub.end('finished');
-      engine.step(3);
-      expect(seen).toEqual(['start', 'end']);
-      const before = moved;
-      engine.step(10);
-      expect(moved).toBe(before); // nothing moves after the end
+      engine.step(1);
+      expect(live.g.seen).toEqual(['start', 'end']);
+      const { moved } = live.g;
+      for (let f = 0; f < 10; f++) {
+        mash(-0.5);
+        engine.step(1);
+      }
+      expect([live.g.heard, live.g.moved], 'nothing heard, nothing moved').toEqual([2, moved]);
+      expect(engine.input.pointer.x, 'the pointer where it was').toBe(0.5);
+      const print = engine.fingerprint();
+      const again = listener();
+      await engine.replay(engine.recording()!, () => engine.loadGame(again.game));
+      expect(again.g).toEqual(live.g);
+      expect([engine.timeScale, engine.fingerprint()]).toEqual([0, print]);
     } finally {
       engine.dispose();
     }
@@ -239,6 +276,7 @@ describe('HubSession', () => {
     const engine = fakeEngine();
     b!.attach(engine);
     hub.start();
+    a!.progress(5); // so the round counts, though nobody gives a result
     hub.advance(3000 + 9850);
     a!.send({ n: 1 }); // arrives at 12 950, before time is called at 13 000
     a!.flush();
@@ -719,7 +757,7 @@ describe('moments', () => {
     hub.advance(3000 + 19_990);
     expect(events(copies[0]!.engine.commands).map((e) => e.type)).toEqual(['start']);
     hub.advance(20);
-    expect(events(copies[0]!.engine.commands).at(-1)).toEqual({ type: 'time-up', graceMs: 2000 });
+    expect(events(copies[0]!.engine.commands).at(-1), 'and when it was called').toEqual({ type: 'time-up', graceMs: 2000, at: 20_000 });
     // the goal was to last: cleared at time-up; one failed earlier; one says nothing
     copies[0]!.session.result({ won: true, time: 20_010 });
     hub.results.set(1, { won: false, time: 8000 });
@@ -736,14 +774,15 @@ describe('moments', () => {
     const hub = new LocalHub({ mode: 'moments', moment: MOMENT, players: 2 });
     const raw = hub.client(0);
     await raw.connect({ mode: 'moments', seats: [1, 4] });
+    raw.progress({ score: 1 });
+    raw.send({ x: 1 });
     raw.result({ won: true, time: 10 });
     hub.start();
     hub.advance(3500);
-    raw.progress({ score: 1 });
-    raw.send({ x: 1 });
+    raw.result({ won: true, time: 400, score: 1, target: 1, label: 'Kills' }); // the one before the start was its one
     hub.client(1).result({ time: 400 } as HubResult);
-    expect(hub.problems).toEqual(['0: result before start', '0: progress is for parallel and ghost, not moments', '0: send in moments, where the copies send nothing', "1: a challenge's result says won: true or false, or gives a score", '1: no score']);
-    expect(hub.results.get(1)).toEqual({ won: false, time: 400 });
+    expect(hub.problems).toEqual(['0: progress is for parallel and ghost, not moments', '0: send in moments, where the copies send nothing', '0: result before start', '0: only the first result() or finish() counts', "1: a challenge's result says won: true or false, or gives a score", '1: no score']);
+    expect([hub.results.get(0), hub.results.get(1)]).toEqual([undefined, { won: false, time: 400 }]);
   });
 
   it('LocalHub takes no finish in the countdown, and no run of no time at all', async () => {
@@ -752,7 +791,7 @@ describe('moments', () => {
     world.start();
     world.advance(1000);
     world.client(0).finish({ standings: [[0], [1]] });
-    expect([world.problems, world.endReason]).toEqual([['0: finish before start'], null]);
+    expect([world.problems, world.endReason]).toEqual([['0: finish before the start of play is ignored'], null]);
     world.advance(2500);
     world.client(0).finish({ standings: [[0], [1]] });
     expect(world.endReason).toBe('finished');
@@ -766,28 +805,31 @@ describe('moments', () => {
     expect(race.standings(), 'its score counts instead').toEqual([[1], [0]]);
   });
 
-  it('LocalHub.timeUp() before the start does nothing, as the hub’s: time is called only in the countdown or play', async () => {
+  it('LocalHub.timeUp() does nothing before the start, skips the round in the countdown, and calls time in play, as the hub’s', async () => {
     const { hub, copies } = await moment();
     hub.timeUp();
     hub.advance(10_000);
-    expect(hub.timeUpAt).toBeNull();
-    expect(hub.endReason).toBeNull();
+    expect([hub.timeUpAt, hub.endReason]).toEqual([null, null]);
     expect(events(copies[0]!.engine.commands)).toEqual([]);
     hub.start();
-    hub.advance(1000);
-    hub.timeUp(); // in the countdown: called
-    expect(hub.timeUpAt).toBe(11_000);
+    hub.advance(4000);
+    hub.timeUp();
+    expect(hub.timeUpAt).toBe(14_000);
     expect(events(copies[0]!.engine.commands).map((e) => e.type)).toEqual(['start', 'time-up']);
+    const skipped = await moment();
+    skipped.hub.start();
+    skipped.hub.advance(1000);
+    skipped.hub.timeUp();
+    expect([skipped.hub.timeUpAt, skipped.hub.endReason]).toEqual([null, 'void']);
   });
 
-  it('one long step past the limit and the grace calls time, then ends the moment', async () => {
+  it('one long step past the limit and the grace calls time, then ends the moment: void, as nobody said how it went', async () => {
     const { hub, copies } = await moment();
     hub.start();
     hub.advance(60_000);
     expect(events(copies[0]!.engine.commands).map((e) => e.type)).toEqual(['start', 'time-up', 'end']);
     expect(hub.timeUpAt).toBe(3000 + 20_000);
-    expect(hub.endReason).toBe('finished');
-    expect(hub.standings()).toEqual([[0, 1]]); // neither reported: tied
+    expect(hub.endReason).toBe('void');
   });
 
   it('ranks the cleared quickest first, then the failed, the last to fail first; equal times share a place', async () => {
@@ -825,8 +867,9 @@ describe('the last word', () => {
         const hub = new LocalHub({ mode: 'moments', moment: { id: 'a', seconds: 5 }, players: 1 });
         const session = (await HubSession.join({ mode: 'moments', seats: [1, 4], client: hub.client(0), clock: () => hub.now, autoFlush: true }))!;
         let asked = 0;
-        session.lastWord = () => {
+        session.lastWord = (at) => {
           asked++;
+          expect(at, 'the hub’s clock as it called time').toBe(5000);
           session.result({ won: false, time: 5000, score: 1, target: 3, label: 'gems' });
         };
         session.ready();

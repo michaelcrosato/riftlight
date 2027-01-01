@@ -1,5 +1,8 @@
 import type { Input, InputDevice } from './input';
 
+/** A button's diameter where it names none (CSS px). */
+const SIZE = 58;
+
 /** Corner of the screen a placed touch button is measured from (inside the safe area). */
 export type TouchCorner = 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
 
@@ -23,6 +26,33 @@ export interface TouchButton {
 /** Where a button's centre is from its corner on a screen of that shape: `at`, or its `sideways` on one wider than tall. */
 export function touchButtonAt(at: NonNullable<TouchButton['at']>, width: number, height: number): { x: number; y: number } {
   return width > height && at.sideways ? at.sideways : at;
+}
+
+/** CSS px a placed button keeps from the screen's edges, past which its `at` counts (a notched phone's safe area where that is more). */
+const MARGIN = 8;
+
+/**
+ * 52in1's wake band: a touch, or the mouse, less than this many CSS px from the top of a game's
+ * frame brings the hub's bar back over the game (its companion script posts 'wake'), so in 52in1
+ * nothing the engine puts on the page to press sits in it, nor should anything a game does.
+ */
+export const HUB_WAKE = 90;
+
+/**
+ * `buttons` as the engine places them in 52in1: those of the top corners moved down together, the
+ * highest one's top on the hub's wake band (`HUB_WAKE`); the rest where they are. The same list when
+ * none is in it. For a game that lays its HUD out from its buttons' data: a page's `rects()` has them
+ * there already.
+ */
+export function hubTouchButtons(buttons: readonly TouchButton[]): readonly TouchButton[] {
+  const places = buttons.flatMap(({ at }) => (at?.corner?.startsWith('top') ? [at] : []));
+  const highest = Math.min(...places.map((at) => MARGIN + Math.min(at.y, at.sideways?.y ?? at.y) - (at.size ?? SIZE) / 2));
+  const down = HUB_WAKE - highest;
+  if (!(down > 0)) return buttons;
+  return buttons.map((b) => {
+    const at = places.find((p) => p === b.at);
+    return at ? { ...b, at: { ...at, y: at.y + down, ...(at.sideways && { sideways: { x: at.sideways.x, y: at.sideways.y + down } }) } } : b;
+  });
 }
 
 /**
@@ -296,7 +326,7 @@ export class TouchControls {
     el.innerHTML = `<i class="shutter"></i><b>${b.label}</b><small>${b.hint ?? ''}</small><em class="timer"></em><s class="badge"></s>`;
     el.classList.toggle('long', [...b.label].length > LONG_LABEL);
     if (b.at) {
-      const size = b.at.size ?? 58;
+      const size = b.at.size ?? SIZE;
       const corner = b.at.corner ?? 'bottom-right';
       const [v, h] = corner.split('-') as ['top' | 'bottom', 'left' | 'right'];
       el.classList.add('placed');
@@ -304,8 +334,8 @@ export class TouchControls {
       const at = b.at;
       const place = () => {
         const { x, y } = touchButtonAt(at, window.innerWidth, window.innerHeight);
-        el.style.setProperty(v, `calc(max(8px, env(safe-area-inset-${v})) + ${y - size / 2}px)`);
-        el.style.setProperty(h, `calc(max(8px, env(safe-area-inset-${h})) + ${x - size / 2}px)`);
+        el.style.setProperty(v, `calc(max(${MARGIN}px, env(safe-area-inset-${v})) + ${y - size / 2}px)`);
+        el.style.setProperty(h, `calc(max(${MARGIN}px, env(safe-area-inset-${h})) + ${x - size / 2}px)`);
       };
       place();
       if (at.sideways) this.onTurn.push(place);

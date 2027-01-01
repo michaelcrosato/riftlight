@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { type AspectMode, computeFraming, RESOLUTIONS, touchScale } from '../../engine/framing';
 import { Vector3 } from 'three/webgpu';
-import { type HudColor, Lang, textWidthPx, type TouchButton } from '../../engine';
-import { HUB_WAKE, RIFTLIGHT_HUB_TOUCH_BUTTONS, RIFTLIGHT_TOUCH_BUTTONS, touchLayout } from '../game/touch';
+import { HUB_WAKE, type HudColor, Lang, textWidthPx, type TouchButton } from '../../engine';
+import { RIFTLIGHT_HUB_TOUCH_BUTTONS, RIFTLIGHT_TOUCH_BUTTONS, touchLayout } from '../game/touch';
 import { RIFTLIGHT_OPTIONS } from '../index';
 import { installLanguage, riftlightLines, t } from '../lang';
 import { bossNameShown } from '../lang/monsters';
@@ -105,7 +105,7 @@ describe('hudGeometry with touch controls', () => {
   });
 
   it('in 52in1 a window with room for a corner map below the band but not for the mana orb beside one has the map at the top, no tap target, and the orb clear of it and the buttons', () => {
-    const { W, H, boxes, wake } = controlsFor(500, 400, 3, 'fill', RIFTLIGHT_OPTIONS.touchDensity ?? 0, RIFTLIGHT_HUB_TOUCH_BUTTONS);
+    const { W, H, boxes, wake } = controlsFor(500, 390, 3, 'fill', RIFTLIGHT_OPTIONS.touchDensity ?? 0, RIFTLIGHT_HUB_TOUCH_BUTTONS);
     const g = hudGeometry(W, H, boxes, wake);
     expect([g.map.y, g.map.tap]).toEqual([2, false]);
     const z = hudBoxes(W, H, { ...hudModel(boxes), wake });
@@ -214,15 +214,14 @@ describe('hudGeometry with touch controls', () => {
       const one = (z: readonly HudBox[], id: HudBox['id']) => z.find((b) => b.id === id);
       let checked = 0;
       // [CSS px wide, high, DPR, the corner map: below the band (a tap target, the gold beside it), or at
-      // the top (drawn in the band, the gold under it; no tap target)]. 915×356 is a Pixel held
-      // sideways under Chrome's toolbar (the interact button is beside the map's top rows: the gold goes
-      // left of it, 16 of the map's rows a thumb at its CSS scale). The rest have no room for a map a
-      // thumb across between the band and the skills' arc: phones held sideways under a browser's bars
-      // (iPhones in Safari: 844×346, 734×343, 750×340 and 750×342, a mini's 712×325, an 11 Pro's
-      // 724×325; a Pixel 5's 802×294), a Galaxy Z Fold's cover screen (882×344: 441×172 art at DPR 3,
-      // 464×181 at its own 2.625) and an iPhone SE (1st, 568×320; on 844×346 16 rows would fit: 40 CSS
-      // px, under a thumb). 600×428 to 620×454 at DPR 3 (300 to 310 art px wide) have room for both the
-      // map below the band and the small orbs of a phone held sideways
+      // the top (drawn in the band, the gold under it; no tap target)]. Phones held sideways under a
+      // browser's bars: a Pixel under Chrome's (915×356), iPhones in Safari (844×346, 734×343, 750×340
+      // and 750×342, a mini's 712×325, an 11 Pro's 724×325), a Pixel 5 (802×294); a Galaxy Z Fold's
+      // cover screen (882×344: 441×172 art at DPR 3, 464×181 at its own 2.625) and an iPhone SE (1st,
+      // 568×320). The ones at the top have no room for a map a thumb across between the band and the
+      // skills' arc: under about 345 CSS px, a row more or less by how the DPR rounds the art. 600×428
+      // to 620×454 at DPR 3 (300 to 310 art px wide) have room for both the map below the band and the
+      // small orbs of a phone held sideways
       const SCREENS = [
         [844, 390, 2, 'beside'],
         [844, 390, 3, 'beside'],
@@ -235,14 +234,14 @@ describe('hudGeometry with touch controls', () => {
         [740, 360, 4, 'beside'],
         [640, 360, 3, 'beside'],
         [915, 356, 2.625, 'beside'],
-        [844, 346, 2, 'top'],
+        [844, 346, 2, 'beside'],
         [734, 343, 3, 'top'],
         [750, 340, 2, 'top'],
-        [750, 342, 3, 'top'],
+        [750, 342, 3, 'beside'],
         [712, 325, 3, 'top'],
         [724, 325, 3, 'top'],
         [802, 294, 2.75, 'top'],
-        [882, 344, 3, 'top'],
+        [882, 344, 3, 'beside'],
         [882, 344, 2.625, 'top'],
         [568, 320, 2, 'top'],
         [600, 428, 3, 'beside'],
@@ -359,10 +358,10 @@ describe('hudGeometry with touch controls', () => {
     'on its own page, a phone held sideways (a Pixel at DPR 2.625 under Chrome\'s bar, a Fold\'s cover screen, phones 340 to 412 CSS px tall): no HUD under a control, the corner map at the top shrunk where its rows and the gold under it would reach the skills\' arc (no smaller than 44×16, a tap target); its full size where they don\'t',
     () => {
       const one = (z: readonly HudBox[], id: HudBox['id']) => z.find((b) => b.id === id);
-      // [CSS px wide, high, DPR, the corner map its full size]: under the arc or the gold under it was
-      // (a big purse) at all the shorter ones, a hidden interact button's place too
+      // [CSS px wide, high, DPR, the corner map its full size]: on the shorter ones its rows, or the
+      // gold's under it (a big purse), would reach the arc, a hidden interact button's place too
       const SCREENS = [
-        [863, 360, 2.625, false],
+        [863, 360, 2.625, true],
         [923, 340, 2.625, false],
         [882, 344, 2.625, false],
         [882, 344, 3, false],
@@ -373,7 +372,7 @@ describe('hudGeometry with touch controls', () => {
         [800, 360, 3, false],
         [780, 360, 3, false],
         [740, 360, 3, false],
-        [851, 393, 2.75, false],
+        [851, 393, 2.75, true],
         [844, 390, 2.625, true],
         [915, 412, 2.625, true],
         [844, 390, 2, true],

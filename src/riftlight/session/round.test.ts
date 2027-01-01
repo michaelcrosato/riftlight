@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { HubSession, type HubMode, LocalHub } from '../../engine';
 import { Riftlight } from '../game/Riftlight';
 import { SaveStore } from '../game/save';
-import { type HeadlessRiftlight, headlessRiftlight, settle } from '../headless';
+import { type HeadlessRiftlight, headlessRiftlight, hudOverlap, hudTexts, settle } from '../headless';
 import { t } from '../lang';
+import type { OtherHeroes } from './remote';
 import { RESPAWN_SECONDS, roundDepth, roundHeroLevel } from './round';
+import { testRound } from './testCopies';
 
 const T = 60_000;
 let open: HeadlessRiftlight | null = null;
@@ -87,6 +89,63 @@ describe('a session round', () => {
       expect(r.game.round!.playTime).toBeLessThan(0.1);
       r.rl.step(30, east); // the same input moves the hero once play is on
       expect(r.game.hero.actor.position.distanceTo(at)).toBeGreaterThan(1);
+      expect(r.engine.errors).toEqual([]);
+    },
+    T,
+  );
+
+  it.each(['parallel', 'ghost'] as const)(
+    '%s: every copy starts the same, to the last bit, whatever its seat',
+    async (mode) => {
+      const r = await testRound({ mode, players: 4 });
+      try {
+        const prints = r.copies.map((c) => c.engine.fingerprint());
+        expect(new Set(prints).size, prints.join()).toBe(1);
+        const [first] = r.copies.map((c) => c.game.hero.actor as unknown as { position: { toArray(): number[] }; facing: number });
+        for (const c of r.copies) expect([c.game.hero.actor.position.toArray(), (c.game.hero.actor as unknown as { facing: number }).facing], `seat ${c.id + 1}`).toEqual([first!.position.toArray(), first!.facing]);
+        // four heroes stand as one: each of the others' names is there to read, over none of the rest
+        const texts = r.as(r.copies[0]!, () => hudTexts(r.copies[0]!.engine));
+        const names = r.hub.players.slice(1).flatMap((p) => texts.filter((x) => x.text === p.name));
+        expect(names.length).toBe(mode === 'ghost' ? 3 : 0);
+        for (const a of names) for (const b of texts) if (a !== b) expect(hudOverlap(a, b), `"${a.text}" over "${b.text}"`).toBe(false);
+      } finally {
+        r.dispose();
+      }
+    },
+    T * 2,
+  );
+
+  it(
+    'a shared world gives each seat a place of its own, the same on every copy',
+    async () => {
+      const r = await testRound({ mode: 'shared-world', play: 'co-op', players: 3 });
+      try {
+        const own = r.copies.map((c) => c.game.hero.actor.position);
+        for (const [i, a] of own.entries()) for (const b of own.slice(i + 1)) expect(a.distanceTo(b)).toBeGreaterThan(0.8);
+        for (const c of r.copies) for (const [id, other] of (c.game.round!.modes[0] as OtherHeroes).remotes) expect(other.hero!.actor.position.distanceTo(own[id]!), `copy ${c.id} shows player ${id}`).toBeLessThan(0.05);
+      } finally {
+        r.dispose();
+      }
+    },
+    T * 2,
+  );
+
+  it.each(['shared-world', 'ghost'] as const)(
+    '%s: whoever leaves while the level is still building is not in it: no hero, no strip; the others keep their seats',
+    async (mode) => {
+      const r = await round(mode, 3);
+      expect(r.game.screen).toBe('loading');
+      r.hub.leave(1);
+      await r.until(() => r.hub.allReady, 600, 'ready');
+      r.hub.start();
+      await r.until(() => r.game.round!.playing, 300, 'play');
+      await r.frame(5);
+      const others = r.game.round!.modes[0] as OtherHeroes;
+      expect([...others.remotes.keys()]).toEqual([2]);
+      const fighters = r.game.stageNow()!.world.heroActors;
+      const shared = mode === 'shared-world';
+      expect(fighters, 'who fights in this world').toEqual(shared ? [r.game.hero.actor, others.remotes.get(2)!.hero!.actor] : [r.game.hero.actor]);
+      expect(r.game.round!.strips().map((s) => s.seat)).toEqual(shared ? [3] : []);
       expect(r.engine.errors).toEqual([]);
     },
     T,

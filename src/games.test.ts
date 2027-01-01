@@ -3,12 +3,14 @@
 // a time: each is disposed before the next boots.
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three/webgpu';
-import { Engine, type GameContext, MenuInput, optionsOpensSettings, type Recording } from './engine';
+import { Engine, type GameContext, HUB_WAKE, hubTouchButtons, MenuInput, optionsOpensSettings, type Recording } from './engine';
 import { nodeAssets } from './engine/node';
 import { GAMES, gameById, gameForRecording } from './games';
 import { ARENA_TOUCH_BUTTONS } from './riftlight/combat/arena';
+import { RIFTLIGHT_HUB_TOUCH_BUTTONS, touchLayout } from './riftlight/game/touch';
 import { PUBLIC_DIR } from './riftlight/headless';
 import { LevelLab } from './riftlight/levels/levelLab';
+import type { Box } from './riftlight/ui/layout';
 import { ROOMS } from './world';
 
 const T = 30_000;
@@ -80,6 +82,33 @@ describe('the games table', () => {
     },
     T,
   );
+});
+
+describe('touch buttons in 52in1', () => {
+  // every phone src/riftlight/ui/hud.test.ts lays the HUD out on (CSS px), and some held upright
+  const SIDEWAYS = [[932, 430], [923, 340], [915, 412], [915, 356], [882, 344], [863, 360], [863, 340], [852, 393], [851, 393], [844, 390], [844, 346], [812, 375], [802, 294], [800, 360], [800, 340], [780, 360], [750, 342], [750, 340], [740, 360], [734, 343], [724, 325], [712, 325], [667, 375], [640, 360], [620, 454], [610, 440], [600, 428], [568, 320]] as const;
+  const UPRIGHT = [[360, 640], [360, 740], [360, 780], [375, 667], [390, 844], [412, 915], [430, 932]] as const;
+  /** Round, as they are drawn and pressed. */
+  const over = (a: Box, b: Box) => Math.hypot(a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2) < (a.w + b.w) / 2;
+  const placed = GAMES.flatMap((g) => (g.options.touchButtons?.some((b) => b.at) ? [[g.id, hubTouchButtons(g.options.touchButtons)] as const] : []));
+
+  it.each([...placed, ['riftlight, its page in 52in1', RIFTLIGHT_HUB_TOUCH_BUTTONS] as const])('%s: none in the hub’s wake band or off the screen, nor one over another, on a phone held either way', (_, buttons) => {
+    const own = buttons.filter((b) => b.at);
+    for (const [w, h] of [...SIDEWAYS, ...UPRIGHT]) {
+      const boxes = touchLayout(w, h, own); // the joystick, then each button
+      const name = (b: Box) => `${w}×${h}: ${[{ label: 'the joystick', code: '' }, ...own].map((x) => x.label || x.code)[boxes.indexOf(b)]} ${JSON.stringify(b)}`;
+      for (const b of boxes) {
+        expect(b.y, `${name(b)} below the band`).toBeGreaterThanOrEqual(HUB_WAKE);
+        expect(b.x >= 0 && b.x + b.w <= w && b.y + b.h <= h, `${name(b)} on the screen`).toBe(true);
+        // (≡ and the Map button share a place: one shows at a time)
+        for (const o of boxes) if (o !== b && !(o.x === b.x && o.y === b.y)) expect(over(b, o), `${name(b)} over ${name(o)}`).toBe(false);
+      }
+    }
+  });
+
+  it('covers every game that places its own', () => {
+    expect(placed.map(([id]) => id)).toEqual(['riftlight', 'arena', 'arcade', 'world']);
+  });
 });
 
 describe('Options (Esc) opens the engine’s settings by default only where the game does not claim it', () => {

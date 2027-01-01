@@ -20,13 +20,14 @@ import { type AspectMode, RESOLUTIONS, type Resolution, type Viewport, snapToGri
 import { Hud } from './hud/Hud';
 import { DualSense } from './hub/dualsense';
 import { Microphone } from './hub/microphone';
+import { hubEvents } from './hub/session';
 import { HubSettings, type HubSettingsSource, hubPadInput, hubSettingsSource } from './hub/settings';
 import { Input, type InputFrame, SHOUT } from './input';
 import { clearScene } from './lifecycle';
 import { type Impact, impact, type ImpactName, type ImpactOptions } from './impact';
 import { LoadingScreen } from './LoadingScreen';
 import { Particles } from './particles/Particles';
-import { type TouchButton, TouchControls, type TouchCorner } from './TouchControls';
+import { DEFAULT_TOUCH_BUTTONS, HUB_WAKE, hubTouchButtons, type TouchButton, TouchControls, type TouchCorner } from './TouchControls';
 import { Settings, urlSettings } from './settings';
 import { type ControlTable, Controls, setActiveControls } from './controls';
 import { hidesPointer, PointerCursor } from './cursor';
@@ -566,6 +567,12 @@ export class Engine {
    * Frame-exact and independent of how fast the browser renders (filmstrips, replays).
    */
   manual = false;
+  /**
+   * The longest a frame of the render loop stands for, in seconds of real time: past it the game runs
+   * behind the clock, so a hitch, or a tab come back to, doesn't jump it on. A 52in1 round sets it
+   * higher (`HubSession`): its players share one clock, on slow devices too.
+   */
+  longestFrame = 0.1;
   frame = 0;
   /** Rendered frames per second (measured over ~0.5 s). */
   fps = 0;
@@ -1082,7 +1089,10 @@ export class Engine {
   private finishStart(container: HTMLElement, options: EngineOptions): void {
     const debug = options.debugUI ?? defaultDebugUI();
     if (debug) this.debug = new DebugUI(this);
+    const hub = this.hubSettings.present;
+    if (hub) container.style.setProperty('--hub-wake', `${HUB_WAKE}px`); // style.css: what it puts along the top (⚙, the hotkeys' bar), and a floating stick's zone, stay below it
     if (options.touch ?? TouchControls.wanted()) {
+      const buttons = options.touchButtons ?? DEFAULT_TOUCH_BUTTONS;
       const k = this.debugKeys;
       const bar: TouchButton[] = !(options.touchBar ?? true) && !debug ? [] : [
         { label: 'ⓘ', code: k.debug[0] ?? '' },
@@ -1091,7 +1101,7 @@ export class Engine {
         { label: '◐', code: k.nextLook[0] ?? '' },
         { label: '♪', code: k.mute[0] ?? '' },
       ];
-      this.touch = new TouchControls(container, this.input, options.touchButtons, bar.filter((b) => b.code), { stick: options.touchStick });
+      this.touch = new TouchControls(container, this.input, hub ? hubTouchButtons(buttons) : buttons, bar.filter((b) => b.code), { stick: options.touchStick });
       if (this.debug?.visible) this.debug.toggle(); // small screens: panel behind the ⓘ button
     }
     this.controls.touch = this.touch !== null;
@@ -1344,6 +1354,8 @@ export class Engine {
    * function, so the render loop and `step()` / `replay()` can't drift. Returns the game dt.
    */
   private startFrame(dt: number, play?: InputFrame): number {
+    // the end of a 52in1 round stops the clock before the frame that brings it: `HubSession` did, live
+    if (play?.commands && hubEvents(play.commands).some((e) => e.type === 'end')) this.clock.scale = 0;
     const gameDt = this.clock.delta(dt);
     this.time += gameDt;
     if (play) this.input.playBefore(play);
@@ -1956,7 +1968,7 @@ export class Engine {
     if (!this.limiter.shouldRun(timeMs)) return;
     const t = timeMs / 1000;
     const since = this.lastTime < 0 ? 1 / 60 : t - this.lastTime;
-    const dt = Math.min(since, 0.1);
+    const dt = Math.min(since, this.longestFrame);
     this.lastTime = t;
     if (this.manual) return;
     const began = performance.now(); // real time: how much of a frame is the page's own work (auto quality)

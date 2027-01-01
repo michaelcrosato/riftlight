@@ -136,28 +136,6 @@ describe('in a 52in1 round', () => {
   );
 
   it(
-    'time called early: one to defeat is missed at the score so far, one to hold out is won with the seconds lasted; both in the grace and as the harness wants them',
-    async () => {
-      for (const [id, won] of [['vorgath', false], ['hollow-star', true]] as const) {
-        const r = await load(TRIALS.get(id));
-        r.hub.start();
-        for (let f = 0; f < 400 && !r.game.round!.playing; f++) await r.frame();
-        for (let f = 0; f < 60; f++) await r.frame();
-        r.hub.timeUp();
-        await r.frame();
-        await r.frame();
-        const got = r.hub.results.get(0)!;
-        expect(got.won, id).toBe(won);
-        expect(got.score!, id).toBeLessThan(got.target!);
-        expect(r.hub.problems, id).toEqual([]);
-        r.engine.dispose();
-        open = null;
-      }
-    },
-    T,
-  );
-
-  it(
     'on the stroke of time: a boss that falls in that very frame counts, one whose next arena still builds counts once, and holding out is the whole time by a clock a little slow',
     async () => {
       const playing = async (id: string) => {
@@ -170,11 +148,10 @@ describe('in a 52in1 round', () => {
       };
       const fell = (r: HeadlessRiftlight) => (r.game.round!.trial!.targets[0]!.actor as Actor).die(r.game.hero.actor);
       let r = await playing('vorgath');
+      for (let f = 0; f < 20 * 60 && r.hub.timeUpAt === null; f++) await r.frame(() => void ((r.game.hero.actor as unknown as { iframes: number }).iframes = 1));
       fell(r);
-      r.hub.timeUp();
       await r.frame();
-      await r.frame();
-      expect(r.hub.results.get(0)).toMatchObject({ won: true, score: 100, target: 100 });
+      expect(r.hub.results.get(0)).toMatchObject({ won: true, score: 100, target: 100, time: 15_000 });
       r = await playing('boss-rush');
       fell(r);
       r.engine.step(1); // the frame that sees it: the second arena starts to build
@@ -205,9 +182,9 @@ describe('in a 52in1 round', () => {
         const was = r.engine.fingerprint();
         r.hub.timeUp();
         r.hub.advance(10);
-        r.session.lastWord!(); // what the session asks half way through the grace
+        r.session.lastWord!(r.session.time() - 10); // what the session asks half way through the grace
         r.hub.advance(10);
-        const got = r.hub.results.get(0)!;
+        const got = r.hub.said.get(0)!;
         expect(got, id).toMatchObject({ won: id === 'hollow-star', label: expect.any(String) });
         expect(r.hub.problems, id).toEqual([]);
         expect(r.engine.fingerprint(), id).toBe(was);

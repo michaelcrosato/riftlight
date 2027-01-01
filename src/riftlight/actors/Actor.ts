@@ -541,7 +541,8 @@ export class Actor implements ActorLike {
       const toMana = this.manaTakes(toLife);
       this.mana -= toMana;
       toLife -= toMana;
-      this.lose(toLife);
+      const spared = this.lose(toLife);
+      if (spared > 0) result = { ...result, spared };
       if ((toMana > 0 || this.floor > 0) && this.life > 0) result = { ...result, killed: false };
       this.counters.hitsTaken++;
       this.counters.damageTaken += result.total;
@@ -566,9 +567,11 @@ export class Actor implements ActorLike {
     return result;
   }
 
-  /** Lose so much life, as far as its floor. */
-  private lose(amount: number): void {
-    this.life = Math.max(this.life - amount, Math.min(this.life, this.floor));
+  /** Lose so much life, as far as its floor; returns what was more than that. */
+  private lose(amount: number): number {
+    const to = this.life - amount;
+    this.life = Math.max(to, Math.min(this.life, this.floor));
+    return this.life - to;
   }
 
   /** How much of `damage` to life mana takes instead (keystone: Mind over Matter). */

@@ -31,16 +31,16 @@
 //   - portrait: the pause menu, codex, loot window and death recap fit the screen with tap
 //     targets of at least 40 CSS px; on a 360×800 phone (120 art columns) the character sheet's
 //     labels and header and the save slots' entries are whole (two rows where long), never cut
-//   - in 52in1 (window.AIHubSettings on the page; landscape at 740×360 and 882×344 too): ≡ below the
+//   - in 52in1 (window.AIHubSettings on the page; landscape at 740×360 and 734×343 too): ≡ below the
 //     hub's wake band (its top at 90 CSS px or lower), the top-left block right of it, the data's
 //     layout the page's; the corner map and the gold wholly below the band, the map a thumb across,
 //     over no touch control's DOM rect and none of the HUD, three couch guests and a boss's bar too;
-//     a real tap on the map opens it, one in the band above it nothing. At 882×344 (a Galaxy Z
-//     Fold's cover screen) no map a thumb across fits there: it stays at the top, drawn in the band
-//     (shrunk to clear the controls, the gold under it, over nothing), a tap on it opens nothing,
-//     and ≡'s pause menu has Map, which a tap opens; in a 52in1 round there (faked: the round's
-//     command with no hub behind it) ≡ is hidden and the Map button in its place (below the band, a
-//     thumb across, drawn as a map) opens the level's map with a real tap, and closes it
+//     a real tap on the map opens it, one in the band above it nothing. At 734×343 (an iPhone in
+//     Safari) no map a thumb across fits there: it stays at the top, drawn in the band (shrunk to
+//     clear the controls, the gold under it, over nothing), a tap on it opens nothing, and ≡'s pause
+//     menu has Map, which a tap opens; in a 52in1 round there (faked: the round's command with no hub
+//     behind it) ≡ is hidden and the Map button in its place (below the band, a thumb across, drawn as
+//     a map) opens the level's map with a real tap, and closes it
 //   - a Pixel's DPR 2.625 (portrait 412×839; landscape 863×360 and 923×340, under Chrome's bar):
 //     about two CSS px an art pixel (5 device px; landscape about 180 rows, as at DPR 2 or 3), every
 //     title entry in view, the bag's, the vendor's and the stash's windows on screen, no HUD element
@@ -745,11 +745,11 @@ export async function runRiftlightPhone(h, orientation) {
 
     // in 52in1 (its companion sets window.AIHubSettings before the game's first script): ≡ below the
     // hub's wake band (a touch above 90 CSS px brings the hub's bar over the game), the top-left
-    // text right of it, the data's layout the page's; held sideways at 740×360 too (the shortest
-    // phone the corner map has room on below the band), and at 882×344 (a Galaxy Z Fold's cover
-    // screen, too short for one there: it stays at the top, drawn in the band, and takes no tap; the
-    // pause menu opens the level's map)
-    for (const vp of portrait ? [viewport] : [viewport, { width: 740, height: 360 }, { width: 882, height: 344, short: true }]) {
+    // text right of it, the data's layout the page's; held sideways at 740×360 too (a small phone the
+    // corner map still has room on below the band), and at 734×343 (an iPhone in Safari, too short for
+    // one there: it stays at the top, drawn in the band, and takes no tap; the pause menu opens the
+    // level's map)
+    for (const vp of portrait ? [viewport] : [viewport, { width: 740, height: 360 }, { width: 734, height: 343, short: true }]) {
       const at = `${orientation}${vp === viewport ? '' : ` ${vp.width}×${vp.height}`} in 52in1`;
       const shotTag = `${tag}${vp === viewport ? '' : `-${vp.width}`}`;
       ctx = await launch(exe, s, { viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });

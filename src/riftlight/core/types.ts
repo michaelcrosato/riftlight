@@ -105,6 +105,8 @@ export interface Hit {
 /** What a hit did after mitigation. */
 export interface HitResult {
   readonly total: number;
+  /** As much of `total` as took nothing, for it stopped at a boss's next phase (`Actor.floor`). */
+  readonly spared?: number;
   readonly byType: Partial<Record<DamageType, number>>;
   readonly crit: boolean;
   readonly killed: boolean;

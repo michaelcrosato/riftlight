@@ -3,10 +3,10 @@
 // which has no pause menu (the hub's bar is the menu there), the Map button in its place where the
 // corner map takes no tap. On its own page ≡ stays in the corner, and there is no Map button.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Engine, TouchButtonState } from '../../engine';
+import { type Engine, HUB_WAKE, type TouchButtonState } from '../../engine';
 import { KEYS } from './controls';
 import { type Box, overlaps } from '../ui/layout';
-import { HUB_WAKE, MAP_ICON, RIFTLIGHT_HUB_TOUCH_BUTTONS, RIFTLIGHT_TOUCH_BUTTONS, TOUCH_CODES, TouchPad, touchLayout } from './touch';
+import { MAP_ICON, RIFTLIGHT_HUB_TOUCH_BUTTONS, RIFTLIGHT_TOUCH_BUTTONS, TOUCH_CODES, TouchPad, touchLayout } from './touch';
 
 /** An engine with touch controls that records what the pad sets on them (and where the stick's zone gives way: `ways`), in 52in1 (`hub`) or not. */
 function fakeEngine(hub: boolean) {

@@ -16,10 +16,14 @@ describe('Input presses', () => {
     input.setKey('Space', true);
     input.beginFrame(1.1, 0.1, []);
     expect(input.consumePress('Space')).toBe(true); // 100 ms old: still valid
-    input.setKey('Space', false);
-    input.setKey('Space', true);
+    const tap = () => (input.setKey('Space', false), input.setKey('Space', true));
+    tap();
     input.beginFrame(1.3, 0.2, []);
-    expect(input.consumePress('Space')).toBe(false); // 200 ms old: expired
+    expect(input.consumePress('Space'), 'made since the frame before, however long this one is').toBe(true);
+    tap();
+    input.beginFrame(1.5, 0.2, []); // no fixed step asked for it
+    input.beginFrame(1.52, 0.02, []);
+    expect(input.consumePress('Space'), '220 ms old: expired').toBe(false);
     expect(input.queuedPresses).toEqual([]);
   });
 

@@ -10,7 +10,7 @@ import { Hud } from './hud/Hud';
 import { Input, type InputDevice } from './input';
 import type { Recording } from './replay';
 import type { PlayerSettings } from './settings';
-import { touchButtonAt, type TouchControls, TouchFollow, zonePath } from './TouchControls';
+import { HUB_WAKE, hubTouchButtons, type TouchButton, touchButtonAt, type TouchControls, TouchFollow, zonePath } from './TouchControls';
 
 describe('touch controls follow the device in use (TouchFollow)', () => {
   it('step aside when a pad or the keyboard is picked up, and come back on the next touch; a device that only stays moves nothing', () => {
@@ -246,5 +246,22 @@ describe('a button’s place (touchButtonAt)', () => {
     expect(touchButtonAt(at, 390, 844)).toMatchObject({ x: 258, y: 172 });
     expect(touchButtonAt(at, 844, 390)).toEqual({ x: 236, y: 62 });
     expect(touchButtonAt({ x: 64, y: 66 }, 844, 390)).toEqual({ x: 64, y: 66 });
+  });
+
+  it('in 52in1 (hubTouchButtons) those of the top corners go down together until the highest is under the hub’s wake band; the rest stay', () => {
+    const jump: TouchButton = { label: 'JUMP', code: 'Space', at: { x: 60, y: 64, size: 76 } };
+    const grid: TouchButton = { label: 'HIT', code: 'KeyJ' };
+    const menu: TouchButton = { label: '≡', code: 'Escape', at: { x: 26, y: 26, size: 44, corner: 'top-left' } };
+    const under: TouchButton = { label: 'M', code: 'KeyM', at: { x: 26, y: 76, corner: 'top-right', sideways: { x: 90, y: 30 } } };
+    // 8 px from the edge and half a button: ≡'s top is 12 px down, and the other's 9 px down held sideways
+    const top = (b: TouchButton, y = b.at!.y) => 8 + y - (b.at!.size ?? 58) / 2;
+    expect([top(menu), top(under), top(under, under.at!.sideways!.y)]).toEqual([12, 55, 9]);
+    const hub = hubTouchButtons([jump, grid, menu, under]);
+    expect(hub.slice(0, 2)).toEqual([jump, grid]);
+    expect([top(hub[2]!), top(hub[3]!), top(hub[3]!, hub[3]!.at!.sideways!.y)], 'as far apart as they were').toEqual([HUB_WAKE + 3, HUB_WAKE + 46, HUB_WAKE]);
+    expect(hub.map((b) => [b.at?.x, b.at?.sideways?.x, b.at?.corner]), 'only down').toEqual([jump, grid, menu, under].map((b) => [b.at?.x, b.at?.sideways?.x, b.at?.corner]));
+    expect(hubTouchButtons(hub), 'there already').toBe(hub);
+    const none = [jump, grid];
+    expect(hubTouchButtons(none)).toBe(none);
   });
 });

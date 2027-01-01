@@ -77,7 +77,7 @@ Each room is a technique to copy from: its guide says how the engine does it, it
 | --- | --- |
 | `types.ts` | `RoomDef` (a room as data: card, guide, camera, look, mood, spawn, `build`), `RoomLogic` (what `build` returns: per-frame hooks, knobs, HUD, an agent API), `PadDef`, `Knob`, `Guide` |
 | `shell.ts` | `WorldShell`: what survives room loads (the UI, hotkeys, transitions, visited rooms); `RoomGame`: a room as a `Game` (the hero, the room's build and logic, the shell's UI) |
-| `controls.ts` | the World's controls on every device: `WORLD_CONTROLS` (key, pad, touch per action: the prompts), `WORLD_KEYS` (the codes each reads), `WORLD_TOUCH_BUTTONS` (the hero's cluster, ≡ GO ?, three room slots), `keyText` |
+| `controls.ts` | the World's controls on every device: `WORLD_CONTROLS` (key, pad, touch per action: the prompts), `WORLD_KEYS` (the codes each reads), `WORLD_TOUCH_BUTTONS` (the hero's cluster; ≡ GO ? over the joystick, beside it held sideways; three room slots), `keyText` |
 | `kit/RoomKit.ts` | the building kit: `box`, `cylinder`, `solid`, `crate`, `map` / `room` (ASCII maps), `pad` / `padGrid`, `label`, `door`, `light`, `glow` |
 | `kit/map.ts` | ASCII maps merged into as few boxes as possible (pure, unit-tested) |
 | `kit/mannequin.ts`, `kit/diorama.ts` | hero clones playing a clip; the village the look rooms show |
@@ -132,7 +132,7 @@ goes through `room.hudLine(text, color)` (bottom left over the prompts, over the
 buttons where they share its columns, wrapped to a phone's 130 columns; a toast goes above it); a block of its own
 starts at `room.lineTop(width, rows)` (the Time Lab's prompt and bar), a panel along the bottom
 ends at `room.hudFloor(x0, x1)` (the Gallery's), one `width` art pixels wide along the top
-starts at `room.hudTop(width)` (under ≡ GO ?: the mixer, the robots' tree), and
+starts at `room.hudTop(width)` (under the room's title where that reaches over it: the mixer, the robots' tree), and
 `room.touchBoxes()` gives the controls for a room that lays a whole panel out around them (the
 Workshop keeps left of its slots up the right edge). Without a page they are where their data puts
 them (`worldTouchLayout`) while touch controls are on: headless with `touch: true`, or a replay of
