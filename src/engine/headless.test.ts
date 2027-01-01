@@ -213,6 +213,37 @@ describe('Engine.headless', () => {
     T,
   );
 
+  it('a restore happens whole or not at all: a save-state with something missing is refused before the game hears of it', async () => {
+    let told = 0;
+    const engine = await Engine.headless(Object.assign(new Dice(), { beforeRestore: () => void told++ }), { seed: 3 });
+    engine.timeScale = 0.5;
+    engine.step(1);
+    const moment = await engine.snapshot();
+    engine.timeScale = 1;
+    engine.shake.add(1);
+    engine.step(30);
+    const { world } = engine.physics;
+    const now = () => JSON.stringify([engine.fingerprint(), engine.timeScale, engine.shake.state(), engine.camera.state(), engine.input.state(), engine.recording()!.frames.length]);
+    const before = now();
+    for (const part of ['physics', 'clock', 'camera', 'shake', 'input'] as const) {
+      for (const field of Object.keys(moment[part]).filter((f) => !['wanted', 'device', 'polls'].includes(f))) {
+        for (const wrong of [undefined, null, 'x', [3]]) {
+          if (wrong === 'x' && ['world', 'preset'].includes(field)) continue; // text, as they are: refused further on
+          if (field === 'outbox' && Array.isArray(wrong)) continue;
+          const broken = { ...moment, [part]: { ...moment[part], [field]: wrong } } as unknown as typeof moment;
+          await expect(engine.restore(broken), `${part}.${field}: ${String(wrong)}`).rejects.toThrow(new RegExp(`Engine.restore: .*${part} ${field}`));
+        }
+      }
+    }
+    expect([told, now(), engine.physics.world === world]).toEqual([0, before, true]);
+    // what only Rapier can tell
+    await expect(engine.restore({ ...moment, physics: { ...moment.physics, world: 'x' } })).rejects.toThrow();
+    expect([now(), engine.physics.world === world]).toEqual([before, true]);
+    await engine.restore(moment);
+    expect([engine.timeScale, engine.time]).toEqual([0.5, moment.time]);
+    engine.dispose();
+  });
+
   it('fills the whole window by default, at every shape the 52in1 hub checks', async () => {
     const engine = await Engine.headless(new Dice());
     expect(engine.state().aspect).toBe('fill');
@@ -550,6 +581,65 @@ describe('Engine.headless', () => {
     const again = new Couch();
     await engine.replay(engine.recording()!, () => engine.loadGame(again));
     expect(again.held).toEqual(['false', 'false', 'false']);
+    engine.dispose();
+  });
+
+  it('what the player did and sent since the last frame is part of a save-state: the next frame reads it, once, in a run played on, restored or replayed', async () => {
+    /** Keeps what each frame could read, and opens a menu (letting go of everything) on the first press of Space. */
+    class Reader implements Game {
+      readonly name = 'Reader';
+      seen: string[] = [];
+      setup(): void {}
+      update({ input }: GameContext): void {
+        const { x, y } = input.moveAxis();
+        this.seen.push(`${input.isDown('Space') ? 'held' : ''}${input.wasPressed('Space') ? ' pressed' : ''} ${input.buttonEvents.length} ${input.wheel} ${x},${y} ${input.commands}`.trim());
+        if (this.seen.length === 1 && input.wasPressed('Space')) input.release();
+        if (input.commands.includes('ask')) input.send('answer');
+      }
+      cameraTarget = () => new Vector3();
+      fingerprint = () => this.seen.join('|');
+      snapshot = () => [...this.seen];
+      restore(_ctx: GameContext, state: unknown): void {
+        this.seen = [...(state as string[])];
+      }
+    }
+    const engine = await Engine.headless(new Reader());
+    const seen = () => (engine.game as Reader).seen;
+    const replay = (rec: Recording) => engine.replay(JSON.parse(JSON.stringify(rec)) as Recording, () => engine.loadGame(new Reader()));
+    const { input } = engine;
+    input.setKey('Space', true);
+    input.setPointer(0.2, 0.4, true);
+    input.addPointer(0, 0, 2);
+    input.analog.x = 0.55;
+    input.send('ask');
+    const moment = JSON.parse(JSON.stringify(await engine.snapshot())) as Awaited<ReturnType<Engine['snapshot']>>;
+    const expected = ['held pressed 1 2 0.55,0 ask', '0 0 0,0 answer', '0 0 0,0'];
+    engine.step(3);
+    expect(seen(), 'played on').toEqual(expected);
+    await engine.restore(moment);
+    engine.step(3);
+    expect(seen(), 'restored').toEqual(expected);
+    // the recording starts at the save-state, and its frames have what was waiting: it is not delivered again after them
+    const rec = engine.recording()!;
+    await replay(rec);
+    expect(seen(), 'replayed').toEqual(expected);
+    engine.step(1);
+    expect(seen().at(-1)).toBe('0 0 0,0');
+    // stopped right after the frame that sent the answer, and played on: the answer still comes
+    await replay({ ...rec, frames: rec.frames.slice(0, 1) });
+    engine.step(1);
+    expect(seen()).toEqual(expected.slice(0, 2));
+    // a key let go and pressed again between two frames, after the game let go of everything
+    await engine.loadGame(new Reader());
+    input.setKey('Space', true);
+    engine.step(1);
+    input.setKey('Space', false);
+    input.setKey('Space', true);
+    engine.step(2);
+    const live = [...seen()];
+    expect(live).toEqual(['held pressed 0 0 0,0', 'held pressed 0 0 0,0', 'held 0 0 0,0']);
+    await replay(engine.recording()!);
+    expect(seen()).toEqual(live);
     engine.dispose();
   });
 

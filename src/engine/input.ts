@@ -383,7 +383,11 @@ export interface InputFrame {
   sync?: true;
 }
 
-/** What input a later frame still reads, as data (`engine.snapshot()`): keys held, presses not yet used and how old they are, the pointer. */
+/**
+ * What input a later frame still reads, as data, between two frames (`engine.snapshot()`): what is
+ * held, the presses not yet used and how old they are, the pointer, and what was made since the last
+ * frame (`next`, as a recorded frame has it).
+ */
 export interface InputState {
   readonly held: readonly string[];
   /** Those of `held` that a pad alone holds: the next poll lets go of any its pad no longer does (left out: none). */
@@ -400,6 +404,35 @@ export interface InputState {
   readonly pads?: readonly (readonly [number, readonly string[], readonly (readonly [string, number])[]])[];
   /** The pads that play as players of their own (`joined`; left out: none). */
   readonly joined?: readonly number[];
+  /** The touch joystick as it is held over (left out: let go). The pads' sticks are read afresh each frame. */
+  readonly analog?: readonly [number, number];
+  /** Presses, clicks, pointer movement and wheel made since the last frame: the next one reads them (left out: none). */
+  readonly next?: Pick<InputFrame, 'pressed' | 'clicks' | 'delta' | 'wheel'>;
+  /** What the polls of the pads remember from one to the next (left out by snapshots made before it was kept). */
+  readonly polls?: PollState;
+}
+
+/**
+ * What a poll of the pads knows from those before it: a press is a button that is down and was not,
+ * and what reads as up until it is let go does so however long that takes.
+ */
+export interface PollState {
+  /** Each pad as the last poll saw it, by its slot. */
+  readonly seen: readonly (readonly [number, PadSeen])[];
+  /** The slot of the pad used last (`padIndex`). */
+  readonly used: number;
+  /** What the pads hold, a key beside them or not (`padHeld` leaves those out). */
+  readonly held: readonly string[];
+  /** What was held through `release()`: pad buttons, the left and the right stick. */
+  readonly latched: readonly [readonly string[], boolean, boolean];
+  /** Each joined pad's press that joined, while it is held: [slot, codes]. */
+  readonly seated: readonly (readonly [number, readonly string[]])[];
+  /** The joins' clock (`TWIN_SECONDS`): polls and seconds so far, player 1's last presses of a join code, and the pads whose join waits. */
+  readonly twins: { readonly at: TwinAt; readonly first: readonly (readonly [string, TwinAt])[]; readonly waits: readonly (readonly [number, JoinHold])[] };
+  /** A gesture half made on the DualSense's touchpad (`touchpad`): its finger, and whether others were on it. */
+  readonly finger: readonly [PadFinger | null, boolean];
+  /** A shout half made (`voice`). */
+  readonly shout: ShoutState;
 }
 
 /**
@@ -416,6 +449,11 @@ export interface InputStart {
   /** The pads that had joined in a level before (`joined`, couch co-op): their slots. */
   readonly joined?: readonly number[];
 }
+
+/** What a recorded frame leaves out while it is as it was in the frame before. */
+type Kept = Required<Pick<InputFrame, 'held' | 'pointer' | 'touch' | 'gamepad' | 'device' | 'pads'>>;
+/** Before a recording says anything: what it never says was so (one made before the device was recorded was made on the keyboard). */
+const NOTHING_KEPT: Kept = { held: [], pointer: [0, 0, 0, 0], touch: false, gamepad: false, device: 'keyboard', pads: [] };
 
 /** What the frame before held, for `snapshot()` to leave out what did not change. */
 export interface SnapshotMemory {
@@ -741,7 +779,7 @@ export class Input {
   }
   private _dualSenseGuestSlot: number | null = null;
   /** The finger on the touchpad that may be a gesture (`touchpad`). */
-  private pad1: { id: number; x0: number; y0: number; x: number; y: number; t: number; spoilt: boolean } | null = null;
+  private pad1: PadFinger | null = null;
   /** Two fingers or the touchpad's click were seen since the pad was last bare: nothing ending before it is bare again is a gesture. */
   private padMulti = false;
   /** True while any gamepad is connected (that alone never changes `device`). */
@@ -782,7 +820,7 @@ export class Input {
   /** When (poll, seconds) player 1's pad in use last went down on each join code (`TWIN_SECONDS`). */
   private readonly firstDown = new Map<string, TwinAt>();
   /** Pads whose join waits to see whether player 1's pad presses the same (`TWIN_SECONDS.wait`): by index, the codes and when it pressed. */
-  private readonly joinHold = new Map<number, { readonly codes: readonly string[]; readonly at: TwinAt }>();
+  private readonly joinHold = new Map<number, JoinHold>();
   private readonly pads: readonly PadPlayer[] = Array.from({ length: MAX_PADS }, (_, i) => new PadPlayer(i, this));
   /**
    * How strongly `rumble()` shakes the pad, 0..1: the player's vibration setting (the engine keeps
@@ -813,9 +851,7 @@ export class Input {
   set playing(on: boolean) {
     this._playing = on;
     this.dropped = false;
-    this.playedPad = false;
-    this.playedPads = [];
-    this.playedDevice = 'keyboard'; // a recording that never says otherwise was made on the keyboard
+    this.played = NOTHING_KEPT;
     // the level's setup runs before the first played frame: it reads the recording's device, never
     // the live one (`playFrom` sets the device the recorded level began with)
     if (on) this._device = 'keyboard';
@@ -831,10 +867,10 @@ export class Input {
   private _playing = false;
   /** Presses were dropped since the last recorded frame (`dropQueued`). */
   private dropped = false;
-  private playedPad = false;
-  /** The joined pads as the recording last had them. */
-  private playedPads: readonly PadFrame[] = [];
-  private playedDevice: InputDevice = 'keyboard';
+  /** What the recording last said of all it says only when it changes. */
+  private played: Kept = NOTHING_KEPT;
+  /** A recorded frame plays now, its hooks running (`playAfter` to `endFrame`): what the game sends then is its own. */
+  private inPlayed = false;
   private _device: InputDevice = 'keyboard';
   private _padIndex = -1;
   /** The pad used last as this frame's poll saw it (what `rumble` shakes). */
@@ -1332,9 +1368,11 @@ export class Input {
     return hit;
   }
 
-  /** Held keys, queued presses and the pointer as data (`engine.snapshot()`), between frames. */
+  /** The input as data, between frames (`engine.snapshot()`): `setState` puts it back, and the next frame reads what it would have read. */
   state(): InputState {
     const padHeld = [...this.padHeld].filter((c) => !this.held.has(c)).sort();
+    const next = this.made();
+    const { x, y } = this.analog;
     return {
       held: [...this.held, ...padHeld].sort(),
       ...(padHeld.length ? { padHeld } : {}),
@@ -1344,6 +1382,18 @@ export class Input {
       device: this._device,
       outbox: JSON.parse(JSON.stringify(this.outbox)) as unknown[],
       ...this.padState(),
+      ...(x || y ? { analog: [x, y] as const } : {}),
+      ...(Object.keys(next).length ? { next } : {}),
+      polls: structuredClone({
+        seen: [...this.padSeen],
+        used: this._padIndex,
+        held: [...this.padHeld],
+        latched: [[...this.padLatched], this.stickLatched[0]!, this.stickLatched[1]!],
+        seated: this.pads.filter((p) => p.latched.size).map((p) => [p.slot, [...p.latched]] as const),
+        twins: { at: { poll: this.polls, t: this.pollTime }, first: [...this.firstDown], waits: [...this.joinHold] },
+        finger: [this.pad1, this.padMulti],
+        shout: this.shout,
+      } satisfies PollState),
     };
   }
 
@@ -1353,21 +1403,24 @@ export class Input {
     return { ...(pads.length ? { pads } : {}), ...(this.joined.size ? { joined: [...this.joined].sort((a, b) => a - b) } : {}) };
   }
 
-  /** Back to `state()` at game time `now` (a restore): held keys are those the snapshot held, live ones let go. */
-  setState(s: InputState, now: number): void {
+  /**
+   * Back to `state()` at game time `now` (a restore): held keys are those the snapshot held, live ones
+   * let go. `live`: a player's, whose hands are where they are, not where they were then: the pads stay
+   * as the last poll saw them, so a button held on through the restore is no new press.
+   */
+  setState(s: InputState, now: number, live = false): void {
     this.held.clear();
     this.padHeld.clear();
     for (const c of s.held) (s.padHeld?.includes(c) ? this.padHeld : this.held).add(c);
     this.queued.clear();
-    this.dropped = false;
     for (const [code, age] of s.queued) this.queued.set(code, now - age);
     this.now = now;
     [this.pointer.x, this.pointer.y] = s.pointer;
     this.pointer.over = s.pointer[2] === 1;
     this.pointer.touch = s.pointer[3] === 1;
+    [this.analog.x, this.analog.y] = s.analog ?? [0, 0];
     this.gamepadConnected = s.gamepad;
-    this.playedPad = s.gamepad;
-    this._device = this.playedDevice = s.device && INPUT_DEVICES.includes(s.device) ? s.device : 'keyboard';
+    this._device = s.device && INPUT_DEVICES.includes(s.device) ? s.device : 'keyboard';
     this.outbox = JSON.parse(JSON.stringify(s.outbox)) as unknown[]; // what was sent since is not this moment's
     for (const p of this.pads) p.forget();
     this.joined.clear();
@@ -1380,7 +1433,31 @@ export class Input {
       for (const [code, age] of queued) p.queued.set(code, now - age);
     }
     this.joinHold.clear();
+    if (s.polls && !live) this.setPolls(s.polls);
     this.endFrame();
+    const next = s.next ?? {};
+    for (const c of next.pressed ?? []) this.pressed.add(c);
+    this.remake(next);
+    this.dropped = [...this.pressed].some((c) => !this.queued.has(c)); // a pause since it was pressed: the next frame says so
+  }
+
+  /** What the polls remember, as `state()` had it. */
+  private setPolls(s: PollState): void {
+    const { seen, used, held, latched, seated, twins, finger, shout } = structuredClone(s);
+    this.padSeen = new Map(seen);
+    this._padIndex = used;
+    for (const c of held) this.padHeld.add(c);
+    this.padLatched.clear();
+    for (const c of latched[0]) this.padLatched.add(c);
+    [, this.stickLatched[0], this.stickLatched[1]] = latched;
+    for (const [slot, codes] of seated) for (const c of codes) this.pads[slot]?.latched.add(c);
+    this.polls = twins.at.poll;
+    this.pollTime = twins.at.t;
+    this.firstDown.clear();
+    for (const [code, at] of twins.first) this.firstDown.set(code, at);
+    for (const [index, hold] of twins.waits) this.joinHold.set(index, hold);
+    [this.pad1, this.padMulti] = finger;
+    Object.assign(this.shout, shout);
   }
 
   /** Presses waiting to be consumed (tooling / tests). */
@@ -1457,6 +1534,7 @@ export class Input {
     this.wheel = 0;
     for (const p of this.pads) p.pressed.clear();
     this._joinedNow = [];
+    this.inPlayed = false;
   }
 
   /** Test hook: simulate a key being held (true) or released (false). */
@@ -1540,11 +1618,12 @@ export class Input {
    * Hand the game data from outside the canvas: a DOM widget's value, a file the player picked,
    * a save read from storage, anything a game would otherwise take straight from the page. It
    * arrives in `commands` at the next frame the game runs, and the recording keeps it there, so
-   * a replay delivers the same data at the same frame (and ignores what is sent live). It goes
-   * through JSON first: live play reads exactly what a replay will.
+   * a replay delivers the same data at the same frame (and ignores what is sent live; what the game's
+   * own hooks send in its last frame waits for the next one, as it did). It goes through JSON first:
+   * live play reads exactly what a replay will.
    */
   send(command: unknown): void {
-    if (this._playing) return;
+    if (this._playing && !this.inPlayed) return;
     const json = JSON.stringify(command ?? null);
     if (json === undefined) throw new TypeError('Input.send: the data must be JSON (no functions or symbols)');
     this.outbox.push(JSON.parse(json));
@@ -1572,16 +1651,33 @@ export class Input {
     this.wheel += wheel;
   }
 
+  /** What was made since the frame before, as a recorded frame has it. */
+  private made(): NonNullable<InputState['next']> {
+    const { x, y } = this.mouseDelta;
+    return {
+      ...(this.pressed.size ? { pressed: [...this.pressed].sort() } : {}),
+      ...(x || y ? { delta: [x, y] } : {}),
+      ...(this.wheel ? { wheel: this.wheel } : {}),
+      ...(this._buttonEvents.length ? { clicks: this._buttonEvents.map((e) => [e.code, e.down ? 1 : 0, e.x, e.y]) } : {}),
+    };
+  }
+
+  /** `made`'s clicks, pointer movement and wheel back (its presses are queued too: `playBefore`, `setState`). */
+  private remake(f: NonNullable<InputState['next']>): void {
+    [this.mouseDelta.x, this.mouseDelta.y] = f.delta ?? [0, 0];
+    this.wheel = f.wheel ?? 0;
+    this._buttonEvents = (f.clicks ?? []).map(([code, down, x, y]) => ({ code, down: down === 1, x, y }));
+  }
+
   /**
    * This frame's input as data (after `beginFrame`), for a recording. `last` is the frame
    * before: unchanged held keys, pointer and gamepad connection are left out.
    */
   snapshot(dt: number, last?: SnapshotMemory): InputFrame {
-    const f: InputFrame = { dt };
+    const f: InputFrame = { dt, ...this.made() };
     const held = [...new Set([...this.held, ...this.padHeld])].sort();
     const heldKey = held.join(',');
     if (!last || heldKey !== last.held) f.held = held;
-    if (this.pressed.size) f.pressed = [...this.pressed].sort();
     if (this.dropped) f.drop = [...this.pressed].filter((c) => !this.queued.has(c)).sort();
     this.dropped = false;
     if (this.analog.x || this.analog.y) f.analog = [this.analog.x, this.analog.y];
@@ -1589,8 +1685,6 @@ export class Input {
     if (this.lookAxis.x || this.lookAxis.y) f.look = [this.lookAxis.x, this.lookAxis.y];
     if (this.motionTurn.x || this.motionTurn.y) f.turn = [this.motionTurn.x, this.motionTurn.y];
     if (this.triggers.left || this.triggers.right) f.trig = [this.triggers.left, this.triggers.right];
-    if (this.mouseDelta.x || this.mouseDelta.y) f.delta = [this.mouseDelta.x, this.mouseDelta.y];
-    if (this.wheel) f.wheel = this.wheel;
     const pointer: [number, number, number, number] = [this.pointer.x, this.pointer.y, this.pointer.over ? 1 : 0, this.mouseButtons];
     const pointerKey = pointer.join(',');
     if (!last || pointerKey !== last.pointer) f.pointer = pointer;
@@ -1598,7 +1692,6 @@ export class Input {
     if (!last || this._device !== last.device) f.device = this._device;
     if (!last || last.touch === undefined || this.pointer.touch !== last.touch) f.touch = this.pointer.touch;
     if (this._commands.length) f.commands = JSON.parse(JSON.stringify(this._commands)) as unknown[]; // the game may change what it got
-    if (this._buttonEvents.length) f.clicks = this._buttonEvents.map((e) => [e.code, e.down ? 1 : 0, e.x, e.y]);
     // each joined pad on its own (couch co-op), when any changed, and its presses: the others drive
     // the merged input (player 1's), recorded already; the game reads only joined ones on their own
     const own = this.pads.filter((p) => this.joined.has(p.slot));
@@ -1624,11 +1717,12 @@ export class Input {
    * at the time they would have arrived, the frame before's game time).
    */
   playBefore(f: InputFrame): void {
-    if (f.held) {
-      this.held.clear();
-      for (const c of f.held) this.held.add(c);
-    }
+    this.held.clear(); // as recorded, whatever the game let go of in the frame before (`release`)
+    for (const c of this.follow(f).held) this.held.add(c);
     this.padHeld.clear(); // gamepad buttons were recorded as held keys
+    // presses a save-state had waiting for this frame: the recording has the frame's own
+    for (const c of this.pressed) this.queued.delete(c);
+    this.pressed.clear();
     if (f.drop) this.clearQueued();
     for (const c of f.pressed ?? []) this.press(c);
     for (const c of f.drop ?? []) this.queued.delete(c);
@@ -1639,33 +1733,35 @@ export class Input {
 
   /** Replay, after `beginFrame` (which polled no gamepads): sticks, triggers, pointer, wheel, gamepad connection, the device used last. */
   playAfter(f: InputFrame): void {
-    if (f.gamepad !== undefined) this.playedPad = f.gamepad;
-    this.gamepadConnected = this.playedPad;
-    if (f.device !== undefined) this.playedDevice = f.device;
-    this._device = this.playedDevice;
+    const now = this.follow(f);
+    this.gamepadConnected = now.gamepad;
+    this._device = now.device;
+    [this.pointer.x, this.pointer.y] = now.pointer;
+    this.pointer.over = now.pointer[2] === 1;
+    this.pointer.touch = now.touch;
     [this.analog.x, this.analog.y] = f.analog ?? [0, 0];
     [this.padAxis.x, this.padAxis.y] = f.pad ?? [0, 0];
     [this.lookAxis.x, this.lookAxis.y] = f.look ?? [0, 0];
     [this.motionTurn.x, this.motionTurn.y] = f.turn ?? [0, 0];
     [this.triggers.left, this.triggers.right] = f.trig ?? [0, 0];
-    [this.mouseDelta.x, this.mouseDelta.y] = f.delta ?? [0, 0];
-    this.wheel = f.wheel ?? 0;
-    if (f.pointer) {
-      [this.pointer.x, this.pointer.y] = f.pointer;
-      this.pointer.over = f.pointer[2] === 1;
-    }
-    if (f.touch !== undefined) this.pointer.touch = f.touch;
-    this.playedPads = f.pads ?? this.playedPads;
+    this.remake(f);
     for (const p of this.pads) p.clear(); // each frame anew, as a poll does: one that left and joined again meanwhile started afresh
-    for (const [slot, held, lx, ly, rx, ry, lt, rt] of this.playedPads) {
+    for (const [slot, held, lx, ly, rx, ry, lt, rt] of now.pads) {
       const p = this.pads[slot];
       if (!p) continue;
       p.connected = true;
       for (const c of held) p.held.add(c);
       [p.padAxis.x, p.padAxis.y, p.lookAxis.x, p.lookAxis.y, p.triggers.left, p.triggers.right] = [lx, ly, rx, ry, lt, rt];
     }
-    this._buttonEvents = (f.clicks ?? []).map(([code, down, x, y]) => ({ code, down: down === 1, x, y }));
     this._commands = f.commands ? (JSON.parse(JSON.stringify(f.commands)) as unknown[]) : []; // never the recording's own objects
+    this.outbox = []; // and all that was sent before this frame is among them
+    this.inPlayed = true;
+  }
+
+  /** What holds from one recorded frame to the next (`Kept`), as of `f`. */
+  private follow(f: InputFrame): Kept {
+    const was = this.played;
+    return (this.played = { held: f.held ?? was.held, pointer: f.pointer ?? was.pointer, touch: f.touch ?? was.touch, gamepad: f.gamepad ?? was.gamepad, device: f.device ?? was.device, pads: f.pads ?? was.pads });
   }
 
   /** What a level's setup can read now, for its recording (`InputStart`). */
@@ -1685,10 +1781,11 @@ export class Input {
    */
   playFrom(start: InputStart): void {
     if (!this._playing) return;
-    this._device = this.playedDevice = start.device ?? 'keyboard';
-    this.gamepadConnected = this.playedPad = start.gamepad ?? false;
+    this._device = start.device ?? 'keyboard';
+    this.gamepadConnected = start.gamepad ?? false;
     const [x, y, over, touch] = start.pointer ?? [0, 0, 0, 0];
     Object.assign(this.pointer, { x, y, over: over === 1, touch: touch === 1 });
+    this.played = { ...NOTHING_KEPT, pointer: [x, y, over, 0], touch: touch === 1, gamepad: this.gamepadConnected, device: this._device };
     this.joined.clear();
     for (const slot of start.joined ?? []) this.joined.add(slot);
     if (this.joined.size) this.padPlayers = true; // so the pads are read on their own once the replay is over
@@ -2121,13 +2218,30 @@ interface OwnPoll {
 }
 
 /** A moment of the pad polls (`TWIN_SECONDS`): the poll, and the seconds of the frames' `dt` so far. */
-interface TwinAt {
+export interface TwinAt {
   readonly poll: number;
   readonly t: number;
 }
 
+/** A pad whose join waits (`TWIN_SECONDS.wait`): the codes it pressed, and when. */
+export interface JoinHold {
+  readonly codes: readonly string[];
+  readonly at: TwinAt;
+}
+
+/** A finger on the DualSense's touchpad that may be a gesture: where it went down, where it is, for how long (seconds), and whether anything spoilt it. */
+export interface PadFinger {
+  id: number;
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+  t: number;
+  spoilt: boolean;
+}
+
 /** What a poll saw of a pad (after the deadzone), for the next poll to tell use from rest. */
-interface PadSeen {
+export interface PadSeen {
   buttons: boolean[];
   left: [number, number];
   right: [number, number];

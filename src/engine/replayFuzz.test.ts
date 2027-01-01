@@ -6,9 +6,10 @@ import { Vector3 } from 'three/webgpu';
 import { expect, it } from 'vitest';
 import { Engine, type Game, type GameContext } from './Engine';
 import { GAMEPAD_BUTTONS, type GamepadLike } from './input';
-import { liveLoop } from './node';
+import { liveLoop, settle } from './node';
 import { Rng } from './random';
 import type { Recording } from './replay';
+import type { Snapshot } from './snapshot';
 
 const KEYS = ['Space', 'KeyD', 'KeyA', 'KeyW', 'ArrowUp'];
 const CODES = [...KEYS, 'MouseLeft', 'MouseRight', 'Touch', ...Object.values(GAMEPAD_BUTTONS)];
@@ -53,6 +54,7 @@ class Probe implements Game {
       if (seat !== undefined) i.joined.add(seat);
       if (leave !== undefined) i.joined.delete(leave);
     }
+    if (i.wasPressed('KeyA', 'PadB')) i.release(); // a menu of its own opens
     if (i.wasPressed('KeyW')) ctx.engine.shake.add(0.5);
     if (i.wasPressed('PadX')) ctx.engine.hitstop(0.05);
     if (i.wasPressed('PadY')) ctx.engine.timeScale = ctx.engine.timeScale === 1 ? 0.4 : 1;
@@ -83,9 +85,16 @@ class Probe implements Game {
   }
 }
 
-/** A player with a keyboard, a mouse, a touch screen and three pads, who does as `r` says. */
-function player(engine: Engine, r: Rng) {
-  const loop = liveLoop(engine);
+/** One frame of a player's run, made up beforehand: what they do before it, the pads as they stand in it, its length, and what runs before the next (nothing, promise callbacks, a whole task). */
+interface Moment {
+  readonly acts: readonly ((engine: Engine) => void)[];
+  readonly pads: readonly (GamepadLike | null)[];
+  readonly ms: number;
+  readonly rest: 'none' | 'callbacks' | 'task';
+}
+
+/** A player with a keyboard, a mouse, a touch screen and three pads, who does as `r` says: `n` frames of it a call, going on from the last. */
+function player(r: Rng): (n: number) => Moment[] {
   const pads = [0, 1, 2].map((index) => ({ index, connected: r.chance(0.5), axes: [0, 0, 0, 0], down: new Set<number>(), triggers: [0, 0] }));
   const list = (): (GamepadLike | null)[] =>
     pads.map((p) => {
@@ -94,18 +103,21 @@ function player(engine: Engine, r: Rng) {
       return { connected: true, mapping: 'standard', index: p.index, axes: [...p.axes], buttons: Array.from({ length: 18 }, (_, b) => ({ pressed: value(b) > 0.5, value: value(b) })) };
     });
   const some = () => (r.chance(0.5) ? 0 : r.range(-1, 1));
-  const acts: (() => void)[] = [
-    () => engine.input.setKey(r.pick(KEYS), true),
-    () => engine.input.setKey(r.pick(KEYS), false),
-    () => engine.input.setPointer(some(), some(), r.chance(0.5) ? r.chance(0.5) : undefined),
-    () => engine.input.setButtons(r.int(0, 7)),
-    () => engine.input.addPointer(r.range(-9, 9), r.range(-9, 9), r.int(-1, 1)),
-    () => void Object.assign(engine.input.analog, { x: some(), y: some() }),
-    () => engine.input.noteDevice(r.pick(['keyboard', 'pad', 'touch'])),
-    () => engine.input.send({ n: r.int(0, 9) }),
-    () => engine.input.send(r.chance(0.7) ? { seat: r.int(0, 2) } : { leave: r.int(0, 2) }),
-    () => engine.input.release(), // what opening a menu does
-    () => void (r.chance(0.5) && (engine.paused = !engine.paused)),
+  /** What a player may do between two frames: each is made up now and done when its frame comes. */
+  const acts: (() => ((e: Engine) => void) | void)[] = [
+    () => ((code) => (e) => e.input.setKey(code, true))(r.pick(KEYS)),
+    () => ((code) => (e) => e.input.setKey(code, false))(r.pick(KEYS)),
+    // a tap, or a key let go and pressed again, shorter than a frame
+    () => ((code, first) => (e) => (e.input.setKey(code, first), e.input.setKey(code, !first)))(r.pick(KEYS), r.chance(0.5)),
+    () => ((x, y, down) => (e) => e.input.setPointer(x, y, down))(some(), some(), r.chance(0.5) ? r.chance(0.5) : undefined),
+    () => ((bits) => (e) => e.input.setButtons(bits))(r.int(0, 7)),
+    () => ((dx, dy, wheel) => (e) => e.input.addPointer(dx, dy, wheel))(r.range(-9, 9), r.range(-9, 9), r.int(-1, 1)),
+    () => ((x, y) => (e) => void Object.assign(e.input.analog, { x, y }))(some(), some()),
+    () => ((device) => (e) => e.input.noteDevice(device))(r.pick(['keyboard', 'pad', 'touch'] as const)),
+    () => ((n) => (e) => e.input.send({ n }))(r.int(0, 9)),
+    () => ((command) => (e) => e.input.send(command))(r.chance(0.7) ? { seat: r.int(0, 2) } : { leave: r.int(0, 2) }),
+    () => (e) => e.input.release(), // what opening a menu does
+    () => ((paused) => (e) => void (e.paused = paused))(r.chance(0.4)),
     () => void (r.pick(pads).connected = r.chance(0.7)),
     () => void (r.pick(pads).axes = [some(), some(), some(), some()]),
     () => void (r.pick(pads).triggers = [Math.abs(some()), Math.abs(some())]),
@@ -115,14 +127,22 @@ function player(engine: Engine, r: Rng) {
       if (!p.down.delete(b)) p.down.add(b);
     }),
   ];
-  return async (frames: number) => {
-    for (let f = 0; f < frames; f++) {
-      for (let k = r.int(0, 3); k > 0; k--) r.pick(acts)();
-      engine.input.setGamepads(list());
-      loop(1, r.pick([1000 / 60, 1000 / 60, 7, 33, 50]));
-      if (r.chance(0.5)) await null; // promise callbacks run between some frames
-    }
-  };
+  return (n) =>
+    Array.from({ length: n }, () => {
+      const done = Array.from({ length: r.int(0, 3) }, () => r.pick(acts)()).filter((a) => !!a) as ((e: Engine) => void)[];
+      return { acts: done, pads: list(), ms: (r.pick([17, 17, 7, 34, 51]) * 1000) / 1024, rest: r.pick(['none', 'callbacks', 'task'] as const) }; // binary seconds: the same dt whenever it comes
+    });
+}
+
+/** Play a run as a page does. `first`: what has been done of its first frame already. */
+async function play(engine: Engine, run: readonly Moment[], first = 0): Promise<void> {
+  const loop = liveLoop(engine);
+  for (const [i, m] of run.entries()) {
+    for (const act of i === 0 ? m.acts.slice(first) : m.acts) act(engine);
+    engine.input.setGamepads(m.pads);
+    loop(1, m.ms);
+    if (m.rest !== 'none') await (m.rest === 'task' ? settle() : null);
+  }
 }
 
 /** Replay what `engine` recorded, and compare every read. */
@@ -141,26 +161,73 @@ async function replays(engine: Engine, seed: number): Promise<void> {
 it('a level played at random replays exactly, whatever the level before it left', async () => {
   for (let seed = 1; seed <= 40; seed++) {
     const engine = await Engine.headless(new Probe(), { seed, quality: 'low' });
-    const play = player(engine, new Rng(seed));
-    await play(30); // a lobby: pads join, the pointer goes somewhere
+    const run = player(new Rng(seed));
+    await play(engine, run(30)); // a lobby: pads join, the pointer goes somewhere
     await engine.loadGame(new Probe());
-    await play(110);
+    await play(engine, run(110));
     await replays(engine, seed);
     engine.dispose();
   }
 }, 30_000);
 
+it('a long level replays from a save-state taken as it ran, whatever moment that was', async () => {
+  let rolled = 0;
+  for (let seed = 1; seed <= 20; seed++) {
+    const engine = await Engine.headless(new Probe(), { seed, quality: 'low', record: 240 });
+    await play(engine, player(new Rng(seed))(360));
+    if (engine.recording()!.from) rolled++;
+    await replays(engine, seed);
+    engine.dispose();
+  }
+  expect(rolled, 'of 20').toBeGreaterThan(15);
+}, 30_000);
+
+/** The run `seed` makes, up to a moment somewhere in it: between two frames, whatever the player has done by then. Returns the save-state there, and what is left to play. */
+async function upTo(engine: Engine, seed: number): Promise<{ moment: Snapshot; paused: boolean; rest: Moment[]; done: number; run: (n: number) => Moment[] }> {
+  const r = new Rng(seed);
+  const run = player(r);
+  await play(engine, run(r.int(5, 50)));
+  const rest = run(r.int(20, 80));
+  const done = r.int(0, rest[0]!.acts.length);
+  for (const act of rest[0]!.acts.slice(0, done)) act(engine);
+  const moment = JSON.parse(JSON.stringify(await engine.snapshot())) as Snapshot;
+  return { moment, paused: engine.paused, rest, done, run };
+}
+
 it('a level restored to a moment at random and played on replays exactly from there', async () => {
   for (let seed = 1; seed <= 30; seed++) {
     const engine = await Engine.headless(new Probe(), { seed, quality: 'low' });
-    const r = new Rng(seed);
-    const play = player(engine, r);
-    await play(r.int(5, 50));
-    const moment = JSON.parse(JSON.stringify(await engine.snapshot())) as Awaited<ReturnType<Engine['snapshot']>>;
-    await play(r.int(0, 50));
+    const { moment, rest, run } = await upTo(engine, seed);
+    await play(engine, rest);
     await engine.restore(moment);
-    await play(r.int(20, 80));
+    await play(engine, run(60));
     await replays(engine, seed);
+    engine.dispose();
+  }
+}, 30_000);
+
+it('a level put back to a moment at random by a tool goes on as the run that was never interrupted', async () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    let engine = await Engine.headless(new Probe(), { seed, quality: 'low', maxFps: 0 });
+    const { moment, paused, rest, done } = await upTo(engine, seed);
+    await play(engine, rest, done);
+    const live = (engine.game as Probe).log;
+    const print = engine.fingerprint();
+    if (seed % 2) {
+      // on another engine, which has lived a little too
+      engine.dispose();
+      engine = await Engine.headless(new Probe(), { seed: 1, quality: 'low', maxFps: 0 });
+      await play(engine, player(new Rng(seed + 1000))(20));
+    }
+    engine.paused = paused; // the loop's, not the level's
+    engine.manual = true; // a tool's time: a player's own restore lets go of what was held
+    await engine.restore(moment);
+    await play(engine, rest, done);
+    const again = (engine.game as Probe).log;
+    const at = live.findIndex((l, i) => l !== again[i]);
+    expect(again[at], `seed ${seed}: read ${at} of ${live.length}`).toBe(live[at]);
+    expect(engine.fingerprint(), `seed ${seed}`).toBe(print);
+    expect(engine.errors).toEqual([]);
     engine.dispose();
   }
 }, 30_000);

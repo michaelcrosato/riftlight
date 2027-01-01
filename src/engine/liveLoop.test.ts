@@ -137,6 +137,35 @@ describe('a pause', () => {
   });
 });
 
+describe('a save-state put back while the player plays', () => {
+  it('leaves their hands where they are: the Cross that chose Load is no new press, and nothing the moment held stays held', async () => {
+    const presses: number[] = [];
+    const g = game({
+      update: ({ input }) => void (input.wasPressed('PadA') && presses.push(presses.length)),
+      snapshot: () => presses.length,
+      restore: (_ctx, n) => void (presses.length = n as number),
+    });
+    const { engine, frames } = await live(g);
+    const pad = (down: boolean) => engine.input.setGamepads([{ connected: true, mapping: 'standard', index: 0, axes: [0, 0, 0, 0], buttons: [{ pressed: down }] }]);
+    pad(false);
+    engine.input.setKey('KeyD', true);
+    frames(3);
+    const moment = await engine.snapshot();
+    engine.input.setKey('KeyD', false);
+    pad(true);
+    frames(5);
+    expect(presses).toHaveLength(1);
+    await engine.restore(moment);
+    frames(5);
+    expect([presses.length, engine.input.isDown('KeyD')]).toEqual([0, false]);
+    pad(false);
+    frames(2);
+    pad(true);
+    frames(2);
+    expect(presses, 'pressed anew').toHaveLength(1);
+  });
+});
+
 describe("a game's own pause menu (Game.paused)", () => {
   /** A yard with a pause menu on the engine's: Esc opens it, Resume or Esc closes it, Settings opens the engine's panel. */
   function yard() {

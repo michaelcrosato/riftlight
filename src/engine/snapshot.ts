@@ -50,6 +50,18 @@ const MARKS: readonly (readonly [string, number])[] = [
   ['@NaN', NaN],
 ];
 
+/** `encodeState`'s JSON as text. */
+export function stateText(v: unknown): string {
+  return JSON.stringify(v ?? null, (k, x: unknown) => {
+    if (x instanceof Map || x instanceof Set || ArrayBuffer.isView(x) || x instanceof ArrayBuffer) {
+      throw new TypeError(`encodeState: ${k ? `"${k}"` : 'the state'} is a ${x.constructor.name}, which JSON can't keep: save it as a list (${x instanceof ArrayBuffer ? '[...new Uint8Array(it)]' : '[...it]'}) and make it again in restore()`);
+    }
+    if (typeof x === 'string') return x.startsWith('@') ? `@${x}` : x;
+    if (typeof x !== 'number' || (Number.isFinite(x) && !Object.is(x, -0))) return x;
+    return MARKS.find(([, n]) => Object.is(n, x))![0];
+  });
+}
+
 /**
  * A deep copy of `v` as plain JSON that `JSON.stringify` keeps exactly: `-0`, `Infinity`,
  * `-Infinity` and `NaN` become the strings `'@-0'`, `'@Infinity'`... (JSON would write 0 and null,
@@ -59,16 +71,7 @@ const MARKS: readonly (readonly [string, number])[] = [
  * A `Map`, a `Set` or a typed array throws: JSON would keep none of what is in it, or not what it is.
  */
 export function encodeState(v: unknown): unknown {
-  return JSON.parse(
-    JSON.stringify(v ?? null, (k, x: unknown) => {
-      if (x instanceof Map || x instanceof Set || ArrayBuffer.isView(x) || x instanceof ArrayBuffer) {
-        throw new TypeError(`encodeState: ${k ? `"${k}"` : 'the state'} is a ${x.constructor.name}, which JSON can't keep: save it as a list (${x instanceof ArrayBuffer ? '[...new Uint8Array(it)]' : '[...it]'}) and make it again in restore()`);
-      }
-      if (typeof x === 'string') return x.startsWith('@') ? `@${x}` : x;
-      if (typeof x !== 'number' || (Number.isFinite(x) && !Object.is(x, -0))) return x;
-      return MARKS.find(([, n]) => Object.is(n, x))![0];
-    }),
-  ) as unknown;
+  return JSON.parse(stateText(v)) as unknown;
 }
 
 /** `encodeState` undone: a deep copy with the marked numbers (and the game's own `@` strings) back. */
@@ -82,6 +85,25 @@ export function decodeState(v: unknown): unknown {
   }) as unknown;
 }
 
+type Check = (v: unknown) => boolean;
+/** A number as a snapshot holds one: itself, or its mark. */
+const num: Check = (v) => typeof v === 'number' || MARKS.some(([mark]) => mark === v);
+const text: Check = (v) => typeof v === 'string';
+const flag: Check = (v) => typeof v === 'boolean';
+/** A list of what `of` says, `n` of them if given. */
+const list = (of: Check, n?: number): Check => (v) => Array.isArray(v) && (n === undefined || v.length === n) && v.every(of);
+/** A list whose first members are what `of` says, in order (more may follow). */
+const row = (...of: Check[]): Check => (v) => Array.isArray(v) && of.every((check, i) => check(v[i]));
+
+/** What the engine puts back of a snapshot, part by part: all of it is there, or none of it is touched. */
+const PARTS: Readonly<Record<'physics' | 'clock' | 'camera' | 'shake' | 'input', Readonly<Record<string, Check>>>> = {
+  physics: { world: text, accumulator: num, alpha: num, steps: num, tags: list(row(num, list(text))), belts: list(row(num, list(num, 3))), fields: list(flag) },
+  clock: { scale: num, hitstop: num },
+  camera: { preset: text, focus: list(num, 3), zoom: num, aspect: num, position: list(num, 3), quaternion: list(num, 4), shaken: list(num, 3), own: (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every(num) },
+  shake: { trauma: num, t: num, offset: list(num, 3), applied: list(num, 3) },
+  input: { held: list(text), queued: list(row(text, num)), pointer: list(num, 4), gamepad: flag, outbox: list(() => true) },
+};
+
 /** Is `v` a snapshot this engine can restore? Returns the problem, or null. */
 export function snapshotProblem(v: unknown): string | null {
   if (!v || typeof v !== 'object') return 'not an object';
@@ -91,7 +113,10 @@ export function snapshotProblem(v: unknown): string | null {
   if (typeof s.seed !== 'number' || !Number.isInteger(s.seed) || s.seed < 0) return 'seed must be a whole number from 0';
   if (typeof s.time !== 'number' || !Number.isFinite(s.time)) return 'time must be a number';
   if (typeof s.random !== 'number') return 'no random state';
-  for (const k of ['clock', 'physics', 'camera', 'shake', 'input'] as const) if (!s[k] || typeof s[k] !== 'object') return `no ${k}`;
-  if (typeof s.physics!.world !== 'string') return 'no physics world';
+  for (const [part, fields] of Object.entries(PARTS)) {
+    const held = s[part as keyof typeof PARTS] as unknown as Readonly<Record<string, unknown>> | undefined;
+    if (!held || typeof held !== 'object') return `no ${part}`;
+    for (const [field, is] of Object.entries(fields)) if (!is(held[field])) return held[field] === undefined ? `no ${part} ${field}` : `${part} ${field} is not what one holds`;
+  }
   return null;
 }

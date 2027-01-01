@@ -1571,7 +1571,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
       e.setLook(defaultLook());
       this.lookFromSettings = false;
     }
-    if (this.settings.quality !== 'auto' && e.quality !== this.settings.quality) e.setQuality(this.settings.quality);
+    e.useQuality(this.settings.quality === 'auto' ? e.qualityOption : this.settings.quality); // (Auto: the page's own, `?quality=`)
     if (!this.replaying) storeSettings(this.settings); // the player's, not a replay's
   }
 

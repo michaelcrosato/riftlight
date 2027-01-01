@@ -146,6 +146,11 @@ describe('recording and replaying input', () => {
     i.dropQueued();
     i.setState({ ...i.state(), queued: [['Space', 0]] }, 1); // a restore
     expect([next().drop, i.consumePress('Space')]).toEqual([undefined, true]);
+    i.endFrame();
+    i.setKey('KeyE', true);
+    i.dropQueued();
+    i.setState(i.state(), 1); // a moment in which a pause had dropped a press no frame has seen yet
+    expect([next().drop, i.wasPressed('KeyE'), i.consumePress('KeyE')]).toEqual([['KeyE'], true, false]);
     i.playing = true;
     i.dropQueued(); // the game pauses itself in a replay, whose last frame then presses
     i.playBefore({ dt: 1 / 60, pressed: ['Space'] });

@@ -636,7 +636,6 @@ const t = -origin.y / dir.y;`,
       label: 'FIND IT',
       color: 'sand',
       note: 'One search across the library and every pack, models and textures together (searchDefs): each step tries another word and picks the best hit. npm run model -- find and tex -- find search one kind each.',
-      quiet: true, // its own toast says what it found
       apply: () => {
         const q = EXAMPLES[finds++ % EXAMPLES.length]!;
         const hits = searchDefs(everything(), q);

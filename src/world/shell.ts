@@ -138,7 +138,7 @@ export class WorldShell {
   /** The engine frame `begin` ran in. */
   private begun = -1;
 
-  /** Once per page: the UI canvas, pointer, sounds and claimed keys. */
+  /** Once per engine: the UI canvas, pointer, sounds and claimed keys. */
   attach(engine: Engine): void {
     if (this.engine === engine) return;
     this.engine = engine;
@@ -878,8 +878,8 @@ export class WorldShell {
   }
 }
 
-/** The one shell of the page. */
-export const shell = new WorldShell();
+/** The shell of the engine that runs Engine World: a page's only one; in Node, where one follows another, each starts with its own. */
+export let shell = new WorldShell();
 
 /** A room as a `Game`: the hero, the room's build and logic, the shell's UI. */
 export class RoomGame implements Game {
@@ -918,6 +918,7 @@ export class RoomGame implements Game {
   async setup(ctx: GameContext): Promise<void> {
     this.ctx = ctx;
     const e = ctx.engine;
+    if (shell.engine && shell.engine !== e) shell = new WorldShell();
     shell.attach(e);
     shell.roomStarted();
     shell.room = this;
@@ -982,14 +983,17 @@ export class RoomGame implements Game {
     if (facing !== undefined) this.spawnFacing = facing;
   }
 
-  private padStepped(pad: Pad): void {
-    if (pad.def.enabled?.() === false) return;
+  /** The hero stepped on `pad` (or an agent did, `__WORLD__.pad`): false while it does nothing (`PadDef.enabled`). */
+  padStepped(pad: Pad): boolean {
+    if (pad.def.enabled?.() === false) return false;
     const group = pad.def.group;
     for (const p of this.kit.pads) if (p !== pad && (group ? p.def.group === group : p.def.label === pad.def.label)) this.kit.lightPad(p, false);
     if (group) this.kit.lightPad(pad, true);
-    pad.def.apply(this.runtime, pad);
+    // first what the pad is for: a toast of its action's own, what came of it, takes its place
     if (!pad.def.quiet) shell.toast(`${pad.def.label}: ${pad.def.note}`, 6);
+    pad.def.apply(this.runtime, pad);
     this.ctx.audio.play('pad');
+    return true;
   }
 
   fixedUpdate(ctx: GameContext, dt: number): void {

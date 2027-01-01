@@ -189,7 +189,6 @@ export async function runWorld(h) {
       const w = window.__WORLD__;
       const e = window.__PIXEL_ENGINE__;
       await w.goto('feel', { instant: true });
-      const was = e.quality;
       const V = e.camera.focus.constructor;
       const contact = (v) => {
         const look = e.look;
@@ -210,7 +209,7 @@ export async function runWorld(h) {
       contact(0);
       const lit = {};
       for (const q of ['low', 'medium', 'high']) {
-        e.setQuality(q);
+        e.useQuality(q);
         e.step(3);
         const p = await shot();
         const cam = e.camera.camera;
@@ -227,7 +226,7 @@ export async function runWorld(h) {
         }
         lit[q] = n ? (bright / n) * 100 : 100;
       }
-      e.setQuality(was);
+      e.useQuality(e.qualityOption);
       e.step(3);
       const plain = await shot();
       contact(1);
@@ -249,7 +248,7 @@ export async function runWorld(h) {
       const striped = {};
       for (const q of ['medium', 'high'])
         for (const [name, sun] of [['evening', [-0.85, 0.55, 0.35]], ['winter', [-0.7, 0.55, 0.45]]]) {
-          e.setQuality(q);
+          e.useQuality(q);
           e.setSunDirection(sun);
           e.step(3);
           const p = await shot();
@@ -271,7 +270,7 @@ export async function runWorld(h) {
             }),
           );
         }
-      e.setQuality(was);
+      e.useQuality(e.qualityOption);
       return { lit, darker: (darker / (plain.width * plain.height)) * 100, lighter, striped };
     });
     check(Object.values(ground.striped).every((v) => v < 10), `no stripes on a roof under a low sun (${Object.entries(ground.striped).map(([k, v]) => `${k} ${v.toFixed(0)}%`).join(', ')} of a side darker than the rest)`);

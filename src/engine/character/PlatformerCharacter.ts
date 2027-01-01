@@ -879,6 +879,7 @@ export class PlatformerCharacter {
     if (immediate) {
       this.body.setTranslation(c, true);
       this.physics.world.propagateModifiedBodyPositionsToColliders();
+      this.physics.moved(this.body);
     }
     this.body.setNextKinematicTranslation(c);
   }

@@ -35,11 +35,11 @@ export interface Recording extends InputStart {
   readonly seed: number;
   /** Game time when the level began (`ctx.time` carries on across levels). */
   readonly time: number;
-  /** Every frame the level ran, from its first. */
+  /** Every frame the level ran, from its first (or from the save-state in `from`). */
   readonly frames: readonly InputFrame[];
   /** True when the level ran longer than a recording keeps (the frames are its start). */
   readonly truncated?: boolean;
-  /** The save-state the frames start from (`engine.restore()` began this recording), if any. */
+  /** The save-state the frames start from, if any: one restored (`engine.restore()`), or taken as a long level ran (src/engine/recorder.ts). */
   readonly from?: Snapshot;
   /**
    * The viewport it was recorded on, as it was when the level began (CSS pixels and DPR): the art

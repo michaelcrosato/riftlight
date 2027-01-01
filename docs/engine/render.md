@@ -80,7 +80,7 @@ everything but the final copy.
 - **Screen effects.** Every output graph (Pixel and Raw, every look) ends with the same small
   stage: retro transitions, a flash and up to four shockwave rings, all uniforms
   (`engine.screen`, docs/engine/effects.md *Screen effects*).
-- **Quality** (`EngineOptions.quality`, `?quality=`, `engine.setQuality()`): the shadow map
+- **Quality** (`EngineOptions.quality`, `?quality=`, `engine.useQuality()`): the shadow map
   size, `low` 256² · `medium` 512² · `high` 1024², and the dynamic light pool, `low` 4 ·
   `medium` 8 · `high` 16 point lights. At the iso art scale 512² is about one
   shadow texel per art pixel. `auto` (default) starts `low` on touch devices and `medium`
@@ -197,6 +197,10 @@ grows is a leak (e2e `systems`, `world` and `riftlight-levels` compare them).
 - **Instanced meshes share shaders.** Their matrices are vertex buffers at any count (three's own
   uniform buffer, up to 1,024, gives each mesh a shader compiled for it alone), as long as the mesh's
   own attributes leave one of the eight a shader reads free.
+- **The same on WebGL.** 52in1 draws a game through three's WebGL half on a device without WebGPU.
+  There a deleted buffer stays as long as a vertex state or a transform feedback has it, and three
+  keeps those for good: each goes with its buffers. (`memory` counts what three counts, not these:
+  only a count of the context's own calls shows them.)
 
 ## The sun
 

@@ -103,7 +103,8 @@ titled by its room), the station guide
 for, what it costs, the engine's code, field-guide words) and a `build(room)` that uses the
 kit. Floors and walls can be an ASCII map (one character per metre, merged into boxes);
 pads are `{ label, note, group, apply(room, pad), enabled? }` (`enabled()` false: stepping on
-it does nothing, no note, no sound), `quiet` where the pad says itself what it did. A pad stands in
+it does nothing, no note, no sound); the toast is the `note`, or what `apply` toasts itself: what came
+of it, above all when it could not do what the note says. A pad stands in
 the open: clear of the spawn and of what hides it from the room's camera
 (`rooms.headless.test.ts` looks at each). A room's words name controls as `{key:action}` (an action of
 `WORLD_CONTROLS`), filled in for the device in use; `RoomDef.controls` renames an action where the

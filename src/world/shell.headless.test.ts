@@ -259,3 +259,20 @@ it(
   },
   WORLD_T,
 );
+
+it(
+  'another engine in the same process starts Engine World afresh: nothing the last one visited, picked or had open',
+  async () => {
+    await w.goto('sandbox', { instant: true });
+    w.knob('engine-mood', 2);
+    w.knob('engine-transition', 3);
+    w.open('tweak');
+    engine.dispose();
+    ({ engine, w } = await headlessWorld('atrium'));
+    engine.step(3);
+    expect(w.state()).toMatchObject({ room: 'atrium', visited: ['atrium'], transition: 'iris', panel: null });
+    expect([engine.mood, w.knobs().find((k) => k.id === 'engine-mood')!.value]).toEqual([null, 0]);
+    expect(await w.goto('feel', { instant: true })).toBe(true);
+  },
+  WORLD_T,
+);

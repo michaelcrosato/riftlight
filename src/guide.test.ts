@@ -123,10 +123,10 @@ describe('docs/GUIDE.md', () => {
             engine.input.noteDevice(device);
             engine.step(2);
             const [x, , items] = legend.mock.calls.at(-1)!;
-            const right = x + (legend.mock.results.at(-1)!.value as number);
+            const drawn = legend.mock.results.at(-1)!.value as number;
             legend.mockRestore();
             // drawn whole inside the HUD's 6-pixel margin, with WALK and JUMP at least
-            seen.push(`${shape} ${device}: ${right <= engine.hud.width - 6 && items.length >= 2 ? 'fits' : `${items.length} items to ${right} of ${engine.hud.width}`}`);
+            seen.push(`${shape} ${device}: ${x + drawn <= engine.hud.width - 6 && drawn >= engine.hud.legendWidth(items.slice(0, 2)) ? 'fits' : `to ${x + drawn} of ${engine.hud.width}`}`);
           }
         } finally {
           engine.dispose();

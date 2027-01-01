@@ -95,9 +95,12 @@ another agent*):
   imports the module and the engine on an empty page and draws, with the engine's `modelSheet`
   and `textureSheet` (the software rasterizer the CLIs use), a sheet of every def the module
   exports and of library ids; exit 1 on any problem. `--headless game.js` plays no browser: it
-  boots the module's `createGame()` with `Engine.headless` in Node, plays the `--keys` frames,
-  replays the recording in a fresh game and writes `report.json`; exit 1 on an error or a replay
-  that ends elsewhere (no pictures: those need the browser).
+  boots the module's `createGame()` with `Engine.headless` in Node, with the options the module
+  gives `Engine.start` (it runs with just enough of a page to get there; one that needs more plays
+  with the engine's own, and a warning), plays the `--keys` frames, then the same again in a fresh
+  game, and writes `report.json`; exit 1 on an error or a second run that ends elsewhere (no
+  pictures: those need the browser). Both ways a press is let go for a frame before the next, and a
+  level the game goes on to loads before the next frame (`src/bundle-check.test.ts`).
 - `CHANGELOG.md`, `README.md` (generated: what is where, sizes, token estimates, where newer
   versions are) and `manifest.json` (version, build, every file with its bytes, and `latest`,
   `releases` and `source`: the newest release's zip, every release and the repository, from

@@ -39,10 +39,11 @@
 //                                    in --out (default ./check/sheets); exit 1 on any problem
 //   --headless [game.js]             play a game module in Node with Engine.headless instead of a
 //                                    page (no browser, no pictures): it imports the module, makes
-//                                    the game its `createGame()` export returns, plays the --keys
-//                                    frames, then replays that run's recording in a fresh game. It
-//                                    writes report.json (state, errors, fingerprint) to --out; exit
-//                                    1 on an error or a replay that ends somewhere else
+//                                    the game its `createGame()` export returns, with the options
+//                                    the module gives Engine.start, plays the --keys frames, then
+//                                    the same again in a fresh game. It writes report.json (state,
+//                                    errors, fingerprint) to --out; exit 1 on an error or a second
+//                                    run that ends somewhere else
 //   --help                           this text
 //
 // It needs Node 20.15+ (or 22.2+) and, except for --headless, Playwright (`npm i -D playwright` then
@@ -298,7 +299,10 @@ function engineDir(from) {
 function holdKey(e, step, down) {
   const pad = { connected: true, mapping: 'standard', index: 0, id: 'check.mjs pad', axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })) };
   if (step === null) return e.input.setGamepads([pad]);
-  if (step.kind === 'key') return e.input.setKey(step.code, down);
+  if (step.kind === 'key') {
+    if (down && e.input.device === 'pad' && !step.code.startsWith('Pad')) e.input.noteDevice('keyboard'); // the player went from the pad to the keys
+    return e.input.setKey(step.code, down);
+  }
   if (step.kind === 'pad') {
     const dpadAt = { PadUp: 12, PadDown: 13, PadLeft: 14, PadRight: 15 }; // DPAD's (this runs in the page too)
     const dpad = Object.hasOwn(dpadAt, step.code) ? dpadAt[step.code] : undefined;
@@ -322,6 +326,20 @@ function holdKey(e, step, down) {
     }
     const bit = { MouseLeft: 1, MouseRight: 2, MouseMiddle: 4 }[step.code] ?? 0;
     if (bit) e.input.setButtons(down ? bit : 0);
+  }
+}
+
+/**
+ * `n` frames on the engine `e`, as a page runs them: what a frame leaves to do (a promise's callback, a
+ * level to load) is done before the next. In the page too (passed to it as source, as `holdKey` is).
+ */
+async function playFrames(e, n) {
+  for (let i = 0; i < n; i++) {
+    e.step(1);
+    const t0 = Date.now();
+    do await new Promise((done) => setTimeout(done));
+    while (e.loading && Date.now() - t0 < 120000);
+    if (e.loading) throw new Error('a level did not finish loading within 120 s');
   }
 }
 
@@ -358,15 +376,47 @@ async function runHeadless(file) {
     console.log(`${report.ok ? 'ok' : 'FAILED'}: ${join(out, 'report.json')}`);
     process.exit(report.ok ? 0 : 1);
   };
-  // a load, a setup or a replay that never settles fails, as a page that never starts does
+  const error = (e) => {
+    const text = e instanceof Error ? (e.stack ?? e.message) : String(e);
+    if (!report.errors.some((r) => r.includes(text))) report.errors.push(text);
+  };
+  let engine = null; // the one played
+  process.on('unhandledRejection', (e) => engine && error(e)); // as in a page: a level that fails to load
+  // a load or a setup that never settles fails, as a page that never starts does
   const within = (promise, what, ms = 120000) => {
     let timer;
     return Promise.race([promise, new Promise((_, no) => (timer = setTimeout(() => no(new Error(`${what} did not finish within ${ms / 1000} s`)), ms)))]).finally(() => clearTimeout(timer));
   };
   const { Engine } = await import(pathToFileURL(join(dir, 'pixel-engine.js')).href);
-  let mod;
+  const read = async (p) => {
+    const bytes = readFileSync(resolve(dirname(path), p));
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  };
+  let options = null; // what the module gives Engine.start
+  const boot = (game) => within(Engine.headless(game, { ...options, assets: read, viewport: { width: vw, height: vh, dpr: 1 } }), 'the game\'s start');
+  // The module runs as in its page, as far as its Engine.start, for the options there. What it reads of
+  // a page on its way is stood in for, and gone while an engine runs: that is in Node.
+  const standIn = { document: Object.freeze({ getElementById: () => null, querySelector: () => null }), location: new URL('http://localhost/') };
+  const asPage = (on) => Object.entries(standIn).forEach(([name, value]) => (on ? (globalThis[name] = value) : delete globalThis[name]));
+  let started = null;
+  Engine.start = (game, given) => {
+    options = given ?? {};
+    asPage(false);
+    return (started = boot(game).finally(() => asPage(true)));
+  };
+  const url = pathToFileURL(path).href;
+  asPage(true);
+  let mod = await within(import(url), `loading ${file}`).catch(() => null);
   try {
-    mod = await within(import(pathToFileURL(path).href), `loading ${file}`);
+    (await started)?.dispose();
+  } catch (e) {
+    error(e); // the game does not start
+    finish();
+  }
+  asPage(false);
+  Engine.start = () => new Promise(() => {}); // one that comes later plays nothing here
+  try {
+    mod ??= await within(import(`${url}?node`), `loading ${file}`); // it wanted more of a page: as in Node, where it leaves out what it guards
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     const page = /\b(document|window|location|localStorage|navigator)\b is not defined/.test(msg) ? ' (code that touches the page runs only where there is one: guard it, export createGame(), GUIDE.md section 8)' : '';
@@ -375,16 +425,13 @@ async function runHeadless(file) {
   }
   const make = typeof mod.createGame === 'function' ? mod.createGame : null;
   if (!make) fail(`${file} exports no createGame(): --headless makes the game with it, a fresh one for the replay (GUIDE.md section 8)`);
-  const read = async (p) => {
-    const bytes = readFileSync(resolve(dirname(path), p));
-    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  };
-  let engine = null;
-  try {
-    engine = await within(Engine.headless(make(), { assets: read, viewport: { width: vw, height: vh, dpr: 1 } }), 'the game\'s start');
+  if (!options) console.log(`  warning: ${file} gives Engine.start no options check.mjs can see: played with the engine's own, not its page's (camera, touchDensity...)`);
+  /** The game and the --keys from the start, on an engine of its own; where they end. */
+  const play = async () => {
+    engine = await boot(make());
     if (keys.some((k) => k.kind === 'pad' || k.kind === 'stick')) {
       holdKey(engine, null, true); // the pad plugged in a frame before it is used
-      engine.step(1);
+      await playFrames(engine, 1);
     }
     for (const k of keys) {
       if (k.kind === 'pointer' && k.at) {
@@ -392,33 +439,36 @@ async function runHeadless(file) {
         const { width, height } = engine.renderer.resolution;
         const p = engine.input.pointer;
         const from = p.over ? [((p.x + 1) / 2) * width - 0.5, ((1 - p.y) / 2) * height - 0.5] : [0, 0];
-        for (let i = 1; i < TRAVEL; i++) {
+        for (let i = 1; i <= TRAVEL; i++) {
           holdKey(engine, { kind: 'pointer', code: 'Mouse', at: from.map((v, j) => Math.max(0, v + ((k.at[j] - v) * i) / TRAVEL)) }, true);
-          engine.step(1);
+          await playFrames(engine, 1);
         }
       }
       holdKey(engine, k, true);
-      engine.step(k.frames);
+      await playFrames(engine, k.frames);
       holdKey(engine, k, false);
-      if (k.kind === 'pointer' && k.code !== 'Mouse') engine.step(1); // the button let go: a click ends on the next frame
+      await playFrames(engine, 1); // let go for a frame, as in the page: a press made twice running is two
     }
-    report.fingerprint = engine.fingerprint();
+    return engine.fingerprint();
+  };
+  try {
+    report.fingerprint = await play();
     report.frames = engine.state().frame;
     report.state = engine.state();
     report.status = report.state.status || null;
     report.device = engine.input.device;
-    const rec = JSON.parse(JSON.stringify(engine.recording()));
-    await within(engine.replay(rec, () => engine.loadGame(make())), 'the replay');
-    report.replayed = engine.fingerprint();
+    engine.errors.forEach((e) => error(e));
+    engine.dispose();
+    report.replayed = await play();
   } catch (e) {
-    report.errors.push(e instanceof Error ? (e.stack ?? e.message) : String(e));
+    error(e);
     if (engine && !report.state) {
       report.state = engine.state();
       report.frames = report.state.frame;
       report.status = report.state.status || null;
     }
   }
-  if (engine) report.errors.push(...engine.errors.map(String).filter((e) => !report.errors.some((r) => r.includes(e))));
+  engine?.errors.forEach((e) => error(e));
   engine?.dispose();
   finish();
 }
@@ -623,14 +673,14 @@ try {
   // stick over is resting there, as a player's would be); the mouse is the browser's own (real
   // pointer events on what is at that spot: the canvas, the ⚙, the settings panel).
   const run = (step, frames) =>
-    page.evaluate(({ step, frames, hold }) => {
+    page.evaluate(async ({ step, frames, hold, play }) => {
       const e = window.__PIXEL_ENGINE__;
-      const holdKey = new Function(`return ${hold}`)();
+      const [holdKey, playFrames] = [hold, play].map((source) => new Function(`return ${source}`)());
       try {
         holdKey(e, step, true);
-        e.step(frames);
+        await playFrames(e, frames);
         holdKey(e, step, false);
-        e.step(1);
+        await playFrames(e, 1);
         return null;
       } catch (err) {
         try {
@@ -640,7 +690,7 @@ try {
         }
         return err instanceof Error ? `${err.name}: ${err.message}` : String(err);
       }
-    }, { step, frames, hold: holdKey.toString() });
+    }, { step, frames, hold: holdKey.toString(), play: playFrames.toString() });
   if (keys.some((k) => k.kind === 'pad' || k.kind === 'stick')) await page.evaluate(({ hold }) => {
     const e = window.__PIXEL_ENGINE__;
     new Function(`return ${hold}`)()(e, null, true);

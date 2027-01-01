@@ -24,6 +24,9 @@
  *   data leaves no buffer free (a shader reads eight). And a pass that first
  *   draws such a mesh uploads them as they are now: three took a buffer another pass had put up for
  *   current, and drew old matrices until the next change.
+ * - On three's WebGL half (52in1 draws with it on a device without WebGPU) a buffer deleted stayed on
+ *   the GPU, held by the vertex states and transform feedbacks three keeps for good, and of a GPU
+ *   simulation's pair of buffers only one was deleted. Here they go with it (`holdNoBuffers`).
  *
  * It reaches into three's private parts (the version is pinned); e2e `systems` holds it by the
  * counts `memory()` reads.
@@ -103,6 +106,26 @@ interface Internals {
 }
 
 const internals = (renderer: WebGPURenderer) => renderer as unknown as Internals;
+
+/** Three's record of a buffer on its WebGL half; of a storage buffer, of the two it simulates with in turn (`buffers`, whose `id` changes with the turn). */
+interface GLRecord {
+  readonly id?: number | string;
+  readonly baseId?: number;
+  readonly buffers?: readonly WebGLBuffer[];
+  vaoGPU?: WebGLVertexArrayObject;
+}
+/** Three's WebGL half: what tells it, under 52in1 too where it says it is WebGPU, is its context. */
+interface WebGLHalf {
+  readonly gl: WebGL2RenderingContext;
+  readonly state: { readonly currentVAO: WebGLVertexArrayObject | null; resetVertexState(): void };
+  readonly vaoCache: Record<string, WebGLVertexArrayObject>;
+  readonly transformFeedbackCache: Record<string, WebGLTransformFeedback>;
+  get(o: object): GLRecord;
+  _getVaoKey(attributes: readonly View[]): string;
+  _createVao(attributes: readonly View[]): WebGLVertexArrayObject;
+  _getTransformFeedback(buffers: readonly GLRecord[]): WebGLTransformFeedback;
+  destroyAttribute(a: View): void;
+}
 
 /** The buffer behind a view. */
 const bufferOf = (a: View): BufferAttribute | InterleavedBuffer => a.data ?? a;
@@ -259,6 +282,7 @@ export function keepBooks(renderer: WebGPURenderer): Bookkeeping {
   };
 
   const { backend } = three;
+  if ('gl' in backend) holdNoBuffers(backend as unknown as WebGLHalf);
   // three puts up to 64 KB of instance matrices in a uniform buffer the shader names: none fit here
   const build = backend.createNodeBuilder;
   backend.createNodeBuilder = function (object, r) {
@@ -323,6 +347,62 @@ export function keepBooks(renderer: WebGPURenderer): Bookkeeping {
         mb: Math.round((m.total! / 1048576) * 10) / 10,
       };
     },
+  };
+}
+
+/**
+ * WebGL keeps a deleted buffer for as long as a vertex state or a transform feedback has it, and three
+ * keeps one of those for every set of buffers it ever drew or simulated with. Here each goes with the
+ * first of its buffers (the others, if anything still draws them, get a new one then).
+ */
+function holdNoBuffers(half: WebGLHalf): void {
+  /** What holds the buffer of a record, by its id: each lets go of it. */
+  const holders = new Map<number | string, (() => void)[]>();
+  const heldBy = (records: readonly GLRecord[], letGo: () => void): void => {
+    for (const id of new Set(records.map((r) => r.baseId ?? r.id!))) {
+      const all = holders.get(id);
+      if (all) all.push(letGo);
+      else holders.set(id, [letGo]);
+    }
+  };
+
+  const createVao = half._createVao;
+  half._createVao = function (attributes) {
+    const vao = createVao.call(this, attributes);
+    const key = this._getVaoKey(attributes);
+    heldBy(attributes.map((a) => this.get(a)), () => {
+      if (this.vaoCache[key] !== vao) return; // gone with another of its buffers
+      delete this.vaoCache[key];
+      delete this.get(attributes).vaoGPU;
+      if (this.state.currentVAO === vao) this.state.resetVertexState();
+      this.gl.deleteVertexArray(vao);
+    });
+    return vao;
+  };
+
+  const feedbacks = new WeakSet<WebGLTransformFeedback>();
+  const getFeedback = half._getTransformFeedback;
+  half._getTransformFeedback = function (buffers) {
+    const feedback = getFeedback.call(this, buffers);
+    if (feedbacks.has(feedback)) return feedback;
+    feedbacks.add(feedback);
+    const key = Object.keys(this.transformFeedbackCache).find((k) => this.transformFeedbackCache[k] === feedback)!;
+    heldBy(buffers, () => {
+      if (this.transformFeedbackCache[key] !== feedback) return;
+      delete this.transformFeedbackCache[key];
+      this.gl.deleteTransformFeedback(feedback);
+    });
+    return feedback;
+  };
+
+  const destroy = half.destroyAttribute;
+  half.destroyAttribute = function (a) {
+    const { id, baseId, buffers } = this.get(a);
+    const held = baseId ?? id!;
+    for (const letGo of holders.get(held) ?? []) letGo();
+    holders.delete(held);
+    destroy.call(this, a);
+    for (const buffer of buffers ?? []) this.gl.deleteBuffer(buffer); // (of a pair three deletes the one in use; twice is once)
   };
 }
 

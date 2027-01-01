@@ -6,6 +6,7 @@ import { initRapier } from './rapierWasm';
 import { Trigger, type TriggerOptions, type TriggerShape } from './Trigger';
 import { guardWorld, isAlive } from './alive';
 import { warnOnce } from '../names';
+import { Telling } from './telling';
 
 export { RAPIER, Trigger, type TriggerOptions, type TriggerShape };
 
@@ -47,6 +48,18 @@ export interface PhysicsState {
   readonly tags: readonly (readonly [number, readonly string[]])[];
   readonly belts: readonly (readonly [number, readonly [number, number, number], friction?: number, rule?: number])[];
   readonly fields: readonly boolean[];
+}
+
+/** All that a restore swaps, each part ready to use: putting it in place can't fail (`Physics.use`). */
+interface Parts {
+  readonly world: RAPIER.World;
+  readonly bindings: readonly (readonly [Binding, RAPIER.RigidBody])[];
+  readonly tags: ReadonlyMap<number, Set<string>>;
+  readonly belts: ReadonlyMap<number, Belt>;
+  readonly fields: readonly boolean[];
+  readonly accumulator: number;
+  readonly alpha: number;
+  readonly steps: number;
 }
 
 /** A physics restore applied but not yet kept (`Physics.restoreState`): `commit()` frees the old world, `undo()` puts it back. */
@@ -103,6 +116,8 @@ export class Physics {
   private readonly stepListeners = new Set<() => void>();
   private readonly firstStepListeners = new Set<() => void>();
   private readonly removalListeners = new Set<(body: RAPIER.RigidBody) => void>();
+  /** Bodies a step listener put somewhere else since the step (`moved`). */
+  private readonly movedBodies = new Set<RAPIER.RigidBody>();
   private readonly press = new Vector3();
   private readonly slip = new Vector3();
   /** Milliseconds Rapier took for one step (smoothed): what a pile of bodies costs. */
@@ -145,6 +160,7 @@ export class Physics {
   update(dt: number, fixedUpdate?: (dt: number) => void): void {
     this.accumulator = Math.min(this.accumulator + dt, FIXED_DT * MAX_STEPS_PER_FRAME);
     const generation = this.generation;
+    const telling = new Telling();
     while (this.accumulator >= FIXED_DT) {
       for (const b of this.bindings) {
         b.prevPos.copy(b.currPos);
@@ -160,20 +176,21 @@ export class Physics {
       this.world.step();
       this.stepMs += (performance.now() - t0 - this.stepMs) * 0.1; // real time: step timing for the debug panel
       this.steps++;
+      this.accumulator -= FIXED_DT;
       // listeners before the bindings read their bodies: a body a listener moves after the step
       // (a rewind, a correction) is drawn where it put it
-      for (const f of this.firstStepListeners) f();
-      for (const f of this.stepListeners) f();
+      for (const f of this.firstStepListeners) telling.tell(f);
+      for (const f of this.stepListeners) telling.tell(f);
       for (const b of this.bindings) this.readBody(b);
-      this.updateTriggers();
-      if (generation !== this.generation) break; // a trigger callback cleared the world
-      this.accumulator -= FIXED_DT;
+      telling.tell(() => this.updateTriggers());
+      if (generation !== this.generation) break; // a callback cleared the world
     }
     this.alpha = this.accumulator / FIXED_DT;
     for (const b of this.bindings) {
       b.object.position.lerpVectors(b.prevPos, b.currPos, this.alpha);
       b.object.quaternion.slerpQuaternions(b.prevRot, b.currRot, this.alpha);
     }
+    telling.done();
   }
 
   /**
@@ -216,9 +233,9 @@ export class Physics {
   }
 
   /**
-   * `setState`, undoable: the saved world is built first (nothing changes if that fails), then
-   * replaces this one; `undo()` puts everything back as it was, `commit()` frees the old world.
-   * A mesh bound to a body the saved world doesn't have is let go (it stays where it is). The
+   * `setState`, undoable: all of it is read and made ready first (nothing changes if any of that
+   * fails), then replaces what runs; `undo()` puts everything back as it was, `commit()` frees the old
+   * world. A mesh bound to a body the saved world doesn't have is let go (it stays where it is). The
    * force fields must be the same ones (a game makes them at setup); their `enabled` comes back.
    * Refused, like `state()`, while something lives outside the Rapier world: the saved moment had
    * none, and one made since would go on with bodies that are gone.
@@ -227,63 +244,76 @@ export class Physics {
     const outside = this.outside();
     if (outside) throw new Error(`Physics.setState: ${outside} made since the snapshot live outside the Rapier world, which had none: remove them first (Game.beforeRestore)`);
     if (s.fields.length !== this.fields.count) throw new Error(`Physics.setState: ${s.fields.length} force field(s) saved, ${this.fields.count} here (not this level)`);
-    const world = this.adopt(RAPIER.World.restoreSnapshot(fromBase64(s.world)));
-    const old = { world: this.world, bindings: this.bindings.map((b) => ({ b, body: b.body })), tags: new Map(this.tags), belts: new Map(this.belts), fields: this.fields.all.map((f) => f.enabled), accumulator: this.accumulator, alpha: this.alpha, steps: this.steps };
-    const settle = (b: Binding) => {
+    const world = RAPIER.World.restoreSnapshot(fromBase64(s.world)) as RAPIER.World | null; // (null for bytes it can't read)
+    if (!world) throw new Error('Physics.setState: Rapier cannot read the saved world');
+    let next: ReturnType<Physics['read']>;
+    try {
+      next = this.read(s, this.adopt(world));
+    } catch (e) {
+      world.free();
+      throw e;
+    }
+    const was: Parts = { world: this.world, bindings: this.bindings.map((b) => [b, b.body]), tags: new Map(this.tags), belts: new Map(this.belts), fields: this.fields.all.map((f) => f.enabled), accumulator: this.accumulator, alpha: this.alpha, steps: this.steps };
+    this.use(next);
+    for (const [h, v] of next.older) {
+      const collider = world.getCollider(h);
+      if (collider) this.conveyor(collider, v);
+    }
+    let done = false;
+    /** The first of the two is the last word. */
+    const once = (f: () => void) => () => {
+      if (done) return;
+      done = true;
+      f();
+    };
+    return {
+      commit: once(() => was.world.free()),
+      undo: once(() => {
+        world.free();
+        this.use(was);
+      }),
+    };
+  }
+
+  /**
+   * What `s` saved, over its `world`: whatever is wrong with it throws here, before anything runs on it.
+   * `older`: belts saved before their friction was kept beside them (their colliders still have it).
+   */
+  private read(s: PhysicsState, world: RAPIER.World): Parts & { older: (readonly [number, Belt['velocity']])[] } {
+    const bindings = this.bindings.flatMap((b): [Binding, RAPIER.RigidBody][] => {
+      // the very body, not another in its slot (a lookup by handle doesn't check the generation)
+      const body = world.getRigidBody(b.body.handle);
+      return body?.handle === b.body.handle ? [[b, body]] : [];
+    });
+    const belts = new Map<number, Belt>();
+    const older: (readonly [number, Belt['velocity']])[] = [];
+    for (const [h, [x, y, z], friction, rule] of s.belts) {
+      if (friction !== undefined && rule !== undefined) belts.set(h, { velocity: [x, y, z], friction, rule });
+      else older.push([h, [x, y, z]]);
+    }
+    return { world, bindings, tags: new Map(s.tags.map(([h, tags]) => [h, new Set(tags)])), belts, older, fields: [...s.fields], accumulator: s.accumulator, alpha: s.alpha, steps: s.steps };
+  }
+
+  /** Put `p` in place of what runs. */
+  private use(p: Parts): void {
+    this.world = p.world;
+    this.bindings.length = 0;
+    for (const [b, body] of p.bindings) {
+      b.body = body;
       this.readBody(b);
       b.prevPos.copy(b.currPos);
       b.prevRot.copy(b.currRot);
-    };
-    this.world = world;
-    for (let i = this.bindings.length - 1; i >= 0; i--) {
-      const b = this.bindings[i]!;
-      // the very body, not another in its slot (a lookup by handle doesn't check the generation)
-      const body = world.getRigidBody(b.body.handle);
-      if (body && body.handle === b.body.handle) {
-        b.body = body;
-        settle(b);
-      } else this.bindings.splice(i, 1);
+      this.bindings.push(b);
     }
     this.tags.clear();
-    for (const [h, tags] of s.tags) this.tags.set(h, new Set(tags));
+    for (const [h, tags] of p.tags) this.tags.set(h, tags);
     this.belts.clear();
-    for (const [h, v, friction, rule] of s.belts) {
-      const collider = world.getCollider(h);
-      if (friction !== undefined && rule !== undefined) this.belts.set(h, { velocity: [v[0], v[1], v[2]], friction, rule });
-      else if (collider) this.conveyor(collider, v); // saved before a belt's friction was its own: the collider still has it
-    }
-    this.fields.all.forEach((f, i) => (f.enabled = s.fields[i]!));
-    this.accumulator = s.accumulator;
-    this.alpha = s.alpha;
-    this.steps = s.steps;
-    let done = false;
-    return {
-      commit: () => {
-        if (done) return;
-        done = true;
-        old.world.free();
-      },
-      undo: () => {
-        if (done) return;
-        done = true;
-        world.free();
-        this.world = old.world;
-        this.bindings.length = 0;
-        for (const { b, body } of old.bindings) {
-          b.body = body;
-          this.bindings.push(b);
-          settle(b);
-        }
-        this.tags.clear();
-        for (const [h, t] of old.tags) this.tags.set(h, t);
-        this.belts.clear();
-        for (const [h, v] of old.belts) this.belts.set(h, v);
-        this.fields.all.forEach((f, i) => (f.enabled = old.fields[i]!));
-        this.accumulator = old.accumulator;
-        this.alpha = old.alpha;
-        this.steps = old.steps;
-      },
-    };
+    for (const [h, belt] of p.belts) this.belts.set(h, belt);
+    this.movedBodies.clear();
+    this.fields.all.forEach((f, i) => (f.enabled = p.fields[i]!));
+    this.accumulator = p.accumulator;
+    this.alpha = p.alpha;
+    this.steps = p.steps;
   }
 
   /** Seconds of physics simulated (fixed steps × 1/60): the clock movers run on. */
@@ -619,19 +649,40 @@ export class Physics {
     return t;
   }
 
+  /**
+   * A step listener (`onStep`) put `body` somewhere else after the step (a rewind, a correction): the
+   * step's triggers look for it where it is now. Rapier's own queries do from its next step on.
+   */
+  moved(body: RAPIER.RigidBody): void {
+    this.movedBodies.add(body);
+  }
+
+  /** The colliders of the bodies moved since the step, told where they are now. */
+  private movedColliders(): readonly RAPIER.Collider[] {
+    if (this.movedBodies.size === 0) return NO_COLLIDERS;
+    this.world.propagateModifiedBodyPositionsToColliders();
+    const out: RAPIER.Collider[] = [];
+    for (const b of this.movedBodies) if (isAlive(b)) for (let i = 0; i < b.numColliders(); i++) out.push(b.collider(i));
+    this.movedBodies.clear();
+    return out;
+  }
+
   /** Run every trigger's overlap query now (Physics.update does this after each step). */
   updateTriggers(): void {
     const n = this.triggers.length;
-    if (n === 0) return;
+    if (n === 0) return this.movedBodies.clear();
     const list = this.triggerSnapshot;
     for (let i = 0; i < n; i++) list[i] = this.triggers[i]!;
     list.length = n;
     const generation = this.generation;
+    const moved = this.movedColliders();
+    const telling = new Telling();
     for (let i = 0; i < n; i++) {
-      list[i]!.update(this.world); // skips triggers removed by an earlier callback
+      list[i]!.update(this.world, telling, moved); // skips triggers removed by an earlier callback
       if (generation !== this.generation) break;
     }
     list.length = 0;
+    telling.done();
   }
 
   /**
@@ -680,6 +731,7 @@ export class Physics {
     this.stepListeners.clear();
     this.firstStepListeners.clear();
     this.removalListeners.clear();
+    this.movedBodies.clear();
     // a level that changed gravity or the solver leaves the next one the defaults
     this.world.numSolverIterations = this.solverIterations;
     this.stepMs = 0;
@@ -758,17 +810,16 @@ export class Physics {
     const body = target instanceof RAPIER.Collider ? null : target;
     // the handles first: whoever is told may remove some of its colliders
     const colliders = body ? Array.from({ length: body.numColliders() }, (_, i) => body.collider(i).handle) : [target.handle];
-    try {
-      for (const handle of colliders) for (const t of [...this.triggers]) t.forget(handle);
-      if (body) for (const f of [...this.removalListeners]) f(body);
-    } finally {
-      for (const handle of colliders) {
-        this.tags.delete(handle);
-        this.belts.delete(handle); // or a newer collider in its slot would read as the belt
-      }
-      if (body) this.movers.removeBody(body);
-      for (let i = this.bindings.length - 1; i >= 0; i--) if (this.bindings[i]!.body === body) this.bindings.splice(i, 1);
+    const telling = new Telling();
+    for (const handle of colliders) for (const t of [...this.triggers]) t.forget(handle, telling);
+    if (body) for (const f of [...this.removalListeners]) telling.tell(() => f(body));
+    for (const handle of colliders) {
+      this.tags.delete(handle);
+      this.belts.delete(handle); // or a newer collider in its slot would read as the belt
     }
+    if (body) this.movers.removeBody(body);
+    for (let i = this.bindings.length - 1; i >= 0; i--) if (this.bindings[i]!.body === body) this.bindings.splice(i, 1);
+    telling.done();
   }
 
   private readBody(b: Binding): void {
@@ -780,6 +831,7 @@ export class Physics {
 }
 
 const NO_TAGS: readonly string[] = [];
+const NO_COLLIDERS: readonly RAPIER.Collider[] = [];
 const UNTURNED = { x: 0, y: 0, z: 0, w: 1 };
 const DOWN = new Vector3(0, -1, 0);
 const UPWARD = new Vector3(0, 1, 0);

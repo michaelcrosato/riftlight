@@ -19,7 +19,8 @@ Shapes: `{ box: [hx, hy, hz] }`, `{ sphere: r }`, `{ capsule: { halfHeight, radi
 `{ cylinder: { halfHeight, radius } }`. A trigger is not a collider: after every fixed step
 Physics runs a Rapier intersection query for it and diffs the result, so it never blocks the
 character, ray casts or the camera. It reports dynamic and kinematic bodies (set
-`includeStatic` for level geometry); `filter(collider)` narrows further.
+`includeStatic` for level geometry); `filter(collider)` narrows further. A callback that throws (a
+step or removal listener too) keeps nobody else from hearing: the error comes once all have.
 
 ## Removing bodies
 

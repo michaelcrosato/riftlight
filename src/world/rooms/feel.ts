@@ -131,7 +131,6 @@ k * (Math.sin(t * 41.3) * 0.6 + Math.sin(t * 73.7 + 1.3) * 0.4),`,
         label,
         color: 'lime',
         note,
-        quiet: true, // its toast says which way it went
         apply: (_r, p) => {
           juice[key] = !juice[key];
           kit.lightPad(p, juice[key]);
