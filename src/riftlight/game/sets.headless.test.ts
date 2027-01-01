@@ -332,6 +332,53 @@ describe('what the set put away leaves behind', () => {
     expect(engine.errors).toEqual([]);
   });
 
+  it('what the other set had on waits for it through a save, a trial played and a way taken', { timeout: T }, async () => {
+    const { rl, engine, game } = await run();
+    const aura = () => hero().actor.hasBuff('aura:haste-aura');
+    const swap = () => (rl.press('KeyB'), engine.step(60));
+    hero().setMods('test', [flat('mana', 500), flat('mana.regen', 500)]);
+    // the first set is the one with the aura, the second is on
+    loot().fillSecond({ skills: emptySockets().map((s, i) => ({ ...s, gem: i ? null : gemItem(new Rng(9), 'fireball', 1) })) });
+    const rng = new Rng(31);
+    const first = emptySockets().map((s, i) => ({ ...s, gem: gemItem(rng, OTHER[i]!, 1) }));
+    loot().setSockets(first);
+    game.save.hero.skills = first;
+    hero().setSkills(first);
+    use('Digit3', 70);
+    swap();
+    expect([aura(), game.secondOn()]).toEqual([false, true]);
+    // a save, opened in another run
+    rl.save();
+    const text = rl.exportSave()!;
+    rl.newRun({ seed: 6 });
+    rl.importSave(2, text);
+    rl.load(2);
+    engine.step(5);
+    swap();
+    expect([aura(), game.secondOn()], 'after a reload').toEqual([true, false]);
+    swap();
+    // a trial from the board, given up
+    game.chooseTrial('vorgath');
+    for (let i = 0; i < 900 && !game.round?.playing; i++) {
+      engine.step(1);
+      await settle();
+    }
+    expect(aura(), 'the trial’s hero has none of it').toBe(false);
+    rl.press('Escape');
+    rl.ui.click('quit');
+    engine.step(5);
+    rl.ui.close();
+    swap();
+    expect([aura(), game.secondOn()], 'after a trial').toEqual([true, false]);
+    swap();
+    rl.give({ way: 'storm' });
+    engine.step(5);
+    expect([aura(), bar()[0]]).toEqual([false, wayGift('storm', 8, 50).skills[0]!.gem!.gem!.id]);
+    swap();
+    expect([aura(), game.secondOn()], 'after a way taken into the set that was on').toEqual([true, false]);
+    expect(engine.errors).toEqual([]);
+  });
+
   it('the charges its skills earned go with it, and what they gave', { timeout: T }, async () => {
     const { rl, engine } = await run();
     loot().fillSecond(wayGift('warden', 8, 50));

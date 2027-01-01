@@ -411,10 +411,16 @@ export class RealHero implements HeroPort {
     return this.on;
   }
 
-  /** As a run that begins or is loaded says; what a set put away in the last one had on is over. */
   set auras(slots: readonly number[]) {
     this.on = slots;
-    this.laid = { away: [], due: [] };
+  }
+
+  get rested(): readonly string[] {
+    return this.laid.away;
+  }
+
+  set rested(gems: readonly string[]) {
+    this.laid = { away: gems, due: [] };
   }
 
   /** The skill bar from the save's sockets (the shell calls it after a load, a new run and `changed('skills')`). */
@@ -457,9 +463,12 @@ export class RealHero implements HeroPort {
     }
   }
 
-  shed(): void {
-    const on = this.actor.alive ? this.hc.aurasOn() : this.on;
-    this.laid = { away: this.sockets.flatMap((s) => (s.gem && on.includes(s.slot) ? s.gem.uid : [])), due: this.laid.away };
+  shed(refilled = false): void {
+    // (the set on is filled anew: what the other had on waits on)
+    if (!refilled) {
+      const on = this.actor.alive ? this.hc.aurasOn() : this.on;
+      this.laid = { away: this.sockets.flatMap((s) => (s.gem && on.includes(s.slot) ? s.gem.uid : [])), due: this.laid.away };
+    }
     this.hc.drop();
     this.actor.endMotion(true);
     this.world?.combat.endAll(this.actor);

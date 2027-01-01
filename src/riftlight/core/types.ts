@@ -500,6 +500,8 @@ export interface SaveData {
     allocated: string[];
     /** The bar's slots whose aura is on. Left out: none. */
     auras?: number[];
+    /** The gems (uids) whose aura was on in the set put away (`away`): on again when it is. Left out: none. */
+    rested?: string[];
     equipment: Partial<Record<string, Item>>;
     inventory: Item[];
     skills: { slot: number; gem: Item | null; supports: (Item | null)[] }[];

@@ -13,7 +13,7 @@ import { compareEquip, cloneSheet } from './compare';
 import { AFFIXES, affixFits, BASES, CORRUPTIONS, CURRENCY, equipmentBases, GEMS, UNIQUES } from './content';
 import { annul, applyCurrency, augment, chaos, corrupt, craft, craftBlocker, divine, exalt, levelAfter, regal, scour, transmute } from './craft';
 import { bestFirst, filterTier } from './filter';
-import { rollBase } from './generate';
+import { itemTier, rollBase } from './generate';
 import { reasonText } from './names';
 import {
   AFFIX_LIMITS,
@@ -677,6 +677,14 @@ describe('vendors', () => {
     }
     expect(good / 400).toBeGreaterThan(0.15);
     expect(good / 400).toBeLessThan(0.45);
+    // a tier with no unique of its own gives one of its line's, about one gamble in thirty
+    const helm = { ...ring, base: 'cinder-helm', level: 60 };
+    const uniques = Array.from({ length: 4000 }, (_, i) => revealGamble({ ...helm, uid: `h${i}` })).filter((r) => r.rarity === 'unique');
+    expect(uniques.length / 4000).toBeGreaterThan(0.02);
+    expect(uniques.every((u) => itemTier(BASES.get(u.base)).line === 'helm:ar')).toBe(true);
+    // and what is offered is mostly the newest of its line, as what drops is
+    const coats = Array.from({ length: 600 }, (_, i) => vendorStock(i, 62, 0, 'gamble')).flat().map((i) => BASES.get(i.base)).filter((b) => b.slot === 'body');
+    expect(coats.filter((b) => itemTier(b).tier === 5).length / coats.length).toBeGreaterThan(0.5);
   });
 
   it('sells and buys through the wallet', () => {

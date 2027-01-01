@@ -177,6 +177,8 @@ export interface RollOptions {
   rarity?: Rarity;
   /** See `rarityBoost(depth, itemRarity)`. Default 1. */
   rarityBoost?: number;
+  /** With `base`: a unique may be of any base of its line (`itemTier`): most tiers have none of their own. */
+  readonly kin?: boolean;
 }
 
 /** How often an item is of each kind, and so how much of it each line of that kind has (`rollBase`). */
@@ -203,12 +205,12 @@ function lineOf(b: ItemBase): { kind: string; line: string } {
 /**
  * A random equipment base at or under `itemLevel`: its kind and line first, so that more tiers of one make it no
  * commoner, then a tier of it, the newest likeliest (of rings, amulets and belts, which are no tiers of each
- * other, all but the long outgrown alike).
+ * other, all but the long outgrown alike). `of`: only bases it takes (a slot's, say); there has to be one.
  */
-export function rollBase(rng: Rng, itemLevel: number): ItemBase {
+export function rollBase(rng: Rng, itemLevel: number, of: (b: ItemBase) => boolean = () => true): ItemBase {
   const lines = new Map<string, { kind: string; bases: ItemBase[] }>();
   for (const b of equipmentBases()) {
-    if (b.level > itemLevel) continue;
+    if (b.level > itemLevel || !of(b)) continue;
     const { kind, line } = lineOf(b);
     const at = lines.get(line);
     if (at) at.bases.push(b);
@@ -232,7 +234,7 @@ export function rollItem(rng: Rng, opts: RollOptions): Item {
   }
   let rarity = opts.rarity ?? rollRarity(rng, opts.rarityBoost ?? 1);
   if (rarity === 'unique') {
-    const pool = UNIQUES.all().filter((u) => !u.boss && u.level <= itemLevel && (!opts.base || u.base === opts.base) && (u.weight ?? 1) > 0);
+    const pool = UNIQUES.all().filter((u) => !u.boss && u.level <= itemLevel && (!opts.base || u.base === opts.base || (opts.kin && itemTier(BASES.get(u.base)).line === itemTier(BASES.get(opts.base)).line)) && (u.weight ?? 1) > 0);
     if (pool.length) {
       const u = rng.weighted(pool, (x) => x.weight ?? 1);
       return { uid: rollUid(rng), base: u.base, rarity: 'unique', level: itemLevel, name: u.name, affixes: [], unique: u.id };

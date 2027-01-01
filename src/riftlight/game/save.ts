@@ -272,6 +272,8 @@ export function migrate(raw: unknown): SaveData {
   const stash = things(r.stash, 'stash');
   const auras = arr(heroIn.auras).filter((i): i is number => Number.isInteger(i) && (i as number) >= 0 && (i as number) < SKILL_SLOTS);
   if (auras.length) hero.auras = auras;
+  const rested = arr(heroIn.rested).filter((x): x is string => typeof x === 'string').slice(0, SKILL_SLOTS);
+  if (rested.length) hero.rested = rested;
   // what waits aside and is known now: into the stash, while it has room
   const waiting = things(r.aside, 'aside');
   let { state } = waiting.length ? ownedFromSave({ ...base, hero, stash, positions }) : { state: emptyLoot() };

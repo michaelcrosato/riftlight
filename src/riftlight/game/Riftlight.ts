@@ -819,6 +819,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     this.hero.setSkills?.(this.save.hero.skills);
     this.applyMods();
     this.hero.auras = this.save.hero.auras ?? [];
+    this.hero.rested = this.save.hero.rested ?? [];
     this.hero.restore();
     this.goldShown = this.save.hero.gold;
     this.playtime = this.save.stats.playtime;
@@ -827,9 +828,11 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
   /** What the systems keep of the run, into `save`: the bags, the gear, the sockets, the auras that are on. */
   private gather(save: SaveData): void {
     this.ports.loot.write(save);
-    const { auras } = this.hero;
+    const { auras, rested } = this.hero;
     if (auras?.length) save.hero.auras = [...auras];
     else delete save.hero.auras;
+    if (rested?.length) save.hero.rested = [...rested];
+    else delete save.hero.rested;
   }
 
   /** Tree, gear and difficulty sources on the hero, and so on the couch guests'; difficulty on live monsters. */
@@ -1319,7 +1322,7 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     }
     save.way = id;
     save.freeRefunds = true;
-    if (this.secondOn()) this.takeUp(skills);
+    if (this.secondOn()) this.takeUp(skills, true);
     this.town.whisper('way');
     this.note('sets', `way ${id} taken`);
     this.stepForward();
@@ -1614,10 +1617,10 @@ export class Riftlight implements Game, MenuHost, LookHost, RoundHost, SharedShe
     return true;
   }
 
-  /** The hero has another set in hand (`skills`: its bar), and with them whoever copies them: what the last one cast and raised ends. */
-  private takeUp(skills: SaveData['hero']['skills']): void {
-    this.hero.shed?.();
-    this.coop.shed();
+  /** The hero has another set in hand (`skills`: its bar), and with them whoever copies them: what the last one cast and raised ends (`refilled`: the same set, filled anew). */
+  private takeUp(skills: SaveData['hero']['skills'], refilled = false): void {
+    this.hero.shed?.(refilled);
+    this.coop.shed(refilled);
     this.save.hero.skills = skills;
     for (const [source, mods] of Object.entries(this.ports.loot.gearMods())) this.hero.setMods(source, mods); // (the hands first: the bar is made for them)
     this.hero.setSkills?.(skills);

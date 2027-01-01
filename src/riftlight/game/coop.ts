@@ -359,8 +359,8 @@ export class LocalCoop {
   }
 
   /** Player 1 takes to their other set: what their copies cast and raised with the last one ends, as player 1's does (they have the new one with `refit`). */
-  shed(): void {
-    for (const g of this.guests) if (!g.role) g.hero?.shed?.();
+  shed(refilled = false): void {
+    for (const g of this.guests) if (!g.role) g.hero?.shed?.(refilled);
   }
 
   /** Player 1's level, skills, tree, gear or difficulty changed: every guest's hero follows, where it stands. */

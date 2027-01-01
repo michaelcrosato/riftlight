@@ -227,8 +227,8 @@ export interface HeroPort {
   setLevel(level: number): void;
   /** Mod sources from other systems (tree, gear, difficulty), replaced wholesale by key. */
   setMods(source: string, mods: readonly Mod[]): void;
-  /** It is about to become another hero where it stands (a couch guest's role): what this one cast and raised goes, and the blow it was at. */
-  shed?(): void;
+  /** It is about to become another hero where it stands (a couch guest's role): what this one cast and raised goes, and the blow it was at. `refilled`: the set that is on is filled anew, and the one put away stays there. */
+  shed?(refilled?: boolean): void;
   /** Every mesh it puts on from now on, and all it has whenever that changes, goes through `f` (another player's hero is drawn see-through). */
   wears?(f: (o: Object3D) => void): void;
   /** Its scarf in a player's colour (a couch guest's, another player's), to tell the heroes apart; null: its own again. */
@@ -237,6 +237,8 @@ export interface HeroPort {
   power?(): number;
   /** The bar's slots whose aura is on: they are on again once it is restored, in another stage, risen or loaded (`SaveData.hero.auras`). Optional. */
   auras?: readonly number[];
+  /** The gems (uids) whose aura was on in the set put away: on again when it is (`SaveData.hero.rested`). Optional. */
+  rested?: readonly string[];
   /** Full life, mana and shield; clear ailments (town entry, respawn). */
   restore(): void;
   /** Full life, mana and shield, all else going on as it is; nothing for one who is down (a level-up). */
