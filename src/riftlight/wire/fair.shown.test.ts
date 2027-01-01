@@ -3,6 +3,7 @@
 // and nothing that hurts a lot comes before its sign has lain there long enough to step off it.
 import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { decodeState, encodeState } from '../../engine/snapshot';
 import type { Actor } from '../actors/Actor';
 import { covers, type Footprint } from '../combat/footprint';
 import { AIM_RANGE } from '../combat/tuning';
@@ -71,7 +72,7 @@ describe('an attack covers what it showed', () => {
     T,
   );
 
-  it.each([['charger', 'charge'], ['sniper', 'snipe']])(
+  it.each([['charger', 'charge'], ['sniper', 'snipe'], ['tank', 'spikes']])(
     'a %s’s %s: its line, from its start to its end and no wider',
     (archetype, skill) => {
       const { stage } = l;
@@ -94,6 +95,40 @@ describe('an attack covers what it showed', () => {
     },
     T,
   );
+
+  it('a row of spikes still running as its tank’s next attack begins (a boss’s long one, a host’s on another copy): its sign lies there to its last, in a save-state too', () => {
+    const { stage, actor, h } = l;
+    const home = openFloor(stage, 5, 4);
+    const from = home.clone().add(new Vector3(-3, 0, 0));
+    for (const falls of [false, true]) {
+      const unit = spawn('tank', from, 4);
+      put(actor, home);
+      h.engine.step(1);
+      put(unit.actor, from);
+      expect(unit.brain.command('spikes', stage.brainWorld, actor)).toBe(true);
+      const shown = unit.liveTelegraph!.footprint();
+      const row = () => stage.world.combat.active('spikes')[0]?.save() as unknown as { up: number } | undefined;
+      const lies = () => stage.telegraphs().some((t) => t.kind === 'line' && Math.hypot(ground(t).x - shown.x, ground(t).z - shown.z) < 0.01);
+      const decals = () => unit.actor.alive && stage.root.children.filter((o) => o.name === 'Telegraph:line').length;
+      for (let i = 0; i < 120 && row()?.up !== 2; i++) h.engine.step(1);
+      unit.showTelegraph({ shape: 'circle', size: 2, at: 'self' }, from, from, 1);
+      expect(unit.replaySkill('slam', from)).toBe(true);
+      expect(unit.liveTelegraph!.kind).toBe('circle');
+      if (falls) {
+        unit.actor.die(null);
+        expect(stage.telegraphs()).toEqual([]);
+        h.engine.step(60);
+        expect(row(), 'no more of them come').toBeUndefined();
+      } else {
+        unit.load(decodeState(JSON.parse(JSON.stringify(encodeState(unit.save())))) as ReturnType<MonsterUnit['save']>, stage.world.combat.index());
+        expect(decals()).toBe(1);
+        for (; (row()?.up ?? 9) < 7; h.engine.step(1)) expect(lies(), `${row()!.up} have come`).toBe(true);
+        h.engine.step(30);
+        expect([lies(), decals()], 'and goes').toEqual([false, 0]);
+      }
+      clear(l);
+    }
+  }, T);
 
   it('a hazard’s strike: its circle, to the edge and not past it', () => {
     const { stage, actor, h } = l;

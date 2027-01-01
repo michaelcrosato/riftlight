@@ -133,6 +133,9 @@ export function skillDps(sheet: StatSheet, s: ResolvedSkill, target: Defender, t
     case 'aura':
       notes.push('aura: no damage; buffs allies in range while on');
       break;
+    case 'spikes':
+      pack = targets;
+      break;
     case 'dash':
       pack = targets;
       if (d.hitWidth <= 0) notes.push('movement only');

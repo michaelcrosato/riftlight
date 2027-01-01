@@ -8,9 +8,10 @@ import { Actor, type ActorState, type ActorWorld, actorIds, type Brain, setActor
 import { ActorManager, type ActorManagerState } from '../actors/ActorManager';
 import { GridMover, type GridMoverState } from '../actors/movers';
 import { buildSkill } from '../skills/build';
-import type { ResolvedSkill, SupportLink } from '../skills/types';
+import type { ResolvedSkill, SkillGem, SupportLink } from '../skills/types';
 import { DUMMY_SWAT } from './arena';
 import { Combat, type CombatState } from './Combat';
+import { RESTORE } from './deliveries';
 import type { CastOptions } from './deliveries/types';
 
 /**
@@ -87,6 +88,14 @@ const DUMMIES: readonly DummySpec[] = [
   { at: [5, 0, 2], life: 300, skill: 'swat' },
 ];
 
+/** What only monsters do: no gem of the registry has it. */
+const ROW: SkillGem = {
+  id: 'row', name: 'Row', description: 'Row', tags: ['spell', 'area'], cost: 0, cooldown: 0, castTime: 0.5, anim: 'Cast',
+  delivery: { kind: 'spikes', length: 9, width: 1.8, count: 9, every: 0.08 },
+  effects: [{ kind: 'damage', base: { physical: [8, 12] } }],
+  look: { color: 'mist' },
+};
+
 /** What the hero does at a step: cast a skill (gem, supports) at a point, with a channel held for some steps. */
 interface Move {
   skill: string;
@@ -132,6 +141,7 @@ const SCRIPT = new Map<number, Move>([
   [262, { skill: 'molten-shell', at: [0, 0, 4] }],
   [270, { skill: 'lightning-arrow', at: [0, 0, 9] }],
   [286, { skill: 'summon-skeletons', at: [0, 0, 2], late: true }],
+  [290, { skill: ROW.id, at: [0, 0, 9] }],
 ]);
 /** Dummies (by index) struck down at a step: the flame-wall caster dies, crumbles and leaves while its wall burns on. */
 const KILLS = new Map<number, number>([[130, 4]]);
@@ -184,7 +194,7 @@ function world() {
     }
     const m = SCRIPT.get(step);
     if (!m || !!m.late !== late) return;
-    const skill = buildSkill(m.skill, m.supports ?? [], hero.stats);
+    const skill = buildSkill(m.skill === ROW.id ? ROW : m.skill, m.supports ?? [], hero.stats);
     const opts: CastOptions = { combo: m.combo, aimNow: () => w.aimNow, ...(m.hold ? { held: () => w.keys.has(m.skill), hold: m.skill } : {}) };
     combat.cast(hero, skill, new Vector3(...m.at), opts);
   };
@@ -271,7 +281,7 @@ describe('combat save-states', () => {
       for (const m of s.combat.actors) made.add(m.kind);
       queued += s.combat.queue.length;
     }
-    expect([...kinds].sort()).toEqual(['aura', 'beam', 'curse', 'dash', 'nova', 'projectile', 'slam', 'strike', 'summon', 'totem', 'trap', 'zone']);
+    expect([...kinds].sort()).toEqual(Object.keys(RESTORE).sort());
     expect([...made].sort()).toEqual(['ghost', 'minion', 'proxy', 'totem']);
     expect(queued).toBeGreaterThan(0);
     expect([...o.saved.values()].some((s) => s.manager.dirty)).toBe(true); // a minion added since the last sort

@@ -153,7 +153,9 @@ export type Delivery =
   | { kind: 'aura'; radius: number }
   | { kind: 'trap'; radius: number; arm: number; duration: number }
   /** A hex on an area: every enemy in `radius` around the aim point gets the skill's `curse` effect. */
-  | { kind: 'curse'; radius: number };
+  | { kind: 'curse'; radius: number }
+  /** A row out of the ground along the aim, `length` × `width` m: `count` spikes end to end, each `every` seconds after the one before. */
+  | { kind: 'spikes'; length: number; width: number; count: number; every: number };
 
 /** Endurance, frenzy and power charges (combat/charges.ts). */
 export type ChargeType = 'endurance' | 'frenzy' | 'power';

@@ -8,6 +8,7 @@ import { Actor, type ActorState } from '../actors/Actor';
 import { AILMENTS } from '../combat/ailments';
 import type { WallQuery } from '../combat/Combat';
 import { DASH_TIME } from '../combat/deliveries/dash';
+import { spikesIn } from '../combat/deliveries/spikes';
 import { MUZZLE } from '../combat/deliveries/projectile';
 import { FEET, type Footprint } from '../combat/footprint';
 import { StatQuery } from '../combat/stats';
@@ -171,7 +172,7 @@ export function monsterGem(def: MonsterSkillDef): SkillGem {
   return g;
 }
 
-/** Seconds between an attack's release and its landing (its warning stays that long): a shot's flight, a charge's run, a shell's fall. */
+/** Seconds between an attack's release and its landing (its warning stays that long): a shot's flight, a charge's run, a shell's fall, a row of spikes to its last. */
 function landsAfter({ delivery: d, castTime }: ResolvedSkill): number {
   switch (d.kind) {
     case 'projectile':
@@ -180,6 +181,8 @@ function landsAfter({ delivery: d, castTime }: ResolvedSkill): number {
       return castTime * DASH_TIME;
     case 'slam':
       return d.delay + 0.05;
+    case 'spikes':
+      return (d.count - 1) * d.every + 0.05;
     case 'strike':
     case 'nova':
     case 'beam':
@@ -247,6 +250,7 @@ export interface MonsterUnitState {
   readonly cds: readonly (readonly [string, number])[];
   readonly pending: TelegraphData | null;
   readonly tele: TelegraphData | null;
+  readonly landing: readonly TelegraphData[];
   readonly glow: number;
   readonly teleType: DamageType;
   readonly wantFacing: number | null;
@@ -429,17 +433,17 @@ export function makeTelegraph(root: Object3D, spec: TelegraphSpec, from: Vector3
 /** What a dash's hits add to half its `hitWidth` (combat/deliveries/dash.ts). */
 const DASH_EDGE = 0.3;
 
-/** Whether an attack is the one a telegraph of this shape shows: an area its circle, a charge or a shot its line, a shot its cone. */
+/** Whether an attack is the one a telegraph of this shape shows: an area its circle, a charge, a shot or a row of spikes its line, a shot its cone. */
 function shows(shape: TelegraphSpec['shape'], d: Delivery): boolean {
   if (shape === 'circle') return d.kind === 'slam' || d.kind === 'nova' || d.kind === 'curse';
-  return d.kind === 'projectile' || (shape === 'line' && d.kind === 'dash');
+  return d.kind === 'projectile' || (shape === 'line' && (d.kind === 'dash' || d.kind === 'spikes'));
 }
 
 /**
  * A monster's skill as its body delivers it. A telegraphed attack covers what its telegraph showed: an
  * area its circle, a shot flies to the end of its line, a charge runs until its nose is there (as fast as
- * ever: a longer one takes longer), `left` metres from where it stands now. A swing with none reaches from
- * the edge of the body, however wide that is.
+ * ever: a longer one takes longer), `left` metres from where it stands now, and a row of spikes fills its
+ * line. A swing with none reaches from the edge of the body, however wide that is.
  */
 export function onTarget(skill: ResolvedSkill, shown: Footprint | null, body: number, scale: number, left = shown?.size ?? 0): ResolvedSkill {
   const d = skill.delivery;
@@ -447,6 +451,7 @@ export function onTarget(skill: ResolvedSkill, shown: Footprint | null, body: nu
   if (!shown) return skill;
   if (d.kind === 'slam' || d.kind === 'nova' || d.kind === 'curse') return { ...skill, delivery: { ...d, radius: Math.max(0.2, shown.size - FEET) } };
   if (d.kind === 'projectile') return { ...skill, delivery: { ...d, range: Math.max(0.5, left - MUZZLE) } };
+  if (d.kind === 'spikes') return { ...skill, delivery: { ...d, length: shown.size, width: shown.width, count: spikesIn(d, shown.size) } };
   if (d.kind === 'dash') {
     const distance = Math.max(0.5, left - shown.width / 2);
     return { ...skill, castTime: (skill.castTime * distance) / d.distance, delivery: { ...d, distance, hitWidth: Math.max(0.1, shown.width - 2 * (FEET + DASH_EDGE)) } };
@@ -505,6 +510,8 @@ export class MonsterUnit implements MonsterHandle {
   private readonly cds = new Map<string, number>();
   private pending: LiveTelegraph | null = null;
   private tele: LiveTelegraph | null = null;
+  /** Signs of blows still landing (a long row of spikes) as the next attack shows its own: each lies there till its own is over. */
+  private landing: LiveTelegraph[] = [];
   private glow = 0;
   private teleType: DamageType = 'physical';
   private wantFacing: number | null = null;
@@ -659,6 +666,20 @@ export class MonsterUnit implements MonsterHandle {
     return this.tele;
   }
 
+  /** What it warns of now, the last first: its attack, and blows still landing from before. */
+  telegraphs(): readonly Telegraph[] {
+    const now = this.telegraph();
+    return now ? [now, ...this.landing] : this.landing;
+  }
+
+  /** Every sign of its goes, and with `pending` the one that lay down for an attack yet to begin. */
+  private clearSigns(pending = true): void {
+    for (const t of [this.tele, ...this.landing, pending ? this.pending : null]) t?.decal?.dispose();
+    this.tele = null;
+    this.landing = [];
+    if (pending) this.pending = null;
+  }
+
   fixedUpdate(): void {
     /* the combat world steps the actor (brain → think) */
   }
@@ -717,8 +738,7 @@ export class MonsterUnit implements MonsterHandle {
   interrupt(): void {
     this.act = null;
     this.glow = 0;
-    this.tele?.decal?.dispose();
-    this.tele = null;
+    this.clearSigns(false);
   }
 
   cooldown(id: string): number {
@@ -749,7 +769,7 @@ export class MonsterUnit implements MonsterHandle {
     const act: Action = { then: null, def, gem, t: 0, windup, end, fired: false, aim, lockAim: false, target: targetActor, clip };
     // a telegraph made for this attack this step: what it shows of the attack is where that lands
     if (this.pending) {
-      this.tele?.decal?.dispose();
+      if (this.tele) this.landing.push(this.tele); // (it has struck, or it could not begin this one)
       this.tele = this.pending;
       this.pending = null;
       this.tele.t = 0;
@@ -779,7 +799,9 @@ export class MonsterUnit implements MonsterHandle {
    */
   replaySkill(id: string, aim: Vector3): boolean {
     if (!MONSTER_SKILLS.has(id) || !this.actor.alive) return false;
-    this.act = null; // the host's has begun the next: what this one still had to play is over there
+    // the host's has begun the next: what this one still had to play is over there, and a blow still to come never comes
+    if (this.act && !this.act.fired) this.interrupt();
+    this.act = null;
     this.cds.delete(id);
     this.actor.endMotion(true);
     return this.useSkill(id, aim);
@@ -959,6 +981,8 @@ export class MonsterUnit implements MonsterHandle {
         this.tele = null;
       }
     }
+    for (const t of this.landing) if ((t.t += dt) >= t.total) t.decal?.dispose();
+    if (this.landing.length) this.landing = this.landing.filter((t) => t.t < t.total);
     if (!act) return;
     act.t += dt;
     if (!act.fired) {
@@ -1039,7 +1063,7 @@ export class MonsterUnit implements MonsterHandle {
     if (a.hasBuff(STEELED) && Math.floor(this.time * 5) !== Math.floor((this.time - dt) * 5)) a.fx.flash(0.08);
     const f = this.host.focus();
     if (Math.hypot(a.position.x - f.x, a.position.z - f.z) > M.animateRange) return;
-    if (this.tele) this.tele.decal?.update(this.tele.lands > 0 ? Math.min(1, this.tele.t / this.tele.lands) : 1);
+    this.sweep();
     const act = this.act;
     if (act) {
       if (act.fired && a.motion && act.def.loopAnim) rt.play(act.def.loopAnim, { fade: 0.06 });
@@ -1050,6 +1074,11 @@ export class MonsterUnit implements MonsterHandle {
     rt.setGlow(Math.max(windup * (this.glow || 0.5), 0));
     const target = this.brain.target;
     rt.update(dt, { lookAt: target ? this.tmp.copy(target.position).setY(target.position.y + 1) : null });
+  }
+
+  /** How far its signs have filled. */
+  private sweep(): void {
+    for (const t of [this.tele, ...this.landing]) t?.decal?.update(t.lands > 0 ? Math.min(1, t.t / t.lands) : 1);
   }
 
   private corpse(dt: number): void {
@@ -1103,10 +1132,7 @@ export class MonsterUnit implements MonsterHandle {
     this.teleLight?.release();
     this.teleLight = null;
     this.act = null;
-    this.tele?.decal?.dispose();
-    this.tele = null;
-    this.pending?.decal?.dispose();
-    this.pending = null;
+    this.clearSigns();
     this.actor.hitStop = 0;
     this.deadT = 0;
     this.runtime.setGlow(0);
@@ -1115,8 +1141,7 @@ export class MonsterUnit implements MonsterHandle {
   }
 
   dispose(): void {
-    this.tele?.decal?.dispose();
-    this.pending?.decal?.dispose();
+    this.clearSigns();
     this.glowLight?.release();
     this.glowLight = null;
     this.teleLight?.release();
@@ -1141,6 +1166,7 @@ export class MonsterUnit implements MonsterHandle {
       cds: [...this.cds],
       pending: this.pending?.save() ?? null,
       tele: this.tele?.save() ?? null,
+      landing: this.landing.map((t) => t.save()),
       glow: this.glow,
       teleType: this.teleType,
       wantFacing: this.wantFacing,
@@ -1178,12 +1204,12 @@ export class MonsterUnit implements MonsterHandle {
     } else this.act = null;
     this.cds.clear();
     for (const [k, v] of s.cds) this.cds.set(k, v);
-    this.pending?.decal?.dispose();
-    const { wall } = this.host.world.combat;
-    this.pending = s.pending ? loadTelegraph(this.host.root, s.pending, actors, wall) : null;
-    this.tele?.decal?.dispose();
-    this.tele = s.tele ? loadTelegraph(this.host.root, s.tele, actors, wall) : null;
-    if (this.tele) this.tele.decal?.update(this.tele.lands > 0 ? Math.min(1, this.tele.t / this.tele.lands) : 1);
+    this.clearSigns();
+    const again = (t: TelegraphData) => loadTelegraph(this.host.root, t, actors, this.host.world.combat.wall);
+    this.pending = s.pending && again(s.pending);
+    this.tele = s.tele && again(s.tele);
+    this.landing = s.landing.map(again);
+    this.sweep();
     this.glow = s.glow;
     this.teleType = s.teleType;
     this.wantFacing = s.wantFacing;

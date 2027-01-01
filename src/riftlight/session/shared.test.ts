@@ -7,6 +7,7 @@ import type { Actor } from '../actors/Actor';
 import { flat } from '../core/mods';
 import type { BrainWorld } from '../monsters';
 import type { MonsterUnit } from '../wire/monsters';
+import { openFloor } from '../wire/testLevel';
 import { bossPoints, ClientWorld, HostWorld, killStandings, versusScores } from './shared';
 import { botPlays, pictureOf, SMOOTH, type TestCopy, type TestRound, testRound } from './testCopies';
 
@@ -264,6 +265,53 @@ describe('a shared world', () => {
       await r.frame(30, safe);
       expect([boss.phase, twin.phase]).toEqual([1, 1]);
       expect(twin.actor.life / twin.actor.maxLife).toBeCloseTo(boss.actor.life / boss.actor.maxLife, 2);
+      sound(r);
+    },
+    T,
+  );
+
+  it(
+    'a tank’s row of spikes runs on a guest’s copy as at the host’s, and hits who stands on it there: who stepped aside on their own screen is spared',
+    async () => {
+      const r = await play({ mode: 'shared-world', play: 'co-op', players: 2 });
+      const [h, g] = r.copies as [TestCopy, TestCopy];
+      for (const c of [h, g]) c.game.dev.ai = false; // nothing else moves
+      const tank = r.as(h, () => h.game.stageNow()!.spawn(7, openFloor(h.game.stageNow()!, 5), 'normal', { archetype: 'tank' }) as MonsterUnit);
+      await r.frame(40, safe);
+      const twin = units(g).find((u) => u.actor.id === tank.actor.id)!;
+      const own = g.game.hero.actor as Actor;
+      g.game.hero.shelter!(0); // arrived a while ago
+      own.stats.set('test', [flat('evasion', -1e9), flat('mass', 1e6)]);
+      const hits: string[] = [];
+      g.game.events.on('hit', ({ target, result, hit }) => void (target === own && result.total > 0 && hits.push(hit.skill ?? '')));
+      const ups = (c: TestCopy) => (c.game.stageNow()!.world.combat.active('spikes')[0]?.save() as unknown as { up: number } | undefined)?.up ?? 0;
+      for (const stays of [true, false]) {
+        const at = tank.actor.position.clone().add(new Vector3(4, 0, 0));
+        r.as(g, () => g.game.hero.snap!(at, 0));
+        await r.frame(40, safe); // the host sees them there
+        hits.length = 0;
+        (tank as unknown as { cds: Map<string, number> }).cds.clear(); // (ready again at once)
+        expect(r.as(h, () => tank.attack('spikes', host(h).remotes.get(1)!.hero!.actor))).toBe(true);
+        const shown = tank.liveTelegraph!.footprint();
+        let sign: typeof shown | null = null;
+        const most = new Map<TestCopy, number>();
+        await r.frame(150, (c) => {
+          if (c === h) safe(c);
+          else {
+            own.iframes = 0;
+            if (!sign && twin.liveTelegraph) {
+              sign = twin.liveTelegraph.footprint();
+              if (!stays) g.game.hero.snap!(at.clone().add(new Vector3(0, 0, 1.5)), 0);
+            }
+          }
+          most.set(c, Math.max(most.get(c) ?? 0, ups(c)));
+        });
+        expect(sign, 'shown there').not.toBeNull();
+        for (const k of ['x', 'z', 'dx', 'dz', 'size', 'width'] as const) expect(sign![k], k).toBeCloseTo(shown[k], 1);
+        expect(most.get(h), 'the whole row').toBeGreaterThanOrEqual(7);
+        expect(most.get(g)).toBe(most.get(h));
+        expect(hits).toEqual(stays ? ['spikes'] : []);
+      }
       sound(r);
     },
     T,

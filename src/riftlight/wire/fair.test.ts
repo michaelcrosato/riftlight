@@ -227,6 +227,8 @@ describe('a monster’s attack', () => {
     expect(dash.castTime).toBeCloseTo(2);
     expect((dash.delivery as { distance: number }).distance).toBeCloseTo(16);
     expect((dash.delivery as { hitWidth: number }).hitWidth).toBeCloseTo(1);
+    // a row of spikes fills its line, as close together as ever
+    expect(onTarget(as({ kind: 'spikes', length: 7, width: 1, count: 7, every: 0.1 }), { ...line, size: 4.2 }, 1, 1).delivery).toEqual({ kind: 'spikes', length: 4.2, width: 2.3, count: 4, every: 0.1 });
     // a shot starts half a metre ahead of who shoots it
     expect(onTarget(as({ kind: 'projectile', speed: 20, count: 1, spread: 0, pierce: 1, chain: 0, range: 40 }), line, 1, 1, 9).delivery).toMatchObject({ range: 8.5 });
   });

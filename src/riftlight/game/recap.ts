@@ -120,7 +120,7 @@ function howOf({ tags, skill }: Hit): string {
   if (tags.includes('dot')) return skill ?? '';
   if (tags.includes('hazard')) return HOWS.find((h) => tags.includes(h)) ?? ''; // (`Hazards.hit`)
   if (skill === 'charge' || skill === 'thorns') return skill;
-  if (skill === 'slam' || skill === 'leap' || skill === 'mortar') return 'slam';
+  if (skill === 'slam' || skill === 'leap' || skill === 'mortar' || skill === 'spikes') return 'slam';
   if (tags.includes('projectile')) return 'shot';
   return tags.includes('area') && !tags.includes('melee') ? 'blast' : '';
 }

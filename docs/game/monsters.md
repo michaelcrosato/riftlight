@@ -64,7 +64,7 @@ const pack = generatePack(rng, { depth, tags: ['insect'] }); // one shared body 
 | `caster` | keeps 5–8.5 m away, bolts by theme, novas when you close in | bolt, nova |
 | `summoner` | hangs back behind minions it keeps calling, flees when hurt | summon, bolt |
 | `bomber` | rushes you, swells, bursts (dies on its hit frame) | explode |
-| `tank` | slow, armoured, `frontalBlock`, ground slam | slam, melee |
+| `tank` | slow, armoured, `frontalBlock`, ground slam; a row of spikes runs out of the ground at who keeps 2 m and more away | slam, spikes, melee |
 | `swarm` | weak alone, packs of 5–9 | melee |
 | `sniper` | long aimed shots, line telegraph | snipe, spit |
 | `leaper` | pounces onto a marked circle, then mauls | leap, melee |
@@ -183,7 +183,10 @@ the modules tagged with those mechanics plus generic ones, and the phases of one
 `MONSTER_SKILLS` holds what monsters do, `BOSS_ATTACKS` a boss's own attacks. To check one:
 
 1. `npm run typecheck`: a new delivery, monster event or boss pattern is named wherever it must be
-   known.
+   known. Four places the compiler doesn't name, for a new delivery: `shows` and `onTarget`
+   (`wire/monsters.ts`: without them it does not land on the sign it showed), `fightKinds`
+   (`wire/levels.ts`: a mesh of its own, so its shader is built while the level loads) and `howOf`
+   (`game/recap.ts`: how the death screen names it).
 2. **Test it.** Copy `monsters/attack.headless.test.ts`: `rl.spawn({ archetype, plan, elite, rank, x, z })`
    puts the monster you mean 3 m from the hero (or at x, z), `rl.attack(id, 'slam')` has it attack
    now, `rl.dev.ai = false` keeps everything else still. Step past the arrival first (its card is on

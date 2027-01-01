@@ -59,7 +59,7 @@ export const DEFAULT_ASSUMPTIONS: Assumptions = {
   monsterBase: { ...ACTOR_BASE, ...monsterBase(1) },
   monsterUptime: 0.5,
   packEngaged: 0.5,
-  reach: { strike: 1, 'strike+area': 3, nova: 4, slam: 4, beam: 2, trap: 3, dash: 2, projectile: 4, summon: 1, aura: 0, curse: 1 },
+  reach: { strike: 1, 'strike+area': 3, nova: 4, slam: 4, beam: 2, trap: 3, dash: 2, projectile: 4, summon: 1, aura: 0, curse: 1, spikes: 2 },
   walkDetour: 1.6,
   minionBatches: 2,
   gearCandidates: 12,

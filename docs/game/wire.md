@@ -35,8 +35,9 @@ one `Worlds` map (stage → `CombatWorld`).
   (`MonsterBody`) with a grid mover, driven by `MonsterBrain` / `BossBrain` with its pack. Life,
   damage, armour and accuracy follow depth (`progression.ts`, `WIRE_TUNING.monster`); a boss's
   life and damage land on a fixed budget whatever its parts (`bossBudget`). Wind-ups show a
-  telegraph that stays until the attack lands (projectiles and charges too), where it was shown, so
-  every big hit can be dodged; plain swings show a soft one. Boss patterns and elites' hazards are
+  telegraph that stays until the attack lands (projectiles, charges and rows of spikes too, beside the
+  next attack's sign if that begins first: `landing`), where it was shown, so every big hit can be
+  dodged; plain swings show a soft one. Boss patterns and elites' hazards are
   `wire/hazards.ts`, staged as the boss's blow lands; the numbers between a sign and its blow are
   `WIRE_TUNING.warn`.
 - **Kills, XP and loot.** An actor dying emits `kill` `{ target, killer, rank, depth }` on the

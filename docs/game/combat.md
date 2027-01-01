@@ -73,7 +73,7 @@ What a player may rely on (`wire/fair*.test.ts`, `actors/status.test.ts` and `co
 hold it):
 
 - **What hits is what was shown**, to where someone's feet stand and no further (`covers`,
-  `combat/footprint.ts`): a monster's area its circle, a shot or a charge its line, wherever whoever
+  `combat/footprint.ts`): a monster's area its circle, a shot, a charge or a row of spikes its line, wherever whoever
   strikes has been shoved by then (`CastOptions.within`, `onTarget` in `wire/monsters.ts`); a hazard's
   strike, wave, beam or patch as it is drawn. Nobody starts what would land short of its target
   (`MonsterBrain.farthest`). An attack with no telegraph reaches from the edge of the body. At most four

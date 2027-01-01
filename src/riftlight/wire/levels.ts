@@ -3,7 +3,7 @@ import { sq } from '../../engine/math';
 import { type GameContext, PALETTE, type Song } from '../../engine';
 import { Actor, type ActorState, setActorIds } from '../actors/Actor';
 import { createTelegraph, createWave } from '../combat/telegraph';
-import { projectileMesh } from '../combat/visuals';
+import { projectileMesh, spikeMesh } from '../combat/visuals';
 import { more, StatSheet } from '../core/mods';
 import { Rng } from '../core/rng';
 import { type ActorIndex, type ActorRef, refOf, type Vec } from '../core/saved';
@@ -134,7 +134,7 @@ export function shaderKind(m: Mesh): string {
 function fightKinds(): Object3D[] {
   const signs = (['circle', 'cone', 'line'] as const).map((shape) => createTelegraph({ shape, size: 1 }).object);
   const flying = (['arrow', 'rock'] as const).map((shape) => projectileMesh({ color: 'white', shape }));
-  return [...signs, ...flying, createWave('physical', 1, () => 1).mesh, new Mesh(new BoxGeometry(), windupMaterial(PALETTE.white))];
+  return [...signs, ...flying, spikeMesh({ color: 'mist' }), createWave('physical', 1, () => 1).mesh, new Mesh(new BoxGeometry(), windupMaterial(PALETTE.white))];
 }
 
 /** Whether `test` holds for anything under `root`. */
@@ -368,10 +368,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
 
   telegraphs(): readonly Telegraph[] {
     const out: Telegraph[] = [];
-    for (const u of this.list) {
-      const t = u.actor.alive ? u.telegraph() : null;
-      if (t) out.push(t);
-    }
+    for (const u of this.list) if (u.actor.alive) out.push(...u.telegraphs());
     out.push(...this.hazards.telegraphs());
     return out;
   }
