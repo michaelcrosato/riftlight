@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type HeadlessRiftlight, headlessRiftlight, pointAtArt } from '../../headless';
 import { SaveStore } from '../../game/save';
+import { BUY_BACK, sellPrice } from '../../loot/vendor';
 import type { TreePanel } from '../../wire/tree';
 import type { Item } from '../../core/types';
 import type { RealLoot } from '../../wire/loot';
@@ -156,6 +157,41 @@ describe('riftlight items: loot, inventory, skills, vendor, crafting, stash', ()
   );
 
   it(
+    'an empty equipment slot says what goes there, drawn as a dark shape; the weapon slot has the sword the hero set out with until a weapon takes its place',
+    () => {
+      const { rl, engine } = h;
+      const at = (slot: 'helm' | 'weapon') => {
+        const c = ui().slotCenter(slot);
+        pointAtArt(engine, c.x, c.y);
+        engine.step(1);
+        return ui().tipText();
+      };
+      expect(rl.state().ui).toEqual(['inventory']);
+      expect(at('helm')).toEqual(['Helm', 'Nothing worn']);
+      expect(at('weapon')).toEqual(['Starter weapon', 'physical damage: 5-9', 'Any weapon you equip takes its place']);
+      const colours = (slot: 'helm' | 'weapon') => {
+        const r = ui().slotRect(slot);
+        const seen = new Set<number>();
+        ui().drawOn({ rect: (x, y, w, h, c) => void (x > r.x && y > r.y && x + w < r.x + r.w && y + h < r.y + r.h && seen.add(c)), text: () => 0 });
+        return seen.size;
+      };
+      pointAtArt(engine, 1, 1);
+      engine.step(1);
+      expect(colours('helm'), 'one dark colour: a shape, not gear').toBe(1);
+      expect(colours('weapon'), 'the starter sword in its own').toBeGreaterThan(2);
+      loot().add(item({ uid: 'e2e-blade', base: 'rusted-blade', name: 'Rusted Blade' }));
+      engine.step(1);
+      const blade = ui().itemCenter('e2e-blade')!;
+      pointAtArt(engine, blade.x, blade.y);
+      engine.step(1);
+      expect(ui().tipText()!.some((l) => /^\+\d+% damage$/.test(l)), 'the first blade found is a step up, and says so').toBe(true);
+      expect(loot().discard('e2e-blade')).toBe(true);
+      engine.step(1);
+    },
+    T,
+  );
+
+  it(
     "a click on a bag item under another panel is that panel's",
     () => {
       const { rl, game } = h;
@@ -228,6 +264,34 @@ describe('riftlight items: loot, inventory, skills, vendor, crafting, stash', ()
   );
 
   it(
+    'a support that only the hero’s gear gives something to do is linked with no warning while that is worn, by a right-click and by hand, and with one when it is not',
+    () => {
+      const { rl, engine } = h;
+      const s = loot().store;
+      const { state, skills } = s;
+      const ring = item({ uid: 'e2e-ember-ring', base: 'iron-ring', rarity: 'magic', affixes: [{ id: 'added-fire-attack', tier: 0, mods: [{ stat: 'added.fire.min', kind: 'flat', value: 1, tags: ['attack'] }, { stat: 'added.fire.max', kind: 'flat', value: 3, tags: ['attack'] }] }] });
+      const cleave = item({ uid: 'e2e-cleave', base: 'skill-gem', gem: { id: 'cleave', level: 1, support: false } });
+      const burning = item({ uid: 'e2e-burning', base: 'support-gem', gem: { id: 'burning-damage', level: 1, support: true } });
+      expect(rl.press('KeyG').ui.join()).toBe('skills');
+      for (const worn of [true, false])
+        for (const byHand of [false, true]) {
+          s.setSkills(skills.map((x, i) => (i ? x : { slot: 0, gem: cleave, supports: [null, null, null] })), { ...state, equipment: worn ? { ring1: ring } : {} });
+          expect(loot().add(burning)).toBe(true);
+          ui().message = null;
+          engine.step(1);
+          click(ui().itemCenter('e2e-burning'), byHand ? 1 : 2);
+          if (byHand) click(ui().socketCenter(0, 0));
+          expect(s.skills[0]!.supports[0]?.uid).toBe('e2e-burning');
+          expect(ui().message?.id, `${worn ? 'fire on the hero’s attacks' : 'none'}, ${byHand ? 'by hand' : 'a right-click'}`).toBe(worn ? undefined : 'item.say.not_supported');
+        }
+      s.setSkills(skills, state);
+      rl.press('Escape');
+      expect(engine.errors).toEqual([]);
+    },
+    T,
+  );
+
+  it(
     "Ilsa: a click buys from her wares, the gems tab sells only gems and a click buys one, Ctrl-click sells",
     () => {
       const { rl, engine } = h;
@@ -249,8 +313,83 @@ describe('riftlight items: loot, inventory, skills, vendor, crafting, stash', ()
       click(ui().itemCenter('e2e-fireball') ?? ui().itemCenter(bag()[0]!.item.uid), 1, { ctrl: true });
       expect(rl.state().hero.gold, 'Ctrl-click sells').toBeGreaterThan(gold1);
       expect(loot().counts().inventory).toBe(n - 1);
+      // what was sold is on a tab of its own now, for what it brought
+      const got = rl.state().hero.gold - gold1;
+      const sold = loot().store.stocks.sold![0]!;
+      click(ui().tabCenter(3));
+      expect(loot().store.vendor.kind, 'the Sold tab').toBe('sold');
+      const spot = ui().itemCenter(sold.uid)!;
+      pointAtArt(engine, spot.x, spot.y);
+      engine.step(1);
+      expect(ui().tipText()).toContain(`Buy: ${got} gold`);
+      click(spot);
+      expect(inBag(sold.uid), 'and bought back').toBe(true);
+      expect(rl.state().hero.gold).toBe(gold1);
+      expect(loot().store.vendor.stock.some((x) => x.uid === sold.uid)).toBe(false);
+      // dropped on her goods: sold too; the last twelve are there to be had back, each as it was sold, orbs of a kind never as one
+      click(ui().tabCenter(0));
+      const orbs = [5, 7].map((quantity) => item({ uid: `e2e-orbs-${quantity}`, base: 'ember-bead', quantity }));
+      for (const it of [...Array.from({ length: BUY_BACK }, (_, i) => item({ uid: `e2e-cap-${i}`, base: 'leather-cap' })), ...orbs]) {
+        loot().add(it);
+        engine.step(1);
+        click(ui().itemCenter(it.uid)); // in hand
+        const shelf = ui().cellCenter('left', 11, 9);
+        click(shelf);
+      }
+      click(ui().tabCenter(3));
+      const shown = ui().leftGrid()!.items.map((p) => p.item.uid);
+      expect(shown, 'the last twelve, the newest first').toEqual(['e2e-orbs-7', 'e2e-orbs-5', ...Array.from({ length: BUY_BACK - 2 }, (_, i) => `e2e-cap-${BUY_BACK - 1 - i}`)]);
+      const cheap = ui().cellCenter('left', 0, 1);
+      pointAtArt(engine, cheap.x, cheap.y);
+      engine.step(1);
+      const purse = rl.state().hero.gold;
+      expect(ui().tipText()).toEqual(expect.arrayContaining(['Ember Bead x5', `Buy: ${sellPrice(orbs[0]!)} gold`]));
+      click(cheap);
+      expect([purse - rl.state().hero.gold, bag().find((p) => p.item.uid === 'e2e-orbs-5')?.item.quantity], 'what it said, for what it said').toEqual([sellPrice(orbs[0]!), 5]);
+      // and at the next visit, with new goods beside them
+      const wares = loot().store.stocks.smith;
+      rl.press('Escape');
+      rl.game.save.stats!.runs++;
+      talkTo('ilsa');
+      engine.step(1);
+      expect(loot().store.stocks.smith, 'another visit').not.toEqual(wares);
+      expect(loot().store.stocks.sold!.map((i) => i.uid)).toEqual(shown.filter((uid) => uid !== 'e2e-orbs-5'));
+      // too dear: the refusal is said over the windows, not over the skill bar
+      rl.game.save.hero.gold = 0;
+      engine.step(1);
+      click(ui().tabCenter(0));
+      const drawn: { text: string; y: number }[] = [];
+      click(ui().itemCenter(loot().store.vendor.stock[0]!.uid));
+      ui().drawOn({ rect: () => {}, text: (_x, y, text) => (drawn.push({ text, y }), 0) });
+      const said = drawn.find((d) => d.text === 'Not enough gold')!;
+      expect(said.y).toBeLessThan(Math.min(...ui().rects().map((r) => r.y)));
       rl.press('Escape');
       expect(engine.errors).toEqual([]);
+    },
+    T,
+  );
+
+  it(
+    'the windows closed with what an exchange left in hand: it goes where it may be worn, and what came out of the bag for an off hand’s dagger may not',
+    () => {
+      const { rl } = h;
+      const s = loot().store;
+      const { equipment } = s.state;
+      s.set({ ...s.state, equipment: { weapon: item({ uid: 'pb-sword', base: 'rusted-blade' }), offhand: item({ uid: 'pb-shiv', base: 'shiv' }) } });
+      loot().add(item({ uid: 'pb-maul', base: 'maul' }));
+      expect(rl.press('KeyI').ui.join()).toBe('inventory');
+      const at = (slot: 'offhand') => {
+        const r = ui().slotRect(slot);
+        return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+      };
+      click(at('offhand')); // the dagger is in hand
+      click(ui().itemCenter('pb-maul')); // it lies down in the maul's place
+      expect([ui().held?.item.uid, ui().itemCenter('pb-shiv') !== null]).toEqual(['pb-maul', true]);
+      expect(rl.press('KeyI').ui).toEqual([]);
+      const { weapon, offhand } = loot().store.state.equipment;
+      expect([weapon?.uid, offhand?.uid, inBag('pb-maul'), inBag('pb-shiv')]).toEqual(['pb-sword', undefined, true, true]);
+      s.set({ ...s.state, equipment });
+      for (const uid of ['pb-shiv', 'pb-maul']) loot().discard(uid);
     },
     T,
   );
@@ -261,16 +400,17 @@ describe('riftlight items: loot, inventory, skills, vendor, crafting, stash', ()
       const { rl, engine } = h;
       loot().add(item({ uid: 'e2e-boots', base: 'rawhide-boots', level: 8, name: 'Rawhide Boots' }));
       loot().add(item({ uid: 'e2e-orb', base: 'kindling-shard', name: 'Kindling Shard', quantity: 3 } as Partial<Item> & Pick<Item, 'uid' | 'base'>));
+      const shards = () => bag().reduce((n, p) => n + (p.item.base === 'kindling-shard' ? (p.item.quantity ?? 1) : 0), 0); // (they join a stack that is there)
+      const had = shards();
       expect(talkTo('brann')).toContain('crafting');
       engine.step(1);
       click(ui().itemCenter('e2e-boots'));
       click(ui().orbCenter('kindling-shard'));
       const boots = bag().find((p) => p.item.uid === 'e2e-boots')?.item;
-      const orb = bag().find((p) => p.item.uid === 'e2e-orb')?.item;
       expect(ui().benchItem).toBe('e2e-boots');
       expect(boots?.rarity).toBe('magic');
       expect(boots?.affixes.length).toBeGreaterThan(0);
-      expect(orb?.quantity, 'one shard used').toBe(2);
+      expect(shards(), 'one shard used').toBe(had - 1);
       rl.press('Escape');
       expect(engine.errors).toEqual([]);
     },

@@ -65,7 +65,7 @@ const MINI: Record<string, string> = {
   '=': '000111000111000', '[': '110100100100110', ']': '011001001001011', '<': '001010100010001', '>': '100010001010100', '{': '011010110010011',
   '}': '110010011010110', ';': '000010000010100', '&': '010101010101011', '|': '010010010010010', '_': '000000000000111', '*': '000101010101000',
   '"': '101101000000000', '$': '011110010011110', '~': '000011110000000', '^': '010101000000000', '\\': '100100010001001', '`': '100010000000000',
-  '@': '111101111100011', '’': '010010000000000',
+  '@': '111101111100011', '’': '010010000000000', '≡': '111000111000111',
 };
 
 /**
@@ -111,6 +111,33 @@ export function wrapTo(text: string, width: number, rows: number, measure: (s: s
   const lines = wrapText(text, width, measure);
   if (lines.length <= rows) return lines;
   return [...lines.slice(0, rows - 1), clip(lines.slice(rows - 1).join(' '), width, measure)];
+}
+
+/** `text` on `rows` lines at most, as narrow as they can be: all of it, no word broken. */
+export function wrapEven(text: string, rows: number, measure: (s: string) => number = textWidthPx): string[] {
+  const whole = measure(text);
+  const spaced = text.includes(' ');
+  for (let width = Math.ceil(whole / rows); width < whole; width += 3) {
+    const lines = wrapText(text, width, measure);
+    if (lines.length <= rows && (!spaced || lines.join(' ') === text)) return lines;
+  }
+  return [text];
+}
+
+/**
+ * A label in rows beside a value (a level's name, its best time): the first row leaves the value its
+ * `room`, the ones under it have the whole `width`; at most `rows`, the last cut to fit.
+ */
+export function wrapBeside(label: string, room: number, width: number, rows: number, measure: (s: string) => number = textWidthPx): string[] {
+  const first = wrapText(label, room, measure)[0] ?? '';
+  if (rows < 2 || first === label || !label.startsWith(first)) return wrapTo(label, room, rows, measure);
+  return [first, ...wrapTo(label.slice(first.length).trimStart(), width, rows - 1, measure)];
+}
+
+/** How wide `UiCanvas.glyph` draws `action`'s control on a device. */
+export function controlGlyphWidth(action: ControlAction, device: InputDevice, style: PadGlyphs): number {
+  const g = controlGlyph(CONTROLS[action], device, style, lang());
+  return g.kind === 'sprite' ? 7 : miniWidth(g.text) + 4;
 }
 
 /** A button's height, art pixels, that holds its label on two rows (`UiCanvas.button` wraps a long label there). */
@@ -205,13 +232,15 @@ export class UiCanvas {
   }
 
   /**
-   * A button; focus/hover draws it highlighted. With `glyph`, the focused button shows the glyph of
-   * what presses it before its label while a pad is in use (✕ Return to town). A label wider than
-   * the button wraps onto a second row where the button is tall enough for two (`BUTTON_TWO_ROWS`:
-   * a phone's thumb-tall rows), else it is cut. Returns its rect.
+   * A button, highlighted while `focus` (one that says no focus: under the mouse; one that has a
+   * focus elsewhere never is, so the lit one is what Enter presses). With `glyph`, the focused button
+   * shows the glyph of what presses it before its label while a pad is in use (✕ Return to town).
+   * `value`: a second word at its right end, its label then from the left. A label wider than the
+   * button wraps where the button is tall enough for more rows (`BUTTON_TWO_ROWS`: a phone's
+   * thumb-tall rows), else it is cut. Returns its rect.
    */
-  button(r: Rect, label: string, state: { focus?: boolean; disabled?: boolean; accent?: HudColor; glyph?: ControlAction } = {}): Rect {
-    const hot = state.focus || this.hover(r);
+  button(r: Rect, label: string, state: { focus?: boolean; disabled?: boolean; accent?: HudColor; glyph?: ControlAction; value?: string } = {}): Rect {
+    const hot = state.focus ?? this.hover(r);
     const fill: HudColor = state.disabled ? 'ink' : hot ? (state.accent ?? 'slate') : 'night';
     this.rect(r.x + 1, r.y, r.w - 2, r.h, 'ink');
     this.rect(r.x, r.y + 1, r.w, r.h - 2, 'ink');
@@ -220,10 +249,15 @@ export class UiCanvas {
     const color = state.disabled ? 'slate' : hot ? 'white' : 'mist';
     const glyph = state.glyph && state.focus && !state.disabled && this.pad ? state.glyph : null;
     const gw = glyph ? this.glyphWidth(glyph) + 3 : 0;
-    const room = r.w - 6 - gw;
     const measure = (t: string) => this.measure(t);
-    const lines = r.h >= BUTTON_TWO_ROWS && measure(label) > room ? wrapTo(label, room, 2, measure) : [clip(label, room, measure)];
+    const room = r.w - 6 - gw - (state.value ? measure(state.value) + 8 : 0);
+    const lines = r.h >= BUTTON_TWO_ROWS && measure(label) > room ? wrapBeside(label, room, r.w - 6 - gw, Math.floor((r.h - 4) / 9), measure) : [clip(label, room, measure)];
     const ty = r.y + Math.floor((r.h - 7 - (lines.length - 1) * 9) / 2);
+    if (state.value) {
+      lines.forEach((l, i) => this.text(r.x + 5, ty + i * 9, l, { color }));
+      this.text(r.x + r.w - 5, ty, state.value, { align: 'right', color: hot ? 'sand' : color });
+      return r;
+    }
     if (!glyph) {
       lines.forEach((l, i) => this.text(r.x + r.w / 2, ty + i * 9, l, { align: 'center', color }));
       return r;
@@ -273,8 +307,7 @@ export class UiCanvas {
 
   /** The glyph's width (`glyph` draws it). */
   glyphWidth(action: ControlAction): number {
-    const g = this.glyphOf(action);
-    return g.kind === 'sprite' ? 7 : miniWidth(g.text) + 4;
+    return controlGlyphWidth(action, this.device, this.padStyle);
   }
 
   /** "[glyph] label" prompt for `action`; returns its width. */
@@ -285,6 +318,27 @@ export class UiCanvas {
     this.glyph(left, y, action);
     this.text(left + gw + 3, y, label, { color });
     return total;
+  }
+}
+
+/**
+ * The scroll bar of a list in `r` (in the gutter beside it, inside a panel's frame), from `y` down
+ * and `view` tall, as the list is: how much of its `total` height shows, and where (`scroll`: what is
+ * above it); a small arrow over its top while there is more above, under its foot while there is
+ * more below.
+ */
+export function scrollBar(ui: UiCanvas, r: Rect, y: number, view: number, total: number, scroll: number): void {
+  const x = Math.min(r.x + r.w + 1, ui.w - 3);
+  const h = Math.max(6, Math.round((view * view) / total));
+  ui.rect(x, y, 2, view, 'night');
+  ui.rect(x, y + Math.round(((view - h) * scroll) / Math.max(1, total - view)), 2, h, 'sand');
+  if (scroll > 0) {
+    ui.rect(x, y - 3, 2, 1, 'sand');
+    ui.rect(x - 1, y - 2, 4, 1, 'sand');
+  }
+  if (scroll < total - view) {
+    ui.rect(x - 1, y + view + 1, 4, 1, 'sand');
+    ui.rect(x, y + view + 2, 2, 1, 'sand');
   }
 }
 

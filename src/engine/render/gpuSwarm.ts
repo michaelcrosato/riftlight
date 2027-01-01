@@ -11,6 +11,7 @@
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- TSL node graphs are dynamically typed */
 import { Sprite, SpriteNodeMaterial, Vector3, type WebGPURenderer } from 'three/webgpu';
+import { freeBuffers } from './bookkeeping';
 import type { PixelRenderer } from './PixelRenderer';
 import type { View } from './view';
 import { color, cos, float, Fn, hash, If, instancedArray, instanceIndex, mix, mx_noise_vec3, sin, sqrt, uniform, vec3 } from 'three/tsl';
@@ -158,7 +159,7 @@ export class GpuSwarm {
     return new Float32Array(await renderer.getArrayBufferAsync(this.positions.value));
   }
 
-  /** Remove it and free the material and both compute shaders (the storage buffers go with garbage collection). */
+  /** Remove it and free its material, both compute shaders and the storage buffers. */
   dispose(): void {
     this.mesh.removeFromParent();
     (this.mesh.material as SpriteNodeMaterial).dispose();
@@ -170,5 +171,6 @@ export class GpuSwarm {
     this.disposed = true;
     this.init.dispose();
     this.step.dispose();
+    if (this.renderer) freeBuffers(this.renderer, [this.positions.value, this.velocities.value]);
   }
 }

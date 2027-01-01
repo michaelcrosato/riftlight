@@ -4,7 +4,7 @@
  * rooms, lights. Rooms are built around the origin; the engine frees everything they add
  * when the room unloads (each room is its own `Game`).
  */
-import { BoxGeometry, CylinderGeometry, Euler, Group, type Material, Mesh, MeshBasicNodeMaterial, type Object3D, Quaternion, Vector3 } from 'three/webgpu';
+import { BoxGeometry, CylinderGeometry, Euler, Group, type Material, Mesh, MeshBasicNodeMaterial, type Object3D, PlaneGeometry, Quaternion, Vector3 } from 'three/webgpu';
 import { color as tslColor, float, floor, mix, sin, time, uv, vec3 } from 'three/tsl';
 import {
   type GameContext,
@@ -104,6 +104,9 @@ export interface KitHost {
   runtime(): RoomRuntime;
   padStepped(pad: Pad): void;
 }
+
+/** Surfaces this far apart (m) are told apart by every renderer, the software one's coarse corners too. */
+export const APART = 0.012;
 
 const DEFAULT_LEGEND: Record<string, MapLegendCell> = {
   '.': {},
@@ -207,7 +210,7 @@ export class RoomKit {
     };
     const [fa, fb] = o.floor ?? ['mist', 'white'];
     const cs = grid.cell;
-    // floors: visuals per tile colour, colliders per height (fewer boxes)
+    // floors: a plane per tile colour, a slab and its collider per height (fewer boxes)
     const tile = (col: number, row: number) => ((Math.floor(col * cs / 2) + Math.floor(row * cs / 2)) % 2 === 0 ? fa : fb);
     for (const r of grid.merge((ch, col, row) => {
       const y = floorY(ch);
@@ -217,7 +220,10 @@ export class RoomKit {
       const [y, color] = r.key.split('|') as [string, PaletteColor];
       const b = grid.rect(r);
       const top = Number(y);
-      this.box([b.x, top - 0.25, b.z], [b.w, 0.5, b.d], color, { ghost: true, side: 'night' });
+      const mesh = new Mesh(new PlaneGeometry(b.w, b.d).rotateX(-Math.PI / 2), toonMaterial(PALETTE[color]));
+      mesh.position.set(b.x, top, b.z);
+      mesh.receiveShadow = true;
+      this.statics.push(mesh);
     }
     for (const r of grid.merge((ch) => {
       const y = floorY(ch);
@@ -226,6 +232,9 @@ export class RoomKit {
       const b = grid.rect(r);
       const top = Number(r.key);
       this.collider([b.x, top - 0.25, b.z], [b.w, 0.5, b.d], null, {});
+      // what the tiles lie on: between two of them a pixel now and then falls through, and shows
+      // this (in the floor's colour) instead of a dark speck
+      this.box([b.x, top - 0.25 - APART, b.z], [b.w, 0.5, b.d], fa, { ghost: true, side: 'night' });
     }
     // blocks
     for (const r of grid.merge((ch) => {
@@ -285,6 +294,8 @@ export class RoomKit {
     mesh.position.set(at[0], at[1] + 0.04, at[2]);
     mesh.receiveShadow = true;
     this.ctx.scene.add(mesh);
+    // a dark rim: a pad reads as one on a floor of any colour, its own too
+    this.box([at[0], at[1] + 0.02, at[2]], [size[0] + 0.2, 0.04, size[1] + 0.2], 'ink', { ghost: true, castShadow: false });
     const pad: Pad = {
       def,
       at: new Vector3(...at),

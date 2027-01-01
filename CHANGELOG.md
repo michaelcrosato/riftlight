@@ -4,9 +4,39 @@ What changed in Pixel Engine for a game built on it, newest first. The version i
 `package.json`'s; a game reads it as `ENGINE_VERSION`, `Engine.version` or
 `engine.state().version`. The engine kit (`npm run bundle`, docs/GUIDE.md) ships this file.
 
-When a change alters the public API (`src/bundle.ts` exports) or something a game can see,
-bump the version (minor while it is 0.x) and add its section here; `npm test` fails when
-`package.json`'s version has no section.
+A section is written when a kit is released, with the version's bump (minor while it is 0.x): what the
+merges since the last one changed in the public API (`src/bundle.ts` exports) or in what a game can see.
+`npm test` fails when `package.json`'s version has no section.
+
+## 0.84.0
+
+Two audits' worth of repairs, and a few things to reach for: moods, impacts, long works behind a loading screen. A game made for 0.83 plays on unchanged but for the lines marked *changed*.
+
+**New**
+
+- **`engine.setMood('dusk')`** sets sun, fill light, sky, mist and grade by one name (`MOODS`, `mixMoods`), at once or eased over seconds of game time; `null` gives the level its own light, sky and fog back. A mood is no part of `engine.look`, and a save-state holds it.
+- **`engine.impact('heavy', at)`** is a hit in one call: freeze, shake, flash, particles, sound and rumble (`IMPACTS`).
+- **`engine.hold(work, draw)`** runs a long work behind a loading screen that is up before it begins; the game's time, and its recording, stand still.
+- `Game.paused(ctx, dt)`, `ctx.signal`, `ctx.onUnload(fn)`; `engine.realDt` is a frame's time whatever the game's speed, for a menu over a game that stands still; `physics.onRemove(f)`, `physics.moved(body)`; `restWhileHidden(root)`; `engine.state().memory` counts what the GPU holds; a touch button's `at.sideways` is its place on a phone held sideways; `PixelLook.contact` darkens the ground where something stands on it (0 where a look draws no lines).
+
+**52in1 sessions**
+
+- After a round's `end` the engine takes no more input and hides the touch controls; a replay of it stops there too.
+- *Changed*: `LocalHub` takes and refuses exactly what the hub does (`hub.said`, `hub.problems`, void rounds), so a test that passed on its leniency may now fail. `standingsProblem(standings, present, all)` replaces `validFinish`; `validResult` needs a time over 0 or a score.
+- `send` queues past the hub's byte limit, in order, and returns false instead of dropping; `result` and `finish` return false for what the hub would ignore, without using up the one report. `time-up` carries `at`.
+- `engine.longestFrame`: a frame counts up to 0.1 s, 0.25 s in a session, and the fixed steps keep up with it; a press in a long frame is not lost.
+- Top-corner buttons and the settings' gear lie below the hub's top strip (`HUB_WAKE`, `hubTouchButtons`).
+
+**Repaired**
+
+- A save-state and a replay have the input exactly as the live frame read it; a pad button held as a replay ends is no press of the live game. `engine.restore()` reads a save-state whole before it changes anything. Recordings take a fraction of the memory, and in live play a game with save-states keeps its level's last minutes (`Recording.from`), not its first hour.
+- What leaves the scene, or a level that is left, leaves the GPU, on three's WebGL half too. Freeing an object no longer calls a game's own `dispose()`.
+- `quality: 'auto'` is judged by play alone, again as each long load begins. *Changed*: `setQuality(level)` is `useQuality(level)`: a level you set stays.
+- Using a body, collider or joint that was removed throws an error that names it, where it locked the physics. A callback that throws keeps none of the others from hearing. Triggers follow `Rewind` and ragdolls. Conveyors carry by friction (their speed is the belt's own now: *changed*, lower one you had raised to make up for it).
+- Outlines are as strong with every camera (first person had almost none). Shadows start at a wall's foot. The third-person camera stops in front of walls (*changed*: `CameraWorld.castBall` where `raycast` was), and leaves the player out when it is close (`hidesTarget` is a getter). Photos are the right way up on WebGL.
+- No hero state stands on nothing or holds a block that is gone. A pad press is a button going down; player 1 keeps their place when a controller goes, and a guest gets theirs back with any other. *Changed*: while player 1 plays on a pad, one that may join (`input.joinWith`) drives nothing until it has (`input.joinOnly`: whatever player 1 plays on).
+- A level, a look, a key, a sound or a colour nobody knows is told once, with the name it was probably meant to be. `hud.legend` draws what fits. `Wfc` solves large maps in a fraction of the time and can keep every room reachable.
+- Kit: `check.mjs --headless` plays the game your page starts, with its options, every press of it, across levels. The starter, Lantern Night and Look Lab bring a fallen hero back.
 
 ## 0.83.0
 

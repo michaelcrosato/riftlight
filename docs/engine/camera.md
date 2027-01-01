@@ -18,7 +18,7 @@ config to `?cam=`, so a reload brings back the same shot.
 | `iso` (default) | ortho, 32° pitch / 45° yaw (both configurable) | follows player | wheel / `+` `-` |
 | `topdown` | ortho, straight down, screen-up = −Z | follows player | wheel / `+` `-` |
 | `side` | ortho, straight side-on; **locks the player to their Z lane** | follows player | wheel / `+` `-` |
-| `third` | perspective orbit; pulls in when walls block the view | drag or Q/E to orbit | wheel / `+` `-` (distance) |
+| `third` | perspective orbit; pulls in in front of what blocks the view (a ball cast, `physics.castBall`: the picture never cuts a wall open), and closer than 1.2 m `hidesTarget` leaves the player model out | drag or Q/E to orbit | wheel / `+` `-` (distance) |
 | `first` | perspective at the eyes; hides the player model; player strafes | click to lock mouse, Q/E turn | **none** |
 | `free` | authoring fly-cam | WASD (left stick), Q/E (L2/R2) down/up, drag or click to look (right stick), Shift (L3) fast, Enter = fix | wheel (FOV) |
 | `fixed` | a frozen view (what `free` produces) | none | wheel |
@@ -32,6 +32,9 @@ The view freezes, the player gets control, and the config (e.g.
 `{"preset":"fixed","projection":"perspective","position":[3,6,9],"target":[0,1,0],"fov":55,"zoom":1}`)
 is printed to the console, copied to the clipboard and shown in the debug UI. Paste it into
 `EngineOptions.camera`, or pass it as `?cam=<json>`. Press Enter again to unfix.
+
+An ortho rig stands 40 m from what it frames (fog and haze can measure from there), and its near and
+far planes reach past the ground at the top and bottom of the picture however low and wide the view.
 
 Config keys (`CameraConfig`): `preset`, `zoom`, `minZoom`, `maxZoom`, `viewHeight` and `minWidth`
 (ortho), `pitch`/`yaw` (iso, third, first), `fov`, `distance` (third), `position`/`target`/`projection`

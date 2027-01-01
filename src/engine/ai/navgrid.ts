@@ -170,27 +170,36 @@ export class NavGrid {
   /**
    * Shortest path between two world points (x, z used; y kept from `from`): A* over cells,
    * no corner cutting, then smoothed so it only turns where a wall is in the way. Null when
-   * there is no way. The first point is `from`, the last `to` (snapped into its cell).
+   * there is no way. The first point is `from`, the last `to` (snapped into its cell). Either may
+   * be inside a wall a little (an agent pushed into one, a target on a ledge): the way starts and
+   * ends at the open cell nearest that point which has a way to the other.
    */
   path(from: readonly [number, number, number], to: readonly [number, number, number]): [number, number, number][] | null {
-    const start = this.openNear(this.col(from[0]), this.row(from[2]))[0];
-    if (start === undefined) return null;
-    // a target in a wall: the open cells nearest it, the first one that can be reached
-    for (const goal of this.openNear(this.col(to[0]), this.row(to[2]))) {
-      const cells = this.search(start, goal);
-      if (!cells) continue;
-      const W = this.width;
-      const y = from[1];
-      if (cells.length === 1) return [[from[0], y, from[2]], [to[0], y, to[2]]]; // the same cell: straight there
-      const pts: [number, number, number][] = cells.map((c) => [this.centerX(c % W), y, this.centerZ(Math.floor(c / W))]);
-      pts[0] = [from[0], y, from[2]];
-      pts[pts.length - 1] = this.walkable(to[0], to[2]) ? [to[0], y, to[2]] : [this.centerX(goal % W), y, this.centerZ(Math.floor(goal / W))];
-      return this.smooth(pts);
+    const goals = this.openNear(to[0], to[2]);
+    let flooded = false; // a search that found no way has been everywhere its start leads (`g`)
+    for (const start of this.openNear(from[0], from[2], this.cell)) {
+      if (flooded && this.g[start] !== Infinity) continue; // no way from there either
+      for (const [i, goal] of goals.entries()) {
+        if (i > 0 && this.g[goal] === Infinity) continue;
+        const cells = this.search(start, goal);
+        if (cells) return this.points(cells, from, to);
+        flooded = true;
+      }
     }
     return null;
   }
 
-  /** A* from cell `start` to cell `goal`: the cells of a shortest way, or null. */
+  /** A way through `cells` as the points an agent walks, in straight lines where it can. */
+  private points(cells: readonly number[], from: readonly [number, number, number], to: readonly [number, number, number]): [number, number, number][] {
+    const y = from[1];
+    const inside = this.walkable(from[0], from[2]);
+    const pts = cells.map((c): [number, number, number] => [this.centerX(c % this.width), y, this.centerZ(Math.floor(c / this.width))]);
+    if (this.walkable(to[0], to[2])) pts[pts.length - 1] = [to[0], y, to[2]];
+    if (inside && pts.length > 1) pts.shift(); // (from inside a wall it steps out into the first cell first)
+    return this.smooth([[from[0], y, from[2]], ...pts]);
+  }
+
+  /** A* from cell `start` to cell `goal`: the cells of a shortest way, or null (then `g` is finite wherever `start` leads). */
   private search(start: number, goal: number): number[] | null {
     const W = this.width;
     const gx = goal % W;
@@ -250,14 +259,19 @@ export class NavGrid {
     return out;
   }
 
-  /** Open cells near (col, row), nearest first (itself if open; else within 4 cells, straight neighbours before diagonals). */
-  private openNear(col: number, row: number): number[] {
+  /**
+   * Open cells near the world point, nearest to it first (its own if open; else within 4 cells),
+   * at most `further` metres further than the nearest (an agent doesn't step out of a wall across a room).
+   */
+  private openNear(x: number, z: number, further = Infinity): number[] {
+    const col = this.col(x);
+    const row = this.row(z);
     if (this.isOpen(col, row)) return [row * this.width + col];
     const found: [number, number][] = [];
-    for (let dy = -4; dy <= 4; dy++)
-      for (let dx = -4; dx <= 4; dx++) if (this.isOpen(col + dx, row + dy)) found.push([(row + dy) * this.width + col + dx, dx * dx + dy * dy]);
+    for (let r = row - 4; r <= row + 4; r++)
+      for (let c = col - 4; c <= col + 4; c++) if (this.isOpen(c, r)) found.push([r * this.width + c, Math.hypot(this.centerX(c) - x, this.centerZ(r) - z)]);
     found.sort((a, b) => a[1] - b[1]);
-    return found.slice(0, 8).map((f) => f[0]);
+    return found.slice(0, 8).filter((f) => f[1] <= found[0]![1] + further).map((f) => f[0]);
   }
 
   // ------------------------------------------------------------------ line of sight
@@ -330,7 +344,7 @@ export class NavGrid {
    * whether it was rebuilt.
    */
   flowTo(x: number, z: number): boolean {
-    const target = this.openNear(this.col(x), this.row(z))[0];
+    const target = this.openNear(x, z)[0];
     if (target === undefined) return false;
     if (target === this.flowTarget && this.flowVersion === this.version) return false;
     this.flowTarget = target;

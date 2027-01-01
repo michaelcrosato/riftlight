@@ -18,7 +18,7 @@ import { Vector3 } from 'three/webgpu';
 import { type CameraConfig, FILTER_IDS, FILTER_PRESETS, FirstPersonRig, FreeRig, type LightHandle, type Look, OrthoRig, PALETTE, type RenderMode, type Resolution } from '../../../engine';
 import { lang, lineKey, t } from '../../lang';
 import { clip, inside, miniWidth, type Rect, type UiCanvas, type UiEvent } from '../../ui/kit';
-import { controlBoxes, drawHints, hintFont, hints, hintsAt, STAGE_BUTTONS, touchFloor } from '../hints';
+import { controlBoxes, drawHints, hintFont, hints, hintsAt, PHOTO_BUTTONS, touchFloor } from '../hints';
 import type { Showcase } from '../Showcase';
 
 /** The free camera's zooms R1 steps through on a pad (`nextFovStep`): wide to close, then wide again. */
@@ -89,6 +89,8 @@ export class PhotoMode {
   private tapOn: string | null = null;
   private readonly target = new Vector3();
   private readonly dir = new Vector3();
+  /** The height the game's camera looked at as photo mode opened: about the floor there. */
+  private floor = 0;
   private flash = 0;
   private toast = '';
   private toastAge = 99;
@@ -128,6 +130,7 @@ export class PhotoMode {
       dayLength: game.town.dayLength,
     };
     this.base = { sun: e.sun.intensity, ambient: e.ambient.intensity };
+    this.floor = rig.focus.y;
     this.look = Math.max(0, PHOTO_LOOKS.findIndex((l) => l.filters.join() === e.filters.join()));
     this.sunScale = this.ambientScale = 1;
     this.fill = 0;
@@ -434,36 +437,20 @@ export class PhotoMode {
     // narrower than a row's label and < value > side by side, each value wraps under its label
     const want = 6 + labelW + 6 + 8 + valueW + 4 + 9;
     const choice = (id: RowId) => id !== 'capture' && id !== 'exit';
-    const size = (most: number) => {
-      const w = Math.min(ui.w - 12, most, Math.max(150, want));
-      const wrapped = want > w;
-      const rowH = (id: RowId) => (wrapped && choice(id) ? 17 : 12);
-      return { w, wrapped, rowH, h: rows.reduce((n, id) => n + rowH(id), 0) + (wrapped ? 17 : 26) };
-    };
-    let { w, wrapped, rowH, h } = size(Infinity);
+    const w = Math.min(ui.w - 12, Math.max(150, want));
+    const wrapped = want > w;
+    const rowH = (id: RowId) => (wrapped && choice(id) ? 17 : 12);
+    const h = rows.reduce((n, id) => n + rowH(id), 0) + (wrapped ? 17 : 26);
     // a phone's ≡ (top left) beside the title where it ends over the first row (held upright),
     // else the panel under it; right of the joystick where the panel reaches down to it and the
     // screen has the room (held sideways)
-    const boxes = controlBoxes(game);
+    const boxes = controlBoxes(game, PHOTO_BUTTONS);
     const corner = boxes.filter((b) => b.y < ui.h / 4 && b.x < ui.w / 2);
     const cornerBottom = corner.reduce((m, b) => Math.max(m, b.y + b.h + 2), 0);
     const cornerRight = corner.reduce((m, b) => Math.max(m, b.x + b.w + 2), 0);
     let y = cornerBottom <= 22 ? 22 : cornerBottom + 14;
-    const place = () => {
-      const stick = boxes.filter((b) => b.y >= ui.h / 4 && b.x < ui.w / 3 && b.x < 6 + w && b.y < y - 14 + h).reduce((m, b) => Math.max(m, b.x + b.w + 2), 0);
-      return stick && stick + w <= ui.w - 6 ? stick : 6;
-    };
-    let x = place();
-    // and no wider than the room before a button it would cover on its right (a small phone held
-    // sideways: its B), its values wrapped under their labels there
-    const right = controlBoxes(game, STAGE_BUTTONS).filter((b) => b.y >= ui.h / 4 && b.x > x && b.x < x + w && b.y < y - 14 + h && b.y + b.h > y - 14);
-    const room = Math.min(...right.map((b) => b.x - 2)) - x;
-    if (right.length && room >= 120) {
-      ({ w, wrapped, rowH, h } = size(room));
-      x = place();
-      // taller so: up beside the ≡ where it would run off the bottom (the ≡ is left of it)
-      if (y - 14 + h > ui.h - 2 && x >= cornerRight) y = Math.max(22, ui.h - 2 - h + 14);
-    }
+    const stick = boxes.filter((b) => b.y >= ui.h / 4 && b.x < ui.w / 3 && b.x < 6 + w && b.y < y - 14 + h).reduce((m, b) => Math.max(m, b.x + b.w + 2), 0);
+    const x = stick && stick + w <= ui.w - 6 ? stick : 6;
     const arrowL = x + Math.min(6 + labelW + 6, w - 70);
     ui.panel(x, y - 14, w, h, 'ink', this.sub === 'edit' ? 'sand' : 'slate');
     this.panelRect = { x, y: y - 14, w, h };
@@ -512,14 +499,18 @@ export class PhotoMode {
     // along the bottom: between a phone's stick and its buttons where they leave room, else over
     // them; never over the panel (a small phone's: under it, or beside it held sideways)
     // (the buttons photo mode hides keep no room: it never shows them)
-    drawHints(ui, hintsAt(ui, help, controlBoxes(game, STAGE_BUTTONS), { font: hintFont(game, ui), avoid: [this.panelRect] }), 'mist', 'ink');
+    drawHints(ui, hintsAt(ui, help, controlBoxes(game, PHOTO_BUTTONS), { font: hintFont(game, ui), avoid: [this.panelRect] }), 'mist', 'ink');
   }
 
-  /** The free camera's focus: a point ahead of it (the light pool lights what it looks at). */
+  /**
+   * The free camera's focus, which the shadows and the lamps follow: where it looks at the floor, 6 to
+   * 60 m ahead of it; 12 m ahead where it doesn't look down.
+   */
   cameraTarget(): Vector3 {
     const cam = this.engine.camera.camera;
     cam.getWorldDirection(this.dir);
-    return this.target.copy(cam.position).addScaledVector(this.dir, 6);
+    const ahead = this.dir.y < -0.05 ? (cam.position.y - this.floor) / -this.dir.y : 12;
+    return this.target.copy(cam.position).addScaledVector(this.dir, Math.min(60, Math.max(6, ahead)));
   }
 }
 

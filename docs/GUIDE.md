@@ -62,6 +62,7 @@ the pixel HUD, the loading screen and the debug tools. You write a class:
 | `status(ctx)` | tooling | a one-line summary (`'coins 3/4'`), shown by the check tool |
 | `fingerprint(ctx)` | tooling | the game's own state as a string (positions, counters), part of `engine.fingerprint()` so a replay can be compared |
 | `snapshot(ctx)`, `restore(ctx, state)`, `beforeRestore(ctx)` | save-states | the game's own state as plain data, and back (`await engine.snapshot()`, `await engine.restore(snap)`); physics bodies are the engine's: keep their handles; `beforeRestore` leaves a mode with its own camera first |
+| `paused(ctx, dt)` | every rendered frame while `ctx.engine.paused`, in `update`'s place | the game's own pause menu: read `ctx.input`, draw on `ctx.hud`, `ctx.engine.paused = false` to play on (not recorded: what it changes in play goes through `ctx.input.send`) |
 | `onCameraChange(ctx)`, `eyePosition(ctx)`, `dispose(ctx)` | optional | camera swaps, first-person eye, cleanup |
 | `ready(ctx)` | optional: when the engine starts running the game, and after each `loadGame` | page handles for tools (`window.__MYGAME__`) |
 
@@ -88,6 +89,8 @@ collect the four coins.
 import { compileClips, ContactShadow, Engine, HERO_CLIPS, HERO_MODEL, HERO_RIG, mergeStaticMeshes, PlatformerCharacter, readMoveInput, setLookLayer, THREE, toonMaterial, withUrlOptions } from './pixel-engine.js';
 
 const { BoxGeometry, Mesh, Vector3 } = THREE;
+/** Where the hero begins (feet), and comes back to after a fall off the edge. */
+const START = [2, 0, 2];
 
 /** A box you can see (toon material, palette colour) and stand on (a static collider). */
 function block(ctx, [x, y, z], [w, h, d], color) {
@@ -137,7 +140,7 @@ class CoinGarden {
     setLookLayer(this.model, 'actors');
     this.shadow = new ContactShadow(0.42);
     scene.add(this.model, this.shadow);
-    this.hero = new PlatformerCharacter(physics, { position: [2, 0, 2], lockDepth: ctx.camera.lockDepth });
+    this.hero = new PlatformerCharacter(physics, { position: START, lockDepth: ctx.camera.lockDepth });
     this.hero.attachModel(this.model, compileClips(HERO_CLIPS, HERO_RIG, this.model), HERO_RIG);
   }
 
@@ -152,10 +155,12 @@ class CoinGarden {
   fixedUpdate(ctx, dt) {
     this.input = readMoveInput(ctx, this.hero, this.input); // filled in place after the first step
     this.hero.fixedUpdate(dt, this.input); // movement and forces: fixed 60 Hz step
+    if (this.hero.feetInto(this.ground).y < -8) this.hero.teleport(START);
   }
 
   update(ctx, dt) {
     this.hero.updateVisual(this.model, dt, ctx.physics.alpha); // pose and interpolate
+    this.model.visible = !ctx.camera.hidesTarget; // first person, or a camera up against a wall: no body in the way
     const feet = this.model.position;
     const ground = ctx.physics.groundBelow(this.ground.set(feet.x, feet.y + 0.1, feet.z), 20, this.hero.body);
     if (ground) this.shadow.place(feet.x, ground.y, feet.z, feet.y - ground.y);
@@ -167,21 +172,18 @@ class CoinGarden {
     }
     ctx.hud.clear();
     ctx.hud.text(6, 6, `COINS ${this.collected}/${this.coins.length}`, { color: 'sand' });
-    // the controls in use, what fits (touch has its stick and button)
-    const legend = [['move', 'WALK'], ['jump', 'JUMP'], ['settings', 'SETTINGS']];
-    while (ctx.hud.legendWidth(legend) > ctx.hud.width - 12) legend.pop();
-    if (!ctx.engine.touch?.visible) ctx.hud.legend(6, ctx.hud.height - 12, legend);
+    // the controls in use, as many as fit (touch has its stick and button)
+    if (!ctx.engine.touch?.visible) ctx.hud.legend(6, ctx.hud.height - 12, [['move', 'WALK'], ['jump', 'JUMP'], ['settings', 'SETTINGS']]);
     if (this.won) ctx.hud.text(0, 0, 'YOU WIN!', { anchor: 'center', scale: 2, shadow: 'navy' });
   }
 
   cameraTarget() {
-    const p = this.model?.position ?? this.target.set(2, 0, 2);
+    const p = this.model?.position ?? this.target.set(...START);
     return this.target.set(p.x, p.y + 0.9, p.z);
   }
 
   onCameraChange(ctx) {
     this.hero.setLockDepth(ctx.camera.lockDepth); // side view: stay on the lane
-    this.model.visible = !ctx.camera.hidesTarget; // first person: no body in the way
   }
 
   status() {
@@ -222,7 +224,7 @@ Shipping options: the debug panel and the engine hotkeys (P, R, \`, [, ], M) are
 `?debug=1`; players get a settings panel (picture, sound, controls; saved per game) from the ⚙
 button, top right (`settings: { button: 'top-left' }` moves it, `false` hides it). A game with a
 pause menu opens the panel from there (`ctx.engine.settings.open()`) and hides the ⚙; in one with
-none, Options and Esc open it by themselves (`padButton: 'auto'`, the default: off once the game's
+none, Options and Esc open it by themselves (`padButton: 'auto'`, the default: off while the game's
 code reads them or its `controls` bind them to an action of its own; `true` always, as the kit's
 `game.js`). In a 52in1 round,
 which never pauses, Gem Rush turns both off (CONTROLS.md). A game that uses R, P or M itself
@@ -233,10 +235,15 @@ puts one in a corner, thumb sized), `touchStick: 'floating'` brings the stick un
 `touchDensity: 2` keeps a phone's art at about two CSS pixels a pixel and at least 170 rows (fewer
 CSS pixels on a phone too short for them);
 `ctx.engine.touch?.rects()` says where they are (a floating stick rests low in its `zone`, which
-takes every touch in it).
+takes every touch in it). In 52in1 a touch, or the mouse, less than 90 CSS px from the top (`HUB_WAKE`)
+brings the hub's bar over the game: there the engine moves a top corner's buttons and the ⚙ down below
+it. Keep your HUD's own taps below it too, and your buttons low enough for a phone 300 px tall held
+sideways (a button's `at` takes a second place for that: `sideways: { x, y }`).
 
 `loadGame` works from anywhere (a trigger, `update`); the swap happens after the frame and
-frees the old game's scene objects, physics, triggers, particles, HUD, music and lights.
+frees the old game's scene objects, physics, triggers, particles, HUD, music and lights. During a
+level, taking an object out of the scene (`removeFromParent()`) is enough: its buffers follow within
+two seconds. A material or texture of your own goes with `disposeObject(object)`.
 
 ### Building a level
 
@@ -318,9 +325,10 @@ that chose Resume never reaches `fixedUpdate`.
 Several players on one device (`same-screen`, `split-screen`, `hot-seat`, CONTROLS.md section 7):
 the input is player 1's (keys, mouse, touch, every pad) until the game turns on
 `ctx.input.padPlayers` and, where joining is meant, `ctx.input.joinWith = ['PadA']`: a pad that
-presses Cross joins (`ctx.input.joinedNow`), stops moving player 1, and `ctx.input.player(slot)`
-reads it alone (recorded: it replays) and `.rumble()` shakes it alone. Same-screen keeps everyone in view; hot-seat says whose
-turn it is.
+presses Cross joins (`ctx.input.joinedNow`) and moves player 1 no more, and `ctx.input.player(slot)`
+reads it alone (recorded: it replays) and `.rumble()` shakes it alone. With player 1 on a pad, another
+moves nobody until it joins; with theirs gone (unplugged, flat), the next pad used is player 1's.
+Same-screen keeps everyone in view; hot-seat says whose turn it is.
 
 ### Physics queries and triggers
 
@@ -334,6 +342,9 @@ ctx.physics.groundBelow(origin, 20, hero.body); // { y, distance } | null
 ctx.physics.castRay(from, dir, maxDistance);    // { distance, collider, normal, point } | null
 ctx.physics.remove(colliderOrBody);             // e.g. open a gate
 ```
+
+What was removed throws when it is used again: ask `ctx.physics.isAlive(body)` first, or drop yours
+in `ctx.physics.onRemove((body) => ...)`, which hears every body that leaves the world.
 
 Triggers see dynamic and kinematic bodies (the hero, crates), not level geometry. Dynamic
 bodies: `RAPIER.RigidBodyDesc.dynamic()` and `RAPIER.ColliderDesc.cuboid(...)` on
@@ -366,6 +377,8 @@ platform coming down on the hero: decide what it does. Ledges are fixed bodies o
 ```js
 const water = new WaterSurface({ size: [14, 8], at: [0, -0.2, 0], waves: WAVES_CALM, ripples: new RippleField({ size: [14, 8], cells: [112, 64] }) });
 const floaters = new Floaters(ctx.physics.world, (x, z) => (water.covers(x, z) ? water.heightAt(x, z) : null));
+ctx.engine.setMood('dusk');                                    // sun, fill light, sky, mist and grade by name; { seconds: 3 } eases there. MOODS:
+                                                               //   noon dawn golden dusk night overcast storm misty winter desert dungeon haunted neon underwater
 applySky(ctx.engine, skyAt(19));                              // time of day: sun, colours, background
 const rain = new Precipitation({ kind: 'rain', count: 3000 }); // also 'snow'; rain.intensity, rain.wind
 const grass = new GrassField({ area: [20, 14], at: [0, 0, 0], count: 6000 });  // grass.push(0, heroFeet, 0.8)
@@ -414,7 +427,7 @@ const rewind = new Rewind(ctx.physics, { seconds: 5 }); // rewind.trackAll(); pe
 ```js
 const noise = createNoise(7); // noise.fbm2(x * 0.05, z * 0.05) about -1..1; noise.ridged2 for crests
 const land = new Terrain({ size: [40, 30] }).generate((x, z) => 4 * noise.fbm2(x * 0.05, z * 0.05)); // land.erode(); land.attach(ctx.physics); ctx.scene.add(land.mesh)
-const wfc = new Wfc(patternTiles([{ pattern: ['#.#', '#.#', '#.#'] }, { pattern: ['###', '###', '###'] }]), 10, 8, { seed: 3 }); // wfc.run(); wfc.result
+const wfc = new Wfc(patternTiles([{ pattern: ['#.#', '#.#', '#.#'] }, { pattern: ['###', '###', '###'] }]), 10, 8, { seed: 3 }); // wfc.run(); wfc.result; { border: '###', connected: true }: every room reached
 const plant = turtle(expand(PLANTS.fern.system, 5), PLANTS.fern.turtle); // plant.branches: { from, to, radius }, plant.leaves
 ```
 
@@ -443,7 +456,7 @@ const hum = ctx.audio.loop('coin', { volume: 0 }); // per frame: const s = spati
 | `iso` | orthographic 3/4 view, 32° pitch, 45° yaw | the default; `pitch`, `yaw` configurable |
 | `topdown` | straight down, screen up = −Z | |
 | `side` | straight side-on, screen right = +X | `ctx.camera.lockDepth` is true: pass it to the hero |
-| `third` | perspective orbit behind the player | drag or Q/E to orbit |
+| `third` | perspective orbit behind the player, in front of any wall | drag or Q/E to orbit; so close to the player that they would fill the view, `ctx.camera.hidesTarget` is true: hide your model |
 | `first` | first person, mouse look (click locks the pointer) | `ctx.camera.hidesTarget`: hide your model |
 | `free`, `fixed` | authoring fly-cam; a frozen view | `{ preset: 'fixed', position, target, fov }` |
 
@@ -472,7 +485,7 @@ ctx.hud.sprite(6, 20, ['.oo.', 'oyyo', '.oo.'], { o: 'orange', y: 'sand' }); // 
 ### Audio
 
 ```js
-ctx.audio.play('coin');                       // built-in: jump doubleJump land coin step skid punch groundPound whoosh hurt fanfare
+ctx.audio.play('coin');                       // built-in: jump doubleJump land coin step skid punch groundPound clang explosion whoosh hurt fanfare
 ctx.audio.play('coin', { pitch: 5, volume: 0.6, pan: -0.3 });
 ctx.audio.register('zap', { wave: 'square', duty: 0.25, freq: 1200, freqEnd: 200, decay: 0.15, volume: 0.3 });
 ctx.audio.playMusic(SONG);                    // a Song (data: RECIPES.md's Lantern Night); playMusic(null) stops
@@ -502,6 +515,8 @@ fixed pool (4 to 16 by quality), handed to the most important requests: never ad
 ### Game feel and scene changes
 
 ```js
+ctx.engine.impact('heavy', hitPoint);        // a hit in one call: freeze, shake, flash, particles, sound, rumble
+                                             //   light heavy critical blocked slam explosion; { power, direction }; or your own (IMPACTS)
 ctx.engine.hitstop(0.08);                    // freeze the game 0.08 s when a hit lands (rendering goes on)
 ctx.engine.shake.add(0.4);                   // screen shake: trauma 0..1 that drains; whole art pixels
 ctx.engine.timeScale = 0.25;                 // slow motion (1 normal, 0 a frozen menu); loadGame resets it
@@ -521,11 +536,12 @@ running while a level loads.
 ### Looks
 
 A `Look` sets the art style per layer: `{ scene, actors, environment }`. Each layer is
-`{ pixel: { size, outline, crease } | null, filters: [...] }` (`null` renders it clean, at
+`{ pixel: { size, outline, crease, contact } | null, filters: [...] }` (`contact`: how much the
+ground darkens where something stands on it; `null` renders the layer clean, at
 full resolution); `scene` filters apply to the whole frame on top.
 
 ```js
-engine.setLook(LOOK_PRESETS.noir);            // or Engine.start(game, { look }) / ?look=noir
+engine.setLook('noir');                       // or Engine.start(game, { look: 'noir' }) / ?look=noir
 engine.setLook({
   scene: [{ id: 'vignette' }],
   actors: { pixel: { size: 2, outline: 0.8, crease: 0.1 }, filters: [{ id: 'nes' }] },
@@ -543,7 +559,9 @@ Filters (`FILTERS`, each with parameters and presets, see API.md): `cel 8bit 16b
 sweetie16 pico8 nes c64 zx ega cga gameboy gbpocket virtualboy onebit dither posterize adjust
 grayscale sepia invert bleach sunset moonlight thermal nightvision scanlines lcd crt vignette
 chromatic grain vhs ntsc bloom halftone sketch`. Changing parameters or pixel sizes is free;
-changing which filters are on rebuilds the pipeline once.
+changing which filters are on rebuilds the pipeline once. A look, quality or camera preset the
+engine doesn't know throws and says which it knows; an unknown filter or parameter is left out,
+with a warning in the console.
 
 ## 5. Recipes
 
@@ -701,6 +719,7 @@ class CliffRun {
   update(ctx, dt) {
     this.startTime ??= ctx.time;
     this.hero.updateVisual(this.model, dt, ctx.physics.alpha);
+    this.model.visible = !ctx.camera.hidesTarget;
     const feet = this.model.position;
     const ground = ctx.physics.groundBelow(this.target.set(feet.x, feet.y + 0.1, feet.z), 20, this.hero.body);
     this.shadow.visible = !!ground;
@@ -716,10 +735,8 @@ class CliffRun {
     hud.text(6, 6, `LEVEL ${this.level + 1}`, { color: 'sand' });
     hud.text(6, 16, `TIME ${time.toFixed(1)}`);
     hud.text(6, 26, `STOMPS ${this.stomps}`);
-    // the controls in use, what fits (touch has its stick and button)
-    const legend = [['move', 'RUN'], ['jump', 'JUMP'], ['settings', 'SETTINGS']];
-    while (hud.legendWidth(legend) > hud.width - 12) legend.pop();
-    if (!ctx.engine.touch?.visible) hud.legend(6, hud.height - 12, legend);
+    // the controls in use, as many as fit (touch has its stick and button)
+    if (!ctx.engine.touch?.visible) hud.legend(6, hud.height - 12, [['move', 'RUN'], ['jump', 'JUMP'], ['settings', 'SETTINGS']]);
     if (this.clearedAt !== null) hud.text(0, 0, 'LEVEL CLEAR!', { anchor: 'center', scale: hud.width < 160 ? 1 : 2, shadow: 'navy' });
   }
 
@@ -730,7 +747,6 @@ class CliffRun {
 
   onCameraChange(ctx) {
     this.hero.setLockDepth(ctx.camera.lockDepth);
-    this.model.visible = !ctx.camera.hidesTarget;
   }
 
   status() {
@@ -774,7 +790,9 @@ await Engine.start(new CliffRun(), withUrlOptions({ container: document.getEleme
    `cameraTarget`): no garbage per frame.
 10. **Give `status()` a meaningful line** (score, lives, level, state): the check tool and
    other agents read it.
-11. **Clean up what the engine doesn't own**: DOM you add, timers and listeners go in `dispose(ctx)`.
+11. **Clean up what the engine doesn't own**, beside the line that makes it: listeners take
+   `{ signal: ctx.signal }`, and `ctx.onUnload(() => clearInterval(timer))` ends a timer or takes
+   DOM out when the level goes.
 
 ## 7. Common mistakes
 
@@ -817,7 +835,7 @@ await e.replay(rec, () => e.loadGame(new MyGame())); e.fingerprint() === end;  /
 const snap = await e.snapshot(); e.step(300); await e.restore(snap);   // a save-state (Game.snapshot / restore), not yet with the hero, triggers or movers
 await e.renderer.capture();   // { width, height, pixels }: the exact frame (without the HUD canvas)
 e.game;                   // your game object: e.game.hero.teleport([x, y, z]) to test a spot
-e.setLook(e.lookPresets.noir); e.setCamera({ preset: 'third' }, { syncUrl: false });
+e.setLook('noir'); e.setCamera({ preset: 'third' }, { syncUrl: false });
 e.audio.counts; e.particles.alive; e.physics.counts(); e.hud.canvas;
 ```
 
@@ -854,8 +872,9 @@ WebGPU, bad arguments, no page, no browser; `--help` lists the options). It need
 
 **Play it in Node.** `Engine.headless(game, { assets })` runs a game as `Engine.start` does, minus
 the GPU and DOM, on manual time, from the kit alone; `assets` reads the game's files.
-`node check.mjs --headless game.js` plays its `createGame()` (the starter's) for the `--keys`,
-replays it in a fresh game and fails on an error or a replay that ends elsewhere. By hand:
+`node check.mjs --headless game.js` plays its `createGame()` (the starter's) with the options the
+module gives `Engine.start`, for the `--keys`, then again in a fresh game, and fails on an error or a
+second run that ends elsewhere. By hand:
 
 ```js
 // test.mjs, beside game.js

@@ -1,6 +1,6 @@
 # Physics (`src/engine/physics/`)
 
-Triggers, movers, force fields, joints, destruction, instanced bodies, vehicles and bullets. Soft bodies, ragdolls and water: docs/engine/physics-soft.md.
+Triggers, removing bodies, movers, force fields, joints, destruction, instanced bodies, vehicles and bullets. Soft bodies, ragdolls and water: docs/engine/physics-soft.md.
 
 ## Triggers and collision events
 
@@ -19,7 +19,30 @@ Shapes: `{ box: [hx, hy, hz] }`, `{ sphere: r }`, `{ capsule: { halfHeight, radi
 `{ cylinder: { halfHeight, radius } }`. A trigger is not a collider: after every fixed step
 Physics runs a Rapier intersection query for it and diffs the result, so it never blocks the
 character, ray casts or the camera. It reports dynamic and kinematic bodies (set
-`includeStatic` for level geometry); `filter(collider)` narrows further.
+`includeStatic` for level geometry); `filter(collider)` narrows further. A callback that throws (a
+step or removal listener too) keeps nobody else from hearing: the error comes once all have.
+
+## Removing bodies
+
+```ts
+physics.remove(body);                                  // or a collider; twice is harmless
+physics.onRemove((body) => mobs.delete(body.handle));  // hears every body that leaves, while it can still be read
+if (physics.isAlive(target)) target.applyImpulse(push, true);
+```
+
+What leaves the world is announced once, while all of it can still be read: triggers it is inside
+hear `onExit`, then `onRemove`'s listeners hear a body (either may ask for it again, or remove
+more). Then its joints, mesh binding, mover, belt, tags, `InstancedBodies` instance and vehicle
+controller go, and a ragdoll that loses a part turns off. The same holds when Rapier's own
+`world.removeRigidBody(body)` takes it out. **Using it again throws an Error saying it is gone**,
+and so does a body kept from a level before or from before a restore (after a restore, find yours by
+handle). Rapier alone would panic there and leave its world locked: no step runs again after that
+(`guardWorld`, `physics/alive.ts`). A world that breaks inside Rapier all the same is dropped when
+the level unloads, and the next one is new.
+
+Rapier's own queries (`physics.world.intersectionsWithShape`, `castRay` with a predicate...) read the
+bodies while they ask their callback: a push or a removal in there throws, saying so (Rapier would
+drop it without a word, as it drops every error thrown there). Collect what they find, then act.
 
 ## Moving platforms and conveyors
 
@@ -34,22 +57,24 @@ physics.conveyor(beltCollider, [2, 0, 0]);       // m/s: drags what touches it; 
 const look = beltMaterial(PALETTE.slate, PALETTE.night, { length: 10, speed: 2 }); // look.advance(dt)
 ```
 
-A mover (`physics/movers.ts`, pure, unit-tested) drives a kinematic body as a **pure function
-of its own clock** (`mover.time`: 0 when it was added, and the body starts where that says, so
-a level starts the same whatever ran before): the same at any frame rate, in `engine.step()`
-and in replays. `mover.set()` changes it (it jumps to where the new options say it is now;
-keep a turn continuous with `phase`); removing its body stops it. Before every fixed step
-Physics poses every mover, then the game's `fixedUpdate`
-runs, so the character standing on one reads where it goes this step and moves with it:
-`PlatformerCharacter` finds the collider under its feet (`groundCollider`), and for a
-kinematic body adds the platform's motion at that point (next pose × this pose⁻¹, turns
-included: a turntable turns the character too); for a dynamic one (a rope bridge's plank) it
-follows the body's velocity there and presses it down with its `weight` (0 by default: set it
-and a rope bridge sags where the character stands); for a conveyor it
-adds the belt's speed. A kinematic body coming down on the head with the floor underneath
-crushes the character: `crushed` and `stats.crushes` say so, the game decides what happens
-(Engine World respawns). Bodies a mover carries ride by friction. `beltMaterial` scrolls
-stripes on game time.
+A mover (`physics/movers.ts`, pure, unit-tested) drives a kinematic body as a **pure function of its
+own clock** (`mover.time`: 0 when it was added, and the body starts where that says, so a level
+starts the same whatever ran before): the same at any frame rate, in `engine.step()` and in replays.
+`mover.set()` changes it (it jumps to where the new options say it is now; keep a turn continuous
+with `phase`); removing its body stops it. Before every fixed step Physics poses every mover, then
+the game's `fixedUpdate` runs, so the character standing on one reads where it goes this step and
+moves with it: `PlatformerCharacter` finds the collider under its feet (`groundCollider`), and for a
+kinematic body adds the platform's motion at that point (next pose × this pose⁻¹, turns included: a
+turntable turns the character too); for a dynamic one (a rope bridge's plank) it follows the body's
+velocity there and presses it down with its `weight` (0 by default: set it and a rope bridge sags
+where the character stands); for a conveyor it adds the belt's speed. A kinematic body coming down
+on the head with the floor underneath crushes the character: `crushed` and `stats.crushes` say so,
+the game decides what happens (Engine World respawns). Bodies a mover carries ride by friction. A
+conveyor belt does too: what lies on it is brought to its speed along its surface, uphill as well
+(give such a belt some y), as far as the two frictions grip; what is too smooth or too steep slips
+back, what only brushes past its side falls. (Its collider stands still, so while it moves the
+engine works that friction out and Rapier's is 0; at speed 0 or `null` Rapier has it back.)
+`beltMaterial` scrolls stripes on game time.
 
 ## Force fields and explosions
 
@@ -118,6 +143,7 @@ back.
 const balls = new InstancedBodies(physics, scene, { shape: 'ball', size: 0.22, capacity: 600, restitution: 0.3 });
 balls.add([x, 8, z], { color: PALETTE.lime, velocity: [0, -2, 0] });
 shots.spawn(at, { velocity });                   // when full, the oldest is reused (a cannon)
+physics.remove(balls.bodies[3]);                 // one shot out of the pile: the instances after it move down one
 // per frame: balls.sync(physics.alpha);   balls.sleeping(), balls.recycle(y, to), balls.clear()
 ```
 

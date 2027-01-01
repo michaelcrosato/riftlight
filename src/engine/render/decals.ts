@@ -6,7 +6,7 @@
  *
  *   const decals = new Decals(scene, { capacity: 256 });
  *   decals.add('scorch', hit.point, hit.normal, { size: 1.6, color: PALETTE.ink, life: 8 });
- *   decals.add('footprint', feet, UP, { size: 0.3, rotation: heading, color: PALETTE.slate });
+ *   decals.add('footprint', feet, UP, { size: 0.3, rotation: hero.facing + Math.PI, color: PALETTE.slate });
  *   // per frame: decals.update(dt)
  */
 import { Color, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicNodeMaterial, PlaneGeometry, Quaternion, type Scene, Vector3, type Vector3Like } from 'three/webgpu';
@@ -18,7 +18,7 @@ export type DecalShape = (typeof DECAL_SHAPES)[number];
 export interface DecalOptions {
   /** Width of the mark (m). Default 0.5. */
   size?: number;
-  /** Turn about the normal (radians). Default random. */
+  /** Turn about the normal (radians): at 0 a mark's top is up on a wall, toward −Z on a floor (a footprint's toes: `facing + Math.PI`). Default random. */
   rotation?: number;
   /** Colour (hex). Default dark. */
   color?: number;

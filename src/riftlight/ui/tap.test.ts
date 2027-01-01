@@ -105,11 +105,11 @@ describe('a thumb on the panels', () => {
     expect(at()).toBe(3);
     menu.input({ kind: 'nav', dir: 'up' });
     expect(at()).toBe(1);
-    // a tap on a tile acts on it (Tuning opens its menu)
+    // a tap on a tile acts on it (Difficulty opens its menu)
     const tuning = menu.rects.get('tuning')!;
     menu.input({ kind: 'pointer', type: 'down', x: tuning.x + 4, y: tuning.y + 4 });
     menu.input({ kind: 'pointer', type: 'up', x: tuning.x + 4, y: tuning.y + 4 });
-    expect(opened, 'the tap on Tuning opened the tuning menu').toEqual(['tuning']);
+    expect(opened, 'the tap on Difficulty opened its menu').toEqual(['tuning']);
     menu.focusId('resume');
     // a portrait phone: one column of rows a thumb tall
     menu.fit(118, 256, 15);
@@ -205,7 +205,7 @@ describe('a thumb on the panels', () => {
     expect(menu.columns).toBe(1);
     menu.fit(423, 140, 0);
     expect(menu.columns).toBe(1);
-    expect(menu.size, 'a desktop\'s title menu as it always was').toEqual({ w: 130, h: 7 * 16 + 14 });
+    expect(menu.size, 'a desktop\'s title menu: a row an entry').toEqual({ w: 130, h: 6 * 16 + 14 });
   });
 
   it('a menu whose thumb-tall rows would scroll shrinks them to its room where they then all show (the keyboard\'s slots in a landscape phone\'s room); a mouse\'s keeps its rows', () => {

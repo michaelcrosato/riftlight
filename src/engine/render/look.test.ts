@@ -4,10 +4,12 @@ import { FILTERS, FILTER_PRESETS, clampParam, defaultParams, filterParams, filte
 import {
   DEFAULT_PIXEL,
   LOOK_PRESETS,
+  type Look,
   PIXEL_PARAMS,
   PIXEL_PRESETS,
   defaultLook,
   filterPresetOf,
+  filterStrength,
   lookFromFilters,
   lookLayerOf,
   lookPresetLabel,
@@ -18,6 +20,7 @@ import {
   planLook,
   scenePixel,
   setLookLayer,
+  startingLook,
 } from './look';
 
 describe('looks', () => {
@@ -95,11 +98,23 @@ describe('looks', () => {
       size: 3,
       outline: 1,
       crease: DEFAULT_PIXEL.crease,
+      contact: DEFAULT_PIXEL.contact, // what a look saved without it gets
     });
     expect(look.actors.filters[0]!.params!.bands).toBe(4);
     expect(look.environment).toEqual({ pixel: null, filters: [] });
     // normalizing twice changes nothing
     expect(normalizeLook(JSON.parse(JSON.stringify(look)))).toEqual(look);
+  });
+
+  it('a look that draws no lines has no contact shading either, unless it asks for some', () => {
+    const contact = (look: Look) => [look.actors, look.environment].map((l) => l.pixel?.contact);
+    const layers = (pixel: unknown) => normalizeLook({ actors: { pixel }, environment: { pixel } });
+    expect(contact(layers({ size: 2 }))).toEqual([DEFAULT_PIXEL.contact, DEFAULT_PIXEL.contact]);
+    expect(contact(layers({ outline: 0.2, crease: 0 }))).toEqual([DEFAULT_PIXEL.contact, DEFAULT_PIXEL.contact]);
+    expect(contact(layers({ outline: 0, crease: 0 })), 'saved before there was any').toEqual([0, 0]);
+    expect(contact(layers({ outline: 0, crease: 0, contact: 0.5 }))).toEqual([0.5, 0.5]);
+    expect(contact(startingLook({ edges: { depth: 0, normal: 0 } })), 'a game that starts with no lines').toEqual([0, 0]);
+    expect(contact(startingLook({ edges: { depth: 0.4, normal: 0 } }))).toEqual([DEFAULT_PIXEL.contact, DEFAULT_PIXEL.contact]);
   });
 
   it('ships every plain filter stack as a look, plus looks that mix layers', () => {
@@ -171,6 +186,15 @@ describe('looks', () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+
+  it('a filter runs as strongly as the strongest target it is on, and at strength 0 not at all', () => {
+    const look = normalizeLook({ scene: [{ id: 'ps1', params: { amount: 0 } }], actors: { filters: [{ id: 'ps1', params: { amount: 0.4 } }] } });
+    expect(filterStrength(look, 'ps1', ['scene'])).toBe(0);
+    expect(filterStrength(look, 'ps1', ['scene', 'actors'])).toBe(0.4);
+    expect(filterStrength(look, 'ps1', ['scene', 'environment'])).toBe(0);
+    expect(filterStrength(normalizeLook({ scene: ['ps1'] }), 'ps1', ['scene'])).toBe(1);
+    expect(filterStrength(look, 'ps1', []), 'no filters run (raw mode)').toBe(0);
   });
 
   it('finds the preset a filter is on', () => {

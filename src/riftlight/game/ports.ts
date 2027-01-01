@@ -42,6 +42,8 @@ export interface ShellServices {
   readonly rng: Rng;
   /** Current difficulty sliders (read live; they change while playing). */
   difficulty(): DifficultyTuning;
+  /** The deepest level the run on now has cleared (0: none): a boss that falls for the first time leaves its trophy. */
+  deepest(): number;
   /** The `difficulty` Mod source for one side (see game/difficulty.ts). */
   difficultyMods(side: 'hero' | 'enemy'): readonly Mod[];
   /** Player settings the systems may honour (damage numbers, screen shake, loot filter). */
@@ -60,7 +62,7 @@ export interface ShellServices {
 
 export interface ShellSettings {
   damageNumbers: boolean;
-  /** 0 = show all loot, 1 = hide normal items, 2 = only rare and unique (gold always shows). */
+  /** Which loot shows and is labelled, an index into `LOOT_FILTERS` (loot/filter.ts); gold always shows. */
   lootFilter: number;
   /** 0..1 */
   screenShake: number;
@@ -139,6 +141,19 @@ export interface HeroIntent {
   readonly dodge: boolean;
   /** Skill keys held this step, a bit per slot (channelled skills keep going while held). Optional. */
   readonly held?: number;
+  /** The flask pressed this step. */
+  readonly flask?: boolean;
+}
+
+/** The hero's flask as the HUD shows it (`actors/flask.ts`). */
+export interface FlaskView {
+  /** Whole draughts in it, of how many. */
+  readonly draughts: number;
+  readonly size: number;
+  /** How full the next one is, 0 to 1. */
+  readonly next: number;
+  /** The share of the last one still going down, 1 to 0. */
+  readonly drinking: number;
 }
 
 /** One slot of the skill bar. Slots 0..3 are skills, then `attack` and `dodge`. */
@@ -197,6 +212,8 @@ export interface HeroPort {
   vitals(): Vitals;
   skills(): readonly SkillSlotView[];
   buffs(): readonly BuffView[];
+  /** The flask, for the HUD and bots. Optional. */
+  flask?(): FlaskView;
   /** Place the hero in a stage (stage swap, respawn, teleport). */
   enter(stage: StageWorld, at: Vector3, facing: number): void;
   fixedUpdate(dt: number, intent: HeroIntent): void;
@@ -205,8 +222,18 @@ export interface HeroPort {
   setLevel(level: number): void;
   /** Mod sources from other systems (tree, gear, difficulty), replaced wholesale by key. */
   setMods(source: string, mods: readonly Mod[]): void;
+  /** It is about to become another hero where it stands (a couch guest's role): what this one cast and raised goes, and the blow it was at. */
+  shed?(): void;
+  /** What the best on its bar deals one foe a second, on paper: with what it is and wears, not what the moment has put on it. */
+  power?(): number;
   /** Full life, mana and shield; clear ailments (town entry, respawn). */
   restore(): void;
+  /** Full life, mana and shield, all else going on as it is; nothing for one who is down (a level-up). */
+  refill?(): void;
+  /** Nothing hurts the hero for `seconds`, and nobody notices it, till it first does something (arriving in a level). */
+  shelter?(seconds: number): void;
+  /** Seconds of that left, and never quite 0 while nobody notices it yet (who comes in beside it has as many). */
+  readonly sheltered?: number;
   /** Cosmetic: 'wave' | 'victory' | 'hurt' | 'death'. */
   emote(name: string): void;
   /** Move by (dx, dz) without disturbing the hero's action (a phantom following its player). */
@@ -221,7 +248,8 @@ export interface HeroPort {
   setSkills?(skills: SaveData['hero']['skills']): void;
   /** The hero as data and back (save-states, docs/game/save-states.md): a port without them can't be in a snapshot. */
   saveState?(): unknown;
-  loadState?(state: unknown, actors: ActorIndex): void;
+  /** `others` loads who else plays in a stage this hero brings the world of (the town's couch guests), before that world's fight goes on. */
+  loadState?(state: unknown, actors: ActorIndex, others?: (actors: ActorIndex) => void): void;
   /** Why a saved state can't be loaded (null: it fits); a restore asks before it changes anything. */
   fits?(state: unknown): string | null;
   dispose(): void;
@@ -254,6 +282,8 @@ export interface BossView {
   readonly phases: readonly number[];
   readonly phase: number;
   readonly position: Vector3;
+  /** It stands fast for a moment, as a phase begins: blows hardly mark it. */
+  readonly steeled?: boolean;
 }
 
 export interface LevelDeps {
@@ -261,6 +291,8 @@ export interface LevelDeps {
   readonly monsters: MonsterPort;
   readonly loot: LootPort;
   readonly hero: HeroPort;
+  /** Awaited between the steps of a long build, where a page draws meanwhile (`Engine.hold`). */
+  readonly breathe?: () => Promise<void>;
 }
 
 export interface LevelPort {
@@ -289,7 +321,12 @@ export interface LevelHandle extends StageWorld {
   readonly exitOpen: boolean;
   /** Monsters killed / total (level progress and the clear check). */
   progress(): { killed: number; total: number };
+  /** The level's boss, met or not, by its id and English name (`bossNameShown` says it in the player's language); null: it has none. The goal. */
+  bossDef?(): { readonly id: string; readonly name: string } | null;
+  /** The boss once the hero is in its arena (its bar shows), else null. */
   boss(): BossView | null;
+  /** Where the boss is, however far: the maps point the way to it (null: dead, or none). */
+  bossAt?(): Vector3 | null;
   /** Cells seen so far, `layout.width × layout.height`, row-major by z (0 unseen, 1 seen). */
   explored(): Uint8Array;
   telegraphs(): readonly Telegraph[];
@@ -350,6 +387,8 @@ export interface MonsterHandle {
   readonly name: string;
   readonly rank: Rank;
   readonly genome: Genome;
+  /** How tall it stands, in metres (its label's place). Optional. */
+  readonly height?: number;
   /** The level plan's pack it was made for (`LevelPlan.packs` id); undefined for the boss, adds and spawns. */
   readonly pack?: number;
   /** The attack it is winding up, if any. */
@@ -374,6 +413,8 @@ export interface KillInfo {
   readonly itemRarity?: number;
   readonly itemQuantity?: number;
   readonly goldFind?: number;
+  /** The boss that fell, by its id (its trophy: `UniqueDef.boss`). Optional. */
+  readonly boss?: string;
   /** What dropped it: 'monster' (default) or 'chest' (level chests, Collapse caches). */
   readonly source?: string;
 }
@@ -388,6 +429,8 @@ export interface WorldLoot {
   readonly color: PaletteColor;
   /** Hidden by the loot filter (still picked up by "take all"). */
   readonly filtered: boolean;
+  /** It lies there without a label: plain gear deep down (the prompt names it once the hero stands by it; Alt labels it). */
+  readonly quiet?: boolean;
   /** Loot filter emphasis: loud (framed), show, or dim (greyed label). */
   readonly tier?: 'loud' | 'show' | 'dim';
 }
@@ -401,8 +444,12 @@ export interface LootPort {
   spawn(drops: readonly Drop[], at: Vector3, stage: StageWorld, rng: Rng): WorldLoot[];
   /** Everything lying in the stage (`filtered` follows `services.settings().lootFilter`). */
   ground(): readonly WorldLoot[];
-  /** Pick up one drop: items go to the inventory, gold is returned. False when full. */
-  pickup(loot: WorldLoot): { ok: boolean; gold: number; item?: Item };
+  /** Pick up one drop: items go to the bag, or straight `into` the stash, gold is returned. False when there is no room. */
+  pickup(loot: WorldLoot, into?: 'bag' | 'stash'): { ok: boolean; gold: number; item?: Item };
+  /** Where there is room for a drop now: in the bag (however it is packed), in the stash. Optional: left out, there is no way into the stash from a level. */
+  room?(loot: WorldLoot): { readonly bag: boolean; readonly stash: boolean };
+  /** Gold on its way to `to` (the hero): moved for `dt` seconds; true once it is there. Optional. */
+  pull?(loot: WorldLoot, to: Vector3, dt: number): boolean;
   /** Per-frame visuals (bob, beams, labels). */
   update(dt: number): void;
   /** Remove ground loot (stage swap). */
@@ -411,12 +458,18 @@ export interface LootPort {
   gearMods(): Readonly<Record<string, readonly Mod[]>>;
   /** Restore from a save. */
   load(save: SaveData): void;
-  /** Write into a save, changing nothing of its own (saves are taken while the player plays: an item on the cursor is saved where it came from, and stays on the cursor). */
+  /** Write into a save, changing nothing of its own (saves are taken while the player plays: an item in hand is saved where it was picked up, and stays in hand). */
   write(save: SaveData): void;
   /** The bags, gear and sockets as data, changing nothing (a fingerprint). Optional. */
   peek?(): unknown;
   /** The shell changed the skill sockets (gems earned XP or levelled): take them as they are (optional). */
   setSockets?(skills: SaveData['hero']['skills']): void;
+  /** The hero wears something (`worn`); the bag holds gear they could put on now (`spare`). Optional. */
+  gear?(): { readonly worn: boolean; readonly spare: boolean };
+  /** The bag has no room for a helm any more, however it is packed. Optional. */
+  bagFull?(): boolean;
+  /** The bag packed in order (the hero is home and looks at nothing: never while its window is open). Optional. */
+  tidy?(): void;
   /** Dev / agent API: create an item. */
   give(rng: Rng, level: number, rarity?: Item['rarity']): Item | null;
   /** Counts for the HUD and the bot. */
@@ -443,6 +496,8 @@ export interface TreePort {
   mods(allocated: readonly string[]): readonly Mod[];
   /** Total passive points at a character level (and deepest depth cleared: bonus points). */
   points(level: number, deepest?: number): number;
+  /** Points these allocated nodes took (`SaveData.hero.allocated`); left out: one each. */
+  spent?(allocated: readonly string[]): number;
   /** The TreeView. `respec` lets the view refund nodes (the mystic's respec). */
   view(host: PanelHost, options: { respec: boolean }): Panel;
 }

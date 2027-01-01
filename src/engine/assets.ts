@@ -146,6 +146,10 @@ export function loadPack(url: string, opts: { readonly into?: ModelCatalog; read
     progress.set(url, p);
     pending = readJson(url, 'pack')
       .then((json) => settlePack(url, json))
+      .catch((e: unknown) => {
+        packs.delete(url); // as a model's: tried again next time
+        throw e;
+      })
       .finally(() => (p.done = true));
     packs.set(url, pending);
   }

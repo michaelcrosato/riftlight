@@ -1,5 +1,8 @@
 import type { Input, InputDevice } from './input';
 
+/** A button's diameter where it names none (CSS px). */
+const SIZE = 58;
+
 /** Corner of the screen a placed touch button is measured from (inside the safe area). */
 export type TouchCorner = 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
 
@@ -13,9 +16,43 @@ export interface TouchButton {
    * Place the button yourself instead of in the default grid: its centre, in CSS pixels from
    * `corner` (default bottom-right; `x` grows inward from the side, `y` inward from the top or
    * bottom edge), and its diameter (`size`, default 58). An action game's cluster (a big
-   * attack button with skills on an arc around it) is a list of these.
+   * attack button with skills on an arc around it) is a list of these. `sideways`: its centre (from
+   * the same corner) while the screen is wider than tall, for a button whose place on an upright
+   * phone is in the way on one held sideways.
    */
-  at?: { x: number; y: number; size?: number; corner?: TouchCorner };
+  at?: { x: number; y: number; size?: number; corner?: TouchCorner; sideways?: { x: number; y: number } };
+}
+
+/** Where a button's centre is from its corner on a screen of that shape: `at`, or its `sideways` on one wider than tall. */
+export function touchButtonAt(at: NonNullable<TouchButton['at']>, width: number, height: number): { x: number; y: number } {
+  return width > height && at.sideways ? at.sideways : at;
+}
+
+/** CSS px a placed button keeps from the screen's edges, past which its `at` counts (a notched phone's safe area where that is more). */
+const MARGIN = 8;
+
+/**
+ * 52in1's wake band: a touch, or the mouse, less than this many CSS px from the top of a game's
+ * frame brings the hub's bar back over the game (its companion script posts 'wake'), so in 52in1
+ * nothing the engine puts on the page to press sits in it, nor should anything a game does.
+ */
+export const HUB_WAKE = 90;
+
+/**
+ * `buttons` as the engine places them in 52in1: those of the top corners moved down together, the
+ * highest one's top on the hub's wake band (`HUB_WAKE`); the rest where they are. The same list when
+ * none is in it. For a game that lays its HUD out from its buttons' data: a page's `rects()` has them
+ * there already.
+ */
+export function hubTouchButtons(buttons: readonly TouchButton[]): readonly TouchButton[] {
+  const places = buttons.flatMap(({ at }) => (at?.corner?.startsWith('top') ? [at] : []));
+  const highest = Math.min(...places.map((at) => MARGIN + Math.min(at.y, at.sideways?.y ?? at.y) - (at.size ?? SIZE) / 2));
+  const down = HUB_WAKE - highest;
+  if (!(down > 0)) return buttons;
+  return buttons.map((b) => {
+    const at = places.find((p) => p === b.at);
+    return at ? { ...b, at: { ...at, y: at.y + down, ...(at.sideways && { sideways: { x: at.sideways.x, y: at.sideways.y + down } }) } } : b;
+  });
 }
 
 /**
@@ -127,6 +164,9 @@ export interface TouchControlsOptions {
 export class TouchControls {
   readonly root: HTMLDivElement;
   private readonly views: ButtonView[] = [];
+  /** Places the buttons that have a place of their own sideways (`at.sideways`), as the screen turns. */
+  private readonly onTurn: (() => void)[] = [];
+  private readonly turned = (): void => this.onTurn.forEach((place) => place());
   private readonly stick: HTMLDivElement;
   private readonly zone: HTMLDivElement | null;
   private readonly bar: HTMLDivElement;
@@ -167,6 +207,7 @@ export class TouchControls {
       this.bindButton(view.el, b.code, view);
     });
     if (!pad.childElementCount) pad.remove();
+    if (this.onTurn.length) window.addEventListener('resize', this.turned);
     this.bar = this.root.querySelector<HTMLDivElement>('.bar')!;
     this.bar.querySelectorAll<HTMLButtonElement>('button').forEach((el) => {
       const b = topBar[Number(el.dataset.top)]!;
@@ -272,6 +313,12 @@ export class TouchControls {
     zone.style.clipPath = gaps.length ? `path('${zonePath(r2(z.width), r2(z.height), gaps)}')` : '';
   }
 
+  /** Off the page, its listener with it. */
+  dispose(): void {
+    window.removeEventListener('resize', this.turned);
+    this.root.remove();
+  }
+
   private makeButton(b: TouchButton, i: number): ButtonView {
     const el = document.createElement('button');
     el.dataset.i = String(i);
@@ -279,13 +326,19 @@ export class TouchControls {
     el.innerHTML = `<i class="shutter"></i><b>${b.label}</b><small>${b.hint ?? ''}</small><em class="timer"></em><s class="badge"></s>`;
     el.classList.toggle('long', [...b.label].length > LONG_LABEL);
     if (b.at) {
-      const size = b.at.size ?? 58;
+      const size = b.at.size ?? SIZE;
       const corner = b.at.corner ?? 'bottom-right';
       const [v, h] = corner.split('-') as ['top' | 'bottom', 'left' | 'right'];
       el.classList.add('placed');
       el.style.width = el.style.height = `${size}px`;
-      el.style.setProperty(v, `calc(max(8px, env(safe-area-inset-${v})) + ${b.at.y - size / 2}px)`);
-      el.style.setProperty(h, `calc(max(8px, env(safe-area-inset-${h})) + ${b.at.x - size / 2}px)`);
+      const at = b.at;
+      const place = () => {
+        const { x, y } = touchButtonAt(at, window.innerWidth, window.innerHeight);
+        el.style.setProperty(v, `calc(max(${MARGIN}px, env(safe-area-inset-${v})) + ${y - size / 2}px)`);
+        el.style.setProperty(h, `calc(max(${MARGIN}px, env(safe-area-inset-${h})) + ${x - size / 2}px)`);
+      };
+      place();
+      if (at.sideways) this.onTurn.push(place);
       el.style.fontSize = `${Math.round(size * 0.31)}px`;
     }
     return {
@@ -343,6 +396,7 @@ export class TouchControls {
   }
 
   private bindButton(el: HTMLElement, code: string, view?: ButtonView): void {
+    this.input.know(code);
     const down = (e: PointerEvent) => {
       e.preventDefault();
       capture(el, e.pointerId);

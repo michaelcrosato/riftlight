@@ -4,8 +4,9 @@
 // page (52in1's assets/js/ui/frames.js) speaks to it by postMessage. Here the suite does both:
 // it serves the built page with the companion placed as the Worker places it (`withCompanion`),
 // inside a page of its own on another origin that plays the hub's side (`hubSide`), on a desktop
-// and on a phone held upright (`onTheWall`), and in 52in1's own session harness for a game night's
-// round, which loads under the hub's cards, hushed (`gameNight`). docs/game/hub.md *In 52in1's frame*.
+// and on a phone held upright (`onTheWall`), every game's controls on small phones
+// (`nothingInTheBand`), and in 52in1's own session harness for a game night's round, which loads
+// under the hub's cards, hushed (`gameNight`). docs/game/hub.md *In 52in1's frame*.
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -447,6 +448,50 @@ export async function gameNight(browser, url, check) {
 }
 
 /**
+ * Every game of the page (`?game=`, src/games.ts: `ids`) in the hub's frame on a phone, as the
+ * browser lays it out: nothing there is to press (the joystick and a floating one's zone, every
+ * button, a hidden one's place too, the hotkeys' bar, the ⚙) is in the hub's wake band or off the
+ * screen, on the shortest phones held sideways and on two held upright. The placed buttons are
+ * checked from their data on every phone in src/games.test.ts; the rest is style.css's.
+ */
+export async function nothingInTheBand(browser, wall, ids, check) {
+  const context = await browser.newContext({ viewport: { width: 568, height: 320 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  try {
+    for (const id of ids) {
+      const page = await context.newPage();
+      const seen = watch(page);
+      await page.goto(wall(`?game=${id}&touch=1&lang=en`));
+      const up = await until(async () => !!(await seen.games()[0]?.evaluate(() => window.__PIXEL_ENGINE__?.hubSettings.present && !!window.__PIXEL_ENGINE__.touch)), 90_000);
+      const amiss = [];
+      const all = new Set();
+      for (const [width, height] of up ? [[568, 320], [802, 294], [360, 740], [390, 844]] : []) {
+        await page.setViewportSize({ width, height });
+        await sleep(300); // laid out again
+        const controls = await seen.games()[0].evaluate(() => {
+          const e = window.__PIXEL_ENGINE__;
+          e.manual = true; // the game doesn't put them away while they are measured
+          e.touch.show(true);
+          const at = '.touch-ui .stick, .touch-ui .stick-zone, .touch-ui button, .settings-button';
+          return [...document.querySelectorAll(at)].map((el) => {
+            const r = el.getBoundingClientRect();
+            return { what: el.textContent.trim().split(/\s/)[0] || el.dataset.code || el.className, x: r.left, y: r.top, right: r.right, bottom: r.bottom };
+          }).filter((c) => c.right > c.x);
+        });
+        for (const c of controls) {
+          all.add(c.what);
+          // (a browser's layout is in 64ths of a pixel)
+          if (c.y < 90 - 0.05 || c.x < -0.05 || c.right > width + 0.05 || c.bottom > height + 0.05) amiss.push(`${c.what} at ${[c.x, c.y, c.right, c.bottom].map(Math.round).join(',')} on ${width}×${height}`);
+        }
+      }
+      check(up && all.size > 1 && !amiss.length, `?game=${id} on a phone in the hub's frame: nothing to press in the wake band or off the screen (${up ? [...all].join(' ') : 'it never came up'})${amiss.length ? `: ${amiss.slice(0, 8).join('; ')}` : ''}`);
+      await page.close();
+    }
+  } finally {
+    await context.close();
+  }
+}
+
+/**
  * The companion runs (after the harness's, on the page `build:single` wrote in `dir`, served at
  * `port`): the page as the Worker serves it, under `games/`, with `lib/hub/companion.js`, and the
  * hub's page of our own (`HUB_PAGE`) on the other origin (localhost, the game at 127.0.0.1).
@@ -465,9 +510,13 @@ export async function runCompanion({ exe, root, dir, port, check }) {
   await mkdir(out, { recursive: true });
   const browser = await chromium.launch({ executablePath: exe, headless: true, args: WEBGPU_ARGS });
   try {
-    const wall = `http://localhost:${port}/companion.html?game=${encodeURIComponent(`http://127.0.0.1:${port}/games/riftlight.html?lang=en`)}`;
-    await onTheWall(browser, wall, check, { shot: fileURLToPath(new URL('hub-companion-desktop.png', out)) });
-    await onTheWall(browser, wall, check, { phone: true, shot: fileURLToPath(new URL('hub-companion-phone.png', out)) });
+    // (the quality given: `auto` steps down after seconds of a software renderer's frames, and the page
+    // stands still for its new shaders just where a stick is nudged for a third of a second)
+    const wall = (query) => `http://localhost:${port}/companion.html?game=${encodeURIComponent(`http://127.0.0.1:${port}/games/riftlight.html${query}${query ? '&' : '?'}quality=low`)}`;
+    await onTheWall(browser, wall('?lang=en'), check, { shot: fileURLToPath(new URL('hub-companion-desktop.png', out)) });
+    await onTheWall(browser, wall('?lang=en'), check, { phone: true, shot: fileURLToPath(new URL('hub-companion-phone.png', out)) });
+    const games = await readFile(new URL('src/games.ts', root), 'utf8');
+    await nothingInTheBand(browser, wall, [...games.matchAll(/^ {2}\{ id: '(\w+)'/gm)].map((m) => m[1]), check);
     await gameNight(browser, `http://localhost:${port}/harness.html?game=games/riftlight.html&mode=parallel&players=2&auto=1`, check);
   } finally {
     await browser.close();

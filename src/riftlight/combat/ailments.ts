@@ -8,7 +8,8 @@ import type { AilmentType, DamageType } from '../core/types';
  * always for `always` ones, or when the hit is big enough for `threshold` ones); its
  * strength comes from `magnitude(damage, maxLife)`:
  *
- *   dot   damage per second, dealt as `dotType` (ignite, bleed, poison)
+ *   dot   damage per second, dealt as `dotType` (ignite, bleed, poison), sized from the hit before
+ *         the target's defences: those meet the damage as it ticks
  *   slow  fraction of action and movement speed lost (chill)
  *   stop  no action or movement for the duration (freeze, stun)
  *   amp   fraction of increased damage taken (shock)
@@ -33,13 +34,15 @@ export interface AilmentDef extends Entry {
   threshold?(damage: number, maxLife: number): boolean;
   /** Base duration, seconds. `stop` ailments may scale it from the hit (see `scaleDuration`). */
   readonly duration: number;
-  /** Duration multiplier from the hit's size (freeze and stun last longer after big hits). */
+  /** Duration multiplier from the hit's size (freeze and stun last as long as the hit was big). */
   scaleDuration?(damage: number, maxLife: number): number;
+  /** Seconds under which it does not happen at all: a hit too small for its target stops nothing, however sure the chance. */
+  readonly least?: number;
   /** Strength from the landed damage of the `from` types and the target's max life. */
   magnitude(damage: number, maxLife: number): number;
   /** dot: the type of the damage it deals. */
   readonly dotType?: DamageType;
-  /** Several instances at once (poison); otherwise the strongest one wins and refreshes. */
+  /** Every instance deals its damage (poison); otherwise the strongest one there is acts, each with its own time. */
   readonly stacks?: boolean;
   /** Elemental crits always apply it. */
   readonly critApplies?: boolean;
@@ -69,8 +72,8 @@ export const AILMENTS = new Registry<AilmentDef>('ailment', [
     magnitude: (d, life) => clamp(relative(d, life), 0.1, 0.3), color: 'sky', tags: ['elemental'],
   },
   {
-    id: 'freeze', name: 'Freeze', kind: 'stop', from: ['cold'], duration: 0.6, critApplies: true,
-    scaleDuration: (d, life) => clamp((d / Math.max(1, life)) * 8, 0.5, 3),
+    id: 'freeze', name: 'Freeze', kind: 'stop', from: ['cold'], duration: 0.6, least: 0.3, critApplies: true,
+    scaleDuration: (d, life) => clamp((d / Math.max(1, life)) * 8, 0, 3),
     magnitude: () => 1, color: 'cyan', tags: ['elemental'],
   },
   {
@@ -78,9 +81,9 @@ export const AILMENTS = new Registry<AilmentDef>('ailment', [
     magnitude: (d, life) => clamp(relative(d, life), 0.05, 0.5), color: 'sand', tags: ['elemental'],
   },
   {
-    id: 'stun', name: 'Stun', kind: 'stop', from: ['physical'], duration: 0.35,
+    id: 'stun', name: 'Stun', kind: 'stop', from: ['physical'], duration: 0.35, least: 0.2,
     threshold: (d, life) => d >= life * 0.12,
-    scaleDuration: (d, life) => clamp(d / Math.max(1, life) / 0.12, 1, 3),
+    scaleDuration: (d, life) => clamp(d / Math.max(1, life) / 0.12, 0, 3),
     magnitude: () => 1, color: 'white', tags: ['physical'],
   },
 ]);

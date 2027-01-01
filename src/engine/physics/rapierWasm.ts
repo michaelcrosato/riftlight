@@ -16,9 +16,14 @@ import { dataUrlBytes } from '../dataUrl';
 
 let ready: Promise<void> | null = null;
 
-/** Download, compile and attach Rapier's wasm once; later calls share the promise. */
+/** Download, compile and attach Rapier's wasm once; later calls share the promise, and one after a failure tries again. */
 export function initRapier(): Promise<void> {
-  ready ??= instantiate().then((instance) => bindings.__wbg_set_wasm(instance.exports));
+  ready ??= instantiate()
+    .then((instance) => bindings.__wbg_set_wasm(instance.exports))
+    .catch((e: unknown) => {
+      ready = null;
+      throw e;
+    });
   return ready;
 }
 

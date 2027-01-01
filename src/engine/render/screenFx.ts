@@ -336,8 +336,8 @@ export class ScreenFx {
 
   private flashAmount(): number {
     if (this.flashLeft <= 0) return 0;
-    // stepped like old hardware fades: 4 levels
-    return Math.ceil((this.flashLeft / this.flashDuration) * this.flashStrength * 4) / 4;
+    // stepped like old hardware fades: 4 levels, from the strength asked for
+    return (Math.ceil((this.flashLeft / this.flashDuration) * 4) / 4) * this.flashStrength;
   }
 
   private sync(camera: Camera | null): void {

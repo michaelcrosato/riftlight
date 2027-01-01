@@ -20,7 +20,8 @@
  * Everything here is plain data (unit-tested in `look.test.ts`): the renderer turns a look
  * into a node graph (`PixelRenderer.setLook`).
  */
-import { FILTERS, type FilterParam, FILTER_PRESETS, clampParam, defaultParams, filterParams, filterPresets, getFilter } from './filters';
+import { unknownName, warnOnce } from '../names';
+import { FILTERS, FILTER_IDS, type FilterParam, FILTER_PRESETS, clampParam, defaultParams, filterParams, filterPresets, getFilter } from './filters';
 import type { LookLayer } from './lookLayer';
 
 export { LOOK_LAYER_KEY, lookLayerOf, setLookLayer, type LookLayer } from './lookLayer';
@@ -42,6 +43,8 @@ export interface PixelLook {
   outline: number;
   /** Internal crease highlight (normal edges), 0..1. Keep it weak. */
   crease: number;
+  /** How much the ground darkens where something stands on it, 0..1 (render/contact.ts). */
+  contact: number;
 }
 
 /** One filter in a stack, with its parameter values (missing ones are the defaults). */
@@ -92,15 +95,24 @@ export const PIXEL_PARAMS: readonly FilterParam[] = [
     default: 0.08,
     unit: '%',
   },
+  {
+    key: 'contact',
+    label: 'Contact',
+    min: 0,
+    max: 1,
+    step: 0.05,
+    default: 0.4,
+    unit: '%',
+  },
 ];
 
 export const PIXEL_PRESETS: Readonly<Record<string, Readonly<PixelLook>>> = {
-  crisp: { size: 1, outline: 0.45, crease: 0.08 },
-  'no lines': { size: 1, outline: 0, crease: 0 },
-  inked: { size: 1, outline: 0.85, crease: 0.2 },
-  chunky: { size: 2, outline: 0.5, crease: 0.1 },
-  blocky: { size: 3, outline: 0.55, crease: 0.12 },
-  mosaic: { size: 5, outline: 0.3, crease: 0 },
+  crisp: { size: 1, outline: 0.45, crease: 0.08, contact: 0.4 },
+  'no lines': { size: 1, outline: 0, crease: 0, contact: 0 },
+  inked: { size: 1, outline: 0.85, crease: 0.2, contact: 0.6 },
+  chunky: { size: 2, outline: 0.5, crease: 0.1, contact: 0.4 },
+  blocky: { size: 3, outline: 0.55, crease: 0.12, contact: 0.4 },
+  mosaic: { size: 5, outline: 0.3, crease: 0, contact: 0 },
 };
 
 export const DEFAULT_PIXEL: Readonly<PixelLook> = PIXEL_PRESETS.crisp!;
@@ -128,10 +140,16 @@ export function lookFromFilters(ids: readonly string[], base: Look = defaultLook
  * The look a view starts with (PixelRenderer and HeadlessView alike): `look` when given, else
  * `filters` on the whole scene over pixel art with these outline strengths (`EngineOptions.edges`).
  */
-export function startingLook(o: { look?: Look; filters?: readonly string[]; edges: { depth: number; normal: number } }): Look {
-  if (o.look) return normalizeLook(o.look);
-  const pixel = normalizePixel({ ...DEFAULT_PIXEL, outline: o.edges.depth, crease: o.edges.normal });
+export function startingLook(o: { look?: Look | string; filters?: readonly string[]; edges: { depth: number; normal: number } }): Look {
+  if (o.look) return normalizeLook(lookOf(o.look));
+  const pixel = normalizePixel({ outline: o.edges.depth, crease: o.edges.normal });
   return lookFromFilters(o.filters ?? [], { scene: [], actors: { pixel, filters: [] }, environment: { pixel, filters: [] } });
+}
+
+/** `look` with filters of someone else's over the whole picture (a mood's grade); one it has itself stays as it has it. */
+export function gradeLook(look: Look, grade: readonly LookFilter[]): Look {
+  const over = grade.filter((f) => !look.scene.some((s) => s.id === f.id));
+  return over.length ? { ...look, scene: [...look.scene, ...normalizeFilters(over, false)] } : look;
 }
 
 export function cloneLook(look: Look): Look {
@@ -160,16 +178,24 @@ function normalizeFilters(raw: unknown, layer: boolean): LookFilter[] {
   for (const item of raw) {
     const id = typeof item === 'string' ? item : isRecord(item) && typeof item.id === 'string' ? item.id : null;
     const def = id ? getFilter(id) : undefined;
+    if (id && !def) warnOnce(`[look] ${unknownName('filter', id, FILTER_IDS)}`);
     if (!def || out.some((f) => f.id === def.id)) continue; // unknown or duplicate
-    if (layer && def.sceneOnly) continue; // moves pixels: would no longer line up with the other layer
+    if (layer && def.sceneOnly) {
+      // moves pixels: would no longer line up with the other layer
+      warnOnce(`[look] the ${def.id} filter moves pixels, so it runs on the whole scene (look.scene), not on a layer`);
+      continue;
+    }
     const given = isRecord(item) && isRecord(item.params) ? item.params : {};
     const params: Record<string, number> = {};
-    for (const p of filterParams(def)) params[p.key] = clampParam(p, typeof given[p.key] === 'number' ? (given[p.key] as number) : p.default);
+    const known = filterParams(def);
+    for (const key of Object.keys(given)) if (!known.some((p) => p.key === key)) warnOnce(`[look] ${unknownName(`${def.id} parameter`, key, known.map((p) => p.key))}`);
+    for (const p of known) params[p.key] = clampParam(p, typeof given[p.key] === 'number' ? (given[p.key] as number) : p.default);
     out.push({ id: def.id, params });
   }
   return out;
 }
 
+/** Pixel-art settings from anything, each in its range; what is missing has its default (`contact`: none where no line is drawn either). */
 export function normalizePixel(raw: unknown): PixelLook | null {
   if (raw === null || raw === false) return null;
   const given = isRecord(raw) ? raw : {};
@@ -178,13 +204,13 @@ export function normalizePixel(raw: unknown): PixelLook | null {
     const v = given[p.key];
     (out as Record<string, number>)[p.key] = clampParam(p, typeof v === 'number' ? v : p.default);
   }
-  return out;
+  return typeof given.contact !== 'number' && !out.outline && !out.crease ? { ...out, contact: 0 } : out;
 }
 
 /**
  * A complete, valid look from anything (storage, the URL, an agent): unknown filters and
  * duplicates dropped (and `sceneOnly` filters from layer stacks), every parameter present
- * and clamped to its range, layers defaulted.
+ * and clamped to its range, layers defaulted. What it drops for being unknown it warns about.
  */
 export function normalizeLook(raw: unknown): Look {
   const r = isRecord(raw) ? raw : {};
@@ -208,7 +234,7 @@ export function looksEqual(a: Look, b: Look): boolean {
 
 export function pixelsEqual(a: PixelLook | null, b: PixelLook | null): boolean {
   if (!a || !b) return a === b;
-  return a.size === b.size && a.outline === b.outline && a.crease === b.crease;
+  return a.size === b.size && a.outline === b.outline && a.crease === b.crease && a.contact === b.contact;
 }
 
 /** The layers' pixel settings when they are the same (what "whole scene" pixel art means), else undefined. */
@@ -268,9 +294,9 @@ export function planLook(look: Look): LookPlan {
   };
 }
 
-/** Filter ids active in a target (setActive side effects such as the PS1 wobble). */
-export function activeIds(look: Look, target: LookTarget): string[] {
-  return lookFilters(look, target).map((f) => f.id);
+/** How strongly a filter runs on any of these targets (0: not at all), for its effects outside the post pass (the PS1 wobble). */
+export function filterStrength(look: Look, id: string, targets: readonly LookTarget[]): number {
+  return Math.max(0, ...targets.flatMap((t) => lookFilters(look, t).filter((f) => f.id === id).map((f) => f.params?.amount ?? 1)));
 }
 
 // ------------------------------------------------------------------ presets
@@ -443,6 +469,14 @@ export const LOOK_ALIASES: Readonly<Record<string, string>> = { hd_clean: 'no_fi
 export function lookPresetName(name: string): string | null {
   const n = Object.hasOwn(LOOK_ALIASES, name) ? LOOK_ALIASES[name]! : name;
   return Object.hasOwn(LOOK_PRESETS, n) ? n : null;
+}
+
+/** A look given as itself or by name (`LOOK_PRESETS`); a name nobody knows throws. */
+export function lookOf(look: Look | string): Look {
+  if (typeof look !== 'string') return look;
+  const name = lookPresetName(look);
+  if (!name) throw new Error(unknownName('look', look, Object.keys(LOOK_PRESETS)));
+  return LOOK_PRESETS[name]!;
 }
 
 /** How a menu shows a look's name: `none` is the default, underscores are spaces. */

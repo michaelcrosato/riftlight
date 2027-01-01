@@ -208,7 +208,7 @@ export class MonsterRuntime {
     let yaw = 0;
     let pitch = 0;
     if (head && target && this.monster.clipInfo(this.currentName)?.kind !== 'death') {
-      this.object.updateMatrixWorld(true);
+      this.object.updateWorldMatrix(true, false); // its own place, not its fifty joints' (`getWorldPosition` sees to the head's)
       const local = _v.copy(target).applyMatrix4(_m.copy(this.object.matrixWorld).invert());
       const from = head.getWorldPosition(new Vector3()).applyMatrix4(_m);
       const d = local.sub(from);

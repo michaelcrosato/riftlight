@@ -7,7 +7,7 @@ import type { Engine } from '../engine';
 import { stepUntil } from '../riftlight/headless';
 import type { worldApi } from './index';
 import { shell } from './shell';
-import { headlessWorld, release, roomApi, stick, teleport, WORLD_T } from './testWorld';
+import { headlessWorld, hudTexts, release, roomApi, stick, teleport, WORLD_T } from './testWorld';
 
 let engine: Engine;
 let w: typeof worldApi;
@@ -63,7 +63,7 @@ it('a hit: hitstop freezes game time while shake and the flash run; game speed 0
   expect(engine.state().hitstop).toBeGreaterThan(0.05);
   expect(engine.shake.trauma).toBeGreaterThan(0.3);
   expect(engine.screen.state().flash).toBeGreaterThan(0);
-  engine.step(3); // 0.05 s: inside the 0.09 s hitstop
+  engine.step(3); // 0.05 s: inside a heavy hit's 0.1 s hitstop
   expect(engine.time - t0).toBe(0);
   engine.step(30);
   expect(engine.time - t0).toBeGreaterThan(0.3);
@@ -155,6 +155,83 @@ it(
   WORLD_T,
 );
 
+it(
+  'a menu opened while a transition covers the screen shows, though the transition waits for it',
+  async () => {
+    await w.goto('transitions', { instant: true });
+    engine.step(5);
+    expect(w.pad('iris')).toBe(true);
+    for (let i = 0; i < 200 && engine.screen.state().progress < 1; i++) engine.step(1);
+    expect(engine.screen.state().progress).toBe(1);
+    expect(hudTexts(engine), 'covered: nothing of the room on top').toEqual([]);
+    shell.openPause();
+    engine.step(30);
+    expect(engine.screen.state().progress, 'the menu holds the game\'s time').toBe(1);
+    expect(hudTexts(engine).map((t) => t.text.toLowerCase())).toContain('resume');
+    shell.layer.close('pause');
+    await stepUntil(engine, () => engine.screen.state().progress === 0, { max: 300, what: 'the iris opened again' });
+  },
+  WORLD_T,
+);
+
+it(
+  'a toast goes over the room\'s own line, which says what the pad changed',
+  async () => {
+    await w.goto('lights', { instant: true });
+    engine.input.setKey('KeyI', true); // the card away
+    engine.step(1);
+    engine.input.setKey('KeyI', false);
+    expect(w.pad('NIGHT')).toBe(true);
+    engine.step(10);
+    const texts = hudTexts(engine);
+    const line = texts.find((t) => t.text.startsWith('LIGHT POOL'))!;
+    const toast = texts.filter((t) => t.text.length > 8 && shell.toastShown!.toUpperCase().includes(t.text));
+    expect(line, texts.map((t) => t.text).join(' | ')).toBeDefined();
+    expect(toast.length).toBeGreaterThan(0);
+    for (const t of toast) expect(t.y + t.h, t.text).toBeLessThan(line.y);
+  },
+  WORLD_T,
+);
+
+it(
+  'the Filter Bench gives Tweak every parameter of the stack, in its order, live',
+  async () => {
+    await w.goto('filters', { instant: true });
+    engine.step(5);
+    const ids = () => w.knobs().map((k) => k.id).filter((id) => !id.startsWith('engine-'));
+    expect(ids()).toEqual([]);
+    expect(w.pad('CRT')).toBe(true);
+    expect(w.pad('Bloom glow')).toBe(true);
+    expect(ids()).toEqual(['crt-curve', 'crt-scan', 'crt-mask', 'crt-vignette', 'crt-amount', 'bloom-strength', 'bloom-radius', 'bloom-threshold', 'bloom-amount']);
+    expect(w.knob('crt-curve', 0.12)).toBe(true);
+    expect(engine.look.scene.map((f) => [f.id, f.params!.curve ?? f.params!.strength])).toEqual([['crt', 0.12], ['bloom', 0.55]]);
+    expect(w.pad('CRT'), 'off again').toBe(true);
+    expect(ids().every((id) => id.startsWith('bloom-'))).toBe(true);
+    // an open Tweak panel follows the stack
+    shell.openTweak();
+    engine.step(2);
+    expect(w.pad('CLEAR')).toBe(true);
+    engine.step(2);
+    expect(hudTexts(engine).some((t) => /bloom/i.test(t.text))).toBe(false);
+    shell.layer.close('tweak');
+  },
+  WORLD_T,
+);
+
+it(
+  'a switch in the Game Feel Lab says which way it went',
+  async () => {
+    await w.goto('feel', { instant: true });
+    engine.step(5);
+    for (const way of ['OFF', 'ON']) {
+      expect(w.pad('HITSTOP')).toBe(true);
+      engine.step(2);
+      expect(shell.toastShown).toMatch(new RegExp(`^HITSTOP ${way}: `));
+    }
+  },
+  WORLD_T,
+);
+
 it('the menu\'s way to Riftlight does nothing headless (no page to leave); the room plays on', () => {
   const room = engine.game.name;
   shell.toRiftlight();
@@ -162,3 +239,40 @@ it('the menu\'s way to Riftlight does nothing headless (no page to leave); the r
   expect(engine.game.name).toBe(room);
   expect(engine.state().errors).toEqual([]);
 });
+
+it(
+  'a mood picked in the Tweak panel goes along from room to room; picked back, each room has its own',
+  async () => {
+    const moodIn = async (room: string) => {
+      await w.goto(room, { instant: true });
+      return engine.mood;
+    };
+    const pick = (name: string | null) => {
+      const knob = w.knobs().find((k) => k.id === 'engine-mood') as unknown as { options: string[] };
+      w.knob('engine-mood', name === null ? 0 : knob.options.indexOf(name));
+    };
+    expect([await moodIn('plants'), await moodIn('atrium')], 'a room with one of its own, and one without').toEqual(['golden', null]);
+    pick('storm');
+    expect([engine.mood, await moodIn('plants'), await moodIn('atrium')]).toEqual(['storm', 'storm', 'storm']);
+    pick(null);
+    expect([engine.mood, await moodIn('plants'), await moodIn('atrium')]).toEqual([null, 'golden', null]);
+  },
+  WORLD_T,
+);
+
+it(
+  'another engine in the same process starts Engine World afresh: nothing the last one visited, picked or had open',
+  async () => {
+    await w.goto('sandbox', { instant: true });
+    w.knob('engine-mood', 2);
+    w.knob('engine-transition', 3);
+    w.open('tweak');
+    engine.dispose();
+    ({ engine, w } = await headlessWorld('atrium'));
+    engine.step(3);
+    expect(w.state()).toMatchObject({ room: 'atrium', visited: ['atrium'], transition: 'iris', panel: null });
+    expect([engine.mood, w.knobs().find((k) => k.id === 'engine-mood')!.value]).toEqual([null, 0]);
+    expect(await w.goto('feel', { instant: true })).toBe(true);
+  },
+  WORLD_T,
+);

@@ -18,6 +18,7 @@ beforeAll(async () => {
   h = await headlessRiftlight({ seed: 4343 });
   h.rl.newRun({ slot: 0, seed: 4343 });
   await h.rl.enterDepth(1);
+  h.game.hero.shelter?.(0); // arrived a while ago
   h.engine.step(5);
 }, T);
 afterAll(() => h?.engine.dispose());
@@ -52,7 +53,7 @@ describe('the build systems in a real level', () => {
         const mLife = unit ? unit.actor.life : 0;
         const target = level.targets().find((t) => Math.hypot(t.position.x - b.x, t.position.z - b.z) < 0.1)!;
         target.takeHit({ source: a, tags: ['attack'], damage: { physical: 1 }, crit: false });
-        e.step(20);
+        e.step(45); // its fuse burns first
         return { heroLost: life - a.life, ignited: a.stats.hasCondition('ignited'), monsterLost: unit ? mLife - unit.actor.life : -1, spawned: !!m };
       };
       const plain = blast([]);
@@ -67,7 +68,7 @@ describe('the build systems in a real level', () => {
         { stat: 'brazier.selfIgnite', kind: 'flag', value: 1 },
         { stat: 'brazier.area', kind: 'inc', value: 1 },
       ] as Mod[]);
-      expect(geared.heroLost, 'brazier.selfIgnite: no life lost').toBe(0);
+      expect(geared.heroLost, 'brazier.selfIgnite: no life lost').toBeLessThanOrEqual(0); // (what the blast kills may be a level gained)
       expect(geared.ignited, 'the hero alight').toBe(true);
       expect(events).toContain('selfIgnite');
       expect(geared.monsterLost, 'brazier.area reaches the monster').toBeGreaterThan(0);
@@ -97,6 +98,7 @@ describe('the build systems in a real level', () => {
       const hero = g.hero as RealHero;
       hero.hc.setSlot(1, { skill: 'vulnerability' });
       hero.hc.setSlot(2, { skill: 'arc', supports: ['spell-totem'] });
+      e.step(120); // the braziers the last blast lit have gone off
       const a = hero.actor;
       a.mana = a.unreservedMana;
       const p = a.position.clone();

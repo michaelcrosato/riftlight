@@ -4,6 +4,7 @@ import { type ActorRef, refOf, type Vec } from '../../core/saved';
 import { type SavedSkill, saveSkill } from '../../skills/saved';
 import type { ResolvedSkill } from '../../skills/types';
 import type { Combat } from '../Combat';
+import type { Footprint } from '../footprint';
 
 /** What keeps a channel going, named as data (the hero: which keys). */
 export type CastHold = string | readonly string[];
@@ -22,6 +23,8 @@ export interface CastOptions {
   airTime?: number;
   /** Set on the automatic repeats of multistrike / spell echo. */
   repeat?: number;
+  /** What was shown for it (a monster's telegraph): it lands there, wherever its caster stands by then, and reaches nobody outside. */
+  within?: Footprint;
 }
 
 /**
@@ -38,6 +41,7 @@ export interface SavedCastOptions {
   readonly repeat?: number;
   readonly hold?: CastHold;
   readonly aimNow?: boolean;
+  readonly within?: Footprint;
 }
 
 /** A cast as data (save-states): who, with what, where to. */
@@ -79,6 +83,10 @@ export interface CombatEffect {
   step(dt: number): boolean;
   /** Per rendered frame: purely visual animation. */
   render?(dt: number): void;
+  /** One that stays on (an aura) goes on as its skill is now (its links, its level, the caster's sheet); false: it can't. */
+  refit?(skill: ResolvedSkill): boolean;
+  /** The skill that one goes on as: the bar's own, by which its slot is known. */
+  readonly as?: ResolvedSkill;
   /** It ends (finished, stopped, its caster left): visuals go, and what it held is given back. */
   dispose(): void;
   /** Its state as data (save-states); `RESTORE` in deliveries/index.ts makes it again. */
@@ -102,6 +110,7 @@ export function saveCastOptions(o: CastOptions): SavedCastOptions {
     ...(o.repeat !== undefined ? { repeat: o.repeat } : {}),
     ...(o.held ? { hold: o.hold } : {}),
     ...(o.aimNow ? { aimNow: true } : {}),
+    ...(o.within ? { within: o.within } : {}),
   };
 }
 
@@ -121,7 +130,7 @@ export abstract class EffectBase implements CombatEffect {
   protected readonly visuals: Object3D[] = [];
   age = 0;
 
-  constructor(protected readonly c: CastContext) {
+  constructor(protected c: CastContext) {
     this.caster = c.caster;
     this.skill = c.skill.id;
   }

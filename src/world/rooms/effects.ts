@@ -108,8 +108,8 @@ const u = snapToGrid(center.dot(this.sunUp), texel);`,
         color: 'teal',
         group: 'quality',
         initial: q === e.quality,
-        note: `engine.setQuality('${q}'): a ${q === 'low' ? 256 : q === 'medium' ? 512 : 1024} square shadow map and a pool of ${q === 'low' ? 4 : q === 'medium' ? 8 : 16} real lights.`,
-        apply: () => e.setQuality(q),
+        note: `engine.useQuality('${q}'): a ${q === 'low' ? 256 : q === 'medium' ? 512 : 1024} square shadow map and a pool of ${q === 'low' ? 4 : q === 'medium' ? 8 : 16} real lights.`,
+        apply: () => e.useQuality(q),
       }),
     );
     let flies: { h: LightHandle; seed: number }[] = [];
@@ -148,6 +148,8 @@ const u = snapToGrid(center.dot(this.sunUp), texel);`,
         const s = ctx.lights.stats();
         room.hudLine(`LIGHT POOL ${s.lit}/${s.size} LIT · ${s.requests} REQUESTS`, 'sand');
       },
+      // the pads' quality was this room's: the player's own is back when they leave
+      dispose: () => e.useQuality(e.settings.values.quality ?? e.qualityOption),
       status: () => JSON.stringify(ctx.lights.stats()),
       api: { stats: () => ctx.lights.stats(), sun: () => e.sunDir.toArray() },
     };

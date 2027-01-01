@@ -24,6 +24,10 @@ describe("the townsfolk's words", () => {
         expect(l, `${def.id}: no speaker in the speech`).not.toMatch(/^\w+: "/);
       });
       expect(riftlightLines().notes?.[`town.npc.${def.id}.bark.1`], 'who speaks to whom').toMatch(/to the hero/);
+      for (const what of ['twelve', 'first_clear', 'boss', 'died'] as const) {
+        expect(lines[`town.npc.${def.id}.news.${what}`], `${def.id}, ${what}`).toBe(def.news[what]);
+        expect(def.news[what]!.length, `${def.id}, ${what}: a bubble's worth`).toBeLessThanOrEqual(56);
+      }
     }
   });
 
@@ -49,6 +53,34 @@ describe("the townsfolk's words", () => {
     expect(bubbleText({ line: 'town.cat.meow' })).toBe('Meow');
   });
 
+  it('news of the hero’s trip: the most telling thing they have words for, said once as the hero comes near or talks, the boss named in the player’s language', () => {
+    const vex = new Npc(NPCS.vex!, new Vector3(), 0, new Rng('vex'));
+    const near = new Vector3(0, 0, 2);
+    const far = new Vector3(0, 0, 20);
+    const steps = (n: number, at: Vector3) => {
+      for (let i = 0; i < n; i++) vex.update(1 / 60, at);
+    };
+    steps(300, near); // greeted; the hero stands there as they leave
+    vex.hear(['full', 'boss', 'died'], 'Vorgath, the Ember Tyrant'); // Vex has nothing to say of a bag
+    vex.load(JSON.parse(JSON.stringify(vex.save())) as ReturnType<Npc['save']>); // a save-state keeps it
+    steps(1, near);
+    expect(bubbleText(vex.bubble!), 'at once, whenever the last greeting was').toBe('Vorgath is gone. The next door is open.');
+    expect(JSON.stringify(vex.save()), 'the state holds no finished words').not.toContain('is gone');
+    steps(300, far);
+    steps(900, near);
+    expect(vex.bubble ? bubbleText(vex.bubble) : '', 'once').not.toContain('Vorgath');
+    vex.hear(['died'], null);
+    const said = vex.talk();
+    expect(talkText(said)).toBe('Vex: "The rift gave you back. This time."');
+    expect(vex.talk(), 'then as ever').toMatch(/^town\.npc\.vex\.talk\.\d+$/);
+    vex.hear(['boss'], 'Vorgath, the Ember Tyrant');
+    installLanguage(new Lang(riftlightLines(), { fr: { by: 'test', lines: { 'town.npc.vex.news.boss': '{boss} est tombé.', 'town.talk.said': '{name} : « {speech} »', 'monster.boss.vorgath.name': 'Vorgath, le Tyran des Braises' } } }, { code: 'fr' }));
+    expect(talkText(vex.talk())).toMatch(/^Vex : « .*Vorgath.* est tombé\. »$/);
+    vex.hear([], null);
+    expect(vex.talk()).not.toMatch(/news/);
+    vex.dispose();
+  });
+
   it("an old snapshot's English shows as it is", () => {
     expect(bubbleText({ text: 'Mind the sparks.' })).toBe('Mind the sparks.');
     expect(talkText('Brann: "Gold first, sparks after."')).toBe('Brann: "Gold first, sparks after."');
@@ -56,10 +88,27 @@ describe("the townsfolk's words", () => {
 });
 
 describe('prompts in town', () => {
+  it('a person is in reach from any side, the obelisk from all round; the hero home by the portal lands out of reach of both', async () => {
+    const { game, engine } = await headlessRiftlight();
+    const { town } = game;
+    const vex = town.interactables.find((i) => i.id === 'vex')!;
+    const obelisk = town.interactables.find((i) => i.id === 'obelisk')!;
+    const round = (at: Vector3, r: number) => Array.from({ length: 12 }, (_, i) => new Vector3(at.x + Math.sin((i * Math.PI) / 6) * r, 0, at.z + Math.cos((i * Math.PI) / 6) * r));
+    const stands = round(vex.npc!.position, 1.4).filter((p) => p.distanceTo(obelisk.around!.at) > 2.65); // (the plinth is in the way of the rest)
+    expect(stands.length).toBeGreaterThan(8);
+    for (const p of stands) expect(town.nearest(p)?.id, 'beside and behind Vex').toBe('vex');
+    for (const p of round(obelisk.around!.at, 2.8)) expect(['obelisk', 'vex'], 'round the obelisk').toContain(town.nearest(p)?.id);
+    expect([obelisk.action, obelisk.prompt]).toEqual(['rift', 'Open a rift']);
+    expect(town.nearest(town.portalSpawn)).toBeNull();
+    // clicked on the shaft, high over the ground (`thingBox`), it is the obelisk
+    expect(obelisk.size!.h).toBeGreaterThan(4);
+    engine.dispose();
+  });
+
   it('every interactable (townsfolk, stash, arcade, Hall of Beasts, the Engine Workshop) says its prompt, name, verb and title as lines', async () => {
     const { game, engine } = await headlessRiftlight();
     const ids = game.town.interactables.map((i) => i.id);
-    expect(ids).toEqual(expect.arrayContaining(['brann', 'ilsa', 'oru', 'vex', 'stash', 'arcade', 'bestiary', 'world', 'gallery']));
+    expect(ids).toEqual(expect.arrayContaining(['brann', 'ilsa', 'oru', 'vex', 'obelisk', 'stash', 'arcade', 'bestiary', 'world', 'gallery']));
     expect(game.town.interactables.find((i) => i.id === 'gallery')!.prompt).toBe('Browse the Asset Gallery');
     const brann = game.town.interactables.find((i) => i.id === 'brann')!;
     expect([brann.prompt, brann.name, brann.verb, brann.title]).toEqual(['Talk to Brann', 'Brann', 'Talk', 'Blacksmith']);

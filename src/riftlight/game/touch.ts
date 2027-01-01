@@ -5,7 +5,8 @@
  *   bottom-left   the engine's joystick (move)
  *   bottom-right  a big attack button in the corner, the four skills on an arc around it,
  *                 the dodge outside the arc and a contextual interact button next to it
- *                 (TALK, OPEN, TAKE, GO) that shows only when there is something to use
+ *                 (TALK, OPEN, TAKE, GO) that shows only when there is something to use; the flask
+ *                 left of them (on a phone held upright over the joystick)
  *   top-left      ≡ (the pause menu: inventory, skills, tree, settings...); in 52in1 lower, out of
  *                 the hub's wake band (`HUB_WAKE`), and hidden in a 52in1 round (the hub's bar is
  *                 the menu there). In a round where the corner map takes no tap (drawn in the band:
@@ -18,11 +19,12 @@
  * pixels from the screen corner (`TouchButton.at`), so tap targets keep their size whatever
  * the art scale is.
  */
-import { clusters, type Engine, type TouchButton, type TouchButtonState } from '../../engine';
+import { clusters, type Engine, HUB_WAKE, hubTouchButtons, type TouchButton, touchButtonAt, type TouchButtonState } from '../../engine';
 import { PALETTE, type PaletteColor } from '../../engine/palette';
 import { t } from '../lang';
 import type { Box } from '../ui/layout';
-import type { SkillSlotView } from './ports';
+import { flaskColors, flaskRows } from '../ui/flask';
+import type { FlaskView, SkillSlotView } from './ports';
 
 /** The cluster's geometry (CSS pixels from the bottom-right corner, button centres). */
 export const TOUCH_LAYOUT = {
@@ -34,33 +36,36 @@ export const TOUCH_LAYOUT = {
   angles: [0, 30, 60, 90],
   /**
    * Outer ring: the dodge and the contextual interact button, both left of the column above
-   * the skills (that column is where the mana orb goes on a phone in portrait).
+   * the skills (that column is where the mana orb goes on a phone in portrait). Held sideways the
+   * interact button is inside the ring, in the gap between the first two skills, the dodge and the
+   * flask.
    */
   dodge: { angle: 38, r: 172, size: 52 },
-  interact: { angle: 56, r: 182, size: 50 },
-  menu: { x: 26, y: 26, size: 44 },
+  interact: { angle: 56, r: 182, size: 50, sideways: { x: 212, y: 114 } },
   /**
-   * ≡ in 52in1 (`RIFTLIGHT_HUB_TOUCH_BUTTONS`): its top edge on the hub's wake band (`HUB_WAKE`), its
-   * centre 112 CSS px down. The Map button takes this place in a round (`TouchFrame.map`), where ≡ is hidden.
+   * How much lower the attack, the skills and the dodge sit held sideways: with the interact button
+   * inside the ring, nothing of the cluster then reaches 52in1's wake band (`HUB_WAKE`) on a phone
+   * of 294 CSS px or more (a Pixel 5 under its browser's bar), and the corner above it is the map's.
    */
-  menuHub: { x: 26, y: 104, size: 44 },
+  lower: 5,
+  /**
+   * The flask: on a phone held upright over the joystick at rest (the cluster leaves no room beside
+   * it), on one held sideways left of the cluster's foot, where the genre has it.
+   */
+  flask: { x: 258, y: 172, size: 48, sideways: { x: 236, y: 62 } },
+  menu: { x: 26, y: 26, size: 44 },
 } as const;
 
-/**
- * 52in1's wake band: a touch (or the mouse) less than this many CSS px from the top of the game's
- * frame brings the hub's bar back over the game (its companion script posts 'wake'), so no touch
- * control of the game sits in it there.
- */
-export const HUB_WAKE = 90;
-
 const L = TOUCH_LAYOUT;
+/** A button of the cluster, `L.lower` held sideways. */
+const placed = (x: number, y: number, size: number) => ({ x, y, size, sideways: { x, y: y - L.lower } });
 const polar = (angle: number, r: number, size: number) => {
   const a = (angle * Math.PI) / 180;
-  return { x: Math.round(L.attack.x + Math.cos(a) * r), y: Math.round(L.attack.y + Math.sin(a) * r), size };
+  return placed(Math.round(L.attack.x + Math.cos(a) * r), Math.round(L.attack.y + Math.sin(a) * r), size);
 };
 
-/** Key codes the buttons press (the shell's `KEYS`: J attack, Space dodge, 1-4 skills, F interact, Esc pause, M the level's map). */
-export const TOUCH_CODES = { attack: 'KeyJ', dodge: 'Space', skills: ['Digit1', 'Digit2', 'Digit3', 'Digit4'], interact: 'KeyF', menu: 'Escape', map: 'KeyM' } as const;
+/** Key codes the buttons press (the shell's `KEYS`: J attack, Space dodge, 1-4 skills, 5 the flask, F interact, Esc pause, M the level's map). */
+export const TOUCH_CODES = { attack: 'KeyJ', dodge: 'Space', skills: ['Digit1', 'Digit2', 'Digit3', 'Digit4'], flask: 'Digit5', interact: 'KeyF', menu: 'Escape', map: 'KeyM' } as const;
 
 /** The Map button's picture (`TouchPad.sync`: a folded map, its route to an X; the skill icons' format, an ink outline added). */
 export const MAP_ICON = {
@@ -70,21 +75,24 @@ export const MAP_ICON = {
 
 /**
  * Riftlight's on-screen buttons for phones (`EngineOptions.touchButtons`), with ≡ in the top-left
- * corner, or (`hub`: in 52in1) below the hub's wake band, the Map button in the same place (shown
- * only in a round, where ≡ is hidden, on a screen whose corner map takes no tap: `TouchFrame.map`;
- * it presses M, recorded as every button's key). ≡ comes last. The attack comes first (the engine
- * colours the first button). The page is made before the game's language is chosen: `TouchPad.sync`
- * puts the hints in it (lines `touch.hint.*`) once the game runs.
+ * corner, or (`hub`: in 52in1) below the hub's wake band (`hubTouchButtons`), the Map button in the
+ * same place (shown only in a round, where ≡ is hidden, on a screen whose corner map takes no tap:
+ * `TouchFrame.map`; it presses M, recorded as every button's key). ≡ comes last. The attack comes
+ * first (the engine colours the first button). The page is made before the game's language is chosen:
+ * `TouchPad.sync` puts the hints in it (lines `touch.hint.*`) once the game runs.
  */
 export function riftlightTouchButtons(hub: boolean): readonly TouchButton[] {
-  return [
-    { label: 'A', code: TOUCH_CODES.attack, hint: 'attack', at: { ...L.attack } },
+  const corner = { ...L.menu, corner: 'top-left' } as const;
+  const buttons: TouchButton[] = [
+    { label: 'A', code: TOUCH_CODES.attack, hint: 'attack', at: placed(L.attack.x, L.attack.y, L.attack.size) },
     ...TOUCH_CODES.skills.map((code, i) => ({ label: String(i + 1), code, hint: 'skill', at: polar(L.angles[i]!, L.ring, L.skill) })),
     { label: 'B', code: TOUCH_CODES.dodge, hint: 'dodge', at: polar(L.dodge.angle, L.dodge.r, L.dodge.size) },
-    { label: 'F', code: TOUCH_CODES.interact, hint: 'talk', at: polar(L.interact.angle, L.interact.r, L.interact.size) },
-    ...(hub ? [{ label: 'M', code: TOUCH_CODES.map, at: { ...L.menuHub, corner: 'top-left' as const } }] : []),
-    { label: '≡', code: TOUCH_CODES.menu, at: { ...(hub ? L.menuHub : L.menu), corner: 'top-left' } },
+    { label: 'F', code: TOUCH_CODES.interact, hint: 'talk', at: { ...polar(L.interact.angle, L.interact.r, L.interact.size), sideways: L.interact.sideways } },
+    { label: '5', code: TOUCH_CODES.flask, hint: 'flask', at: { ...L.flask } },
+    ...(hub ? [{ label: 'M', code: TOUCH_CODES.map, at: corner }] : []),
+    { label: '≡', code: TOUCH_CODES.menu, at: corner },
   ];
+  return hub ? hubTouchButtons(buttons) : buttons;
 }
 
 /** Riftlight's on-screen buttons on its own page (`riftlightTouchButtons`): ≡ in the top-left corner. */
@@ -113,16 +121,17 @@ export function touchLayout(width: number, height: number, buttons: readonly Tou
     if (!b.at) continue;
     const size = b.at.size ?? 58;
     const corner = b.at.corner ?? 'bottom-right';
-    const x = corner.endsWith('left') ? 8 + b.at.x - size / 2 : width - 8 - b.at.x - size / 2;
-    const y = corner.startsWith('top') ? 8 + b.at.y - size / 2 : height - 8 - b.at.y - size / 2;
+    const at = touchButtonAt(b.at, width, height);
+    const x = corner.endsWith('left') ? 8 + at.x - size / 2 : width - 8 - at.x - size / 2;
+    const y = corner.startsWith('top') ? 8 + at.y - size / 2 : height - 8 - at.y - size / 2;
     out.push({ x, y, w: size, h: size });
   }
   return out;
 }
 
-/** The floating joystick's zone on a `width` × `height` CSS px screen (`STICK_ZONE`): a touch there moves the stick, never the game's HUD. */
-export function stickZone(width: number, height: number): Box {
-  const h = height * (height >= width ? STICK_ZONE.portrait : STICK_ZONE.landscape);
+/** The floating joystick's zone on a `width` × `height` CSS px screen (`STICK_ZONE`; `hub`: in 52in1, below the hub's wake band): a touch there moves the stick, never the game's HUD. */
+export function stickZone(width: number, height: number, hub = false): Box {
+  const h = Math.min(height * (height >= width ? STICK_ZONE.portrait : STICK_ZONE.landscape), height - (hub ? HUB_WAKE : 0));
   return { x: 0, y: height - h, w: width * STICK_ZONE.width, h };
 }
 
@@ -141,11 +150,14 @@ export interface TouchFrame {
   /**
    * A showcase mode (arcade, hall, photo) owns the game: stick, attack, jump, ≡ and its own interact
    * (`Showcase.touch`: the Hall's exhibit near, none in the arcade), no skills and no skill icons;
-   * none of them while `controls` is false (the Hall's card takes the screen). `giveWay`: a panel
+   * none of them while `controls` is false (the Hall's card takes the screen), and only the stick
+   * and ≡ while `buttons` is (photo mode has nothing to attack or jump). `giveWay`: a panel
    * open over the floating stick's zone (photo mode's, art pixels), whose rows a finger taps there.
    */
-  showcase?: boolean | { readonly interact: { verb: string; name: string } | null; readonly controls?: boolean; readonly giveWay?: readonly Box[] };
+  showcase?: boolean | { readonly interact: { verb: string; name: string } | null; readonly controls?: boolean; readonly buttons?: boolean; readonly giveWay?: readonly Box[] };
   skills: readonly SkillSlotView[];
+  /** The hero's flask (none: no button). */
+  flask?: FlaskView | null;
   /** The interaction on offer (`Riftlight.interactOffer`: a short verb, Talk, Open, Take, Go, and its target, in the player's language), or null. */
   interact: { verb: string; name: string } | null;
   /**
@@ -223,6 +235,12 @@ export class TouchPad {
     return out;
   }
 
+  /** Where the button that presses `code` is on screen, or the joystick (null), in art pixels; null when it is not there. */
+  zone(toArt: (x: number, y: number) => { x: number; y: number }, code: string | null): Box | null {
+    const [stick, ...rest] = this.zones(toArt, (c) => c === code);
+    return (code === null ? stick : rest[0]) ?? null;
+  }
+
   private last: Box[] = [];
 
   /** The rects that stood in while the controls were hidden, as a snapshot kept them (`Riftlight.restoreNow`). */
@@ -288,7 +306,7 @@ export class TouchPad {
     const e = this.engine;
     if (!(e.renderer.touchDensity > 0) || e.input.device !== 'touch') return null;
     const { width, height } = e.renderer.viewport;
-    return this.toArt(stickZone(width, height));
+    return this.toArt(stickZone(width, height, this.hub));
   }
 
   sync(f: TouchFrame): void {
@@ -302,12 +320,22 @@ export class TouchPad {
     if (!touch.visible) return;
     // in the showcase the buttons are the stage's (B jumps), not the skill bar's
     const find = (slot: SkillSlotView['slot']) => (f.showcase ? undefined : f.skills.find((s) => s.slot === slot));
-    this.slot(TOUCH_CODES.attack, find('attack'), 'A', t('touch.hint.attack'));
-    this.slot(TOUCH_CODES.dodge, find('dodge'), 'B', t(f.showcase ? 'touch.hint.jump' : 'touch.hint.dodge'));
+    if (typeof f.showcase === 'object' && f.showcase.buttons === false) for (const code of [TOUCH_CODES.attack, TOUCH_CODES.dodge]) touch.set(code, { hidden: true });
+    else {
+      this.slot(TOUCH_CODES.attack, find('attack'), 'A', t('touch.hint.attack'));
+      this.slot(TOUCH_CODES.dodge, find('dodge'), 'B', t(f.showcase ? 'touch.hint.jump' : 'touch.hint.dodge'));
+    }
     TOUCH_CODES.skills.forEach((code, i) => {
       if (f.showcase) touch.set(code, { hidden: true });
       else this.slot(code, find(i), String(i + 1), t('touch.hint.skill'));
     });
+    const flask = f.showcase ? null : f.flask;
+    touch.set(
+      TOUCH_CODES.flask,
+      flask
+        ? { hidden: false, label: '5', hint: t('touch.hint.flask'), icon: this.icon(TOUCH_CODES.flask, `${flask.drinking > 0}${flask.draughts < 1}`, flaskRows(flask), flaskColors(flask)), cooldown: flask.drinking, badge: String(flask.draughts), disabled: flask.draughts < 1 }
+        : { hidden: true },
+    );
     const it = f.showcase ? (typeof f.showcase === 'object' ? f.showcase.interact : null) : f.interact;
     // the hint under the verb is the target's name, cut to the button (whole letters)
     touch.set(TOUCH_CODES.interact, it ? { hidden: false, label: it.verb, hint: clusters(it.name).slice(0, 9).join('') } : { hidden: true });

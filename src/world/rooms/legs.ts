@@ -82,9 +82,10 @@ const off = Math.sqrt(Math.max(0, a * a - along * along));`,
   build(room) {
     const { kit, ctx } = room;
     kit.room(26, 22, { floor: ['mist', 'slate'], wall: { color: 'blue', side: 'navy' } });
-    // terrain to walk over: four steps up to a deck 1.2 m high, a ramp back down
-    for (let i = 0; i < 4; i++) kit.box([-7 + i * 1.2, 0.15 + i * 0.15, -5], [1.2, 0.3 + i * 0.3, 4], 'sky', { side: 'blue' });
-    kit.box([-1.6, 0.6, -5], [3.6, 1.2, 4], 'sky', { side: 'blue' });
+    // terrain to walk over: four steps up to a deck 1.2 m high, a ramp back down (each its own
+    // colour from the next: from above, one colour would read as one slab)
+    for (let i = 0; i < 4; i++) kit.box([-7 + i * 1.2, 0.15 + i * 0.15, -5], [1.2, 0.3 + i * 0.3, 4], i % 2 ? 'sky' : 'cyan', { side: 'blue' });
+    kit.box([-1.6, 0.6, -5], [3.6, 1.2, 4], 'cyan', { side: 'blue' });
     const slope = (15 * Math.PI) / 180;
     const run = 1.2 / Math.tan(slope);
     kit.box([0.2 + run / 2 - Math.sin(slope) * 0.15, 0.6 - Math.cos(slope) * 0.15, -5], [1.2 / Math.sin(slope), 0.3, 4], 'sky', { side: 'blue', rotZ: -15 });

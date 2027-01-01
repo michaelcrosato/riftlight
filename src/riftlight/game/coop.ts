@@ -3,44 +3,57 @@
  * share. Player 1 plays as always (keyboard and mouse, or a pad: the engine's merged input); every
  * other player has a pad of their own (`input.player(slot)`), and joins by pressing Cross on it
  * (`input.joinWith`: in the Couch co-op menu, and in town while player 1 is on a pad). A guest's
- * hero is a teammate as a shared world's host makes them: player 1's level, skills and gear, no
- * save, inventory or loot of its own (what it kills is player 1's XP and loot). It reads its pad by
- * player 1's rules (`readActions`; the right stick's aim with assist, else the cone along the move),
- * rises beside player 1 `COOP.rise` s after it falls, and is put beside player 1 when it strays past
- * the leash, or as it is about to leave the screen. The camera follows the group's centre and zooms
- * out to keep everyone in view (projected: a phone held upright shows less across than up), to a cap.
- * Monsters stay as they are for one player (balance is not part of this). Everything a guest does
- * comes from recorded input (its pad, the join), so a couch session replays.
+ * hero is a teammate: player 1's level, skills and gear, or a role of its own as strong (`roles.ts`,
+ * which they choose on their own pad), with no save, inventory or loot of its own (what it kills is
+ * player 1's XP and loot). It reads its pad by player 1's rules (`readActions`; the right stick's aim
+ * with assist, else the cone along the move), rises beside player 1 `COOP.rise` s after it falls, and is
+ * put beside player 1 when it strays past the leash, or out of the picture. The camera has the whole
+ * group in the rows the HUD leaves it, and zooms out for that, to a cap. Monsters stay as they are for
+ * one player (balance is not part of this). Everything a guest does comes from recorded input (its pad,
+ * the join), so a couch session replays; a save-state keeps the guests (`save`, `load`).
  */
 import { type Mesh, Vector3, type Camera } from 'three/webgpu';
 import { HUB_COLORS, type Input, type KeyReader } from '../../engine';
 import { AIM, autoAim, stickAim } from '../actors/aim';
+import { setActorIds } from '../actors/Actor';
+import type { ActorIndex, Vec } from '../core/saved';
 import type { ActorLike } from '../core/types';
 import { t } from '../lang';
 import { disposeRing, seatRing } from '../session/remote';
 import type { UiCanvas } from '../ui/kit';
-import { project } from '../ui/world';
+import type { HudLayout } from '../ui/layout';
+import { choiceCard, project, worldBox } from '../ui/world';
 import type { GuestStrip } from '../ui/hud';
-import { readActions } from './controls';
+import { KEYS, readActions } from './controls';
+import { RUMBLE } from './padFeel';
 import type { HeroIntent, HeroPort } from './ports';
+import { type Role, ROLES, roleAfter, roleJob, roleName } from './roles';
 
 export const COOP = {
   /** Players at most: player 1 and three guests. */
   seats: 4,
   /** A guest farther than this (m) from player 1 is put beside them. */
   leash: 12,
-  /** The share of the view (from its centre to its edge, NDC) everyone stays within before the camera zooms out. */
+  /** The group fills this share of the picture (of the rows the HUD leaves it) before the camera zooms out. */
   spread: 0.7,
-  /** A guest past this share of the view on screen (its feet or its head, NDC) is put beside player 1: it is about to leave the screen. */
-  edge: 0.95,
+  /** The camera keeps everyone within this share of the picture, however fast they part; a group that needs more with the camera zoomed out all the way loses a guest to player 1's side. */
+  edge: 0.92,
   /** The camera zooms out to this share of its zoom at most. */
   zoomOut: 0.72,
   /** Seconds a fallen guest lies before rising beside player 1. */
   rise: 5,
+  /** Seconds of play a guest whose pad is gone stays: time to charge it or find another (any that joins takes the seat). */
+  missing: 60,
   /** Metres from player 1 a guest is put (joining, rising, a new stage, the leash): seats 2 and 3 to its sides. */
   beside: 1.4,
   /** Metres seat 4 is put below player 1 on screen: far enough that its body and tag cover nothing of player 1's, its ring either. */
   below: 3.2,
+  /** Metres guests put beside player 1 are from each other at least, where there is room, and from a wall or a pit's edge (a hero is 0.35 m round). */
+  apart: 0.9,
+  body: 0.4,
+  /** Seconds of play a guest's card (what they play: `Guest.choosing`) stays open after they last turned it, and how many of them, the last, it says how to open it again. */
+  choose: 8,
+  again: 2.5,
   /** The nearest monster whichever way a guest's cone finds nothing ahead (the shell's last resort, as player 1's). */
   around: 7,
 } as const;
@@ -50,25 +63,26 @@ export interface CoopHost {
   readonly input: Input;
   /** Player 1's hero. */
   hero(): HeroPort;
-  /**
-   * A guest's hero: levelled, skilled and geared as player 1's, in the stage on now, `at`; null
-   * when there is no stage to play in (a title, a loading screen).
-   */
-  guestHero(at: Vector3, facing: number): Promise<HeroPort | null>;
-  /** A guest's hero levelled, skilled and geared as player 1's again (a stage entry). */
-  fitGuest(hero: HeroPort): void;
-  /** Where a guest of `seat` stands beside `p` (on walkable ground), or `p` itself. */
-  besideSpot(p: Vector3, seat: number): Vector3;
-  /** Put a hero into the stage on now at `at`. */
+  /** A new hero for a guest, in no stage yet. */
+  makeHero(): Promise<HeroPort>;
+  /** There is a stage to play in (no title, no loading screen). */
+  onStage(): boolean;
+  /** A guest's hero levelled, skilled and geared as player 1's again, or as `role` has it. */
+  fitGuest(hero: HeroPort, role: Role | null): void;
+  /** Guests may open their card: in town. */
+  choosable(): boolean;
+  /** The Couch co-op menu is open: everyone's card is, there. */
+  seating(): boolean;
+  /** Where a guest of `seat` stands beside `p` (on walkable ground, off those who stand at `taken`), or `p` itself. */
+  besideSpot(p: Vector3, seat: number, taken: readonly Vector3[]): Vector3;
+  /** Put a hero into the stage on at `at`, up and whole, as player 1 arrives in one. */
   enterStage(hero: HeroPort, at: Vector3, facing: number): void;
   /** The monsters a guest may aim at. */
   foes(): readonly ActorLike[];
   /** The camera's ground basis (screen right, screen up). */
   basis(right: Vector3, forward: Vector3): void;
-  /** The camera's view, for keeping the group in it (`LocalCoop.zoom`). */
-  view(): CoopView;
-  /** Where `p` is on screen now, into `out` (NDC: x right, y up, ±1 at the edges), as the camera shows it (the leash). */
-  project(p: Vector3, out: Vector3): Vector3;
+  /** The camera's view, for keeping the group in it (null: not the game's own camera, which follows player 1). */
+  view(): CoopView | null;
   /** A line in the loot feed. */
   feed(text: string): void;
 }
@@ -84,22 +98,54 @@ export interface CoopView {
   readonly aspect: number;
   readonly height: number;
   readonly zoom: number;
+  /** The farthest out the camera goes, whatever it is asked. */
+  readonly least: number;
+  /** The rows the HUD leaves the heroes: from `floor` up to `roof` (-1 the picture's bottom, 1 its top). */
+  readonly floor: number;
+  readonly roof: number;
+  /** The camera as it is now: the point it looks at, and its zoom. */
+  readonly focus: Vector3;
+  readonly now: number;
 }
 
-/** A player 2 to 4 at this screen. */
+/** A piece of the picture in metres, right and up from a point (`CoopView`'s axes). */
+interface Piece {
+  l: number;
+  r: number;
+  b: number;
+  t: number;
+}
+
+/** A hero in the picture, around its feet (m): its ring at the sides and in front, its seat tag's top over it. */
+const BODY = { side: 0.6, front: 0.56, tag: 0.4 } as const;
+
+/**
+ * A player 2 to 4 at this screen. The seat and the pad are theirs while they stay; the hero is one
+ * run's: it goes with that run (`LocalCoop.rest`) and the next has one of its own, as every actor of a
+ * run does, so no two actors ever share an id and nothing of an old run is left on a hero.
+ */
 export class Guest {
-  /** Its hero (null until made: a join makes it a few microtasks later). */
+  /** Its hero (null until made: a few microtasks after a join, or after a run began). */
   hero: HeroPort | null = null;
-  readonly intent = { move: { x: 0, z: 0 }, aim: new Vector3(), attack: false, skill: -1, dodge: false, held: 0 };
+  readonly intent = { move: { x: 0, z: 0 }, aim: new Vector3(), attack: false, skill: -1, dodge: false, held: 0, flask: false };
   /** Seconds since it fell, or null while up. */
   down: number | null = null;
-  ring: Mesh | null = null;
-  /** Its hero is being made. */
-  making = false;
+  private ring: Mesh | null = null;
+  /** The hero being made: one of a run that ended meanwhile, or of a guest who left, is not taken. */
+  making: Promise<HeroPort> | null = null;
+
+  /** What it plays: one of the ready-made heroes, or null, a copy of player 1's build. Theirs while they stay, run after run. */
+  role: Role | null = null;
+  /** Seconds of play their card stays open yet, on which their d-pad turns what they play (0: shut). */
+  choosing = 0;
+
+  /** Its pad has been there, and the seconds of play it has been gone since (`COOP.missing`). */
+  paired = false;
+  missing = 0;
 
   constructor(
-    /** Its pad's slot (`input.player(slot)`). */
-    readonly slot: number,
+    /** Its pad's slot (`input.player(slot)`): another one's when its own is gone and another joins. */
+    public slot: number,
     /** Its seat, 2 to 4 (its colour, its P2 tag). */
     readonly seat: number,
   ) {}
@@ -108,16 +154,53 @@ export class Guest {
   get color(): string {
     return HUB_COLORS[(this.seat - 1) % HUB_COLORS.length]!;
   }
+
+  /** Its hero is here. */
+  take(hero: HeroPort): void {
+    this.hero = hero;
+    this.ring = seatRing(hero, this.color);
+  }
+
+  /** Its hero goes, and everything of it: its ring here, all that is its own in the fight by `HeroPort.dispose`. */
+  drop(): void {
+    this.making = null;
+    disposeRing(this.ring);
+    this.ring = null;
+    this.hero?.dispose();
+    this.hero = null;
+    this.down = null;
+  }
+
+  /** The ring under its hero's feet. */
+  placeRing(): void {
+    const p = this.hero?.actor.position;
+    if (p) this.ring?.position.set(p.x, p.y + 0.04, p.z);
+  }
 }
 
-/** A guest's saved state, for a fingerprint or a check. */
+/** A guest as a fingerprint or a check sees it. */
 export interface GuestView {
   readonly seat: number;
   readonly slot: number;
   readonly at: readonly [number, number, number] | null;
   readonly life: number;
   readonly down: number | null;
+  readonly role: Role | null;
 }
+
+/** The couch in a save-state (`LocalCoop.save`): each guest's seat, pad and hero (its actor's id, and its state). */
+export type CoopState = readonly {
+  readonly seat: number;
+  readonly slot: number;
+  readonly paired: boolean;
+  readonly missing: number;
+  readonly down: number | null;
+  readonly role: Role | null;
+  readonly choosing: number;
+  readonly intent: Omit<Guest['intent'], 'aim'> & { readonly aim: Vec };
+  readonly id: number;
+  readonly hero: unknown;
+}[];
 
 /** Couch co-op: the guests at this screen and what they do each step. */
 export class LocalCoop {
@@ -126,9 +209,6 @@ export class LocalCoop {
   private ring: Mesh | null = null;
   private readonly right = new Vector3();
   private readonly forward = new Vector3();
-  private readonly mid = new Vector3();
-  private readonly screen = new Vector3();
-  private readonly head = new Vector3();
 
   constructor(private readonly host: CoopHost) {}
 
@@ -137,9 +217,19 @@ export class LocalCoop {
     return actor ? this.guests.find((g) => g.hero?.actor === actor) : undefined;
   }
 
+  /** The guests' heroes, as many as are made. */
+  get heroes(): HeroPort[] {
+    return this.guests.flatMap((g) => g.hero ?? []);
+  }
+
   /** Seats taken (2 to 4). */
   get seats(): number[] {
     return this.guests.map((g) => g.seat);
+  }
+
+  /** Who plays what, for the Couch co-op menu ("P2 Archer · P3 Like P1"): each kept on one row. */
+  plays(): string {
+    return this.guests.map((g) => `${t('hud.coop.seat', { seat: g.seat })} ${roleName(g.role)}`.replaceAll(' ', '\u00a0')).join(' · ');
   }
 
   /** A seat is free. */
@@ -147,98 +237,166 @@ export class LocalCoop {
     return this.guests.length < COOP.seats - 1;
   }
 
-  /** Once a frame: each pad that joined this frame (`input.joinedNow`, recorded) takes a free seat. */
+  /** Once a frame: each pad that joined this frame (`input.joinedNow`, recorded) takes a free seat; each guest's own turns their card. */
   frame(): void {
     for (const slot of this.host.input.joinedNow) this.join(slot);
+    for (const g of this.guests) this.choose(g);
   }
 
-  /** The pad in `slot` takes the first free seat (none free: it plays player 1 again). */
+  /**
+   * What a guest plays is theirs to choose, on their own pad while everyone plays on: their card opens as
+   * they join, and in town on Options; the d-pad turns it (in the Couch co-op menu too), and the hero beside
+   * player 1 is that one at once. It shuts a while later, or as they go for something.
+   */
+  private choose(guest: Guest): void {
+    const pad = this.host.input.player(guest.slot);
+    if (this.host.choosable() && pad.wasPressed(...KEYS.options)) guest.choosing = guest.choosing ? 0 : COOP.choose;
+    const turn = Number(pad.wasPressed('ArrowRight')) - Number(pad.wasPressed('ArrowLeft'));
+    if (!turn || !(guest.choosing || this.host.seating())) return;
+    guest.choosing = COOP.choose;
+    guest.role = roleAfter(guest.role, turn);
+    guest.hero?.shed?.(); // (what it raised would fight on with the strength of the next)
+    if (guest.hero) this.host.fitGuest(guest.hero, guest.role);
+    pad.rumble(RUMBLE.turn);
+  }
+
+  /** The first guest whose pad is gone (unplugged, its battery flat): the next pad to join is theirs. */
+  get away(): Guest | undefined {
+    return this.guests.find((g) => this.gone(g));
+  }
+
+  /** `guest`'s pad was there and is gone (recorded, as all a joined pad does; a tool may seat a guest with none to miss). */
+  private gone(guest: Guest): boolean {
+    const { connected } = this.host.input.player(guest.slot);
+    guest.paired ||= connected;
+    return guest.paired && !connected;
+  }
+
+  /**
+   * The pad in `slot` joins: in the seat of a guest whose pad is gone (their own under another number,
+   * or a spare), else in the first free one (none free: it plays player 1 again).
+   */
   join(slot: number): Guest | null {
     const input = this.host.input;
+    if (this.guests.some((g) => g.slot === slot)) return null;
+    const { away } = this;
+    if (away) {
+      input.joined.delete(away.slot);
+      input.joined.add(slot);
+      away.slot = slot;
+      this.host.feed(t('feed.coop.back', { seat: away.seat }));
+      return away;
+    }
     let seat = 2;
     while (this.guests.some((g) => g.seat === seat)) seat++;
-    if (seat > COOP.seats || this.guests.some((g) => g.slot === slot)) {
-      if (!this.guests.some((g) => g.slot === slot)) input.joined.delete(slot);
+    if (seat > COOP.seats) {
+      input.joined.delete(slot);
       return null;
     }
     input.joined.add(slot);
     const guest = new Guest(slot, seat);
+    guest.choosing = COOP.choose;
     this.guests.push(guest);
-    this.ring ??= seatRing(this.host.hero(), HUB_COLORS[0]!); // player 1 in seat 1's colour while anyone else plays
     this.guests.sort((a, b) => a.seat - b.seat);
+    this.ringFirst();
     this.host.feed(t('feed.coop.joined', { seat }));
     void this.make(guest);
     return guest;
   }
 
-  /** Its hero, beside player 1 (if it is still seated when the hero is made, and there is a stage). */
+  /** Its hero, in the stage on once it is made, beside player 1 as they stand then. */
   private async make(guest: Guest): Promise<void> {
-    if (guest.making || guest.hero) return;
-    guest.making = true;
+    if (guest.making || !this.host.onStage()) return;
+    const making = (guest.making = this.host.makeHero());
+    const hero = await making;
+    if (guest.making !== making) return hero.dispose(); // it left, or another run began
+    guest.making = null;
+    if (!this.host.onStage()) return hero.dispose(); // the next stage makes one
+    guest.take(hero);
     const p1 = this.host.hero().actor;
-    const at = this.host.besideSpot(p1.position, guest.seat);
-    const hero = await this.host.guestHero(at, (p1 as { facing?: number }).facing ?? 0);
-    guest.making = false;
-    if (!hero) return;
-    if (!this.guests.includes(guest)) return hero.dispose();
-    guest.hero = hero;
-    guest.ring = seatRing(hero, guest.color);
-    this.placeRing(guest);
+    this.place(guest, p1.position, (p1 as { facing?: number }).facing ?? 0, this.others(guest));
+    this.update(0);
+  }
+
+  /** Resolves once the heroes being made stand in the stage on. */
+  async made(): Promise<void> {
+    await Promise.all(this.guests.map((g) => g.making)); // (`make` waits on the same promise, before us)
   }
 
   /** The guest in `seat` leaves: its hero goes, its pad plays player 1 again. */
   leave(seat: number): void {
-    const i = this.guests.findIndex((g) => g.seat === seat);
-    if (i < 0) return;
-    const [guest] = this.guests.splice(i, 1);
-    this.host.input.joined.delete(guest!.slot);
-    this.drop(guest!);
-    if (!this.guests.length) this.dropRing();
+    const guest = this.guests.find((g) => g.seat === seat);
+    if (!guest) return;
+    this.remove(guest);
     this.host.feed(t('feed.coop.left', { seat }));
   }
 
   /** Everyone but player 1 leaves (the title, the game unloading). */
   leaveAll(): void {
-    for (const g of this.guests) {
-      this.host.input.joined.delete(g.slot);
-      this.drop(g);
+    for (const g of [...this.guests]) this.remove(g);
+  }
+
+  private remove(guest: Guest): void {
+    this.guests.splice(this.guests.indexOf(guest), 1);
+    this.host.input.joined.delete(guest.slot);
+    guest.drop();
+    this.ringFirst();
+  }
+
+  /** Player 1's ring, in seat 1's colour, while anyone else plays. */
+  private ringFirst(): void {
+    if (this.guests.length) this.ring ??= seatRing(this.host.hero(), HUB_COLORS[0]!);
+    else {
+      disposeRing(this.ring);
+      this.ring = null;
     }
-    this.guests.length = 0;
-    this.dropRing();
   }
 
-  private dropRing(): void {
-    disposeRing(this.ring);
-    this.ring = null;
+  /** The run is over (another one, a trial, the player's own again after it): the guests stay, their heroes go with it. */
+  rest(): void {
+    for (const g of this.guests) g.drop();
   }
 
-  private drop(guest: Guest): void {
-    disposeRing(guest.ring);
-    guest.ring = null;
-    guest.hero?.dispose();
-    guest.hero = null;
+  /** Player 1's level, skills, tree, gear or difficulty changed: every guest's hero follows, where it stands. */
+  refit(): void {
+    for (const g of this.guests) if (g.hero) this.host.fitGuest(g.hero, g.role);
   }
 
-  /** A new stage (town, a level, player 1 rising): every guest beside player 1, up and refitted. */
+  /** A new stage (town, a level, a trial's start): every guest beside player 1, up and refitted, drawn there though the world stands still. */
   enter(at: Vector3, facing: number): void {
+    const there: Vector3[] = [];
     for (const g of this.guests) {
-      if (!g.hero) {
-        void this.make(g); // joined while there was no stage to play in
-        continue;
-      }
-      this.host.fitGuest(g.hero);
-      this.host.enterStage(g.hero, this.host.besideSpot(at, g.seat), facing);
-      g.hero.restore();
-      g.down = null;
-      g.hero.object.visible = true;
-      this.placeRing(g);
+      if (g.hero) there.push(this.place(g, at, facing, there));
+      else void this.make(g);
     }
+    this.update(0);
+  }
+
+  /** `guest`'s hero into the stage on, fitted and whole, beside `at` and off those who are `there` already. Returns where. */
+  private place(guest: Guest, at: Vector3, facing: number, there: readonly Vector3[]): Vector3 {
+    const hero = guest.hero!;
+    this.host.fitGuest(hero, guest.role);
+    this.host.enterStage(hero, this.host.besideSpot(at, guest.seat, there), facing);
+    hero.shelter?.(this.host.hero().sheltered ?? 0); // as unnoticed as player 1
+    guest.down = null;
+    hero.object.visible = true;
+    return hero.actor.position;
+  }
+
+  /** Where the others on the couch stand. */
+  private others(guest: Guest): Vector3[] {
+    return this.up().flatMap((g) => (g === guest ? [] : [g.hero!.actor.position]));
   }
 
   /** One fixed step of play: each guest reads its pad and acts; a fallen one rises in time; a straggler comes back. */
   fixedUpdate(dt: number): void {
-    if (!this.guests.length) return;
     const host = this.host;
+    for (const g of [...this.guests]) {
+      g.choosing = Math.max(0, g.choosing - dt);
+      g.missing = this.gone(g) ? g.missing + dt : 0;
+      if (g.missing > COOP.missing) this.leave(g.seat);
+    }
+    if (!this.guests.length) return;
     host.basis(this.right, this.forward);
     const p1 = host.hero().actor;
     const foes = host.foes();
@@ -249,98 +407,141 @@ export class LocalCoop {
       if (!hero.actor.alive) {
         // down: it stands still, and rises beside player 1 in time (player 1 up)
         g.down = (g.down ?? 0) + dt;
-        Object.assign(i, { attack: false, skill: -1, dodge: false, held: 0 });
+        Object.assign(i, { attack: false, skill: -1, dodge: false, held: 0, flask: false });
         i.move.x = i.move.z = 0;
         hero.fixedUpdate(dt, i);
         if (g.down >= COOP.rise && p1.alive) this.rise(g);
         continue;
       }
       g.down = null;
-      guestIntent(host.input.player(g.slot), this.right, this.forward, hero.actor.position, foes, i);
+      guestIntent(host.input.player(g.slot), this.right, this.forward, hero.actor.position, foes, i, g.choosing > 0);
+      if (i.attack || i.dodge || i.skill >= 0) g.choosing = 0;
       hero.fixedUpdate(dt, i);
-      // past the leash, or about to leave the screen: beside player 1 again
-      const p = hero.actor.position;
-      if (p1.alive && (Math.hypot(p.x - p1.position.x, p.z - p1.position.z) > COOP.leash || this.outOfView(p))) hero.snap?.(host.besideSpot(p1.position, g.seat), (p1 as { facing?: number }).facing ?? 0);
+    }
+    this.gather(); // (player 1 down too: the picture is on them till the recap)
+  }
+
+  /**
+   * Nobody is left behind, nor outside the picture: a guest past the leash, or past the picture's edge
+   * all the same (a blink, a gate), is put beside player 1, and so is the one farthest from player 1
+   * while the group needs more than the camera shows zoomed out all it does.
+   */
+  private gather(): void {
+    const p1 = this.host.hero().actor.position;
+    const v = this.host.view();
+    const from = (g: Guest) => Math.hypot(g.hero!.actor.position.x - p1.x, g.hero!.actor.position.z - p1.z);
+    /** Those who are not with player 1 already, where they would be put. */
+    const astray = () => this.up().filter((g) => from(g) > (g.seat === 4 ? COOP.below : COOP.beside) + 0.5);
+    for (const g of astray()) {
+      const b = v && this.body(g.hero!.actor.position, v, v.focus);
+      const now = v && half(v, v.now);
+      if (from(g) > COOP.leash || (b && now && (Math.max(-b.l, b.r) > now.w || Math.max(-b.b, b.t) > now.h))) this.recall(g);
+    }
+    if (!v) return;
+    const most = half(v, Math.max(v.least, v.zoom * COOP.zoomOut));
+    const rows = (v.roof - v.floor) * most.h;
+    const needs = (b: Piece) => Math.max((b.r - b.l) / (2 * most.w), (b.t - b.b) / rows);
+    for (let away = astray(); away.length && needs(this.group(v, p1)) > COOP.edge; away = astray()) {
+      const far = (g: Guest) => {
+        const b = this.body(g.hero!.actor.position, v, p1);
+        return Math.max(Math.abs(b.l + b.r) / (4 * most.w), Math.abs(b.b + b.t) / (2 * rows));
+      };
+      this.recall(away.reduce((a, g) => (far(g) > far(a) ? g : a)));
     }
   }
 
-  /**
-   * Where `p` is in the view around the group's centre (`centre`: where the camera heads for) at
-   * `zoom`, as a share of the way to its edge (NDC: 1 at the edge), on the axis it is nearer the edge on.
-   */
-  private reach(p: Vector3, zoom: number, v: CoopView): number {
-    const c = this.centre(this.mid);
-    const dx = p.x - c.x;
-    const dy = p.y - c.y;
-    const dz = p.z - c.z;
-    const half = v.height / (2 * zoom);
-    return Math.max(Math.abs(dx * v.right.x + dy * v.right.y + dz * v.right.z) / (half * v.aspect), Math.abs(dx * v.up.x + dy * v.up.y + dz * v.up.z) / half);
+  /** The guests standing. */
+  private up(): Guest[] {
+    return this.guests.filter((g) => g.hero?.actor.alive);
   }
 
-  /**
-   * A guest at `p` is past `COOP.edge` of the screen as the camera shows it now, its feet or its
-   * head: it is about to leave the screen (the camera zoomed out as far as it goes, or it can't
-   * keep up: a phone held upright shows less across than the leash).
-   */
-  private outOfView(p: Vector3): boolean {
-    const host = this.host;
-    const feet = host.project(p, this.screen);
-    if (Math.max(Math.abs(feet.x), Math.abs(feet.y)) > COOP.edge) return true;
-    const head = host.project(this.head.copy(p).setY(p.y + HEAD), this.screen);
-    return Math.max(Math.abs(head.x), Math.abs(head.y)) > COOP.edge;
+  /** `guest`'s hero beside player 1. */
+  private recall(guest: Guest): void {
+    const p1 = this.host.hero().actor;
+    guest.hero!.snap?.(this.host.besideSpot(p1.position, guest.seat, this.others(guest)), (p1 as { facing?: number }).facing ?? 0);
+  }
+
+  /** The hero at `p` in the picture, from `from`. */
+  private body(p: Vector3, v: CoopView, from: Vector3): Piece {
+    const dx = p.x - from.x;
+    const dy = p.y - from.y;
+    const dz = p.z - from.z;
+    const x = dx * v.right.x + dy * v.right.y + dz * v.right.z;
+    const y = dx * v.up.x + dy * v.up.y + dz * v.up.z;
+    return { l: x - BODY.side, r: x + BODY.side, b: y - BODY.front * Math.hypot(v.up.x, v.up.z), t: y + TAG_AT * v.up.y + BODY.tag };
+  }
+
+  /** Everyone standing (player 1, the camera's own, whatever became of them) in the picture, from `from`. */
+  private group(v: CoopView, from: Vector3): Piece {
+    const all = this.body(this.host.hero().actor.position, v, from);
+    for (const g of this.up()) {
+      const b = this.body(g.hero!.actor.position, v, from);
+      all.l = Math.min(all.l, b.l);
+      all.r = Math.max(all.r, b.r);
+      all.b = Math.min(all.b, b.b);
+      all.t = Math.max(all.t, b.t);
+    }
+    return all;
   }
 
   private rise(g: Guest): void {
-    const hero = g.hero!;
-    const p1 = this.host.hero().actor;
-    hero.restore();
-    hero.snap?.(this.host.besideSpot(p1.position, g.seat), (p1 as { facing?: number }).facing ?? 0);
+    g.hero!.restore();
+    this.recall(g);
     g.down = null;
   }
 
   /** Each frame: bodies, rings (player 1's too). */
   update(dt: number): void {
     for (const g of this.guests) {
-      if (!g.hero) continue;
-      g.hero.update(dt);
-      this.placeRing(g);
+      g.hero?.update(dt);
+      g.placeRing();
     }
     const p = this.host.hero().actor.position;
     this.ring?.position.set(p.x, p.y + 0.04, p.z);
   }
 
-  private placeRing(g: Guest): void {
-    const p = g.hero?.actor.position;
-    if (p && g.ring) g.ring.position.set(p.x, p.y + 0.04, p.z);
-  }
-
-  /** Where the camera looks: the middle of player 1 and the guests standing, into `out` (player 1's spot alone without them). */
+  /** Where the camera looks for a group: the point that has the middle of it in the middle of the rows the HUD leaves it, into `out`. */
   centre(out: Vector3): Vector3 {
-    const p1 = this.host.hero().actor.position;
-    out.copy(p1);
-    let n = 1;
-    for (const g of this.guests) {
-      if (!g.hero?.actor.alive) continue;
-      out.add(g.hero.actor.position);
-      n++;
-    }
-    return out.multiplyScalar(1 / n);
+    const v = this.host.view();
+    const p = this.host.hero().actor.position;
+    out.set(p.x, p.y + EYE, p.z);
+    if (!v) return out;
+    const b = this.group(v, out);
+    return pan(out, v, (b.l + b.r) / 2, (b.b + b.t) / 2 - ((v.floor + v.roof) / 2) * half(v, v.now).h);
   }
 
   /**
-   * How far the camera zooms out (1: not at all) to keep the group in view: each hero standing
-   * projected into the view around the group's centre, the zoom that keeps them all within
-   * `COOP.spread` of it (a phone held upright shows less across than up, so a guest walking
-   * sideways zooms it out sooner), down to `COOP.zoomOut`.
+   * How far the camera zooms out (1: not at all), down to `COOP.zoomOut`: so that the group fills no more
+   * than `COOP.spread` of the picture, and `COOP.edge` of the rows the HUD leaves it.
    */
   zoom(): number {
-    if (!this.guests.length) return 1;
+    const v = this.guests.length ? this.host.view() : null;
+    if (!v) return 1;
+    const b = this.group(v, v.focus);
+    const all = half(v, v.zoom);
+    const fills = Math.max((b.r - b.l) / (2 * all.w), (b.t - b.b) / (2 * all.h)) / COOP.spread;
+    const rows = (b.t - b.b) / ((v.roof - v.floor) * all.h) / COOP.edge;
+    return Math.max(COOP.zoomOut, v.least / v.zoom, 1 / Math.max(1, fills, rows));
+  }
+
+  /**
+   * The camera can't keep up (heroes running apart, a dash, a gate): the zoom that has everyone within
+   * `COOP.edge` of the picture where it is now, `zoom` at most and not under the farthest it goes, and the
+   * camera itself (`focus`) dragged along with everyone, or, where they don't all fit, with player 1, who
+   * never leaves it.
+   */
+  hold(focus: Vector3, zoom: number): number {
     const v = this.host.view();
-    if (!(v.height > 0 && v.aspect > 0 && v.zoom > 0)) return 1;
-    // at zoom z a hero at share r of the view (at the zoom asked for) is at r × z / v.zoom
-    let far = this.reach(this.host.hero().actor.position, v.zoom, v);
-    for (const g of this.guests) if (g.hero?.actor.alive) far = Math.max(far, this.reach(g.hero.actor.position, v.zoom, v));
-    return Math.max(COOP.zoomOut, Math.min(1, COOP.spread / Math.max(COOP.spread, far)));
+    if (!v) return zoom;
+    const whole = half(v, 1);
+    const b = this.group(v, focus);
+    const fits = COOP.edge / Math.max(Math.abs(b.l) / whole.w, Math.abs(b.r) / whole.w, Math.abs(b.b) / whole.h, Math.abs(b.t) / whole.h);
+    const z = Math.max(v.least, Math.min(zoom, Math.max(v.zoom * COOP.zoomOut, fits)));
+    const room = { w: half(v, z).w * COOP.edge, h: half(v, z).h * COOP.edge };
+    const keep = b.r - b.l <= 2 * room.w && b.t - b.b <= 2 * room.h ? b : this.body(this.host.hero().actor.position, v, focus);
+    const into = (lo: number, hi: number, most: number) => Math.min(0, lo + most) + Math.max(0, hi - most);
+    pan(focus, v, into(keep.l, keep.r, room.w), into(keep.b, keep.t, room.h));
+    return z;
   }
 
   /** Each guest's strip on the HUD: its seat, life, skills' readiness, and the seconds until it rises. */
@@ -351,18 +552,19 @@ export class LocalCoop {
       return {
         seat: g.seat,
         color: parseInt(g.color.slice(1), 16),
-        life: v && v.maxLife > 0 ? Math.max(0, v.life) / v.maxLife : 0,
+        life: v ? Math.max(0, v.life) / Math.max(1, v.maxLife) : 1, // (being made: it comes whole)
         skills: [0, 1, 2, 3].map((s) => {
           const k = skills.find((x) => x.slot === s);
           return !k?.id ? -1 : k.remaining > 0 && k.cooldown > 0 ? 1 - k.remaining / k.cooldown : k.usable ? 1 : 0;
         }),
         rise: g.down === null ? null : Math.max(0, COOP.rise - g.down),
+        away: this.gone(g),
       };
     });
   }
 
-  /** Each player's seat tag over its head, in its colour: player 1's (P1) too while guests play. */
-  draw(ui: UiCanvas, camera: Camera): void {
+  /** Each player's seat tag over its head, in its colour: player 1's (P1) too while guests play; and a guest's card while they choose. */
+  draw(ui: UiCanvas, camera: Camera, layout: HudLayout): void {
     if (!this.guests.length) return;
     const tag = (a: ActorLike | undefined, seat: number, color: string) => {
       if (!a?.alive) return;
@@ -371,14 +573,52 @@ export class LocalCoop {
     };
     tag(this.host.hero().actor, 1, HUB_COLORS[0]!);
     for (const g of this.guests) tag(g.hero?.actor, g.seat, g.color);
+    // the cards: whoever stands higher up the screen first, over their head, so that a hero below has the room under its feet
+    const box = (h: HeroPort) => worldBox(h.actor.position, TAG_AT + BODY.tag / 2, 2 * BODY.side, camera, ui);
+    const heroes = [this.host.hero(), ...this.heroes].flatMap((h) => box(h) ?? []);
+    const choosing = this.guests.flatMap((g) => ((at) => (at ? [{ g, at }] : []))(g.choosing && g.hero ? box(g.hero) : null));
+    for (const { g, at } of choosing.sort((a, b) => Math.round((a.at.y - b.at.y) / 16) || a.g.seat - b.g.seat)) {
+      const note = g.choosing < COOP.again && this.host.choosable() ? t('hud.role.again') : roleJob(g.role);
+      choiceCard(ui, at, { name: roleName(g.role), names: [null, ...ROLES].map(roleName), note, color: parseInt(g.color.slice(1), 16) }, layout, heroes);
+    }
   }
 
   /** The guests as data (fingerprints, tests). */
   view(): GuestView[] {
     return this.guests.map((g) => {
       const a = g.hero?.actor;
-      return { seat: g.seat, slot: g.slot, at: a ? [a.position.x, a.position.y, a.position.z] : null, life: a?.life ?? 0, down: g.down };
+      return { seat: g.seat, slot: g.slot, at: a ? [a.position.x, a.position.y, a.position.z] : null, life: a?.life ?? 0, down: g.down, role: g.role };
     });
+  }
+
+  /** A hero is still being made (a moment after a join, or a run began): no moment to save. */
+  get making(): boolean {
+    return this.guests.some((g) => !g.hero);
+  }
+
+  /** The couch as data (save-states), every hero made. */
+  save(): CoopState {
+    return this.guests.map(({ seat, slot, paired, missing, down, role, choosing, intent, hero }) => ({ seat, slot, paired, missing, down, role, choosing, intent: { ...intent, aim: intent.aim.toArray() }, id: hero!.actor.id, hero: hero!.saveState!() }));
+  }
+
+  /**
+   * Back to `save()`, player 1 in the stage on: whoever plays now goes, and everyone saved is in their
+   * seat again, with a hero of the same id in the stage. Returns what puts those heroes back as they
+   * were, once every actor they may point at is there. (The pads that play on their own, `input.joined`,
+   * are the engine's: it has put them back, with what each held.)
+   */
+  async load(s: CoopState): Promise<(actors: ActorIndex) => void> {
+    for (const g of this.guests.splice(0)) g.drop();
+    for (const { seat, slot, paired, missing, down, role, choosing, intent, id } of s) {
+      const guest = Object.assign(new Guest(slot, seat), { paired, missing, down, role, choosing });
+      Object.assign(guest.intent, { ...intent, move: { ...intent.move }, aim: guest.intent.aim.fromArray(intent.aim) });
+      this.guests.push(guest);
+      setActorIds(id);
+      guest.take(await this.host.makeHero());
+      this.host.enterStage(guest.hero!, this.host.hero().actor.position, 0);
+    }
+    this.ringFirst();
+    return (actors) => s.forEach((g, i) => this.guests[i]!.hero!.loadState!(g.hero, actors));
   }
 
   dispose(): void {
@@ -390,10 +630,10 @@ export class LocalCoop {
  * A guest's intent this fixed step from its pad, by player 1's rules: the left stick (or the d-pad)
  * moves along the camera's ground basis; the right stick past `AIM.stick` aims along itself with
  * aim assist, else the cone along the move (standing, along where it aimed); the buttons' actions
- * as player 1's (`readActions`).
+ * as player 1's (`readActions`). `choosing`: the d-pad turns the guest's card, and the stick alone moves.
  */
-export function guestIntent(pad: KeyReader, right: Vector3, forward: Vector3, from: Vector3, foes: readonly ActorLike[], i: Guest['intent']): HeroIntent {
-  const axis = pad.moveAxis();
+export function guestIntent(pad: KeyReader, right: Vector3, forward: Vector3, from: Vector3, foes: readonly ActorLike[], i: Guest['intent'], choosing = false): HeroIntent {
+  const axis = choosing ? pad.padAxis : pad.moveAxis();
   i.move.x = right.x * axis.x + forward.x * axis.y;
   i.move.z = right.z * axis.x + forward.z * axis.y;
   const look = pad.lookAxis;
@@ -405,6 +645,22 @@ export function guestIntent(pad: KeyReader, right: Vector3, forward: Vector3, fr
 
 const hostile = (a: ActorLike): boolean => a.faction === 'monster';
 
+/** Metres from the picture's middle to its sides, and to its top and bottom, at `zoom`. */
+function half(v: CoopView, zoom: number): { w: number; h: number } {
+  const h = v.height / (2 * zoom);
+  return { w: h * v.aspect, h };
+}
+
+/** `p` moved over the ground so far that it shows `right` and `up` metres on in the picture. */
+function pan(p: Vector3, v: CoopView, right: number, up: number): Vector3 {
+  const k = up / (v.up.x * v.up.x + v.up.z * v.up.z || 1);
+  p.x += v.right.x * right + v.up.x * k;
+  p.z += v.right.z * right + v.up.z * k;
+  return p;
+}
+
+/** What the camera looks at above a hero's feet (m). */
+export const EYE = 0.9;
 /** A hero's head above its feet (m): the top of what must stay on screen (and of what the centre banner keeps off: `Riftlight.heroBoxes`). */
 export const HEAD = 1.9;
 /** A seat tag's top over a hero's feet (m, `LocalCoop.draw`): with guests, the top of what the centre banner keeps off. */

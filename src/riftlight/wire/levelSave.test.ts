@@ -70,7 +70,7 @@ function context() {
     lights,
     particles: { presets: new Map(), register() {}, burst() {} },
     audio: { register() {}, play() {}, playMusic() {} },
-    engine: { sun: new DirectionalLight(), ambient: new AmbientLight(), filters: [], availableFilters: [], setFilters() {}, camera: { focus: new Vector3() }, renderer: { resolution: { width: 320, height: 180 } } },
+    engine: { sun: new DirectionalLight(), ambient: new AmbientLight(), filters: [], availableFilters: [], setFilters() {}, camera: { focus: new Vector3() }, renderer: { resolution: { width: 320, height: 180 }, cull: () => () => {} } },
     physics: { alpha: 0 },
     camera: { camera },
     hud: { measure: (t: string) => ({ width: t.length * 4, height: 7 }), rect() {}, text() {} },
@@ -89,6 +89,7 @@ function services(): ShellServices & { lights: never } {
     lights: null as never,
     rng: new Rng(7),
     difficulty: () => NORMAL,
+    deepest: () => 0,
     difficultyMods: () => [],
     settings: () => ({ damageNumbers: false, lootFilter: 0, screenShake: 0 }),
     dev: () => ({ god: false, ai: false, hitboxes: false }),
@@ -163,7 +164,7 @@ describe('LevelStage.saveRuntime / loadRuntime', () => {
     monsters.at(-1)!.die(null); // a kill (counted, globes maybe)
     const prop = a.world.actors.actors.find(isProp)!;
     (prop as Actor).addBuff('hexed', [inc('damage.taken', 0.2)], 60); // something on a prop's combat actor
-    frames(a, 30);
+    frames(a, 40);
     a.globes.drop('boss', a.level.start.clone().add(new Vector3(0, 0, 2)));
     const at = a.saveRuntime();
     expect(at.globes.globes.length).toBeGreaterThan(0);
@@ -231,7 +232,7 @@ describe('Globes.save / load', () => {
     const out: string[] = [];
     for (let k = 0; k < n; k++) {
       g.hero.position.z += 0.05;
-      g.globes.fixedUpdate(DT, g.hero);
+      g.globes.fixedUpdate(DT, [g.hero]);
       g.globes.update(t0 + k * DT);
       out.push(`${g.hero.life} ${text(g.globes.save())}`);
     }
@@ -243,7 +244,7 @@ describe('Globes.save / load', () => {
     // nobody near for 28 s: the globes blink before they fade
     let t = 0;
     const idle = () => {
-      a.globes.fixedUpdate(DT, null);
+      a.globes.fixedUpdate(DT, []);
       a.globes.update((t += DT));
     };
     for (let k = 0; k < 28 / DT; k++) idle();
@@ -288,7 +289,6 @@ describe('loot on the ground (WorldLoot, RealLoot)', () => {
       hero: () => heroAt,
       onPickup: (item) => (picked.push(item.uid), true),
       onGold: (n) => picked.push(`${n} gold`),
-      lights: { request: (at, color, intensity) => c.lights.request({ position: at, color, intensity, name: 'loot beam' }) },
     });
     return { w, c, heroAt, picked };
   };

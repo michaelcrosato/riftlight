@@ -7,6 +7,8 @@ import { ActorManager } from '../actors/ActorManager';
 import { buildSkill } from '../skills/build';
 import type { SupportLink } from '../skills/types';
 import { Combat } from './Combat';
+import { VOLLEY_REPEAT } from './deliveries/projectile';
+import type { TotemBrain } from './totems';
 
 const DT = 1 / 60;
 
@@ -29,6 +31,54 @@ function world(o: { wallX?: number } = {}) {
   return { actors, combat, hero, run, dummy, skill };
 }
 const hurt = (a: Actor) => a.maxLife - a.life;
+
+describe('what fights for its owner', () => {
+  it('leaves alone what stands behind a wall, and a minion shut off by one steps to its owner’s side', () => {
+    const w = world({ wallX: 2 });
+    const behind = w.dummy(3.5, 0);
+    w.combat.cast(w.hero, w.skill('summon-skeletons'), new Vector3(-1, 0, 0));
+    w.combat.cast(w.hero, w.skill('arc', ['spell-totem']), new Vector3(1, 0, 0));
+    w.run(60);
+    const [minion] = w.actors.actors.filter((x) => x.tags.includes('minion'));
+    const totem = w.actors.actors.find((x) => x.tags.includes('totem'))!;
+    w.run(4 * 60);
+    expect((totem.brain as TotemBrain).casts).toBe(0);
+    expect(w.actors.actors.filter((x) => x.tags.includes('minion')).every((x) => x.position.x < 2)).toBe(true);
+    expect(hurt(behind)).toBe(0);
+    minion!.mover.teleport(5, 0, 3);
+    w.run(30);
+    expect(minion!.position.x).toBeGreaterThan(2);
+    w.run(90);
+    expect(minion!.position.distanceTo(w.hero.position)).toBeLessThan(3);
+    // in sight, they go for it
+    const near = w.dummy(-3, 0);
+    w.run(4 * 60);
+    expect((totem.brain as TotemBrain).casts).toBeGreaterThan(2);
+    expect(hurt(near)).toBeGreaterThan(0);
+  });
+});
+
+describe('a volley', () => {
+  it('up close, a target takes the first projectile whole and a share of each after it', () => {
+    const at = (supports: SupportLink[]) => {
+      const w = world();
+      const a = w.dummy(0, 1.2, 1e6);
+      w.actors.rebuild();
+      w.hero.stats.set('t', [flat('crit.chance', -1)]);
+      let hits = 0;
+      const each: number[] = [];
+      w.actors.events.on('hit', (e) => {
+        if (e.target === a && e.result.total > 0 && !e.hit.tags.includes('dot')) each[hits++] = e.result.total;
+      });
+      w.combat.cast(w.hero, { ...w.skill('split-arrow', supports), damage: { ...w.skill('split-arrow').damage!, base: {} } }, new Vector3(0, 0, 5));
+      w.run(20);
+      return each;
+    };
+    const five = at([]);
+    expect(five.length).toBeGreaterThan(2);
+    for (const later of five.slice(1)) expect(later).toBeCloseTo(five[0]! * VOLLEY_REPEAT, 5);
+  });
+});
 
 describe('strike', () => {
   it('hits enemies in the arc in front, not behind or out of reach', () => {
@@ -358,6 +408,17 @@ describe('trap', () => {
     expect(off.counters.hitsTaken).toBe(0);
     w.run(60 * 4);
     expect(w.combat.active('zone')).toEqual([]);
+  });
+  it('a plague cloud poisons all that stand in it, out to its edge, and nobody past it or behind a wall', () => {
+    const w = world({ wallX: 1.8 });
+    const radius = (w.skill('plague-cloud').delivery as { radius: number }).radius;
+    const inside = [w.dummy(0, 5, 1e6), w.dummy(-1.6, 5, 1e6), w.dummy(-radius, 5, 1e6), w.dummy(0, 5 + radius - 0.3, 1e6)];
+    const past = w.dummy(0, 5 + radius + 1.2, 1e6);
+    const shielded = w.dummy(2.3, 5, 1e6);
+    w.combat.cast(w.hero, w.skill('plague-cloud'), new Vector3(0, 0, 5));
+    w.run(150);
+    for (const [i, a] of inside.entries()) expect(a.counters.hitsTaken, `in it: ${i}`).toBeGreaterThanOrEqual(4);
+    expect([past.counters.hitsTaken, shielded.counters.hitsTaken]).toEqual([0, 0]);
   });
 });
 

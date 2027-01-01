@@ -1,6 +1,10 @@
-import { type Mesh, Vector3 } from 'three/webgpu';
+// @ts-expect-error -- three's own record of a drawn mesh: private, no types
+import RenderObject from 'three/src/renderers/common/RenderObject.js';
+import { AnimationMixer, type Mesh, type SkinnedMesh, Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
+import { disposeObject } from '../../engine';
 import { analyzeClip, validateClip } from '../../engine/animation';
+import { BodyFx } from '../actors/bodyFx';
 import { StatSheet } from '../core/mods';
 import { Rng } from '../core/rng';
 import { type ActorLike, asDamageType, type Hit, type HitResult } from '../core/types';
@@ -15,6 +19,7 @@ import {
   contrast,
   createTelegraph,
   crossover,
+  designedBoss,
   ELITE_MODS,
   generateBoss,
   generateGenome,
@@ -24,6 +29,7 @@ import {
   MONSTER_SKILLS,
   MonsterBrain,
   MonsterRuntime,
+  MonsterSkins,
   mutate,
   Pack,
   PARTS,
@@ -33,6 +39,10 @@ import {
   type MonsterBody,
   type MonsterEvent,
 } from '.';
+import { AIM_RANGE } from '../combat/tuning';
+import { attackSkill } from './bosses';
+import { NOTICES } from './brains/brain';
+import { auraMaterial } from './geometry';
 import { skinGlowMaterial, skinMaterial, skinOf, skinRegion } from './skin';
 
 describe('registries', () => {
@@ -181,11 +191,128 @@ describe('skin and merged meshes', () => {
     }
   });
 
-  it('pack mates share their merged meshes', () => {
+  describe('a whole body', () => {
+    const genomes = [
+      ...PLANS.all().map((plan) => generateGenome(new Rng(`whole:${plan.id}`), { plan: plan.id, rank: 'rare' })),
+      designedBoss(5).genome,
+      designedBoss(9).genome, // a centipede: 65 joints with something on them
+    ];
+    /** A clip's `at` (0..1) on a body, its scale and place aside. */
+    const pose = (m: ReturnType<typeof buildMonster>, clip: string, at: number) => {
+      const mixer = new AnimationMixer(m.object);
+      mixer.clipAction(m.clip(clip)!).play();
+      mixer.setTime((m.clip(clip)!.duration - 1e-4) * at);
+      m.object.updateMatrixWorld(true);
+    };
+    const at = new Vector3();
+
+    it('stands in every pose where its joints’ own meshes do, in the same colours', () => {
+      for (const g of genomes) {
+        const own = buildMonster(g);
+        const whole = buildMonster(g, { whole: true });
+        for (const [clip, t] of [['Walk', 0.3], ['Death', 1], [own.clipNames.find((n) => own.clipInfo(n)!.kind === 'attack')!, 0.5]] as const) {
+          pose(own, clip, t);
+          pose(whole, clip, t);
+          for (const body of meshes(whole) as SkinnedMesh[]) {
+            const { geometry, material, skeleton } = body;
+            const next = new Map<Mesh, number>();
+            const mates = new Map(meshes(own).filter((m) => m.material === material).map((m) => [m.parent!.name, m]));
+            const bone = geometry.getAttribute('skinIndex');
+            let far = 0;
+            let other = 0;
+            for (let i = 0; i < bone.count; i++) {
+              const mate = mates.get(skeleton.bones[bone.getX(i)]!.name)!;
+              const k = next.get(mate) ?? 0;
+              next.set(mate, k + 1);
+              const there = new Vector3().fromBufferAttribute(mate.geometry.getAttribute('position'), k).applyMatrix4(mate.matrixWorld);
+              far = Math.max(far, body.getVertexPosition(i, at).applyMatrix4(body.matrixWorld).distanceTo(there));
+              for (const name of Object.keys(mate.geometry.attributes)) {
+                const [a, b] = [geometry.getAttribute(name), mate.geometry.getAttribute(name)];
+                for (let c = 0; c < b.itemSize; c++) if (a.getComponent(i, c) !== b.getComponent(k, c)) other++;
+              }
+            }
+            expect(far, `${g.plan} ${clip} ${body.name}`).toBeLessThan(1e-4);
+            expect(other, `${g.plan} ${body.name}: attributes`).toBe(0);
+            expect([...mates.values()].every((m) => next.get(m) === m.geometry.getAttribute('position').count), `${g.plan} ${body.name}: every vertex`).toBe(true);
+          }
+        }
+      }
+    });
+
+    it('is the same shader to three whether first drawn whole, flashing or already dissolving', () => {
+      /** three's own key for the shader `mesh` is drawn with. */
+      const key = (mesh: SkinnedMesh) => {
+        const { geometry, material } = mesh;
+        const record = { object: mesh, geometry, material, clippingContext: null, context: { id: 1 }, renderer: { backend: { isWebGPUBackend: true } } };
+        return (Object.assign(Object.create(RenderObject.prototype) as object, record) as unknown as { getMaterialCacheKey(): number }).getMaterialCacheKey();
+      };
+      const drawn = (act: (fx: BodyFx) => void) => {
+        const whole = buildMonster(genomes[0]!, { whole: true });
+        act(new BodyFx(whole.object));
+        return (meshes(whole) as SkinnedMesh[]).filter((m) => m.skeleton).map(key);
+      };
+      const first = drawn(() => {});
+      expect(new Set(first).size, 'skin and glow').toBe(2);
+      expect(drawn((fx) => fx.flash())).toEqual(first);
+      expect(drawn((fx) => fx.dissolve(0.4))).toEqual(first);
+    });
+
+    it('is a draw or two whatever its joints, in one of two shader sizes and no more vertex buffers than WebGPU reads', () => {
+      for (const g of genomes) {
+        const list = meshes(buildMonster(g, { whole: true })) as SkinnedMesh[];
+        expect(list.length, g.plan).toBeLessThanOrEqual(2);
+        for (const m of list) {
+          expect([32, 72], g.plan).toContain(m.skeleton.bones.length);
+          expect(new Set(Object.values(m.geometry.attributes).map((a) => ('data' in a ? a.data : a))).size, g.plan).toBeLessThanOrEqual(8);
+        }
+      }
+    });
+
+    it('never leaves the ball it is culled by', () => {
+      for (const g of genomes) {
+        const m = buildMonster(g, { whole: true });
+        for (const clip of m.clipNames)
+          for (const t of [0.25, 0.5, 0.75, 1]) {
+            pose(m, clip, t);
+            for (const body of meshes(m) as SkinnedMesh[]) {
+              let out = 0;
+              for (let i = 0; i < body.geometry.getAttribute('position').count; i += 3) out = Math.max(out, body.getVertexPosition(i, at).distanceTo(body.boundingSphere!.center));
+              expect(out, `${g.plan} ${clip} at ${t}`).toBeLessThan(body.boundingSphere!.radius);
+            }
+          }
+      }
+    });
+  });
+
+  it('pack mates built from one set share its merged meshes, freed with the set and not with a body', () => {
     const pack = generatePack(new Rng('skin-pack'), { depth: 3, size: 3 });
-    const a = meshes(buildMonster(pack.genomes[1]!));
-    const b = meshes(buildMonster(pack.genomes[2]!));
-    expect(a.map((m) => m.geometry)).toEqual(b.map((m) => m.geometry));
+    const skins = new MonsterSkins();
+    const mate = buildMonster(pack.genomes[1]!, { skins });
+    const a = meshes(mate).map((m) => m.geometry);
+    const b = meshes(buildMonster(pack.genomes[2]!, { skins })).map((m) => m.geometry);
+    expect(a.every((g, i) => g === b[i])).toBe(true);
+    let freed = 0;
+    for (const g of a) g.addEventListener('dispose', () => freed++);
+    disposeObject(mate.object);
+    expect(freed, 'freed with one body').toBe(0);
+    skins.dispose();
+    expect(freed, 'freed with the set').toBe(a.length);
+  });
+
+  it('a body built without a set has meshes of its own, freed with it', () => {
+    const g = generateGenome(new Rng('skin-own'));
+    const m = buildMonster(g);
+    const own = meshes(m).map((x) => x.geometry);
+    expect(meshes(buildMonster(g))[0]!.geometry).not.toBe(own[0]);
+    let freed = 0;
+    for (const x of own) x.addEventListener('dispose', () => freed++);
+    disposeObject(m.object);
+    expect(freed).toBe(own.length);
+  });
+
+  it('auras of every colour are one shader', () => {
+    expect(auraMaterial(0x41a6f6)).not.toBe(auraMaterial(0xb13e53));
+    expect(auraMaterial(0x41a6f6).customProgramCacheKey()).toBe(auraMaterial(0xb13e53).customProgramCacheKey());
   });
 
   it('picks a skin from the genes, with a default for genomes saved before them', () => {
@@ -237,7 +364,7 @@ class FakeActor implements ActorLike {
   static next = 1;
   readonly id = FakeActor.next++;
   readonly stats = new StatSheet({ life: 100 });
-  readonly radius = 0.4;
+  radius = 0.4;
   life = 100;
   mana = 0;
   level = 1;
@@ -272,8 +399,8 @@ class FakeBody implements MonsterBody {
     this.moving = null;
   }
   face(): void {}
-  useSkill(id: string): boolean {
-    if ((this.cool.get(id) ?? 0) > 0) return false;
+  useSkill(id: string, _target?: unknown, scripted = false): boolean {
+    if (this.busy() || (!scripted && (this.cool.get(id) ?? 0) > 0)) return false;
     this.used.push(id);
     this.cool.set(id, MONSTER_SKILLS.get(id).cooldown);
     this.busyFor = MONSTER_SKILLS.get(id).castTime;
@@ -344,6 +471,99 @@ describe('brains', () => {
     expect(body.used).toContain('firebolt');
   });
 
+  it('a wall hides the hero: nobody notices or shoots through it; one that knows comes round', () => {
+    const hero = new FakeActor('hero', new Vector3(0, 0, 0));
+    const body = new FakeBody(new FakeActor('monster', new Vector3(6, 0, 0)));
+    const brain = new MonsterBrain({ body, archetype: 'caster', skills: ['firebolt'] });
+    let open = false;
+    const w = { ...world(hero, [brain]), sees: () => open };
+    const at = body.actor.position.clone();
+    run([brain], [body], w, 4);
+    expect(brain.state).toBe('idle');
+    // its pack told it
+    brain.alert(hero);
+    body.actor.position.copy(at);
+    run([brain], [body], w, 2);
+    expect(brain.state).toBe('combat');
+    expect(body.used, 'not a shot into the wall').toEqual([]);
+    expect(brain.action).toBe('seek');
+    expect(body.actor.position.length(), 'nearer than it would stand in sight of them').toBeLessThan(5);
+    open = true;
+    body.actor.position.copy(at);
+    run([brain], [body], w, 2);
+    expect(body.used).toContain('firebolt');
+  });
+
+  it('chased too far it goes home; held by a wall on its way, it settles there, as awake as before', () => {
+    const hero = new FakeActor('hero', new Vector3(60, 0, 0));
+    const walk = (held: boolean) => {
+      const body = new FakeBody(new FakeActor('monster', new Vector3(0, 0, 0)));
+      const brain = new MonsterBrain({ body, archetype: 'skirmisher', skills: ['bite'] });
+      const w = world(hero, [brain]);
+      hero.position.set(60, 0, 0);
+      body.actor.position.set(25, 0, 0);
+      brain.alert(hero);
+      run([brain], [body], w, 1);
+      expect(brain.state).toBe('leash');
+      const at = body.actor.position.clone();
+      if (held) body.moveTo = () => body.stop();
+      run([brain], [body], w, held ? 2 : 12);
+      expect(brain.state).toBe('idle');
+      // and there it notices whoever comes by
+      const home = brain.home.clone();
+      hero.position.copy(body.actor.position).add(new Vector3(0, 0, 5));
+      run([brain], [body], w, 1);
+      expect(brain.state).toBe('combat');
+      return { home, at };
+    };
+    expect(walk(false).home.length()).toBe(0);
+    const { home, at } = walk(true);
+    expect(home.distanceTo(at)).toBeLessThan(0.2);
+  });
+
+  it('nobody notices from off the screen, however big it is and its eyes', () => {
+    const hero = new FakeActor('hero', new Vector3(0, 0, 0));
+    const sees = (d: number) => {
+      const body = new FakeBody(new FakeActor('monster', new Vector3(d, 0, 0)));
+      const brain = new MonsterBrain({ body, archetype: 'sniper', skills: [], scale: 2, sight: 1.6, params: { strafe: 0 } });
+      brain.update(1 / 30, world(hero, [brain]));
+      return brain.state === 'combat';
+    };
+    expect(sees(NOTICES - 0.5)).toBe(true);
+    expect(sees(NOTICES + 0.5)).toBe(false);
+  });
+
+  it('what it lobs, leaps or throws along a line, it starts only at what that reaches, and comes as near as it must', () => {
+    for (const [archetype, skill, far] of [['mortar', 'mortar', AIM_RANGE], ['binder', 'hex', AIM_RANGE], ['leaper', 'leap', MONSTER_SKILLS.get('leap').range + 1], ['sniper', 'snipe', MONSTER_SKILLS.get('snipe').telegraph!.size * Math.SQRT2]] as const) {
+      const hero = new FakeActor('hero', new Vector3(0, 0, 0));
+      hero.radius = 1;
+      const body = new FakeBody(new FakeActor('monster', new Vector3(20, 0, 0)));
+      body.actor.radius = 1.6;
+      const brain = new MonsterBrain({ body, archetype, skills: [skill], scale: 2 }); // (its reach grows with it; what it throws doesn't)
+      const from: number[] = [];
+      const use = body.useSkill.bind(body);
+      body.useSkill = (id, ...rest) => (from.push(body.actor.position.length()), use(id, ...rest));
+      brain.alert(hero);
+      run([brain], [body], world(hero, [brain]), 20);
+      expect(from.length, `${archetype} gets to it`).toBeGreaterThan(0);
+      expect(Math.max(...from), archetype).toBeLessThanOrEqual(far);
+    }
+  });
+
+  it('while four others aim long shots at the hero, nobody starts a fifth: a player reads so many lines and no more', () => {
+    const hero = new FakeActor('hero', new Vector3(0, 0, 0));
+    const body = new FakeBody(new FakeActor('monster', new Vector3(8, 0, 0)));
+    const brain = new MonsterBrain({ body, archetype: 'sniper', skills: ['snipe'] });
+    let aimed = 4;
+    const w = { ...world(hero, [brain]), aimed: () => aimed };
+    brain.alert(hero);
+    run([brain], [body], w, 6);
+    expect(body.used).toEqual([]);
+    aimed = 3;
+    run([brain], [body], w, 6);
+    expect(body.used).toContain('snipe');
+  });
+
   it('a totem never moves but still shoots', () => {
     const hero = new FakeActor('hero', new Vector3(0, 0, 0));
     const totem = new FakeBody(new FakeActor('monster', new Vector3(5, 0, 0)));
@@ -404,6 +624,45 @@ describe('bosses', () => {
     brain.combatTime = boss.enrage.after;
     run([brain], [body], w, 0.1);
     expect(brain.enraged).toBe(true);
+  });
+
+  it('show every signature that hurts where it lands, and nothing that doesn’t come', () => {
+    const hero = new FakeActor('hero', new Vector3(0, 0, 0));
+    const fresh = () => {
+      const body = new FakeBody(new FakeActor('monster', new Vector3(4, 0, 0)));
+      const brain = new BossBrain(BOSSES.get('vorgath'), { body, skills: [], maxLife: 1000 });
+      brain.alert(hero);
+      return { body, brain };
+    };
+    for (const a of BOSS_ATTACKS.all()) {
+      const { body, brain } = fresh();
+      const skill = MONSTER_SKILLS.get(attackSkill(a));
+      const hurts = skill.delivery.kind !== 'summon'; // (rocks that fall after it show where themselves)
+      expect(brain.fire(a.id), a.id).toBe(true);
+      expect(body.telegraphs, `${a.id} plays ${skill.id}`).toBe(hurts || a.telegraph ? 1 : 0);
+      // mid-attack it can start nothing, so it shows nothing
+      expect(brain.fire(a.id)).toBe(false);
+      expect(body.telegraphs).toBe(hurts || a.telegraph ? 1 : 0);
+      // its script sets its pace, not the borrowed skill's cooldown
+      body.tick(5);
+      expect(brain.fire(a.id), `${a.id} again`).toBe(true);
+    }
+    // a gust is told how long and wide its cone was drawn
+    const { body, brain } = fresh();
+    brain.fire('gust');
+    const gust = body.events.at(-1) as { data: Record<string, number> };
+    expect(gust.data.size).toBeCloseTo(10 * 0.6);
+    expect(gust.data.width).toBe(60);
+  });
+
+  it('charge as often as the attack says', () => {
+    const boss = { ...BOSSES.get('vorgath'), phases: [{ ...BOSSES.get('vorgath').phases[0]!, attacks: ['arena-charge'], cadence: 100 }] };
+    const hero = new FakeActor('hero', new Vector3(0, 0, 0));
+    const body = new FakeBody(new FakeActor('monster', new Vector3(4, 0, 0)));
+    const brain = new BossBrain(boss, { body, skills: [], maxLife: 1000 });
+    brain.alert(hero);
+    run([brain], [body], world(hero, [brain]), 20);
+    expect(brain.log.map((l) => l.attack)).toEqual(['arena-charge', 'arena-charge']);
   });
 
   it('generateBoss is deterministic and themed by mechanics', () => {

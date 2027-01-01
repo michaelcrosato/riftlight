@@ -103,6 +103,24 @@ describe('Rewind', () => {
     expect(mesh.position.y).toBeCloseTo(shown, 4);
   });
 
+  it('a trigger hears a body go back through it, and finds it where it is shown', async () => {
+    const p = await Physics.create(0);
+    // a metre a step: what a trigger saw a step or two late would be metres away from it
+    const body = p.addDynamicBox({ position: [0, 0, 0], halfExtents: [0.1, 0.1, 0.1] });
+    body.setLinearDamping(0);
+    body.setLinvel({ x: 60, y: 0, z: 0 }, true);
+    const rewind = new Rewind(p, { seconds: 1 });
+    rewind.track(body);
+    const heard: string[] = [];
+    const where = (c: RAPIER.Collider) => `${body.translation().x.toFixed(1)} ${c.translation().x.toFixed(1)}`;
+    p.trigger({ sphere: 0.4 }, [4, 0, 0], { onEnter: (c) => heard.push(`in ${where(c)}`), onExit: (c) => heard.push(`out ${where(c)}`) });
+    step(p, 8);
+    expect(heard.splice(0)).toEqual(['in 4.0 4.0', 'out 5.0 5.0']);
+    rewind.rewinding = true;
+    step(p, 7);
+    expect(heard, 'on the way back').toEqual(['in 4.0 4.0', 'out 3.0 3.0']);
+  });
+
   it('never touches a newer body that took a removed one\'s slot', async () => {
     const { p, body } = await drop();
     const rewind = new Rewind(p, { seconds: 1 });

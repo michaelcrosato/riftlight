@@ -8,6 +8,7 @@ import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Engine } from '../../engine';
 import type { worldApi } from '../index';
+import { shell } from '../shell';
 import { type AtriumBase, atriumBase, expectNoLeak, headlessWorld, roomApi, WORLD_T } from '../testWorld';
 
 let engine: Engine;
@@ -22,6 +23,30 @@ beforeAll(async () => {
 afterAll(() => engine?.dispose());
 
 type Prop = { kind: string; at: number[]; rot: number[] };
+
+it(
+  'a pad says what came of it: a save with nowhere to go, a crate the full yard has no room for, and nothing at all while it is off',
+  async () => {
+    await w.goto('sandbox', { instant: true });
+    const step = (label: string) => [w.pad(label), w.state().toast];
+    expect(step('CRATE')).toEqual([true, 'CRATE: A crate drops onto the drop point.']);
+    const stored = room().save(); // (Node may have a storage of its own)
+    expect(step('SAVE')).toEqual([true, stored ? `Saved ${room().count()} props.` : 'Could not save here.']);
+    if (!stored) expect(step('LOAD')).toEqual([true, 'Nothing saved here (or it would not load).']);
+    expect(room().load(Array.from({ length: 400 }, (_, i) => ({ kind: 'crate', at: [0, 1 + i, 0], rot: [0, 0, 0, 1] })))).toBe(400);
+    expect(step('CRATE')).toEqual([true, 'The yard is full (400 props): CLEAR some first.']);
+    expect(room().count()).toBe(400);
+    await w.goto('drift', { instant: true });
+    expect(step('DRIVE')[1], 'the keys to drive with, not what the pad is for').toMatch(/^Driving: /);
+    await w.goto('rewind', { instant: true });
+    engine.step(30);
+    shell.toast('');
+    room().rewind(20);
+    engine.step(2);
+    expect(step('DOMINOES'), 'off while time runs backwards').toEqual([false, '']);
+  },
+  WORLD_T,
+);
 
 it(
   'sandbox: the mouse picks the tower\'s top crate and drags it away; a layout clears and loads back the same; a broken one is refused',

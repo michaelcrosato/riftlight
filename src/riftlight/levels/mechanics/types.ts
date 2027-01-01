@@ -103,6 +103,8 @@ export interface LevelHooks {
   applyHit?(target: ActorLike, hit: import('../../core/types').Hit): HitResult;
   /** Move an actor (Riftgates). Default: copies `to` into `actor.position`. */
   teleport?(actor: ActorLike, to: Vector3): void;
+  /** Has this monster met a hero yet (default: yes)? What a level does by itself leaves the ones still asleep alone. */
+  awake?(actor: ActorLike): boolean;
   /** Drop loot (chests, Collapse vaults and bonus loot). */
   dropLoot?(at: Vector3, opts: { rarity: Rarity; quantity: number; itemLevel: number; source: string }): void;
   /** The hero walked into the open exit portal. */
@@ -135,6 +137,10 @@ export interface MechanicLevel extends LevelRuntimeContext {
   /** Seconds since the level started. */
   time(): number;
   hero(): ActorLike | null;
+  /** Every hero standing who is played here, player 1's first (a couch's guests too): who sets a mechanic off, whom it pays. */
+  heroes(): readonly ActorLike[];
+  /** Whether a mechanic that hurts by itself (arcs on a timer, thorns underfoot) may hurt `actor`: a hero, or a monster that has met one. Set off by the hero, it hurts whoever is there. */
+  awake(actor: ActorLike): boolean;
   // ---- services
   light(options: LightRequestOptions): LightHandle | null;
   burst(preset: string, at: Vector3 | readonly [number, number, number], options?: { count?: number; scale?: number; colors?: string[]; direction?: [number, number, number] }): void;
@@ -148,12 +154,19 @@ export interface MechanicLevel extends LevelRuntimeContext {
   /** Change a cell at runtime (Collapse): nav, colliders and walkability follow. */
   setCell(x: number, z: number, value: number): void;
   isWalkable(x: number, z: number): boolean;
+  /** Where the way from `from` to `to` goes into a wall, as a share of it, or null (`LevelNav.wall`): the solid thing at `from` (a brazier) is none. */
+  wall(from: Vector3, to: Vector3): number | null;
   /**
    * Deal mechanic damage (depth-scaled by the caller) to an actor, through
    * `hooks.applyHit` when the game has a combat pipeline. Returns what the hit did.
    */
   damage(target: ActorLike, amounts: Partial<Record<DamageType, number>>, mechanic: string, extra?: { knockback?: number; from?: Vector3; ailments?: Partial<Record<string, number>> }): HitResult | null;
-  /** A timed stat source on an actor (expires by itself; re-applying refreshes it). */
+  // ---- on an actor's sheet: through the level alone, which takes it all off again as the actor falls or leaves, or the level goes (levels/marks.ts)
+  /** A source that stays while the actor is in the level, its mods under a condition (`when`): set once, so ask each step. */
+  mark(actor: ActorLike, source: string, mods: readonly Mod[]): void;
+  /** A condition (`inMud`) on or off; `seconds`: it ends by itself. */
+  condition(actor: ActorLike, name: string, on: boolean, seconds?: number): void;
+  /** A timed stat source on an actor (expires by itself; re-applying refreshes it); on a hero, on all of `heroes`: what a level gives is the party's. */
   buff(actor: ActorLike, source: string, mods: readonly Mod[], seconds: number): void;
 }
 
@@ -180,6 +193,8 @@ export interface LevelMechanicRuntime extends MechanicRuntime {
 export interface LevelMechanicDef extends MechanicDef {
   /** Map/legend colour (RGB hex). */
   readonly color: number;
+  /** The kind of element its rule is played by: a level promised this mechanic has at least one (`playable`). */
+  readonly element: string;
   /** Places elements into the layout (data only; runs headless in the CLI). */
   place(ctx: PlaceContext): void;
   /** `level` is a `MechanicLevel` when built by `buildLevel`. */

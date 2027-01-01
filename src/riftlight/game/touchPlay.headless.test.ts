@@ -11,6 +11,7 @@ import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type Engine, SWIPE_KEYS, type SwipeDirection } from '../../engine';
 import { TOUCH_AIM } from '../actors/aim';
+import { flat } from '../core/mods';
 import type { Item } from '../core/types';
 import { type HeadlessRiftlight, headlessRiftlight, makeRiftlight } from '../headless';
 import { t } from '../lang';
@@ -20,6 +21,7 @@ import { mapView } from '../ui/hud';
 import type { RealLoot } from '../wire/loot';
 import { HEADER } from '../ui/items/ItemsUi';
 import type { HeroIntent } from './ports';
+import { TOUCH_CODES } from './touch';
 
 const T = 60_000;
 const VIEW = { width: 844, height: 390, dpr: 2 };
@@ -418,11 +420,41 @@ describe("a finger's taps", () => {
   );
 });
 
+describe('the flask by touch', () => {
+  it(
+    'its button drinks: a draught less, life back; nothing at full life',
+    () => {
+      const { engine, game, rl } = h;
+      const hero = game.hero.actor as unknown as { life: number; maxLife: number };
+      const press = () => {
+        engine.input.setKey(TOUCH_CODES.flask, true);
+        engine.step(2);
+        engine.input.setKey(TOUCH_CODES.flask, false);
+        engine.step(2);
+      };
+      expect(rl.state().ui).toEqual([]);
+      const before = game.hero.flask!()!;
+      expect(game.touchFrame().flask, 'the button shows the hero’s flask').toEqual(before);
+      hero.life = hero.maxLife * 0.3;
+      const was = hero.life;
+      press();
+      engine.step(60);
+      expect(game.hero.flask!()!.draughts).toBe(before.draughts - 1);
+      expect(hero.life).toBeGreaterThan(was + hero.maxLife * 0.1);
+    },
+    T,
+  );
+});
+
 describe("a finger's assists", () => {
-  /** A monster at (dx, dz) from the hero, idle. */
+  /** A monster at (dx, dz) from the hero, idle, and too tough to fall before the test is over. */
   const spawnAt = (dx: number, dz: number) => {
     const p = h.game.hero.actor.position;
-    return h.rl.spawn({ seed: 1000 + Math.round(dx * 10 + dz), x: p.x + dx, z: p.z + dz })!;
+    const m = h.rl.spawn({ seed: 1000 + Math.round(dx * 10 + dz), x: p.x + dx, z: p.z + dz })!;
+    const { actor } = h.game.level!.monsters().find((x) => x.actor.id === m.id)!;
+    actor.stats.set('test', [flat('life', 1e5)]);
+    actor.life = 1e5;
+    return m;
   };
   /** The intents the hero gets over `frames` frames. */
   const intents = (frames: number): { attack: boolean; aim: Vector3 }[] => {

@@ -237,10 +237,7 @@ j.configureMotorPosition(target, stiffness * mass, damping * mass);`,
           const p = ball.translation();
           if (tmp.set(p.x, p.y, p.z).distanceTo(s.at) < 1.3) {
             ball.applyImpulse({ x: s.dir.x * 6 * s.strength * ball.mass() * 0.25, y: 0.5, z: s.dir.z * 6 * s.strength * ball.mass() * 0.25 }, true);
-            ctx.engine.hitstop(0.06);
-            ctx.engine.shake.add(0.3);
-            ctx.particles.burst('impact', s.at, { direction: [s.dir.x, 0.2, s.dir.z] });
-            ctx.audio.play('punch');
+            ctx.engine.impact('heavy', s.at, { direction: [s.dir.x, 0.2, s.dir.z] });
           }
         }
         if (h.feetInto(tmp).y < -3) {

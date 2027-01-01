@@ -24,6 +24,14 @@ export interface Mover {
   dispose?(): void;
 }
 
+/** A mover that comes back from a save-state (`GridMover`, the stage's `StageMover`): its data is its own kind's. */
+export interface KeptMover extends Mover {
+  save(): unknown;
+  load(state: never): void;
+}
+
+export const isKept = (m: Mover): m is KeptMover => typeof (m as Partial<KeptMover>).save === 'function' && typeof (m as Partial<KeptMover>).load === 'function';
+
 /** What the level answers about its floor. Implemented by the level system (see `layoutWalkable`). */
 export interface WalkableQuery {
   walkable(x: number, z: number): boolean;

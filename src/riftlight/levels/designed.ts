@@ -10,7 +10,7 @@ import { getTheme, type LevelTheme } from './themes/themes';
  * are hand-tuned here; `boss` is a placeholder (`LevelSpec.boss`: the game's designed bosses are
  * the monsters system's `designedBoss(depth)`). Archetype ids are the monsters system's (strings).
  */
-export const ARCHETYPES = ['charger', 'skirmisher', 'caster', 'summoner', 'bomber', 'tank', 'swarm', 'sniper', 'leaper', 'totem'] as const;
+export const ARCHETYPES = ['charger', 'skirmisher', 'caster', 'summoner', 'bomber', 'tank', 'swarm', 'sniper', 'leaper', 'totem', 'mortar'] as const;
 
 /**
  * A placeholder boss genome (`LevelSpec.boss`): the level plan takes the boss pack's archetype from
@@ -48,12 +48,12 @@ const DESIGNS: readonly Design[] = [
   { mechanics: ['frostglass'], theme: 'frostglass-caverns', style: 'caves', rooms: 8, size: 84, archetypes: ['tank', 'caster', 'swarm'], boss: { plan: 'hexapod', archetype: 'tank' } },
   { mechanics: ['thornweave'], theme: 'thornweave-jungle', style: 'ruins', rooms: 9, size: 88, archetypes: ['summoner', 'skirmisher', 'charger'], boss: { plan: 'serpent', archetype: 'skirmisher' } },
   { mechanics: ['stormspire'], theme: 'stormspire-peaks', style: 'ruins', rooms: 9, size: 90, archetypes: ['totem', 'sniper', 'leaper'], boss: { plan: 'biped', archetype: 'caster', scale: 2.6 } },
-  { mechanics: ['mire', 'gale'], theme: 'mire-swamp', style: 'caves', rooms: 10, size: 94, archetypes: ['tank', 'bomber', 'swarm'], boss: { plan: 'blob', archetype: 'bomber', scale: 2.8 } },
+  { mechanics: ['mire', 'gale'], theme: 'mire-swamp', style: 'caves', rooms: 10, size: 94, archetypes: ['tank', 'bomber', 'swarm', 'mortar'], boss: { plan: 'blob', archetype: 'bomber', scale: 2.8 } },
   { mechanics: ['echoes'], theme: 'echo-halls', style: 'dungeon', rooms: 10, size: 94, archetypes: ['caster', 'summoner', 'skirmisher'], boss: { plan: 'biped', archetype: 'summoner' } },
   { mechanics: ['riftgates', 'stormspire'], theme: 'rift-nexus', style: 'bridges', rooms: 11, size: 100, archetypes: ['leaper', 'sniper', 'totem', 'charger'], boss: { plan: 'floater', archetype: 'caster', scale: 2.6 } },
   { mechanics: ['bloodmoon', 'embers'], theme: 'bloodmoon-cathedral', style: 'dungeon', rooms: 11, size: 100, archetypes: ['swarm', 'bomber', 'charger', 'summoner'], boss: { plan: 'brute', archetype: 'charger', scale: 2.8 } },
-  { mechanics: ['gravewell', 'frostglass'], theme: 'gravewell-observatory', style: 'town', rooms: 12, size: 96, archetypes: ['caster', 'tank', 'swarm', 'sniper'], boss: { plan: 'hexapod', archetype: 'totem', scale: 2.6 } },
-  { mechanics: ['collapse', 'gloom'], theme: 'collapse-ruins', style: 'ruins', rooms: 12, size: 108, archetypes: ['charger', 'leaper', 'bomber', 'skirmisher', 'tank'], boss: { plan: 'quadruped', archetype: 'charger', scale: 3 } },
+  { mechanics: ['gravewell', 'frostglass'], theme: 'gravewell-observatory', style: 'town', rooms: 9, size: 64, archetypes: ['caster', 'tank', 'swarm', 'sniper'], boss: { plan: 'hexapod', archetype: 'totem', scale: 2.6 } },
+  { mechanics: ['collapse', 'gloom'], theme: 'collapse-ruins', style: 'ruins', rooms: 12, size: 108, archetypes: ['charger', 'leaper', 'mortar', 'skirmisher', 'tank'], boss: { plan: 'quadruped', archetype: 'charger', scale: 3 } },
 ];
 
 /** Hand-picked seeds (good layouts, checked with `npm run level -- map`). */

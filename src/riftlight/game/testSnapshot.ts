@@ -217,6 +217,7 @@ export async function levelRow(d: SnapDriver, depth: number): Promise<LevelRow> 
   L.spawn(1000 + depth, hp.clone().set(hp.x + 4, hp.y, hp.z + 1), 'rare');
   L.spawn(2000 + depth, hp.clone().set(hp.x - 3, hp.y, hp.z + 3), 'magic');
   d.fight(150, depth * 7);
+  for (let i = 0; i < 120 && !L.world.combat.effects.length; i++) d.fight(1, depth * 7 + i); // a frame with something in flight
   const label = `depth ${depth} (${L.spec.theme}, ${L.spec.mechanics.join('+')})`;
   const snap = await d.take();
   const effects = L.world.combat.effects.length;

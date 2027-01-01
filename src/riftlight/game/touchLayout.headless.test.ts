@@ -17,9 +17,10 @@
 // - a phone's recording (and save-state) made in 52in1 replays with ≡ where 52in1 put it, below the
 //   hub's wake band, with no hub behind the replay: the HUD it lays out, and a tap lands on, is the
 //   recorded one.
+import { Vector3 } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Lang } from '../../engine';
-import { type HeadlessTrial, type HeadlessRiftlight, headlessTrial, headlessRiftlight, makeRiftlight } from '../headless';
+import { HUB_WAKE, Lang } from '../../engine';
+import { type HeadlessTrial, type HeadlessRiftlight, headlessTrial, headlessRiftlight, hudOverlap, hudTexts, makeRiftlight } from '../headless';
 import { Riftlight } from '../index';
 import { TRIALS } from '../trials/table';
 import { installLanguage, riftlightLines, t } from '../lang';
@@ -29,7 +30,7 @@ import { mapView } from '../ui/hud';
 import type { RealLoot } from '../wire/loot';
 import { CONTROLS, KEYS } from './controls';
 import { ARENA_TOUCH_BUTTONS } from '../combat/arena';
-import { HUB_WAKE, RIFTLIGHT_TOUCH_BUTTONS, TOUCH_CODES, touchLayout } from './touch';
+import { RIFTLIGHT_TOUCH_BUTTONS, TOUCH_CODES, touchLayout } from './touch';
 import type { HeroIntent } from './ports';
 import { SaveStore } from './save';
 
@@ -139,7 +140,7 @@ describe('the item windows on every screen', () => {
       rl.newRun({ slot: 1, seed: 6 });
       await rl.enterDepth(1);
       rl.dev.ai = false;
-      engine.step(330); // the level's card has gone: the fixed HUD alone
+      engine.step(420); // the level's card has gone: the fixed HUD alone
       engine.input.noteDevice('keyboard');
       expect(rl.ui.open('inventory')).toBe(true);
       engine.step(3);
@@ -307,6 +308,105 @@ describe('the menus on a desktop', () => {
   );
 });
 
+describe('the level’s map on a phone held sideways', () => {
+  it(
+    'the loot feed goes around what closes it, or waits',
+    async () => {
+      h = await headlessRiftlight({ seed: 909, viewport: { width: 882, height: 344, dpr: 3 }, options: { touch: true } }); // short: the feed's rows reach the map's
+      const { engine, rl, game } = h;
+      engine.input.noteTouch();
+      rl.newRun({ slot: 0, seed: 909 });
+      await rl.enterDepth(1);
+      rl.dev.ai = false;
+      engine.step(480); // the level's card gone
+      const at = game as unknown as { mapOpen: boolean; feed: { text: string; color: string; t: number }[] };
+      at.feed = ['Codex: Embers', 'Dash reached level 6'].map((text) => ({ text, color: 'cyan', t: 0 }));
+      at.mapOpen = true;
+      const texts = hudTexts(engine, 2).filter((x) => x.x >= 0);
+      const close = texts.find((x) => x.text === t('hud.map.close'))!;
+      expect(close, 'the map is open').toBeDefined();
+      for (const x of texts.filter((x) => x.text === 'Codex: Embers')) expect(hudOverlap(x, close), JSON.stringify([x, close])).toBe(false);
+    },
+    T,
+  );
+});
+
+describe('the interact prompt on a touch screen', () => {
+  afterEach(() => void installLanguage(new Lang(riftlightLines())));
+
+  it.each([
+    [740, 360, 3],
+    [640, 360, 3],
+    [568, 320, 2],
+    [844, 390, 2],
+    [390, 844, 3],
+    [1024, 768, 2],
+  ])(
+    'lies in the open and says all of it, in every language; what to pick up its own label says (%i×%i)',
+    async (width, height, dpr) => {
+      h = await headlessRiftlight({ seed: 7, viewport: { width, height, dpr }, options: { touch: true } });
+      const { engine, rl, game } = h;
+      engine.input.noteTouch();
+      rl.newRun({ slot: 0, seed: 7 });
+      const inner = game as unknown as { touchable: { prompt: Box | null; loot: { id: number }[] }; hudLayout: { taken: Box[] } };
+      const all = riftlightTranslations();
+      /** The prompt as drawn in each language, whatever is wrong with it. */
+      const wrong = (where: string, label: () => string): string[] =>
+        ['en', ...Object.keys(all)].flatMap((code) => {
+          installLanguage(new Lang(riftlightLines(), all, { code }));
+          engine.step(1);
+          const p = inner.touchable.prompt;
+          // (on the smallest, a long word may find no room: there is none then, and the button says it once the hero is nearer)
+          if (!p) return width === 640 && code !== 'en' ? [] : [`${code}, ${where}: no prompt`];
+          const { width: w, height: h } = engine.renderer.resolution;
+          const others = [...inner.hudLayout.taken, game.touchPad.stickZone()!].filter((b) => overlaps(b, p) && JSON.stringify(b) !== JSON.stringify(p));
+          const said = hudTexts(engine).map((x) => x.text);
+          const whole = said.some((_, i) => [1, 2, 3].some((n) => said.slice(i, i + n).join(' ') === label() || said.slice(i, i + n).join('') === label()));
+          return [
+            ...(p.x < 0 || p.y < 0 || p.x + p.w > w || p.y + p.h > h ? [`${code}, ${where}: off the screen`] : []),
+            ...(others.length ? [`${code}, ${where}: ${JSON.stringify(p)} over ${JSON.stringify(others)}`] : []),
+            ...(whole ? [] : [`${code}, ${where}: cut`]),
+          ];
+        });
+      for (const id of ['stash', 'vex', 'brann']) {
+        const it = game.town.interactables.find((x) => x.id === id)!;
+        rl.moveTo(it.position.x, it.position.z, { radius: Math.min(1.2, it.radius - 0.4) });
+        engine.step(20);
+        expect(wrong(id, () => game.town.nearest(game.hero.actor.position)!.prompt), id).toEqual([]);
+      }
+      // and it stays where it is as the hero walks about there
+      installLanguage(new Lang(riftlightLines()));
+      const places = new Set<string>();
+      for (const way of ['KeyA', 'KeyD', 'KeyD', 'KeyA']) {
+        engine.input.setKey(way, true);
+        for (let f = 0; f < 6; f++) {
+          engine.step(1);
+          if (inner.touchable.prompt) places.add(JSON.stringify(inner.touchable.prompt));
+        }
+        engine.input.setKey(way, false);
+      }
+      engine.input.noteTouch();
+      expect(places.size, [...places].join(' ')).toBe(1);
+      await rl.enterDepth(2);
+      rl.dev.god = true;
+      rl.killAll();
+      engine.step(60 * 9);
+      game.ports.loot.clearGround();
+      const { x, y, z } = game.level!.exit;
+      game.hero.snap!(new Vector3(x + 2, y, z + 2), 0); // (before it, not in it)
+      engine.step(30);
+      expect(wrong('the portal', () => t('prompt.return')), 'the portal').toEqual([]);
+      const loot = game.ports.loot as RealLoot;
+      loot.spawn([{ kind: 'item', item: { ...loot.give(game.services.rng, 1)!, rarity: 'rare', name: 'Sparking Shiv of Precision' } }], game.hero.actor.position.clone(), game.level!, game.services.rng);
+      engine.step(60 * 5); // (and no banner in its way any more)
+      expect([inner.touchable.prompt, game.interactOffer()?.verb], 'a thing at the hero’s feet').toEqual([null, t('touch.verb.take')]);
+      expect(inner.touchable.loot.map((l) => l.id), 'its label shows').toContain(loot.ground().at(-1)!.id);
+      expect(engine.errors).toEqual([]);
+    },
+    T,
+  );
+});
+
 describe('the Arena on a phone', () => {
   it('gets Riftlight\'s cluster: each button presses a key one of its controls has, with no pause button it has no menu for and no F', () => {
     const codes = ARENA_TOUCH_BUTTONS.map((b) => b.code);
@@ -321,7 +421,7 @@ describe('the Arena on a phone', () => {
     expect(labels[TOUCH_CODES.attack]).toBe(CONTROLS.attack.touch);
     expect([labels[TOUCH_CODES.dodge], CONTROLS.dodge.touch]).toEqual(['B', 'TouchDodge']);
     TOUCH_CODES.skills.forEach((c, i) => expect(labels[c]).toBe(CONTROLS[`skill${i + 1}` as 'skill1'].touch));
-    expect(ARENA_TOUCH_BUTTONS.length).toBe(RIFTLIGHT_TOUCH_BUTTONS.length - 2);
+    expect(ARENA_TOUCH_BUTTONS.length).toBe(RIFTLIGHT_TOUCH_BUTTONS.length - 3); // no interact, no flask, no ≡
   });
 });
 
@@ -507,12 +607,12 @@ describe('a phone in 52in1 held sideways too short for a corner map below the hu
 
 describe('a 52in1 round on a phone held sideways with no room for a corner map below the hub’s wake band', () => {
   // a round has no pause menu (no ≡, no Map entry) and its corner map takes no tap: the Map button.
-  // 600×428 has room for a map there, but not for the mana orb beside one: at the top too, the orb
+  // 500×390 has room for a map there, but not for the mana orb beside one: at the top too, the orb
   // climbed beside the controls (where it is on the game's own page)
   for (const viewport of [
     { width: 734, height: 343, dpr: 3 },
     { width: 882, height: 344, dpr: 2.625 },
-    { width: 600, height: 428, dpr: 3 },
+    { width: 500, height: 390, dpr: 3 },
   ] as const) {
     it(
       `${viewport.width}×${viewport.height}: the Map button in ≡'s place, below the band and a thumb across, opens the level's map by touch during the round and closes it; recorded, a replay with no hub behind it opens it too`,
@@ -562,7 +662,7 @@ describe('a 52in1 round on a phone held sideways with no room for a corner map b
           };
           await press();
           expect(g.mapOpen, 'the Map button opens the level’s map in the round').toBe(true);
-          // a room of its own: not a sliver above an orb that climbed beside the controls (600×428)
+          // a room of its own: not a sliver above an orb that climbed beside the controls (500×390)
           const room = (g as unknown as { mapRoom(): Box }).mapRoom();
           expect(room.h, `the map's room ${JSON.stringify(room)}`).toBeGreaterThanOrEqual(engine.renderer.resolution.height * 0.4);
           for (const orb of g.hudRects().zones.filter((z) => z.id === 'life' || z.id === 'mana')) expect(overlaps(room, orb), `the map's room ${JSON.stringify(room)} over the ${orb.id} orb ${JSON.stringify(orb)}`).toBe(false);
@@ -646,7 +746,7 @@ describe('a phone in 52in1: a finger in the hub’s wake band', () => {
         h.engine.step(30);
         await h.rl.enterDepth(1);
         h.rl.dev.ai = false;
-        h.engine.step(240); // the level's banner gone (a finger on it is no swing either)
+        h.engine.step(420); // the level's banner gone (a finger on it is no swing either)
         h.game.settings.touchAutoAttack = false;
         return h;
       };

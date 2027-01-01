@@ -6,7 +6,7 @@ import { PopGuard } from '../animation/popGuard';
 import { type Physics, RAPIER } from '../physics/Physics';
 import { type AnimRequest, Animator, type ProceduralInput } from './animator';
 import { angleDiff, approach, turnToward } from './motion';
-import { feetMode, type MoveState, startEmote, startHurt, startJump, stateDef } from './states';
+import { checkGround, feetMode, type MoveState, startEmote, startFall, startHurt, startJump, stateDef } from './states';
 import { TUNING as T } from './tuning';
 
 /**
@@ -389,6 +389,7 @@ export class PlatformerCharacter {
       this.facing = Math.atan2(input.face.x, input.face.z);
     }
     this.liftOff();
+    checkGround(this, dt);
     const before = this.state;
     this.moved = false;
     stateDef(this.state).step(this, dt, input);
@@ -755,8 +756,7 @@ export class PlatformerCharacter {
     if (a[1] <= -T.gravity * 1.05) return;
     this.vy = Math.max(this.vy, 2);
     this.grounded = false;
-    this.peakY = this.feetY();
-    this.enter('fall');
+    startFall(this);
   }
 
   /**
@@ -879,6 +879,7 @@ export class PlatformerCharacter {
     if (immediate) {
       this.body.setTranslation(c, true);
       this.physics.world.propagateModifiedBodyPositionsToColliders();
+      this.physics.moved(this.body);
     }
     this.body.setNextKinematicTranslation(c);
   }

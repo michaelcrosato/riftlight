@@ -11,6 +11,7 @@ import { MINION_BASE, MINION_STRIKE } from '../combat/minions';
 import { LEECH_RATE } from '../combat/tuning';
 import { MONSTER_SKILLS } from '../monsters/brains/skills';
 import { buildSkill, MAX_GEM_LEVEL } from '../skills/build';
+import { usePeriod } from '../skills/timing';
 import type { ResolvedSkill, SkillGem, SupportLink } from '../skills/types';
 import { equipmentMods } from '../loot/itemMods';
 import type { Assumptions } from './assumptions';
@@ -82,7 +83,7 @@ export function auraSources(sheet: StatSheet, ids: readonly string[], gemLevel: 
  */
 export function expectedCharges(sheet: StatSheet, skill: ResolvedSkill, o: { killsPerSecond: number; stunShare: number }): Record<ChargeType, number> {
   const q = new StatQuery(sheet, skill.mods);
-  const uses = 1 / Math.max(0.05, skill.castTime, skill.cooldown);
+  const uses = 1 / Math.max(0.05, usePeriod(skill));
   const hits = skill.damage && skill.delivery.kind !== 'summon' ? skill.repeats * uses : 0;
   const crit = skill.damage ? Math.min(1, skill.damage.crit * Math.max(0, q.scale('crit.chance', skill.tags))) : 0;
   const melee = skill.tags.includes('melee');
@@ -144,7 +145,7 @@ export function makeLoadout(build: BuildArchetype, setup: HeroSetup & { readonly
     });
     // the summoner's auras reach its minions (allies)
     for (const [k, mods] of Object.entries(auras.sources)) ms.set(k, mods);
-    // placeholderMinion: the minion strike with the summon gem's damage, swung at the minion's own attack speed
+    // raiseMinion: the minion strike with the summon gem's damage, swung at the minion's own attack speed
     const base = buildSkill(MINION_STRIKE, [], ms);
     const speed = Math.max(0.2, new StatQuery(ms).scale('attack.speed', MINION_STRIKE.tags));
     const attack: ResolvedSkill = { ...base, damage: skill.damage ? { ...skill.damage, tags: base.damage?.tags ?? skill.damage.tags } : base.damage, castTime: MINION_STRIKE.castTime / speed };

@@ -117,6 +117,26 @@ describe('Tweens', () => {
     expect(seen[0]).toBeCloseTo(14);
   });
 
+  it('one whose callback throws ends there and says so once; the rest go on (its lamp is smashed, its tween forgotten)', async () => {
+    const tw = new Tweens();
+    let lamp: { glow: number } | null = { glow: 0 };
+    const glow = tw.value(0, 1, { duration: 1, repeat: Infinity }, (v) => void (lamp!.glow = v));
+    const door = { y: 0 };
+    tw.to(door, { y: 3 }, { duration: 1, ease: 'linear' });
+    tw.update(0.25);
+    lamp = null;
+    expect(() => tw.update(0.25)).toThrow(/null/);
+    expect([door.y, tw.count, glow.active, await glow.done]).toEqual([1.5, 1, false, false]);
+    tw.update(0.5);
+    expect(door.y).toBe(3);
+    // the same from a callback at its end: it did play to it
+    const last = tw.call(0.1, () => {
+      throw new Error('mine');
+    });
+    expect(() => tw.update(1)).toThrow('mine');
+    expect([tw.count, await last.done]).toEqual([0, true]);
+  });
+
   it('clear() resolves pending tweens as not completed', async () => {
     const tw = new Tweens();
     const t = tw.to({ x: 0 }, { x: 1 }, { duration: 10 });

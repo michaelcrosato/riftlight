@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { Bone, BoxGeometry, DataTexture, Group, Mesh, MeshBasicMaterial, MeshBasicNodeMaterial, Scene, Skeleton, SkinnedMesh } from 'three/webgpu';
+import { describe, expect, it, vi } from 'vitest';
+import { BatchedMesh, Bone, BoxGeometry, DataTexture, DirectionalLight, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshBasicNodeMaterial, Scene, Skeleton, SkinnedMesh } from 'three/webgpu';
 import { texture, uv } from 'three/tsl';
 import { DEFAULT_DEBUG_KEYS, hotkeyHelp, rebindDebugKeys, resolveDebugKeys, startingDebugKeys } from './debugKeys';
 import { clearScene, countObjects, disposeObject } from './lifecycle';
@@ -23,6 +23,51 @@ describe('level lifecycle helpers', () => {
     const [g, sg, m, t, tm] = [disposals(geo), disposals(sharedGeo), disposals(own), disposals(map), disposals(toon)];
     disposeObject(root);
     expect([g.n, sg.n, m.n, t.n, tm.n]).toEqual([1, 0, 1, 1, 0]);
+  });
+
+  it('tells the renderer of every object in the tree, whatever it shares: its records of them go', () => {
+    const geo = new BoxGeometry();
+    geo.userData.shared = true;
+    const inner = new Mesh(geo, toonMaterial(0x38b764));
+    const many = new InstancedMesh(geo, toonMaterial(0x38b764), 3);
+    const root = new Group().add(new Group().add(inner), many);
+    const [r, i, m] = [disposals(root), disposals(inner), disposals(many)];
+    disposeObject(root);
+    expect([r.n, i.n, m.n]).toEqual([1, 1, 1]);
+  });
+
+  it('leaves a game’s own dispose() to the game: one that takes itself out of the tree, or frees itself, spoils nothing', () => {
+    const freed: number[] = [];
+    let called = 0;
+    /** A prop that leaves the scene as it is freed, and frees itself with this helper. */
+    class Crate extends Group {
+      constructor() {
+        super();
+        const geometry = new BoxGeometry();
+        geometry.addEventListener('dispose', () => freed.push(geometry.id));
+        this.add(new Mesh(geometry, new MeshBasicMaterial()));
+      }
+      override dispose(): void {
+        called++;
+        this.removeFromParent();
+        disposeObject(this);
+      }
+    }
+    const root = new Group().add(new Crate(), new Crate(), new Crate());
+    root.children[1]!.addEventListener('dispose' as never, () => void root.children[0]!.removeFromParent()); // what hears one go may change the tree
+    disposeObject(root);
+    expect([new Set(freed).size, freed.length, called]).toEqual([3, 3, 0]);
+  });
+
+  it('frees what three’s own classes hold besides geometry and material: a light’s shadow map, a batch’s and an instanced mesh’s textures', () => {
+    const light = new DirectionalLight();
+    const shadow = vi.spyOn(light.shadow, 'dispose');
+    const batch = new BatchedMesh(2, 24, 36, new MeshBasicMaterial());
+    const instanced = new InstancedMesh(new BoxGeometry(), new MeshBasicMaterial(), 2);
+    instanced.morphTexture = new DataTexture(new Uint8Array(4), 1, 1);
+    const held = [(batch as unknown as { _matricesTexture: DataTexture })._matricesTexture, instanced.morphTexture].map(disposals);
+    disposeObject(new Group().add(light, batch, instanced));
+    expect([shadow.mock.calls.length, ...held.map((d) => d.n)]).toEqual([1, 1, 1]);
   });
 
   it('disposes textures used only inside TSL node graphs, and skeletons', () => {

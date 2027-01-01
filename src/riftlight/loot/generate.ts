@@ -38,6 +38,8 @@ export const DROPS = {
   gemShare: 0.06,
   /** Gold pile size spread around SCALING.gold(depth). */
   goldSpread: [0.6, 1.4] as const,
+  /** Chance a boss beaten before drops its trophy again (`UniqueDef.boss`; more with increased rarity). */
+  trophy: 0.15,
   /** Extra rarity boost by monster rank. */
   rankRarity: { normal: 1, magic: 1.25, rare: 1.7, boss: 2.5 } as Record<Rank, number>,
 } as const;
@@ -191,7 +193,7 @@ export function rollItem(rng: Rng, opts: RollOptions): Item {
   }
   let rarity = opts.rarity ?? rollRarity(rng, opts.rarityBoost ?? 1);
   if (rarity === 'unique') {
-    const pool = UNIQUES.all().filter((u) => u.level <= itemLevel && (!opts.base || u.base === opts.base) && (u.weight ?? 1) > 0);
+    const pool = UNIQUES.all().filter((u) => !u.boss && u.level <= itemLevel && (!opts.base || u.base === opts.base) && (u.weight ?? 1) > 0);
     if (pool.length) {
       const u = rng.weighted(pool, (x) => x.weight ?? 1);
       return { uid: rollUid(rng), base: u.base, rarity: 'unique', level: itemLevel, name: u.name, affixes: [], unique: u.id };
@@ -252,6 +254,10 @@ export interface DropOptions {
   itemQuantity?: number;
   /** The killer's `gold.find` stat. */
   goldFind?: number;
+  /** The boss that fell (its id): the trophies it drops. */
+  boss?: string;
+  /** The first time this player beats it: its trophy for sure. */
+  first?: boolean;
 }
 
 export interface Drops {
@@ -280,6 +286,8 @@ export function rollDrops(rng: Rng, opts: DropOptions): Drops {
   if (opts.rank === 'boss' && !items.some((it) => it.rarity === 'rare' || it.rarity === 'unique')) {
     items.push(rollItem(rng, { itemLevel, rarity: rng.chance(0.15) ? 'unique' : 'rare' }));
   }
+  const trophy = opts.boss ? UNIQUES.all().find((u) => u.boss === opts.boss) : undefined;
+  if (trophy && (opts.first || rng.chance(Math.min(0.5, DROPS.trophy * (1 + Math.max(0, opts.itemRarity ?? 0)))))) items.push(makeUnique(rng, trophy.id));
   let gold = 0;
   if (opts.rank !== 'normal' || rng.chance(DROPS.goldChance)) {
     const spread = rng.range(DROPS.goldSpread[0], DROPS.goldSpread[1]);

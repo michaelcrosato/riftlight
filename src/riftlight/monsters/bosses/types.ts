@@ -30,5 +30,6 @@ export interface BossDef extends Entry {
   readonly enrage: { readonly after: number; readonly mods: readonly Mod[] };
   /** Arena: radius (m) and hazards the level should place for this fight. */
   readonly arena: { readonly radius: number; readonly hazards: readonly string[] };
+  /** What it is and how to beat it: the advice the last sentence, which stands alone where there is room for no more (`BannerQueue`'s `boss`, the death recap). */
   readonly flavour: string;
 }

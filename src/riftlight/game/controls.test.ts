@@ -69,9 +69,9 @@ describe('control labels', () => {
     device = 'pad';
     expect(t('banner.levelup.point')).toBe('+1 passive point · Options');
     device = 'keyboard';
-    expect(t('death.tip.physical')).toContain('(Space)');
+    expect(t('death.tip.blow')).toContain('(Space)');
     device = 'touch';
-    expect(t('death.tip.physical'), 'a phone: the button as it shows, no letter it doesn’t draw').toContain('(Dodge button)');
+    expect(t('death.tip.blow'), 'a phone: the button as it shows, no letter it doesn’t draw').toContain('(Dodge button)');
   });
 
   it('on a phone, every control a line names is one the phone shows: a gesture or an icon button by a line, or a button that draws its label (≡)', () => {

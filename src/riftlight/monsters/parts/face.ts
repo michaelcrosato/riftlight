@@ -1,4 +1,4 @@
-import { flag, flat, inc } from '../../core/mods';
+import { flat, inc } from '../../core/mods';
 import { ball, box, cone, cyl, horn, pair, part, slab, taper, teeth } from './kit';
 
 /**
@@ -144,7 +144,7 @@ export const HELMS = [
 ];
 
 export const SPECIAL = [
-  part('helm.halo', 'Halo', ['helm'], ['arcane', 'storm', 'crystal'], 2, [flag('aura.halo'), inc('cast.speed', 0.1)], (c) => {
+  part('helm.halo', 'Halo', ['helm'], ['arcane', 'storm', 'crystal'], 2, [inc('cast.speed', 0.1)], (c) => {
     cyl(c, 'glow', [0, 0.25, -0.05], [0.56, 0.04, 0.56], { glow: true });
   }, { weight: 0.4 }),
 ];

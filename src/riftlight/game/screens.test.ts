@@ -16,6 +16,7 @@ import type { Interactable } from '../town/Town';
 import { type HeadlessRiftlight, headlessRiftlight, hudTexts, pointAtArt } from '../headless';
 import { t } from '../lang';
 import { CELL, FOCUS, HEADER } from '../ui/items/ItemsUi';
+import { DESIGNED_BOSSES } from '../monsters/bosses/designed';
 import { type Painter, textWidth } from '../ui/items/paint';
 import { RARITY_COLOURS } from '../loot/filter';
 import { SKILLS } from '../skills/actives';
@@ -662,11 +663,11 @@ describe('Riftlight at ten feet', () => {
     () => {
       const { game, engine } = h;
       const town = game.town;
-      const done: { id: string; nearest: string | null; d: number }[] = [];
+      const done: { id: string; nearest: string | null; reach: number }[] = [];
       // what a click on it does, without doing it (a panel, a showcase piece, Engine World's page)
       const spy = vi.spyOn(game as unknown as { interactWith: (it: Interactable) => boolean }, 'interactWith').mockImplementation((it) => {
         const p = game.hero.actor.position;
-        done.push({ id: it.id, nearest: town.nearest(p)?.id ?? null, d: Math.hypot(it.position.x - p.x, it.position.z - p.z) });
+        done.push({ id: it.id, nearest: town.nearest(p)?.id ?? null, reach: town.reach(it, p) });
         return true;
       });
       const missed: string[] = [];
@@ -680,7 +681,7 @@ describe('Riftlight at ten feet', () => {
             for (let f = 0; f < 60 * 20 && game.walkTo; f++) engine.step(1);
             const got = done.slice(before);
             if (got.length !== 1 || got[0]!.id !== it.id) missed.push(`${it.id} from ${from}: ${got.length ? got.map((x) => x.id).join() : 'nothing'}`);
-            else if (got[0]!.nearest !== it.id && got[0]!.d >= it.radius) missed.push(`${it.id} from ${from}: out of reach (${got[0]!.d.toFixed(1)} m)`);
+            else if (got[0]!.nearest !== it.id && got[0]!.reach >= 1) missed.push(`${it.id} from ${from}: out of reach (${got[0]!.reach.toFixed(2)})`);
           }
         }
       } finally {
@@ -785,19 +786,20 @@ describe('Riftlight at ten feet', () => {
       const { rl, game, engine } = h;
       await rl.enterDepth(1);
       engine.step(10);
-      expect(texts().some((s) => /^\d+:\d\d$/.test(s)), 'the clock in the normal font').toBe(true);
-      expect(texts().some((s) => s.includes(t('hud.slain', { killed: 0, total: 1 }).split(' ').at(-1)!)), 'the kills too').toBe(true);
+      expect(texts().some((s) => /^\d+:\d\d · 0\/\d+ slain$/.test(s)), 'the clock and the kills in the normal font').toBe(true);
       const foe = game.level!.monsters()[0]!.actor;
+      game.stageNow()!.monsters().find((m) => m.rank === 'boss')!.actor.life--; // the boss fight is on; another monster's blow ends it
       for (let k = 0; k < 20 && !game.dead; k++) {
         (game.hero.actor as unknown as { iframes: number }).iframes = 0;
         game.hero.actor.takeHit({ source: foe, tags: ['test'], damage: { physical: 1e6 }, crit: false });
         engine.step(2);
       }
-      engine.step(120);
+      engine.step(180); // (it takes no press in its first moment)
       expect(stack()).toEqual(['death']);
       const recap = game.layer.top!.panel as DeathRecap;
       expect(recap.details).toBe(false);
       expect(texts(), 'the summary: no tables').not.toContain(t('panel.death.worst_enemies'));
+      expect(texts().join(' '), 'fallen in a boss fight: its hint').toContain(`Vorgath: ${DESIGNED_BOSSES[0]!.flavour}`);
       expect(texts(), 'what △ does').toContain(t('legend.details'));
       rl.press('Tab');
       expect(texts(), 'Tab: the tables').toContain(t('panel.death.worst_enemies'));

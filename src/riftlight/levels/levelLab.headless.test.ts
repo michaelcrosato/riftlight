@@ -6,7 +6,7 @@
 // portal the hero then takes; its prompts name the lab's own buttons (`LAB_KEYS`). The pictures,
 // the shader cache and the pool's CPU time stay in e2e. One engine at a time: each depth's is
 // disposed before the next boots.
-import type { Mesh, Object3D } from 'three/webgpu';
+import { Color, type Mesh, type Object3D } from 'three/webgpu';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Engine } from '../../engine';
 import { headlessGame, hudTexts } from '../headless';
@@ -19,6 +19,20 @@ let engine: Engine | null = null;
 afterEach(() => {
   engine?.dispose();
   engine = null;
+});
+
+describe('a level that tints its light', () => {
+  it('tints the sky as it does the fog, so what sinks into the one never stands out against the other', async () => {
+    const lab = new LevelLab({ depth: 10, god: true }); // Bloodmoon
+    engine = await headlessGame(lab, { quality: 'medium' });
+    engine.step(2);
+    const { env, theme } = lab.level;
+    expect(env.tintAmount, 'Bloodmoon tints').toBeGreaterThan(0.2);
+    const tinted = new Color(theme.palette.sky).lerp(new Color(env.tint!), env.tintAmount * 0.1);
+    const sky = engine.scene.background as Color;
+    for (const c of ['r', 'g', 'b'] as const) expect(sky[c], c).toBeCloseTo(tinted[c], 4);
+    expect(sky.r, 'red, not black').toBeGreaterThan(new Color(theme.palette.sky).r + 0.02);
+  });
 });
 
 describe.each(LEVELS)('Level Lab depth $depth', ({ depth, seed }) => {

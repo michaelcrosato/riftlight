@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { flat, StatSheet } from '../core/mods';
+import { skillDps } from '../balance/dps';
+import type { Defender } from '../combat/damage';
+import { StatQuery } from '../combat/stats';
+import { flat, inc, type Mod, StatSheet } from '../core/mods';
 import { Rng } from '../core/rng';
 import { SCALING } from '../core/scaling';
 import type { Item, Rarity, SaveData } from '../core/types';
+import { buildSkill } from '../skills/build';
+import { CLUSTERS } from '../tree/data/clusters';
 import { compareEquip, cloneSheet } from './compare';
 import { AFFIXES, affixFits, BASES, CORRUPTIONS, CURRENCY, equipmentBases, GEMS, UNIQUES } from './content';
 import { annul, applyCurrency, augment, chaos, corrupt, craftBlocker, divine, exalt, regal, scour, transmute } from './craft';
-import { filterTier } from './filter';
+import { bestFirst, filterTier } from './filter';
 import { reasonText } from './names';
 import {
   AFFIX_LIMITS,
@@ -23,21 +28,29 @@ import {
 import {
   addItem,
   canPlace,
+  defaultSlot,
   dropAt,
+  emptyGrid,
   emptyLoot,
   equip,
+  equipItem,
   findSpace,
   INVENTORY_SIZE,
+  isFull,
   itemSize,
   lootFromSave,
   lootToSave,
   pickUp,
+  slotsFor,
+  stow,
+  tidy,
   transfer,
   unequip,
   writeSave,
 } from './inventory';
-import { applyEquipment, defenceStats, equipmentMods, itemMods, requiredLevel, weaponStats } from './itemMods';
+import { applyEquipment, defenceStats, DUAL_WIELD, type Equipment, equipmentMods, itemMods, requiredLevel, weaponStats } from './itemMods';
 import { describeItemMods } from './stats';
+import { gemItem } from './sockets';
 import { buy, BUY_MARKUP, buyPrice, gamblePrice, gemLevelCap, HONED_GEMS, revealGamble, sell, sellPrice, vendorStock } from './vendor';
 
 const rare = (seed: number, base?: string, itemLevel = 40): Item => rollItem(new Rng(seed), { itemLevel, rarity: 'rare', ...(base ? { base } : {}) });
@@ -255,9 +268,9 @@ describe('item mods', () => {
   it('folds local mods into the weapon and exposes weapon stats', () => {
     const base: Item = { uid: 'w', base: 'rusted-blade', rarity: 'magic', level: 10, name: 'x', affixes: [{ id: 'local-phys-inc', tier: 0, mods: [{ stat: 'local.physical', kind: 'inc', value: 1 }] }] };
     const w = weaponStats(base)!;
-    expect(w.damage.physical).toEqual([8, 18]);
+    expect(w.damage.physical).toEqual([12, 22]); // 6 to 11, doubled
     const mods = itemMods(base);
-    expect(mods.find((m) => m.stat === 'weapon.physical.min')?.value).toBe(8);
+    expect(mods.find((m) => m.stat === 'weapon.physical.min')?.value).toBe(12);
     expect(mods.find((m) => m.stat === 'attack.speed.base')?.value).toBe(1.5);
     expect(mods.find((m) => m.stat === 'crit.chance.base')?.value).toBe(0.05);
     expect(mods.some((m) => m.stat.startsWith('local.'))).toBe(false);
@@ -293,6 +306,58 @@ describe('item mods', () => {
   });
 });
 
+describe('dual wielding', () => {
+  const plain = (base: string, uid = base): Item => ({ uid, base, rarity: 'normal', level: 1, name: base, affixes: [] });
+  const target: Defender = { stats: new StatSheet(), life: 1000, maxLife: 1000, es: 0, shock: 0 };
+  const armed = (equipment: Equipment, tree: readonly Mod[] = []) => {
+    const s = new StatSheet();
+    applyEquipment(s, equipment);
+    s.set('tree', [...tree]);
+    return s;
+  };
+  const blade = plain('rusted-blade'); // 6-11, 1.5 a second, 5%
+  const shiv = plain('shiv'); // 4-12, 1.6 a second, 6.5%
+
+  it('a one-handed melee weapon fits either hand; two-handers, bows and wands hold with nothing but what they did', () => {
+    expect(slotsFor(blade)).toEqual(['weapon', 'offhand']);
+    for (const base of ['bastard-sword', 'short-bow', 'driftwood-wand', 'gnarled-staff']) {
+      expect(slotsFor(plain(base)), base).toEqual(['weapon']);
+      const r = equipItem({ offhand: shiv }, plain(base), 'weapon', 99);
+      expect(r.ok && [r.value.equipment.offhand, r.value.displaced.map((d) => d.uid)], base).toEqual([undefined, ['shiv']]);
+      const back = equipItem({ weapon: plain(base) }, shiv, 'offhand', 99);
+      expect(back.ok && [back.value.equipment.weapon, back.value.displaced.map((d) => d.uid)], base).toEqual([undefined, [base]]);
+    }
+    expect(defaultSlot(shiv, { weapon: blade }), 'a right-click still changes the main hand').toBe('weapon');
+  });
+
+  it('two weapons strike as their average, a tenth faster; one in the off hand alone is simply the weapon', () => {
+    const s = armed({ weapon: blade, offhand: shiv });
+    expect([s.get('weapon.physical.min'), s.get('weapon.physical.max')]).toEqual([5, 11.5]);
+    expect(s.get('attack.speed.base')).toBeCloseTo(1.55);
+    expect(s.get('crit.chance.base')).toBeCloseTo(0.0575);
+    expect(new StatQuery(s).scale('attack.speed')).toBeCloseTo(1 + DUAL_WIELD.attackSpeed);
+    expect(['weapon.sword', 'weapon.dagger', 'weapon.dual', 'offhand.dagger'].every((f) => s.has(f))).toBe(true);
+    const alone = armed({ offhand: shiv });
+    expect([alone.get('weapon.physical.min'), alone.get('weapon.physical.max'), alone.has('weapon.dual')]).toEqual([4, 12, false]);
+    const shielded = armed({ weapon: blade, offhand: plain('kite-shield') });
+    expect([shielded.get('weapon.physical.min'), shielded.has('weapon.dual'), shielded.has('offhand.kite-shield')]).toEqual([6, false, true]);
+  });
+
+  it('the Twin Blades passives count with two weapons and only then', () => {
+    const dps = (equipment: Equipment, tree: readonly Mod[]) => {
+      const s = armed(equipment, tree);
+      return skillDps(s, buildSkill('slash', [], s), target).dps.total;
+    };
+    const cluster = CLUSTERS.get('dualwield');
+    for (const n of cluster.notables) {
+      if (n.id === 'parry-and-riposte') continue; // half of it guards
+      expect(dps({ weapon: blade, offhand: blade }, n.mods), n.name).toBeGreaterThan(dps({ weapon: blade, offhand: blade }, []));
+      const melee = n.mods.filter((m) => m.tags?.includes('dualwield'));
+      expect(dps({ weapon: blade }, melee), n.name).toBe(dps({ weapon: blade }, []));
+    }
+  });
+});
+
 describe('comparison', () => {
   it('reads deltas from a cloned sheet and leaves the hero untouched', () => {
     const sheet = new StatSheet({ life: 50 });
@@ -315,6 +380,16 @@ describe('comparison', () => {
     const d2 = compareEquip(sheet, { offhand: shield }, twoHander);
     expect(d2.find((x) => x.stat === 'armour')?.delta).toBe(-40);
     expect(d2.find((x) => x.stat === 'weapon.physical.min')?.better).toBe(true);
+  });
+
+  it('an increase reads as the item says it, in percent, whatever the stat counts from; life in points', () => {
+    const sheet = new StatSheet({ life: 200, 'move.speed': 5.6, 'item.rarity': 1 });
+    sheet.set('tree', [inc('move.speed', 0.5)]); // what is there already changes nothing of what the item says
+    const boots: Item = { uid: 'b', base: 'rawhide-boots', rarity: 'magic', level: 5, name: 'Boots', affixes: [{ id: 'move-speed', tier: 0, mods: [inc('move.speed', 0.15), inc('item.rarity', 0.07), inc('life', 0.1)] }] };
+    const text = (stat: string) => compareEquip(sheet, {}, boots).find((x) => x.stat === stat)?.text;
+    expect(text('move.speed')).toBe('15% increased movement speed');
+    expect(text('item.rarity')).toBe('7% increased rarity of items found');
+    expect(text('life')).toBe('+20 maximum life');
   });
 });
 
@@ -390,6 +465,44 @@ describe('inventory', () => {
   });
 });
 
+describe('a bag that packs itself', () => {
+  const at = (id: string, base: string, x: number, y: number, o: Partial<Item> = {}) => ({ item: { uid: id, base, rarity: 'normal', level: 1, name: id, affixes: [], ...o } as Item, x, y });
+
+  it('in order: gear, the tallest and rarest first, then gems, then orbs in one stack; nothing lost', () => {
+    const messy = { ...emptyGrid(12, 5), items: [at('orb1', 'kindling-shard', 11, 4, { quantity: 2 }), at('ring', 'ruby-ring', 5, 2), at('gem', 'skill-gem', 3, 3, { gem: { id: 'cleave', level: 1, support: false } }), at('plain', 'arming-sword', 8, 1), at('rare', 'arming-sword', 7, 1, { rarity: 'rare' }), at('orb2', 'kindling-shard', 0, 0, { quantity: 3 }), at('great', 'greatsword', 1, 0)] };
+    const g = tidy(messy);
+    expect(g.items.map((p) => p.item.uid)).toEqual(['great', 'rare', 'plain', 'ring', 'gem', 'orb1']);
+    expect(g.items.at(-1)!.item.quantity).toBe(5);
+    expect(g.items[0]).toMatchObject({ x: 0, y: 0 });
+    expect(tidy(g).items).toEqual(g.items);
+  });
+
+  it('a bag packed by hand to the last cell, that doesn’t fit in order, stays as it is: nothing is lost', () => {
+    const bag = { ...emptyGrid(3, 4), items: [at('a', 'shiv', 0, 0), at('b', 'leather-belt', 1, 0), at('c', 'twig-focus', 1, 1), at('d', 'shiv', 0, 2), at('e', 'leather-belt', 1, 3)] };
+    expect(bag.items.reduce((n, p) => n + itemSize(p.item).w * itemSize(p.item).h, 0), 'every cell taken').toBe(12);
+    expect(tidy(bag)).toBe(bag);
+  });
+
+  it('makes room for what is picked up: a bag of single cells still takes a two-handed sword', () => {
+    // a ring on every other column: 54 of 60 cells free, no two columns side by side
+    const rings = Array.from({ length: 6 }, (_, i) => at(`r${i}`, 'ruby-ring', i * 2, 2));
+    const state = { ...emptyLoot(), inventory: { ...emptyGrid(12, 5), items: rings } };
+    const sword = rollItem(new Rng(100), { itemLevel: 40, rarity: 'normal', base: 'greatsword' });
+    expect(addItem(state.inventory, sword).rest, 'no spot its size as it is').not.toBeNull();
+    const r = pickUp(state, sword);
+    expect(r.ok && r.value.inventory.items.length).toBe(7);
+    // full is full: the bag is left as it is
+    const full = { ...emptyLoot(), inventory: { ...emptyGrid(12, 5), items: Array.from({ length: 60 }, (_, i) => at(`f${i}`, 'ruby-ring', i % 12, Math.floor(i / 12))) } };
+    expect(pickUp(full, sword)).toEqual({ ok: false, reason: { id: 'inventory_full' } });
+  });
+
+  it('is full with no room for a piece of armour once it is tidied', () => {
+    const rings = (n: number, step = 1) => ({ ...emptyGrid(12, 5), items: Array.from({ length: n }, (_, i) => at(`r${i}`, 'ruby-ring', (i * step) % 12, Math.floor((i * step) / 12))) });
+    expect([rings(0), rings(30, 2), rings(51)].map(isFull)).toEqual([false, false, false]);
+    expect([rings(55), rings(60)].map(isFull)).toEqual([true, true]);
+  });
+});
+
 describe('vendors', () => {
   it('prices by rarity and level; stock is seeded per visit', () => {
     const n = rollItem(new Rng(1), { itemLevel: 30, rarity: 'normal' });
@@ -455,6 +568,28 @@ describe('vendors', () => {
     const rich = { ...s.value.state, gold: 1e6 };
     const b = buy(rich, stock, cheap.uid);
     expect(b.ok && b.value.stock.length).toBe(stock.length - 1);
+    // what was sold comes back for what it brought
+    const back = buy(s.value.state, [s.value.item], n.uid, 'sold');
+    expect(back.ok && [back.value.price, back.value.state.gold, back.value.state.inventory.items.length]).toEqual([sellPrice(n), 0, 1]);
+  });
+});
+
+describe('straight into the stash', () => {
+  it('takes the first tab with room, joins a stack, and changes nothing when every tab is full', () => {
+    const sword = (i: number) => rollItem(new Rng(i), { itemLevel: 20, base: 'greatsword', rarity: 'normal' });
+    let state = emptyLoot();
+    let n = 0;
+    for (let r = stow(state, sword(n)); r.ok; r = stow(state, sword(++n))) state = r.value;
+    const held = state.stash.map((g) => g.items.length);
+    expect([n, new Set(held).size], `as many in each tab: ${held}`).toEqual([held[0]! * held.length, 1]);
+    expect(state.inventory.items).toEqual([]);
+    const full = { ...state, stash: state.stash.map((g, i) => (i === 2 ? { ...g, items: g.items.slice(1) } : g)) };
+    const again = stow(full, sword(999));
+    expect(again.ok && again.value.stash[2]!.items.at(-1)?.item, 'the one with room').toEqual(sword(999));
+    const orb = (quantity: number) => currencyItem(new Rng(1), 'kindling-shard', quantity);
+    const two = stow(emptyLoot(), orb(3));
+    const five = stow(two.ok ? two.value : emptyLoot(), orb(2));
+    expect(five.ok && five.value.stash[0]!.items.map((p) => p.item.quantity)).toEqual([5]);
   });
 });
 
@@ -466,5 +601,27 @@ describe('loot filter', () => {
     expect(filterTier(makeUnique(new Rng(1), 'emberheart'), 50)).toBe('loud');
     expect(filterTier(currencyItem(new Rng(1), 'starfall-orb'), 50)).toBe('loud');
     expect(filterTier(currencyItem(new Rng(1), 'kindling-shard'), 50)).toBe('show');
+  });
+
+  it('the better thing first: a boss’s trophy, uniques, the loud orbs, orbs, rares, gems, magic, plain gear; of two alike the dearer', () => {
+    const rng = new Rng(8);
+    const gear = (rarity: Rarity, itemLevel: number) => rollItem(rng, { itemLevel, rarity, base: 'iron-ring' });
+    const inOrder = [
+      makeUnique(rng, UNIQUES.all().find((u) => u.boss)!.id),
+      makeUnique(rng, UNIQUES.all().find((u) => !u.boss)!.id),
+      currencyItem(rng, 'starfall-orb', 2),
+      currencyItem(rng, 'starfall-orb'),
+      currencyItem(rng, 'kindling-shard', 3),
+      currencyItem(rng, 'kindling-shard'),
+      gear('rare', 60),
+      gear('rare', 9),
+      gemItem(rng, 'cleave', 8),
+      gemItem(rng, 'cleave', 1),
+      gear('magic', 70),
+      gear('magic', 2),
+      gear('normal', 84),
+      gear('normal', 1),
+    ];
+    for (let i = 0; i < 50; i++) expect(rng.shuffle([...inOrder]).sort(bestFirst)).toEqual(inOrder);
   });
 });

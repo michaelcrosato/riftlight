@@ -1,6 +1,6 @@
 /**
- * Every menu in the shell, as widget data (ui/menu.ts): title, pause, tuning (the
- * difficulty sliders), settings and their controller and engine pages, save slots, dev tools and
+ * Every menu in the shell, as widget data (ui/menu.ts): title, pause, difficulty (its presets
+ * and sliders), settings and their controller and engine pages, save slots, dev tools and
  * the rift keeper's depth list.
  * They talk to the game through `MenuHost`, which `Riftlight` implements.
  */
@@ -68,6 +68,12 @@ export interface MenuHost {
    * Settings shows a finger's assists. Optional: a host without it has none.
    */
   readonly touchControls?: boolean;
+  /** What the pause menu has to say under its entries (player 1's controller is gone), or null. Optional. */
+  notice?(): string | null;
+  /** The controls of the device in use (ui/controlsPage.ts): optional, so other hosts can leave it out. */
+  controlsPage?(): void;
+  /** Out of the level and home, what was found kept; null outside a level: no entry then. Optional. */
+  homeward?(): (() => void) | null;
   /** Photo mode (the showcase): optional, so other hosts can leave it out. */
   photoMode?(): void;
   /** The look studio (filters per layer): optional, so other hosts can leave it out. */
@@ -81,7 +87,7 @@ export interface MenuHost {
    * may join; null while nobody may (a 52in1 round, the showcase): no Couch co-op entry then.
    * Optional: hosts without it have no Couch co-op menu.
    */
-  couch?(): { readonly seats: readonly number[]; leave(seat: number): void } | null;
+  couch?(): { readonly seats: readonly number[]; leave(seat: number): void; plays(): string } | null;
   /**
    * Opening the level's map, where a touch page's corner map takes no tap (52in1 on a phone held
    * sideways too short for one below the hub's wake band: it is drawn in the band, whose taps are
@@ -110,15 +116,25 @@ export function titleMenu(h: MenuHost): Menu {
       const asked = !!h.language?.asked;
       if (last !== null) w.push({ kind: 'button', id: 'continue', label: t('menu.title.continue'), onClick: () => h.play({ kind: 'continue' }), accent: 'teal' });
       w.push({ kind: 'button', id: 'new', label: t('menu.title.new_run'), onClick: () => h.openMenu(slotsMenu(h, 'new')) });
-      w.push({ kind: 'button', id: 'load', label: t('menu.title.load'), onClick: () => h.openMenu(slotsMenu(h, 'load')) });
+      w.push({ kind: 'button', id: 'load', label: t(slotFiles(h) ? 'menu.title.load_import' : 'menu.title.load'), onClick: () => h.openMenu(slotsMenu(h, 'load')) });
       w.push({ kind: 'button', id: 'settings', label: t('menu.title.settings'), onClick: () => h.openMenu(settingsMenu(h)) });
       if (h.language && !asked && h.language.available.length > 1) w.push({ kind: 'button', id: 'language', label: t('menu.title.language'), onClick: () => h.openMenu(languageMenu(h)) });
-      if (h.engineWorld) w.push({ kind: 'button', id: 'world', label: t('menu.title.world'), onClick: () => h.engineWorld!(), hint: t('menu.title.world.hint') });
-      if (h.engineWorld) w.push({ kind: 'button', id: 'gallery', label: t('menu.title.gallery'), onClick: () => h.engineWorld!('gallery'), hint: t('menu.title.gallery.hint') });
+      if (h.engineWorld) w.push({ kind: 'button', id: 'extras', label: t('menu.title.extras'), onClick: () => h.openMenu(extrasMenu(h)), hint: t('menu.title.extras.hint') });
       return w;
     },
     // a landscape phone: two columns of tiles under the logo, every entry in view (`MenuOptions.grid`)
     { id: 'title', title: 'Riftlight', width: 130, footWidth: 280, onSound: sound(h), grid: true },
+  );
+}
+
+/** The title's Extras: what leaves the game for the engine's own pages. */
+export function extrasMenu(h: MenuHost): Menu {
+  return new Menu(
+    [
+      { kind: 'button', id: 'world', label: t('menu.title.world'), onClick: () => h.engineWorld?.(), hint: t('menu.title.world.hint') },
+      { kind: 'button', id: 'gallery', label: t('menu.title.gallery'), onClick: () => h.engineWorld?.('gallery'), hint: t('menu.title.gallery.hint') },
+    ],
+    { id: 'extras', title: t('menu.title.extras'), width: 180, onSound: sound(h) },
   );
 }
 
@@ -148,15 +164,17 @@ export function pauseMenu(h: MenuHost): Menu {
       { kind: 'button', id: 'tree', label: t('menu.pause.tree'), onClick: () => h.openPanel('tree'), hint: t('menu.pause.tree.hint') },
       { kind: 'button', id: 'character', label: t('menu.pause.character'), onClick: () => h.openPanel('character'), hint: t('menu.pause.character.hint') },
       { kind: 'button', id: 'codex', label: t('menu.pause.codex'), onClick: () => h.openPanel('codex'), hint: t('menu.pause.codex.hint') },
+      ...(h.controlsPage ? [{ kind: 'button' as const, id: 'controls', label: t('menu.pause.controls'), onClick: () => h.controlsPage!(), hint: t('menu.pause.controls.hint') }] : []),
       { kind: 'button', id: 'settings', label: t('menu.pause.settings'), onClick: () => h.openMenu(settingsMenu(h)) },
       ...(h.couch?.() ? [{ kind: 'button' as const, id: 'coop', label: t('menu.pause.coop'), onClick: () => h.openMenu(coopMenu(h)), hint: t('menu.pause.coop.hint') }] : []),
       ...(h.lookStudio ? [{ kind: 'button' as const, id: 'look', label: t('menu.pause.look'), onClick: () => h.lookStudio!(), hint: t('menu.pause.look.hint') }] : []),
       ...(h.photoMode ? [{ kind: 'button' as const, id: 'photo', label: t('menu.pause.photo'), onClick: () => h.photoMode!(), hint: t('menu.pause.photo.hint') }] : []),
       ...(h.devTools ? [{ kind: 'button' as const, id: 'dev', label: t('dev.pause.dev'), onClick: () => h.openMenu(devMenu(h)), hint: t('dev.pause.dev.hint') }] : []),
       { kind: 'gap', id: 'g' },
+      ...(h.homeward?.() ? [{ kind: 'button' as const, id: 'town', label: t('menu.pause.town'), onClick: () => h.openMenu(askMenu(h, { title: t('menu.pause.town'), loses: t('menu.ask.town'), no: t('menu.ask.town.no'), yes: t('menu.pause.town'), act: () => h.homeward?.()?.() })), hint: t('menu.pause.town.hint') }] : []),
       { kind: 'button', id: 'quit', label: t('menu.pause.quit'), onClick: () => h.saveAndQuit(), accent: 'plum' },
     ],
-    { id: 'pause', title: t('menu.pause.title'), width: 140, onBack: () => h.resume(), onSound: sound(h), grid: true },
+    { id: 'pause', title: t('menu.pause.title'), width: 140, footer: () => h.notice?.() ?? '', footerColor: 'orange', onBack: () => h.resume(), onSound: sound(h), grid: true },
   );
 }
 
@@ -175,6 +193,7 @@ export function coopMenu(h: MenuHost): Menu {
         else w.push({ kind: 'label', id: `seat${seat}`, label: t('menu.coop.free', { seat }), color: 'slate' });
       }
       w.push({ kind: 'gap', id: 'g' });
+      if (couch && seats.length) w.push({ kind: 'label', id: 'plays', label: couch.plays(), color: 'sand' }, { kind: 'label', id: 'choose', label: t('menu.coop.choose'), color: 'mist' });
       // how to join, while anyone may (never in a 52in1 round or the showcase)
       if (couch) w.push({ kind: 'label', id: 'join', label: seats.length >= 3 ? t('menu.coop.full') : t('menu.coop.join'), color: 'cyan' });
       return w;
@@ -424,13 +443,14 @@ export function slotFiles(h: MenuHost): boolean {
   return h.engine?.controls.device === 'keyboard' && !h.engine.hubSettings.present;
 }
 
-/** Ask before a save is lost (52in1 has no browser dialogs, and a tap is easily wrong): what goes, then keep it (first) or not. */
-function askMenu(h: MenuHost, o: { title: string; loses: string; yes: string; act: () => void }): Menu {
+/** Ask before something is lost (52in1 has no browser dialogs, and a tap is easily wrong): what goes (and why it is asked again), then keep it (first) or not. */
+function askMenu(h: MenuHost, o: { title: string; loses: string; why?: string; no?: string; yes: string; act: () => void }): Menu {
   return new Menu(
     [
+      ...(o.why ? [{ kind: 'label' as const, id: 'why', label: o.why, color: 'red' as const }] : []),
       { kind: 'label', id: 'loses', label: o.loses, color: 'orange' },
       { kind: 'gap', id: 'g' },
-      { kind: 'button', id: 'no', label: t('menu.ask.keep'), onClick: () => h.closeMenu('ask'), accent: 'teal' },
+      { kind: 'button', id: 'no', label: o.no ?? t('menu.ask.keep'), onClick: () => h.closeMenu('ask'), accent: 'teal' },
       { kind: 'button', id: 'yes', label: o.yes, onClick: () => (h.closeMenu('ask'), o.act()), accent: 'plum' },
     ],
     { id: 'ask', title: o.title, width: 220, onSound: sound(h) },
@@ -443,14 +463,19 @@ export function slotsMenu(h: MenuHost, mode: 'new' | 'load'): Menu {
     const s = h.saves.slots[i]!;
     return s.empty ? null : s.error ? t('menu.slots.unreadable', { slot: i + 1 }) : t('menu.slots.saved', { slot: i + 1, level: s.level, depth: s.deepest });
   };
-  /** Do it, asking first when slot `i` holds something it would replace. */
-  const ask = (i: number, title: string, yes: string, act: () => void): void => {
+  /**
+   * Do it, asking first when slot `i` holds something it would replace. The answer is about the very
+   * save that was asked about: when another tab played on in it while the question stood, however
+   * little shows of that, it is asked again about what is there now.
+   */
+  const ask = (i: number, title: string, yes: string, act: () => void, why?: string): void => {
     const loses = holds(i);
-    if (loses === null) act();
-    // (another tab may play on in the slot while the question stands: then it is asked again, about what is there now)
-    else h.openMenu(askMenu(h, { title, loses: t('menu.ask.loses', { save: loses }), yes, act: () => (holds(i) === loses ? act() : ask(i, title, yes, act)) }));
+    if (loses === null) return act();
+    const { rev } = h.saves.slots[i]!;
+    const again = () => ask(i, title, yes, act, t('menu.slots.error.elsewhere'));
+    h.openMenu(askMenu(h, { title, loses: t('menu.ask.loses', { save: loses }), ...(why ? { why } : {}), yes, act: () => (h.saves.slots[i]!.rev === rev ? act() : again()) }));
   };
-  return new Menu(
+  const menu = new Menu(
     () => {
       const w: Widget[] = [];
       for (const s of h.saves.slots) {
@@ -468,13 +493,16 @@ export function slotsMenu(h: MenuHost, mode: 'new' | 'load'): Menu {
           hint: s.empty ? t('menu.slots.hint.start') : mode === 'new' || s.error ? t('menu.slots.hint.overwrite') : t('menu.slots.hint.load', { slot }),
         });
       }
-      w.push({ kind: 'gap', id: 'g' });
-      w.push({ kind: 'choice', id: 'target', label: t('menu.slots.target'), options: [1, 2, 3].map((n) => num(n)), get: () => h.slot, set: (i) => (h.slot = i), hint: t('menu.slots.target.hint') });
-      if (slotFiles(h)) {
-        w.push({ kind: 'button', id: 'export', label: t('menu.slots.export'), onClick: () => h.exportSlot(h.slot) });
-        w.push({ kind: 'button', id: 'import', label: t('menu.slots.import'), onClick: () => ask(h.slot, t('menu.slots.import'), t('menu.ask.import.yes'), () => h.importSlot(h.slot)) });
+      // a new run only picks its slot: what can be done to one is on the Load page
+      if (mode === 'load') {
+        w.push({ kind: 'gap', id: 'g' });
+        w.push({ kind: 'choice', id: 'target', label: t('menu.slots.target'), options: [1, 2, 3].map((n) => num(n)), get: () => h.slot, set: (i) => (h.slot = i), hint: t('menu.slots.target.hint') });
+        if (slotFiles(h)) {
+          w.push({ kind: 'button', id: 'export', label: t('menu.slots.export'), onClick: () => h.exportSlot(h.slot) });
+          w.push({ kind: 'button', id: 'import', label: t('menu.slots.import'), onClick: () => ask(h.slot, t('menu.slots.import'), t('menu.ask.import.yes'), () => h.importSlot(h.slot)) });
+        }
+        w.push({ kind: 'button', id: 'delete', label: t('menu.slots.delete'), onClick: () => holds(h.slot) !== null && ask(h.slot, t('menu.slots.delete'), t('menu.ask.delete.yes'), () => h.deleteSlot(h.slot)), accent: 'plum' });
       }
-      w.push({ kind: 'button', id: 'delete', label: t('menu.slots.delete'), onClick: () => holds(h.slot) !== null && ask(h.slot, t('menu.slots.delete'), t('menu.ask.delete.yes'), () => h.deleteSlot(h.slot)), accent: 'plum' });
       if (h.saves.volatile) w.push({ kind: 'label', id: 'vol', label: t('menu.slots.volatile'), color: 'orange' });
       // what the browser said (its own words: not a line), in a line
       if (h.saves.lastError) w.push({ kind: 'label', id: 'err', label: t('menu.slots.error', { error: h.saves.lastError }), color: 'red' });
@@ -482,6 +510,10 @@ export function slotsMenu(h: MenuHost, mode: 'new' | 'load'): Menu {
     },
     { id: 'slots', title: mode === 'new' ? t('menu.slots.title.new') : t('menu.slots.title.load'), width: 220, onSound: sound(h) },
   );
+  // on the first empty slot: a new run rarely means to replace one
+  const empty = mode === 'new' ? h.saves.slots.find((s) => s.empty) : undefined;
+  if (empty) menu.focusOn(`slot${empty.slot}`);
+  return menu;
 }
 
 export function devMenu(h: MenuHost): Menu {
@@ -514,18 +546,23 @@ export function devMenu(h: MenuHost): Menu {
 }
 
 export function riftMenu(h: MenuHost): Menu {
-  return new Menu(
-    () => {
-      const list = h.depths();
-      const next = list.find((d) => d.next);
-      const done = list.filter((d) => !d.next).reverse().slice(0, 7);
-      const w: Widget[] = [];
-      if (next) w.push({ kind: 'button', id: `depth${next.depth}`, label: next.title, onClick: () => h.enterDepth(next.depth), accent: 'teal', hint: t('menu.rift.next.hint') });
-      if (h.trials) w.push({ kind: 'button', id: 'trials', label: t('menu.rift.trials'), onClick: () => h.trials!(), hint: t('menu.rift.trials.hint') });
-      if (done.length) w.push({ kind: 'label', id: 'cleared', label: t('menu.rift.cleared'), color: 'slate' });
-      for (const d of done) w.push({ kind: 'button', id: `depth${d.depth}`, label: d.best ? t('menu.rift.best', { level: d.title, time: formatTime(d.best) }) : d.title, onClick: () => h.enterDepth(d.depth), hint: t('menu.rift.done.hint') });
-      return w;
-    },
-    { id: 'rift', title: t('menu.rift.title'), width: 230, onSound: sound(h) },
-  );
+  const make = (): Widget[] => {
+    const list = h.depths();
+    const next = list.find((d) => d.next);
+    const done = list.filter((d) => !d.next).reverse(); // every one of them: the list scrolls
+    const w: Widget[] = [];
+    if (next) w.push({ kind: 'button', id: `depth${next.depth}`, label: next.title, value: t('menu.rift.new'), onClick: () => h.enterDepth(next.depth), accent: 'teal', hint: t('menu.rift.next.hint') });
+    if (h.trials) w.push({ kind: 'button', id: 'trials', label: t('menu.rift.trials'), onClick: () => h.trials!(), hint: t('menu.rift.trials.hint') });
+    if (done.length) w.push({ kind: 'label', id: 'cleared', label: t('menu.rift.cleared'), color: 'slate' });
+    for (const d of done) w.push({ kind: 'button', id: `depth${d.depth}`, label: d.title, value: d.best ? formatTime(d.best) : undefined, onClick: () => h.enterDepth(d.depth), hint: t('menu.rift.done.hint') });
+    return w;
+  };
+  // a deep run unlocks hundreds: nothing in the list changes while it is open but the language it is in
+  let said = lang();
+  let rows = make();
+  const now = () => {
+    if (said !== lang()) [said, rows] = [lang(), make()];
+    return rows;
+  };
+  return new Menu(now, { id: 'rift', title: t('menu.rift.title'), width: 280, onSound: sound(h) });
 }

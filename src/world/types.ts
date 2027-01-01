@@ -90,7 +90,7 @@ export interface Guide {
 export interface PadDef {
   readonly label: string;
   readonly color?: PaletteColor;
-  /** What it changed and why (a toast when stepped on, listed in the guide). */
+  /** What it changes and why: a toast when stepped on, unless `apply` toasts what came of it; listed in the guide. */
   readonly note: string;
   /** Pads in one group are exclusive: the last one stepped on lights up. */
   readonly group?: string;
@@ -100,7 +100,7 @@ export interface PadDef {
   readonly apply: (room: RoomRuntime, pad: import('./kit/RoomKit').Pad) => void;
   /** While this says false, stepping on the pad does nothing at all: no apply, no note, no sound. */
   readonly enabled?: () => boolean;
-  /** No toast of its note when stepped on: the pad starts something that owns the screen (a cutscene), or toasts what it did itself. */
+  /** No toast when stepped on: the pad starts something that owns the screen (a cutscene). */
   readonly quiet?: boolean;
 }
 
@@ -128,18 +128,14 @@ export interface RoomRuntime {
   lineTop(width: number, rows?: number): number;
   /** The lowest art row a HUD block across columns `x0`..`x1` reaches clear of a phone's controls along the bottom (the screen's height without them). */
   hudFloor(x0: number, x1: number): number;
-  /**
-   * The first art row a HUD panel along the top left, `width` art pixels wide, may use: under a
-   * phone's ≡ GO ?, and under the room's title where it came down into the panel's columns (a
-   * phone held upright); 1 without them.
-   */
+  /** The first art row a HUD panel along the top left, `width` art pixels wide, may use: under the room's title where that reaches into the panel's columns (a phone held upright), else 1. */
   hudTop(width: number): number;
   /**
-   * The phone's controls on screen in art pixels, `high` along the top (≡ GO ?): the page's, or
-   * where a page puts them without one (headless, a replay of a phone's recording); none without
-   * touch controls on screen. For a room that lays a whole panel out around them (the Workshop).
+   * The phone's controls on screen in art pixels: the page's, or where a page puts them without one
+   * (headless, a replay of a phone's recording); none without touch controls on screen. For a room
+   * that lays a whole panel out around them (the Workshop).
    */
-  touchBoxes(): readonly { readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly high: boolean }[];
+  touchBoxes(): readonly { readonly x: number; readonly y: number; readonly w: number; readonly h: number }[];
   /** Go to another room (a door): a transition, then that room. */
   goto(id: string): void;
   /** Where the hero starts (call from `build`; arrivals at the Atrium use it). */
@@ -175,12 +171,14 @@ export interface RoomLogic {
   update?(dt: number): void;
   /** HUD drawn over the room (after the shell's own). */
   draw?(): void;
-  /** Extra live settings for the guide and the T panel. */
+  /** Extra live settings for the guide and the T panel (a getter where they change with the room: the Filter Bench's stack). */
   readonly knobs?: readonly Knob[];
   /** One line for the debug panel / `__WORLD__.state()`. */
   status?(): string;
   /** Called before the room unloads (the engine frees scene objects and physics itself). */
   dispose?(): void;
+  /** True while a scene owns the screen: the shell draws no labels, title, card, toast or prompts over it, and a phone shows no controls. */
+  cinematic?(): boolean;
   /** The point the camera follows instead of the hero (a vehicle, a ship). */
   cameraTarget?(): import('three/webgpu').Vector3 | null;
   /** Agent / test hooks (`__WORLD__.room`). */
@@ -212,6 +210,8 @@ export interface RoomDef {
   readonly camera?: CameraConfig;
   /** Look on entry (a LOOK_PRESETS name or a Look); the player's own look comes back on leaving. */
   readonly look?: string | Look;
+  /** The room's light, sky and grade by name (`MOODS`); without one, the engine's noon over `background`. */
+  readonly mood?: string;
   /** Hero spawn (room coordinates, feet) and facing (radians, 0 = +Z, toward the camera). */
   readonly spawn?: Vec3;
   readonly facing?: number;

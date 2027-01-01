@@ -58,7 +58,7 @@ environment → pixel art or clean (full resolution, no outlines) + world filter
 ```
 
 ```ts
-engine.setLook(engine.lookPresets.pixel_heroes!);  // clean world, pixel-art characters
+engine.setLook('pixel_heroes');                    // clean world, pixel-art characters (a LOOK_PRESETS name)
 engine.setLook({
   scene: [{ id: 'vignette' }],
   actors: { pixel: { size: 1, outline: 0.45, crease: 0.08 }, filters: [{ id: 'nes', params: { dither: 0.2 } }] },
@@ -78,9 +78,14 @@ engine.setFilters(['crt']);                         // = the whole-scene stack; 
 - **Whole scene only.** Filters that move pixels (`crt`, `chromatic`, `vhs`, `ntsc`:
   `FilterDef.sceneOnly`) would no longer line up with the other layer once composed, so
   `normalizeLook` drops them from layer stacks; they run on the whole scene.
-- **Pixel art per layer.** `pixel: { size, outline, crease }` or `null` (clean: the scene at the
+- **Pixel art per layer.** `pixel: { size, outline, crease, contact }` or `null` (clean: the scene at the
   device resolution, like Raw mode but with filters). `size` is art pixels per rendered pixel
-  (1 native, 2+ chunkier).
+  (1 native, 2+ chunkier); `outline` and `crease` are the pass's edges, as strong with every camera
+  (`render/edgeDepth.ts`: depth steps the same a metre whatever its planes are); `contact` darkens the
+  ground, two art pixels wide, where the side of something meets it (`render/contact.ts`: from the
+  pass's colours, normals and depth, about ten texture reads per art pixel of ground, no noise and no
+  blur, so nothing shimmers under a moving camera; none where mist hides both). Left out, it goes with
+  the lines: 0.4, or 0 where `outline` and `crease` are 0. Each layer grounds what is in it.
 - **What rebuilds.** `planLook(look).key` (pixel on/off per layer and the filter ids in order)
   picks the graph; parameter values and pixel sizes are uniforms. Graphs are cached (8).
 - **Presets.** `LOOK_PRESETS` starts with the default (`none`: pixel art, no filters; menus call
@@ -93,10 +98,14 @@ engine.setFilters(['crt']);                         // = the whole-scene stack; 
   `ps1_horror`, `found_footage`, `old_photo`, `virtual_boy` and `pico_world`. `[` / `]` and
   `?look=<name>` cycle and pick them; `lookPresetOf(look)` names a look (or null),
   `lookPresetName` resolves old names (`LOOK_ALIASES`: `hd_clean` is `no_filters`).
-- **Side effects per layer.** The PS1 vertex wobble is on while a pass whose stack has `ps1`
-  draws.
+- **Side effects per layer.** The PS1 vertex wobble runs while a pass whose stack has `ps1`
+  draws, at the filter's strength (`FilterDef.setStrength`; at 0 there is none).
+- **Opaque.** Every filter keeps the picture opaque (a filter that dims must not dim the alpha:
+  a saved photo would have see-through corners); the `filters-webgpu` e2e suite checks each.
 - `normalizeLook(anything)` makes a valid look (unknown filters and duplicates dropped, every
-  parameter present and clamped), so stored and URL looks are safe. `?filters=` wins over
+  parameter present and clamped), so stored and URL looks are safe; the console says once what
+  was dropped for being unknown and what it may have meant (`src/engine/names.ts`). An unknown
+  look name (`setLook('noire')`) throws. `?filters=` wins over
   `?look=`. `renderer.split` says
   whether two passes are running; `state().look` names the preset in use (or `custom`).
 
