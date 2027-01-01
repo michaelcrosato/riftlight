@@ -54,7 +54,13 @@ describe('the ending', () => {
       for (const line of [t('ending.title'), '3h 25m', '2 deaths', 'at your quickest: 18:']) expect(said).toContain(line);
       expect(said).toMatch(/1,[23]\d\d monsters slain/);
       const before = up();
-      seconds(2);
+      // a player who rolls, swings and talks on as it opens has not answered it
+      for (const key of ['Space', 'KeyF', 'Enter', 'Escape']) {
+        rl.press(key);
+        seconds(0.3);
+      }
+      expect(stack(), 'nobody asked for it: no press closes it yet').toEqual(['ending']);
+      seconds(0.8);
       expect(up(), 'the lights go on behind it').toBeGreaterThan(before);
       rl.press('Enter');
       expect(stack()).toEqual([]);

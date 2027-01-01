@@ -6,7 +6,7 @@
 import { type Camera, Vector3 } from 'three/webgpu';
 import type { PaletteColor } from '../../engine';
 import type { ControlAction } from '../game/controls';
-import { clip, type UiCanvas, wrap } from './kit';
+import { clip, type UiCanvas, wrap, wrapEven } from './kit';
 import type { Box, HudLayout } from './layout';
 
 const v = new Vector3();
@@ -192,7 +192,8 @@ export function bubble(ui: UiCanvas, camera: Camera, at: Vector3, text: string, 
  * A loot label on the ground (rarity colour). The loot filter's tier frames `loud` drops
  * (uniques, valuable orbs) and greys `dim` ones. With a `HudLayout` it is placed around the
  * HUD, the banner and the labels already placed this frame (stepping up a row at a time), off
- * `avoid` too (the heroes on screen), and skipped when there is no room; the focused label should be
+ * `avoid` too (the heroes on screen), and skipped when there is no room. The focused one (what the
+ * interact button picks up) takes a second row before that, and before a name is cut; it should be
  * placed first.
  */
 export function lootLabel(
@@ -208,17 +209,23 @@ export function lootLabel(
 ): { x: number; y: number; w: number; h: number } | null {
   const p = project(at, camera, ui);
   if (!p) return null;
-  // a narrow screen (a phone) cuts long names
-  const label = clip(text, ui.w - 10, (s) => ui.measure(s));
-  const w = ui.measure(label) + 6;
-  const want = { x: Math.max(1, Math.min(ui.w - w - 1, Math.round(p.x - w / 2))), y: p.y - 14, w, h: 10 };
-  const r = layout ? layout.place(want, { tries: focus ? 10 : 6, step: 11, avoid }) : want;
-  if (!r) return null;
-  const { x, y } = r;
-  ui.rect(x, y, w, 10, focus ? 'night' : 'ink');
-  if (focus || tier === 'loud') ui.outline(x - 1, y - 1, w + 2, 12, focus ? 'white' : color);
-  ui.text(x + 3, y + 2, label, { color: tier === 'dim' && !focus ? 'slate' : color, shadow: false });
-  return { x, y, w, h: 10 };
+  const measure = (s: string) => ui.measure(s);
+  const room = ui.w - 10; // a narrow screen (a phone) cuts long names
+  const one = [clip(text, room, measure)];
+  for (const rows of focus ? [...(measure(text) <= room ? [one] : []), wrapEven(text, 2, measure), one] : [one]) {
+    const w = Math.max(...rows.map(measure)) + 6;
+    const h = rows.length * 9 + 1;
+    if (w > ui.w - 2) continue;
+    const want = { x: Math.max(1, Math.min(ui.w - w - 1, Math.round(p.x - w / 2))), y: p.y - 4 - h, w, h };
+    const r = layout ? layout.place(want, { tries: focus ? 10 : 6, step: 11, avoid }) : want;
+    if (!r) continue;
+    const { x, y } = r;
+    ui.rect(x, y, w, h, focus ? 'night' : 'ink');
+    if (focus || tier === 'loud') ui.outline(x - 1, y - 1, w + 2, h + 2, focus ? 'white' : color);
+    rows.forEach((row, k) => ui.text(x + 3, y + 2 + k * 9, row, { color: tier === 'dim' && !focus ? 'slate' : color, shadow: false }));
+    return { x, y, w, h };
+  }
+  return null;
 }
 
 /** Dev: a ring for an actor's radius. */

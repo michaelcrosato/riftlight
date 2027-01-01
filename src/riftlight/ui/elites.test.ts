@@ -2,8 +2,11 @@
 // on a stand-in canvas under a camera looking straight down: 10 art pixels a metre.
 import { OrthographicCamera, Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import type { HudColor } from '../../engine';
+import { type HudColor, Lang } from '../../engine';
+import { installLanguage, lang, riftlightLines } from '../lang';
 import { eliteName } from '../lang/monsters';
+import { riftlightTranslations } from '../lang/translations';
+import { ELITE_MODS } from '../monsters';
 import { type EliteView, drawElites } from './elites';
 import { type Align, miniWidth, UiCanvas } from './kit';
 import { type Box, HudLayout, overlaps } from './layout';
@@ -66,9 +69,23 @@ describe('an elite says what it is', () => {
     expect(draw([elite(0, 0)], [{ x: 0, y: 0, w: W, h: H }]).at).toEqual([]);
   });
 
-  it('a long list of modifiers is cut to the label’s width', () => {
-    const { words } = draw([elite(0, 0, { mods: ['swift', 'vampiric', 'thorned', 'frenzied', 'arcane', 'molten', 'swift', 'vampiric'] })]);
-    expect(miniWidth(words[0]!.s)).toBeLessThanOrEqual(130);
-    expect(words[0]!.s.length).toBeGreaterThan(20);
+  it('names every modifier, on as many rows as they need, whole, in every language', () => {
+    const mods = ELITE_MODS.all().map((m) => m.id);
+    const was = lang();
+    const all = riftlightTranslations();
+    try {
+      for (const code of ['en', ...Object.keys(all)]) {
+        installLanguage(new Lang(riftlightLines(), all, { code }));
+        for (let i = 0; i < mods.length; i++) {
+          const four = [0, 1, 2, 3].map((k) => mods[(i + k * 3) % mods.length]!);
+          const { at, words } = draw([elite(0, 0, { mods: four })]);
+          expect(words.map((w) => w.s).join(' '), code).toBe(four.map((m) => eliteName(m)).join(', '));
+          expect(Math.max(...words.map((w) => miniWidth(w.s))), code).toBeLessThanOrEqual(at[0]!.w - 4);
+          expect(at[0]!.w, code).toBeLessThanOrEqual(134);
+        }
+      }
+    } finally {
+      installLanguage(was);
+    }
   });
 });

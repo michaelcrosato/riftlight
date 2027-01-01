@@ -201,6 +201,13 @@ export async function runRiftlightPhone(h, orientation) {
     check(dense.mode === 'floating' && !!dense.zone && dense.zone.x === 0 && !!map && !inZone(map), `${orientation}: the joystick floats in the lower left and the corner map is out of its zone (${JSON.stringify(dense.zone)})`);
     await shot('level');
     await agree('in a level');
+    // turned in the hand, each goes to its place on a screen held that way (the flask has another), and back
+    await page.setViewportSize({ width: viewport.height, height: viewport.width });
+    await page.waitForFunction((w) => window.__PIXEL_ENGINE__.renderer.viewport.width === w, viewport.height);
+    await agree('turned');
+    await page.setViewportSize(viewport);
+    await page.waitForFunction((w) => window.__PIXEL_ENGINE__.renderer.viewport.width === w, viewport.width);
+    await agree('turned back');
 
     // a pad picked up: the touch controls step aside and the HUD takes the pad's layout, its own
     // skill bar drawn (never neither); the next touch brings the touch layout back
