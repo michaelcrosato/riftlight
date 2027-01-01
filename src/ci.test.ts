@@ -29,16 +29,15 @@ describe('CI', () => {
     expect((JSON.parse(`[${matrix}]`) as string[]).sort()).toEqual(groups.sort());
   });
 
-  it('plays every trial through: CI’s `npm test` leaves those files to the e2e suite `trials`, which is in a group', () => {
-    const files = (env: Record<string, string>) =>
-      execFileSync('npx', ['vitest', 'list', '--filesOnly', 'src/riftlight/trials'], { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '', TRIAL_PLAYS: '', ...env } })
-        .split('\n')
-        .filter((l) => /trials\/play\./.test(l)).length;
-    const all = files({});
-    expect(all).toBeGreaterThan(5);
-    expect([files({ CI: 'true' }), files({ CI: 'true', TRIAL_PLAYS: '1' })]).toEqual([0, all]);
-    expect(readFileSync(new URL('../scripts/e2e.mjs', import.meta.url), 'utf8')).toMatch(/^ {2}trials: async \(\) => \{\n.*'src\/riftlight\/trials\/play'\], \{ env: \{ TRIAL_PLAYS: '1' \}/m);
-  }, 60_000);
+  it('runs every part of the unit tests once: the first in the check job, the others as e2e suites', () => {
+    const read = (file: string) => readFileSync(new URL(`../scripts/${file}`, import.meta.url), 'utf8');
+    const parts = Number(/^const TEST_PARTS = (\d+);$/m.exec(read('e2e.mjs'))?.[1]);
+    expect(parts).toBeGreaterThan(1);
+    expect(/GITHUB_ACTIONS:-.*part=\(-- --shard=(\S+)\)/.exec(read('check.sh'))?.[1]).toBe(`1/${parts}`);
+    const help = execFileSync(process.execPath, ['scripts/e2e.mjs', '--help'], { cwd: root, encoding: 'utf8' });
+    const grouped = [...help.matchAll(/^@[\w-]+: (.*)$/gm)].flatMap((m) => m[1]!.split(', ')).filter((n) => n.startsWith('tests-'));
+    expect(grouped.sort()).toEqual(Array.from({ length: parts - 1 }, (_, i) => `tests-${i + 2}`));
+  });
 
   it('keeps what the e2e suites leave: their frames, and a failed harness run’s evidence (the hub suite)', () => {
     const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
