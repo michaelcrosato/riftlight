@@ -107,7 +107,7 @@ distance. The horizon is the background colour that moods and `applySky` set, so
 overhead it deepens toward the fill light's colour, and round a low sun it takes the sun's. Nothing has to be
 updated: it reads the light as it draws. `sky.set` is uniforms; other `land` is another sky (`dispose()`,
 `paintSky` again). Under an orthographic camera (`side`) it is a slice of the same sky, and the land passes by
-more slowly the farther it is. The level's end takes it down. To see it: Engine World, `skies`.
+more slowly the farther it is; `horizon: -0.2` lowers it from mid-picture to the ground. The level's end takes it down. To see it: Engine World, `skies`.
 
 ## Weather, sky and fog
 

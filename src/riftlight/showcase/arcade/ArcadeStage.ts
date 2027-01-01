@@ -17,7 +17,7 @@
  *   stage.dispose();                        // everything above is gone again
  */
 import { AnimationMixer, BoxGeometry, ConeGeometry, CylinderGeometry, Group, Mesh, type Object3D, Vector3 } from 'three/webgpu';
-import { type GameContext, type Hud, type Input, mergeStaticMeshes, type MoveInput, PALETTE, type PaletteColor, toonMaterial, type Trigger } from '../../../engine';
+import { type GameContext, type Hud, type Input, mergeStaticMeshes, type MoveInput, type PaintedSky, paintSky, PALETTE, type PaletteColor, toonMaterial, type Trigger } from '../../../engine';
 import type RAPIER from '@dimforge/rapier3d';
 import { t } from '../../lang';
 import { wrapRow } from '../../ui/kit';
@@ -173,11 +173,15 @@ export class ArcadeStage {
 
   // ------------------------------------------------------------------ build
 
+  private sky: PaintedSky | null = null;
+
   async build(): Promise<void> {
     if (this.built) return;
     this.built = true;
     const { ctx } = this;
     const physics = ctx.physics;
+    // behind the stage's own hills: farther ones, and clouds, that pass by more slowly
+    this.sky = paintSky(ctx.engine, { land: [{ kind: 'peaks', height: 0.2, haze: 0.5 }, { kind: 'hills', height: 0.12, haze: 0.3 }], clouds: 0.25, disc: 0.03, discAt: [0.16, 0.24, -1], horizon: -0.2 });
     ctx.particles.register('arcade.debris', { count: [12, 16], life: [0.5, 0.9], speed: [3, 6], direction: [0, 1, 0], spread: 75, gravity: 16, drag: 0.5, size: [2, 3], colors: ['sand', 'orange', 'plum'] });
     ctx.particles.register('arcade.coin', { count: [8, 10], life: [0.3, 0.5], speed: [1.5, 3], direction: [0, 1, 0], spread: 180, gravity: 0, drag: 2, size: [1, 2], colors: ['white', 'sand', 'orange'] });
 
@@ -510,6 +514,7 @@ export class ArcadeStage {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.sky?.dispose();
     const physics = this.ctx.physics;
     for (const t of this.triggers) t.remove();
     for (const c of this.colliders) physics.remove(c);

@@ -52,6 +52,8 @@ export interface PaintedSkyOptions {
   readonly phase?: number;
   /** Steps in the gradient. */
   readonly bands?: number;
+  /** How far the horizon lies below (negative) or above eye level, as the sine of the angle: a side-scroller's is mid-picture at 0, near the ground at −0.25. */
+  readonly horizon?: number;
   /** Other hills, stars and clouds. */
   readonly seed?: number;
 }
@@ -66,7 +68,7 @@ export interface PaintedSkyHost {
 }
 
 /** What can change while it is up (each a uniform). */
-export type PaintedSkySettings = Pick<PaintedSkyOptions, 'clouds' | 'stars' | 'disc' | 'discAt' | 'phase' | 'bands'>;
+export type PaintedSkySettings = Pick<PaintedSkyOptions, 'clouds' | 'stars' | 'disc' | 'discAt' | 'phase' | 'bands' | 'horizon'>;
 
 const WHITE = new Color(1, 1, 1);
 
@@ -125,6 +127,7 @@ export class PaintedSky {
   private readonly uSize = uniform(0.045) as any;
   private readonly uPhase = uniform(0.35) as any;
   private readonly uBands = uniform(14) as any;
+  private readonly uHorizon = uniform(0) as any;
   private at: readonly [number, number, number] | null = null;
   private readonly node: Node;
 
@@ -145,6 +148,7 @@ export class PaintedSky {
     if (s.disc !== undefined) this.uSize.value = s.disc;
     if (s.phase !== undefined) this.uPhase.value = s.phase;
     if (s.bands !== undefined) this.uBands.value = Math.max(2, s.bands);
+    if (s.horizon !== undefined) this.uHorizon.value = s.horizon;
     if (s.discAt !== undefined) this.at = s.discAt;
   }
 
@@ -186,7 +190,7 @@ export class PaintedSky {
     const dir = normalize(positionLocal) as any;
     const art = floor(screenCoordinate.xy) as any;
     const dither = bayer4(art).sub(0.5);
-    const up = dir.y;
+    const up = dir.y.sub(this.uHorizon);
     const turn = atan(dir.z, dir.x).div(TAU).add(0.5) as any;
     // the camera's way sideways, for what a slice of sky (orthographic) should see pass by
     const P = cameraProjectionMatrix as any;
@@ -205,7 +209,7 @@ export class PaintedSky {
 
     // stars: one art pixel each, where the centre of its cell of sky falls
     const rows = 46;
-    const row = floor(up.asin().div(Math.PI / 2).mul(rows)) as any;
+    const row = floor(dir.y.asin().div(Math.PI / 2).mul(rows)) as any;
     const mid = row.add(0.5).div(rows).mul(Math.PI / 2);
     const cells = max(floor(cos(mid).mul(rows * 4)), 1) as any;
     const col = floor(turn.mul(cells)) as any;
