@@ -95,6 +95,11 @@ export class UiLayer {
     return this.stack[this.stack.length - 1];
   }
 
+  /** The top panel takes no press yet (`Open.deaf`). */
+  get deaf(): boolean {
+    return !!this.top && isDeaf(this.top);
+  }
+
   get modal(): boolean {
     return this.stack.some((o) => o.modal);
   }

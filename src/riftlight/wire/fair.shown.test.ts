@@ -261,6 +261,27 @@ describe('nothing that hurts a lot comes unannounced', () => {
     T,
   );
 
+  it('a sign of where the blow falls goes with the blow, not with a bolt it borrows', () => {
+    const { stage, actor, h } = l;
+    put(actor, spot(5));
+    put(boss.actor, home);
+    h.engine.step(1);
+    expect(boss.brain.command('gust', stage.brainWorld, actor)).toBe(true);
+    const shown = () => stage.telegraphs().some((t) => t.source === boss.actor && t.kind === 'cone');
+    let blow = -1;
+    for (let f = 1; f <= 180 && blow < 0; f++) {
+      h.engine.step(1);
+      if ((boss as unknown as { act: { fired: boolean } | null }).act?.fired) blow = f;
+      else expect(shown(), `${f} frames in`).toBe(true);
+    }
+    expect(blow).toBeGreaterThan(0);
+    h.engine.step(9);
+    expect(shown(), 'a sixth of a second later').toBe(false);
+    stage.hazards.load({ effects: [] }, () => null);
+    h.engine.step(240); // (the wind and its bolt are over, and what it does next)
+    clear(l, (u) => u === boss);
+  }, T);
+
   it('a boss’s pattern comes with its blow: later when it is slowed, and never once it has fallen', () => {
     const { stage, actor, h } = l;
     const waves = () => stage.hazards.save().effects.some((e) => e.kind === 'rings');
@@ -313,6 +334,49 @@ describe('nothing that hurts a lot comes unannounced', () => {
       expect(blow!.feet, e.type).toBeGreaterThanOrEqual(LEAST);
     }
   }, T);
+
+  it('a spiral shows the ways its first bolts will fly, half a second before they do, and hurts nobody between them', () => {
+    const at = openFloor(l.stage, 4);
+    const boss = l.stage.spawn(5, at.clone(), 'normal', { archetype: 'caster' }) as MonsterUnit;
+    const signs = () => l.stage.telegraphs().filter((t) => t.source === boss.actor);
+    for (const between of [false, true]) {
+      l.stage.hazards.spiral(boss.actor, 6, 12, 0, 'chaos'); // two volleys the same ways
+      l.h.engine.step(1);
+      const shown = signs();
+      expect(shown.length, 'one for each arm').toBe(6);
+      const way = ground(shown[0]!);
+      const turn = between ? Math.PI / 6 : 0; // on the first one's way, or halfway to the next
+      const [dx, dz] = [way.dx * Math.cos(turn) - way.dz * Math.sin(turn), way.dz * Math.cos(turn) + way.dx * Math.sin(turn)];
+      put(l.actor, { x: at.x + dx * 3, z: at.z + dz * 3 });
+      const hits = blows(l);
+      l.h.engine.step(Math.round(60 * (WIRE_TUNING.warn.spiral - 0.1)));
+      expect([signs().length, hits.list.length], 'shown, and nothing flies yet').toEqual([6, 0]);
+      l.h.engine.step(9);
+      expect([signs().length, l.stage.root.children.some((c) => c.name === 'Telegraph:line')], 'they fly: the lines are gone').toEqual([0, false]);
+      l.h.engine.step(60);
+      hits.off();
+      expect([signs().length, hits.list.length > 0], between ? 'between two of them' : 'on the way of one').toEqual([0, !between]);
+    }
+    clear(l);
+  });
+
+  it('beams stand still again where a teleporter appears', () => {
+    const at = openFloor(l.stage, 4);
+    const u = l.stage.spawn(6, at.clone(), 'normal', { archetype: 'caster' }) as MonsterUnit;
+    const beams = () => l.stage.telegraphs().filter((t) => t.source === u.actor).length;
+    l.stage.hazards.beams(u.actor, 4, 6, 1, 20, '');
+    l.h.engine.step(Math.round(60 * (WIRE_TUNING.warn.beams + 0.2)));
+    expect(beams(), 'they burn').toBe(0);
+    put(u.actor, { x: at.x + 2, z: at.z });
+    put(l.actor, { x: at.x + 2, z: at.z + 1.5 });
+    const hits = blows(l);
+    l.h.engine.step(Math.round(60 * (WIRE_TUNING.warn.beams - 0.1)));
+    expect([beams(), hits.list.length], 'it is elsewhere: they stand, and burn nobody').toEqual([4, 0]);
+    l.h.engine.step(60 * 7);
+    hits.off();
+    expect(hits.list.length, 'then they turn').toBeGreaterThan(0);
+    clear(l);
+  });
 
   it('a brazier and a fallen monster under the red moon, by a circle that fills', () => {
     const { stage, actor, h } = l;

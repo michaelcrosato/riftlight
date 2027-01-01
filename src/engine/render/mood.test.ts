@@ -166,6 +166,10 @@ describe('moods', () => {
     await engine.loadGame(new Level());
     engine.setMood(null);
     expect(fogNode(), 'nothing to take off: no fog to compile every material for').toBeNull();
+    engine.setMood('misty');
+    engine.scene.fog = fog; // a level that sets its own after the mood
+    engine.step(1);
+    expect([fogNode(), engine.scene.fog]).toEqual([null, fog]);
   });
 
   it('a save-state holds the mood, also on its way; one from before it takes it off', async () => {

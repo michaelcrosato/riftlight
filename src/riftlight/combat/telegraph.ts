@@ -69,6 +69,8 @@ class CutShape {
 
 /** Points on the edge of a shape cut by walls: a wall's corner shows within a few art pixels of where it is. */
 const CUT_POINTS = 96;
+/** The same round a wave, which goes four times as far. */
+const WAVE_POINTS = 256;
 
 /**
  * Telegraph decals for big attacks: a thin pixel rim on the floor showing exactly where the
@@ -323,7 +325,7 @@ function waveMaterial(type: DamageType): Material {
 
 /** A `WaveDecal` round `object.position`; `open`: the share of `far` metres that lies open each way out (`wallCut`). Its geometry is its own: `dispose` it. */
 export function createWave(type: DamageType, far: number, open: Cut): WaveDecal {
-  const geometry = new RingGeometry(0.5, 1, CUT_POINTS, 1).rotateX(-Math.PI / 2);
+  const geometry = new RingGeometry(0.5, 1, WAVE_POINTS, 1).rotateX(-Math.PI / 2);
   const mesh = new Mesh(geometry, waveMaterial(type));
   mesh.name = 'Wave';
   mesh.renderOrder = -2;
@@ -332,7 +334,7 @@ export function createWave(type: DamageType, far: number, open: Cut): WaveDecal 
   const p = geometry.attributes.position!;
   const across = geometry.attributes.uv!;
   // the ring's points run round its inner edge, then round its outer one
-  const n = CUT_POINTS + 1;
+  const n = WAVE_POINTS + 1;
   const ways = Array.from({ length: n }, (_, i) => {
     const [dx, dz] = [p.getX(n + i), p.getZ(n + i)];
     across.setXY(i, 0, 0);

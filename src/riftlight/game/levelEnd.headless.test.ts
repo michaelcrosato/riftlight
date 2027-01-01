@@ -338,6 +338,16 @@ describe('a level left the moment it is won', () => {
       rl.ui.click('yes');
       engine.step(2);
       expect([rl.state().screen, game.save.deepest]).toEqual(['town', 1]);
+      // but put back to before the fight, nothing of it is written
+      rl.newRun({ seed: 11 });
+      await rl.enterDepth(1);
+      seconds(1);
+      const before = await engine.snapshot();
+      const saved = vi.spyOn(game, 'autosave');
+      rl.killAll();
+      await engine.restore(before);
+      expect([rl.state().cleared, game.save.deepest, saved.mock.calls]).toEqual([false, 0, []]);
+      saved.mockRestore();
     },
     T,
   );
