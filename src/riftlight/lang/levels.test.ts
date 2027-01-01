@@ -43,7 +43,7 @@ describe('level lines', () => {
     expect(levelName(saved)).toBe('Les Braises');
     expect(riftName(37, ['frostglass', 'gravewell'])).toBe('Faille 37 : Gravewell et Verregivre');
     expect(riftName(13, ['frostglass'])).toBe('Faille 13 : Verregivre');
-    expect(riftName(61, ['frostglass', 'gale', 'mire', 'gloom'])).toBe('Faille 61 : Verregivre Gale Mire'); // the first three, as riftSpec names it
+    expect(riftName(61, ['frostglass', 'gale', 'mire', 'gloom'])).toBe('Faille 61 : Verregivre Gale Mire Gloom'); // all of them, as riftSpec names it
     expect(mechanicName('frostglass')).toBe('Verregivre');
   });
 

@@ -1362,6 +1362,33 @@ it('a banner is an empty plate for no more than a blink as it opens and shuts', 
   }
 });
 
+it('a rift of four rules says them all, on its card and after it; the label is there whole or not at all', async () => {
+  // (a phone held upright has the card under the label, never over it)
+  for (const viewport of [{ width: 1280, height: 720, dpr: 1 }, { width: 844, height: 390, dpr: 3 }]) {
+    const touch = viewport.dpr > 1;
+    const h = await headlessRiftlight({ seed: 1, viewport, options: { touch } });
+    const { rl, game, engine } = h;
+    rl.newRun({ slot: 0, seed: 1 });
+    await rl.enterDepth(43);
+    rl.dev.ai = false;
+    const rules = game.level!.spec.mechanics;
+    expect(rules.length).toBe(4);
+    let [card, whole] = [0, 0];
+    for (let i = 0; i < 60; i++) {
+      engine.step(10);
+      const { zones } = game.hudRects();
+      const banner = zones.find((z) => z.id === 'banner');
+      const where = zones.find((z) => z.id === 'where')!;
+      const label = hudTexts(engine).some((x) => overlaps(x, where, 0) && !(banner && overlaps(x, banner, 0)));
+      if (banner && overlaps(banner, where, 0)) expect(label, `${viewport.width}: half a label under the card`).toBe(false);
+      if (banner) card++;
+      else if (label) whole++;
+    }
+    expect([card > 5, whole > 5], `${viewport.width}`).toEqual([true, true]);
+    engine.dispose();
+  }
+}, 120_000);
+
 it('what lies over the play keeps off the row of effects: the guide’s line on a phone held upright', async () => {
   const h = await headlessRiftlight({ seed: 11, viewport: { width: 390, height: 844, dpr: 3 }, options: { touch: true } });
   const { rl, game, engine } = h;

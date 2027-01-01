@@ -166,7 +166,7 @@ export function riftSpec(seed: number, depth: number): LevelSpec {
   const rooms = Math.min(16, 8 + Math.floor(depth / 6));
   const br = rng.fork('boss');
   const levelSeed = rng.fork('layout').int(1, 2 ** 31 - 2);
-  const names = mechanics.slice(0, 3).map((id) => MECHANICS.get(id).name);
+  const names = mechanics.map((id) => MECHANICS.get(id).name);
   return {
     depth,
     name: `Rift ${depth}: ${names.join(' ')}`,

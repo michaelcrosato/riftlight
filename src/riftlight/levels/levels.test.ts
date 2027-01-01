@@ -120,7 +120,7 @@ describe('designed levels and rifts', () => {
       expect(a.mechanics.length).toBeGreaterThanOrEqual(2);
       expect(a.mechanics.length).toBeLessThanOrEqual(4);
       expect(compatibleSet(a.mechanics)).toBe(true);
-      expect(a.name).toMatch(new RegExp(`^Rift ${d}: [A-Z][a-z]+( [A-Z][a-z]+){1,2}$`));
+      expect(a.name).toMatch(new RegExp(`^Rift ${d}: [A-Z][a-z]+( [A-Z][a-z]+){${a.mechanics.length - 1}}$`)); // every rule it has
       expect(resolveTheme(a.theme).id).toBe(a.theme);
     }
   });

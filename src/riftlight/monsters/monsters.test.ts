@@ -6,6 +6,7 @@ import { disposeObject } from '../../engine';
 import { analyzeClip, validateClip } from '../../engine/animation';
 import { BodyFx } from '../actors/bodyFx';
 import { StatSheet } from '../core/mods';
+import { levelSpec } from '../levels/rift';
 import { Rng } from '../core/rng';
 import { type ActorLike, asDamageType, type Hit, type HitResult } from '../core/types';
 import {
@@ -703,10 +704,32 @@ describe('bosses', () => {
     const b = generateBoss(new Rng(99), 20, ['gale', 'frostglass']);
     expect(a).toEqual(b);
     expect(a.name).toMatch(/^\S.*, the .+$/);
-    expect(a.phases.length).toBe(3);
     expect(validateGenome(a.genome)).toEqual([]);
     const tagged = a.phases.flatMap((p) => p.attacks).filter((id) => BOSS_ATTACKS.get(id).tags.some((t) => t === 'gale' || t === 'frostglass'));
     expect(tagged.length).toBeGreaterThan(0);
+  });
+
+  it('rift bosses fight in four shapes, each as often; every phase has something to choose from, the last all of it', () => {
+    const shapes = new Map<string, number>();
+    const openings = new Set<string>();
+    for (let seed = 0; seed < 300; seed++)
+      for (const depth of [13, 31, 58]) {
+        const { mechanics } = levelSpec(depth, seed);
+        const boss = generateBoss(new Rng(seed).fork(depth), depth, mechanics);
+        const where = `seed ${seed}, depth ${depth}`;
+        const from = boss.phases.map((p) => p.from);
+        expect([from[0], from.every((f, i) => i === 0 || f < from[i - 1]!)], where).toEqual([1, true]);
+        const all = new Set(boss.phases.flatMap((p) => p.attacks));
+        expect(all.size, where).toBe(4);
+        for (const p of boss.phases) expect(new Set(p.attacks).size, `${where}: ${p.name}`).toBeGreaterThanOrEqual(2);
+        expect(new Set(boss.phases.at(-1)!.attacks), where).toEqual(all);
+        expect([...all].some((id) => BOSS_ATTACKS.get(id).tags.some((x) => mechanics.includes(x as never))), `${where}: its rules' own`).toBe(true);
+        shapes.set(from.join(), (shapes.get(from.join()) ?? 0) + 1);
+        openings.add([...boss.phases[0]!.attacks].sort().join());
+      }
+    expect(shapes.size).toBe(4);
+    for (const [shape, n] of shapes) expect(n / 900, shape).toBeGreaterThan(0.2);
+    expect(openings.size).toBeGreaterThan(40);
   });
 });
 
