@@ -72,6 +72,8 @@ export interface BotReport {
   outcome: 'cleared' | 'died' | 'timeout';
   /** Items picked up by rarity (`gem`, `currency` apart); the agent API fills it. */
   found?: Record<string, number>;
+  /** What it left on the floor at the portal, by the same kinds (`normal` and `magic` is plain gear: a full bag's least); the agent API fills it. */
+  left?: Record<string, number>;
   /** What came of the level's events, in order: `hoarder:felled`, and the seconds of play it came at (the agent API fills it). */
   events?: { what: string; at: number }[];
 }

@@ -213,14 +213,20 @@ export class TouchPad {
   /**
    * The controls on screen, in art pixels (`toArt` maps client → art), for the HUD layout.
    * While they are hidden (a panel is open) the last rects stand in, so the HUD under a menu
-   * keeps its touch layout instead of jumping back to the desktop bar. `shows`: only the buttons
+   * keeps its touch layout instead of jumping back to the desktop bar; the phone turned or its
+   * pixel size changed meanwhile, the ones their data gives for the screen as it is. `shows`: only the buttons
    * whose code it keeps (the joystick always); left out, every placed one, a hidden one too.
    */
   zones(toArt: (x: number, y: number) => { x: number; y: number }, shows?: (code: string) => boolean): Box[] {
     const touch = this.engine.touch;
     if (!touch) return this.fromData(shows);
     if (touch.deviceHidden) return []; // a pad or the keyboard in use: their layout, with its skill bar
-    if (!touch.visible) return this.last;
+    const view = this.viewKey();
+    if (!touch.visible) {
+      if (view !== this.lastView && this.last.length) this.last = this.dataLayout();
+      this.lastView = view;
+      return this.last;
+    }
     const r = touch.rects();
     const out: Box[] = [];
     const add = (c: DOMRect) => {
@@ -231,7 +237,10 @@ export class TouchPad {
     };
     if (r.stick) add(r.stick);
     for (const b of r.buttons) if (!shows || shows(b.code)) add(b.rect);
-    if (!shows) this.last = out;
+    if (!shows) {
+      this.last = out;
+      this.lastView = view;
+    }
     return out;
   }
 
@@ -242,10 +251,19 @@ export class TouchPad {
   }
 
   private last: Box[] = [];
+  /** The screen `last` was laid out on (`viewKey`). */
+  private lastView = '';
+
+  /** The screen's size and the art's: what the controls' art rects depend on. */
+  private viewKey(): string {
+    const { viewport, resolution } = this.engine.renderer;
+    return `${viewport.width}x${viewport.height}/${resolution.width}x${resolution.height}`;
+  }
 
   /** The rects that stood in while the controls were hidden, as a snapshot kept them (`Riftlight.restoreNow`). */
   restoreLast(boxes: readonly Box[]): void {
     this.last = boxes.map((b) => ({ ...b }));
+    this.lastView = this.viewKey();
   }
 
   /**

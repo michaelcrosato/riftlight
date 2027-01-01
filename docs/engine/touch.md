@@ -71,3 +71,11 @@ draws 422×195 instead of 563×260 at DPR 2 (633×293 at DPR 3), so text and tar
 view height, the field of view) is the same. It holds while the controls step aside for a pad or
 the keyboard too: the art size never changes with the device in use. Headless it follows
 `touch: true`, as a page with touch controls; a recording keeps it (`Recording.density`).
+
+`layouts` (default none) are the least art sizes a game's screens are laid out for, such as
+`[{ width: 268, height: 170 }, { width: 120, height: 260 }]`: two windows side by side, or one over the
+other on a screen held upright. The view (`fill`) always holds one of them whole: where the viewport, the
+player's Chunky pixels and `touchDensity` ask for art pixels too big for that, they get smaller until
+one fits (`layoutScale`), with or without touch controls. Chunky on a 390×844 phone is 87 columns
+without, 130 with. Give it when a window can't get narrower than some number of pixels; a HUD that takes
+any size needs none. Where Fine and Chunky come to the same (`sameArt`) a settings row may say so.

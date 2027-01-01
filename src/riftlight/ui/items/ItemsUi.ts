@@ -89,7 +89,9 @@ const SHORT_BAG_Y = 104;
  * and the windows sit a row from the top.
  */
 const INV_TIGHT_H = 168;
+/** The bag alone, under a left window on a narrow screen; under a tall one (the vendor's, in a language with long words) its gold closes up to the cells. */
 const INV_COMPACT_H = 84;
+const INV_COMPACT_TIGHT_H = 79;
 const STASH_H = 156;
 const VENDOR_H = 148;
 const BENCH_H = 156;
@@ -625,7 +627,7 @@ export class ItemsUi {
   /** Inventory panel rect (art pixels). */
   rightRect(): Rect {
     const w = this.panelW();
-    const h = this.compact() ? INV_COMPACT_H : this.short() ? Math.max(INV_TIGHT_H, Math.min(INV_SHORT_H, this.size.h - 2)) : INV_H;
+    const h = this.compact() ? this.compactH() : this.short() ? Math.max(INV_TIGHT_H, Math.min(INV_SHORT_H, this.size.h - 2)) : INV_H;
     if (this.narrow) {
       const x = Math.floor((this.size.w - w) / 2);
       if (!this.left) return { x, y: Math.max(1, Math.floor((this.size.h - h) / 2)), w, h };
@@ -635,11 +637,16 @@ export class ItemsUi {
     return { x: Math.max(0, this.size.w - w - 4), y: Math.max(h < INV_SHORT_H ? 1 : 2, Math.floor((this.size.h - h) / 2)), w, h };
   }
 
+  /** The compact bag's height under the left window on. */
+  private compactH(): number {
+    return Math.max(INV_COMPACT_TIGHT_H, Math.min(INV_COMPACT_H, this.size.h - this.leftH() - 4));
+  }
+
   leftRect(): Rect {
     const h = this.leftH();
     if (this.narrow) {
       const w = this.leftW();
-      const total = h + 3 + INV_COMPACT_H;
+      const total = h + 3 + this.compactH();
       return { x: Math.floor((this.size.w - w) / 2), y: Math.max(1, Math.floor((this.size.h - total) / 2)), w, h };
     }
     const w = this.leftW();
@@ -1932,7 +1939,7 @@ export class ItemsUi {
     }
     const g = this.inventoryGridOrigin();
     this.drawGrid(p, this.owned.state.inventory, g.x, g.y);
-    const by = r.y + r.h - 12;
+    const by = Math.max(r.y + r.h - 12, g.y + this.owned.state.inventory.h * CELL);
     const gold = goldLabel(this.store.state.gold);
     shadowText(p, r.x + 5, by, gold, UI.gold);
     const lvl = t('item.ui.level', { level: this.store.heroLevel });

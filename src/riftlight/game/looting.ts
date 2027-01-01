@@ -4,7 +4,7 @@
  * portal. Pure over the loot port.
  */
 import type { Vector3 } from 'three/webgpu';
-import { bestFirst } from '../loot/filter';
+import { bestFirst, itemClass, worthKeeping } from '../loot/filter';
 import type { LootPort, WorldLoot } from './ports';
 
 /** Metres from the hero: gold flies in from `pull` (`LootPort.pull`), and is picked up by walking within `walk` of it where it doesn't. */
@@ -42,6 +42,16 @@ export function labelled(ground: readonly WorldLoot[], hero: Vector3, focus: Wor
   if (!fight) return all;
   const nearest = focus ?? all.find((l) => l.tier !== 'loud');
   return all.filter((l) => l === nearest || l.tier === 'loud');
+}
+
+/** A drop worth a place in the stash: better than plain gear. */
+export const valuable = (l: WorldLoot): boolean => l.drop.kind === 'item' && worthKeeping(l.drop.item);
+
+/** How much of each class (`itemClass`) `things` holds (tools: what the bot left behind). */
+export function classes(things: readonly WorldLoot[]): Record<string, number> {
+  const of: Record<string, number> = {};
+  for (const { drop } of things) if (drop.kind === 'item') of[itemClass(drop.item)] = (of[itemClass(drop.item)] ?? 0) + 1;
+  return of;
 }
 
 /** What the hero leaves in the level unless they take it, the best first: the window at the portal lists it, and Take all takes it, in this order. */

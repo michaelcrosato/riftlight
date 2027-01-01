@@ -26,7 +26,6 @@ import { sanitizeTuning } from './difficulty';
 import type { GuestView } from './coop';
 import type { FlaskView, HeroIntent } from './ports';
 import type { BotAct, PanelId, Riftlight, SavedIntent } from './Riftlight';
-import { viewSaved } from './save';
 import { HeroWalk } from './walk';
 import type { MonsterKind } from './ports';
 
@@ -250,7 +249,7 @@ export function createApi(game: Riftlight) {
   const botReport = (): BotReport => {
     const ss = session ?? botStart();
     const s = game.session;
-    return { depth: ss.depth, cleared: ss.outcome === 'cleared', time: +ss.time.toFixed(2), frames: ss.frames, deaths: ss.deaths, damageTaken: Math.round(s.damageTaken), kills: s.kills, xp: s.xp, gold: s.gold, items: s.items, stuck: bot.stuckCount, outcome: ss.outcome, found: { ...found }, events: [...happened] };
+    return { depth: ss.depth, cleared: ss.outcome === 'cleared', time: +ss.time.toFixed(2), frames: ss.frames, deaths: ss.deaths, damageTaken: Math.round(s.damageTaken), kills: s.kills, xp: s.xp, gold: s.gold, items: s.items, stuck: bot.stuckCount, outcome: ss.outcome, found: { ...found }, left: ss.outcome === 'cleared' ? { ...game.left } : {}, events: [...happened] };
   };
 
   /**
@@ -480,7 +479,7 @@ export function createApi(game: Riftlight) {
       return game.store.exportSlot(slot);
     },
     importSave(slot: number, text: string) {
-      viewSaved(game.saves, slot, game.store.importSlot(slot, text));
+      game.takeIn(slot, game.store.importSlot(slot, text));
       return true;
     },
     slots() {

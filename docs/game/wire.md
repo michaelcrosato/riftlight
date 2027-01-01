@@ -91,7 +91,7 @@ Keys and pads step a cursor between cells, slots and sockets (arrows / d-pad / s
 is a click, X a right-click, V / pad Y a Ctrl-click, back puts what is in hand back where it was
 (and whatever it changed places with), then closes.
 Touch: a tap shows the tooltip, a second tap acts, a long press is a right-click. A narrow
-screen (a phone in portrait, some 120 to 130 art pixels) stacks the left window over a compact bag.
+screen (a phone in portrait, 120 art pixels and more) stacks the left window over a compact bag.
 
 **Skill sockets.** `save.hero.skills[slot] = { slot, gem, supports: [gem, gem, gem] }` with gem
 *items* (`loot/sockets.ts`); a new run (or a save from before sockets) starts with Cleave,

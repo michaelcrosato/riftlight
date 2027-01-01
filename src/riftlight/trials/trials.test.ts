@@ -365,6 +365,29 @@ describe('from the board in town', () => {
     T,
   );
 
+  it(
+    'nothing falls that could only lie there (no window opens in a trial, and F takes nothing): gold alone, and no button or prompt offers more',
+    async () => {
+      const r = (open = await headlessRiftlight({ seed: 42 }));
+      r.rl.newRun({ slot: 0, seed: 42 });
+      r.game.chooseTrial('clear-embers');
+      for (let f = 0; f < 900 && !r.game.round?.playing; f++) {
+        r.engine.step(1);
+        await settle();
+      }
+      const { loot } = r.game.ports;
+      for (const m of r.game.level!.monsters()) if (m.rank !== 'boss') (m.actor as Actor).die(r.game.hero.actor);
+      const fell = loot.ground();
+      expect(new Set(fell.map((l) => l.drop.kind))).toEqual(new Set(['gold']));
+      r.game.hero.snap!(fell[0]!.position, 0);
+      r.engine.step(2);
+      r.game.hero.snap!(r.game.level!.exit, 0);
+      r.engine.step(2);
+      expect([r.game.interactOffer(), r.game.touchFrame().interact]).toEqual([null, null]);
+    },
+    T,
+  );
+
   it('recorded, a trial from the board replays to the same fingerprint, the player home again with its result', async () => {
     const r = (open = await headlessRiftlight({ seed: 42 }));
     const frame = async (each?: () => void) => {

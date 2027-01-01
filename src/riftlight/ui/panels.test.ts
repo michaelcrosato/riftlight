@@ -13,6 +13,7 @@ import { bossHint, bossNameShown } from '../lang/monsters';
 import { riftlightTranslations } from '../lang/translations';
 import { skillNumbers, starterSockets } from '../loot/sockets';
 import { DESIGNED_BOSSES } from '../monsters/bosses/designed';
+import { WAYS } from '../trials/ways';
 import { HERO_BASE_STATS, starterWeapon } from '../wire/progression';
 import { miniCovers, miniWidth, type UiCanvas } from './kit';
 import { CharacterSheet, Codex, DeathRecap, dialogue, LootWindow, SHEET_PAGES, SHEET_STATS, sourceLabel, talkPlace } from './panels';
@@ -270,12 +271,16 @@ describe('the panels in any language', () => {
       installLanguage(new Lang(riftlightLines(), code === 'en' ? {} : { [code]: translations[code]! }, { code }));
       const hint = bossHint(boss.id)!;
       const recap: Recap = { byType: { physical: 15, fire: 1243, cold: 0, lightning: 0, chaos: 620 }, total: 1900, hits: 7, sources: [], killer: bossNameShown(boss), killingBlow: { total: 620, type: 'chaos', crit: true }, last: { seconds: 5, total: 1878, causes }, tips, hint };
-      for (const [w, h, tap] of [[300, 170, 0], [300, 169, 22], [118, 236, 15], [118, 184, 15], [150, 236, 15]] as const) {
-        const death = new DeathRecap(recap, { xp: 1200, gold: 45 } as never, 'XI · Gravewell', () => {});
+      const ways = WAYS.all().map((w) => t('way.fell.learn', { way: t(`way.${w.id}.name`) }));
+      const longest = ways.reduce((a, b) => (textWidthPx(b) > textWidthPx(a) ? b : a));
+      for (const other of [null, { label: () => longest, go: () => {} }]) for (const [w, h, tap] of [[300, 170, 0], [300, 169, 22], [118, 236, 15], [118, 184, 15], [150, 236, 15]] as const) {
+        if (other && h === 184) continue; // (no screen held upright is that short: `RIFTLIGHT_OPTIONS.layouts`)
+        const death = new DeathRecap(recap, { xp: 1200, gold: 45 } as never, 'XI · Gravewell', () => {}, other);
         const { ui, words, rows } = placed(w + 20, h + 20);
         death.fit(w, h, tap);
         death.draw(ui, RECT(death.size.w, Math.min(h, death.size.h)));
-        const at = `${code}, ${w}×${h}`;
+        const at = `${code}, ${w}×${h}${other ? ', another way offered' : ''}`;
+        if (other) expect(whole(rows(), longest), `${at}: ${longest}`).toBe(true);
         const told = [recapTip(tips[0]!), t('panel.death.hint', hint), ...tips.slice(1).map(recapTip)].filter((line) => rows().some((s) => s.length > 9 && line.startsWith(s)));
         expect(told[0], `${at}: what matters most`).toBe(recapTip(tips[0]!));
         for (const line of told) expect(whole(rows(), line), `${at}: whole: ${line}`).toBe(true);

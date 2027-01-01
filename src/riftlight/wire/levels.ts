@@ -9,7 +9,7 @@ import { Rng } from '../core/rng';
 import { type ActorIndex, type ActorRef, refOf, type Vec } from '../core/saved';
 import type { Rank } from '../core/scaling';
 import type { ActorLike, Genome, Hit, LevelSpec, Rarity } from '../core/types';
-import type { BossView, KillInfo, LevelDeps, LevelHandle, LevelPort, MechanicInfo, MonsterHandle, MonsterKind, ShellServices, Telegraph } from '../game/ports';
+import type { BossView, Drop, KillInfo, LevelDeps, LevelHandle, LevelPort, MechanicInfo, MonsterHandle, MonsterKind, ShellServices, Telegraph } from '../game/ports';
 import { buildLevel, type Level, type LevelHooks, type LevelState, type MonsterSpawn } from '../levels/Level';
 import { type LevelPlan, planLevel } from '../levels/plan';
 import { type Flight, FlightPlanner } from '../levels/flight';
@@ -930,7 +930,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   private treasure(at: Vector3, t: Treasure, key: string): void {
     if (this.noDrops) return;
     const rng = this.services.rng.fork(`event:${key}`);
-    const drops = this.deps.loot.rollTreasure?.(t, this.depth, rng) ?? [];
+    const drops = this.worth(this.deps.loot.rollTreasure?.(t, this.depth, rng) ?? []);
     if (drops.length) this.deps.loot.spawn(drops, at, this, rng);
   }
 
@@ -994,13 +994,18 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     return !this.byActor.get(target)?.add || this.addsFelled < WIRE_TUNING.monster.addsPaid;
   }
 
+  /** What of `drops` is for the hero here (`LevelDeps.things`). */
+  private worth(drops: readonly Drop[]): readonly Drop[] {
+    return this.deps.things === false ? drops.filter((d) => d.kind === 'gold') : drops;
+  }
+
   /** Roll and spawn drops for a kill (or a chest) through the LootPort. */
   private drop(info: KillInfo, key: string): void {
     const s = this.heroActor()?.stats;
     const frac = (stat: string) => (s ? Math.max(-0.9, s.get(stat) - 1) : 0);
     const full: KillInfo = { ...info, itemRarity: frac('item.rarity'), itemQuantity: frac('item.quantity'), goldFind: frac('gold.find') };
     const rng = this.services.rng.fork(`drop:${key}`);
-    const drops = this.deps.loot.rollDrops(full, rng);
+    const drops = this.worth(this.deps.loot.rollDrops(full, rng));
     if (drops.length) this.deps.loot.spawn(drops, info.at, this, rng);
   }
 

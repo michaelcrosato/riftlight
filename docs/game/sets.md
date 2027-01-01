@@ -99,5 +99,12 @@ again, Vex says so, the guide leads to Vex (`ways`, docs/game/guide.md) and thei
 board opened, it is over. The first time the other set holds something the guide names the button (`swap`).
 Who begins a new run with ways learnt hears it from Vex.
 
-Tests: `trials/ways.test.ts` (each way at every level), `trials/waysBoard.test.ts` (the pages on six screens),
+Who is **stuck** is shown a way out: from the second fall in a row at one depth (`STUCK`, `SaveData.falls`, gone
+once it is cleared) the death recap has one more button, over the way home and never focused (`otherWay`):
+"Try your other set: II" where it holds something, "Try another way: Archer" for one learnt and none taken yet,
+else "Learn another way: Fire mage". It leads home, to that set or to that way's page. Of the ways it names one that
+fights at another distance than the hero's first skill, the next of them at each fall; a run that had its way
+and has nothing in the other set gets no button.
+
+Tests: `trials/ways.test.ts` (each way at every level, what a defeat points at), `trials/waysBoard.test.ts` (the pages on six screens),
 `game/ways.headless.test.ts` (by the menus, as a player does it), `ui/hud.test.ts` (the badge on every screen).

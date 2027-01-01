@@ -29,6 +29,8 @@ export interface HeadlessViewOptions {
   look?: Look | string;
   /** About how many CSS pixels per art pixel on a phone (`touchScale`), as a page's with touch controls. */
   touchDensity?: number;
+  /** The art sizes of which the view holds at least one whole (`EngineOptions.layouts`). */
+  layouts?: readonly Resolution[];
 }
 
 export class HeadlessView implements View {
@@ -47,6 +49,7 @@ export class HeadlessView implements View {
   private _resolution: Resolution;
   private _aspect: AspectMode;
   private _touchDensity: number;
+  readonly layouts: readonly Resolution[];
   private _mode: RenderMode;
   private _look: Look;
   private grade: readonly LookFilter[] = [];
@@ -61,6 +64,7 @@ export class HeadlessView implements View {
     this._resolution = this._baseResolution;
     this._aspect = options.aspect ?? 'fill';
     this._touchDensity = options.touchDensity ?? 0;
+    this.layouts = options.layouts ?? [];
     this._mode = options.mode ?? 'pixel';
     this._look = startingLook({ look: options.look, filters: options.filters, edges: options.edges ?? DEFAULT_EDGES });
     this.syncFilters();
@@ -78,7 +82,7 @@ export class HeadlessView implements View {
   }
 
   layout(): void {
-    const { framing, resolution } = frameView(this._viewport, this._baseResolution, this._aspect, this._resolution, touchScale(this._viewport, this._touchDensity));
+    const { framing, resolution } = frameView(this._viewport, this._baseResolution, this._aspect, this._resolution, touchScale(this._viewport, this._touchDensity), this.layouts);
     this.framing = framing;
     this._resolution = resolution;
   }

@@ -569,16 +569,11 @@ export class PadPlayer implements KeyReader {
     return hit;
   }
 
-  /** -1..1 on each axis (x = right, y = forward): the left stick, else the d-pad. */
+  /** -1..1 on each axis (x = right, y = forward): the left stick, else the d-pad. The d-pad held wins over a stick that leans less than `STICK_USE`, as in the merged input. */
   moveAxis(): { x: number; y: number } {
-    if (this.padAxis.x || this.padAxis.y) {
-      const len = Math.hypot(this.padAxis.x, this.padAxis.y);
-      return len > 1 ? { x: this.padAxis.x / len, y: this.padAxis.y / len } : { x: this.padAxis.x, y: this.padAxis.y };
-    }
     const x = (this.held.has('ArrowRight') ? 1 : 0) - (this.held.has('ArrowLeft') ? 1 : 0);
     const y = (this.held.has('ArrowUp') ? 1 : 0) - (this.held.has('ArrowDown') ? 1 : 0);
-    const len = Math.hypot(x, y);
-    return len > 1 ? { x: x / len, y: y / len } : { x, y };
+    return inUnit(stickWins(this.padAxis, x !== 0 || y !== 0, true) ? this.padAxis : { x, y });
   }
 
   /**
@@ -1586,15 +1581,8 @@ export class Input {
     const pad = Math.hypot(this.padAxis.x, this.padAxis.y);
     const x = (this.isDown('KeyD', 'ArrowRight') ? 1 : 0) - (this.isDown('KeyA', 'ArrowLeft') ? 1 : 0);
     const y = (this.isDown('KeyW', 'ArrowUp') ? 1 : 0) - (this.isDown('KeyS', 'ArrowDown') ? 1 : 0);
-    const keys = x !== 0 || y !== 0;
-    const padWins = pad > 0 && (!keys || (this._device === 'pad' && pad >= STICK_USE));
-    const stick = touch > 0.12 && touch >= pad ? this.analog : padWins ? this.padAxis : null;
-    if (stick) {
-      const len = Math.hypot(stick.x, stick.y);
-      return len > 1 ? { x: stick.x / len, y: stick.y / len } : { x: stick.x, y: stick.y };
-    }
-    const len = Math.hypot(x, y);
-    return len > 1 ? { x: x / len, y: y / len } : { x, y };
+    const padWins = stickWins(this.padAxis, x !== 0 || y !== 0, this._device === 'pad');
+    return inUnit(touch > 0.12 && touch >= pad ? this.analog : padWins ? this.padAxis : { x, y });
   }
 
   /** Call at the end of each rendered frame (the frame's rumble plays now). */
@@ -2340,6 +2328,18 @@ export interface PadSeen {
   tap: [boolean, boolean];
   /** The codes its buttons held. */
   readonly codes: readonly string[];
+}
+
+/** Does a pad's stick move the player, with a direction held besides (`keys`: movement keys or a d-pad)? Only while that pad is the one `inUse` and the stick leans past `STICK_USE`. */
+function stickWins(stick: { readonly x: number; readonly y: number }, keys: boolean, inUse: boolean): boolean {
+  const lean = Math.hypot(stick.x, stick.y);
+  return lean > 0 && (!keys || (inUse && lean >= STICK_USE));
+}
+
+/** A direction no longer than 1: a diagonal is no faster. */
+function inUnit({ x, y }: { readonly x: number; readonly y: number }): { x: number; y: number } {
+  const len = Math.hypot(x, y);
+  return len > 1 ? { x: x / len, y: y / len } : { x, y };
 }
 
 /**

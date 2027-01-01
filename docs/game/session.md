@@ -145,7 +145,8 @@ after three seconds without a step; a player who leaves takes their ghost along.
 - **A server** (the hub's copy with no player of its own) is a host whose own hero sits the round
   out (hidden, out of the fight); its camera follows the first player.
 - In a shared world nobody gains experience (the host's hero would outgrow the others'), and
-  nothing drops (`LevelStage.noDrops`: the score is kills; a drop is no one's). A kill counts for the
+  nothing drops (`LevelStage.noDrops`: the score is kills; a drop is no one's); in every other round, and in a
+  trial from the board, gold and globes alone (`LevelDeps.things`: nobody there could pick a thing up, wear or keep it). A kill counts for the
   hero behind it: its minions', totems' and traps' too, and a monster that falls into a void for whoever
   hit it last.
 - Known gap: hazards and level mechanics run on every copy by its own game time, so a hazard's beat can

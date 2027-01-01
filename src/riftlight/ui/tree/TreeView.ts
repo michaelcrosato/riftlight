@@ -55,6 +55,8 @@ export interface TreeViewOptions extends TreeRules {
   aspect?: AspectMode;
   /** The game's art density on a phone (`EngineOptions.touchDensity`, the renderer's `touchDensity`), so the tree is as big as the HUD. Default 0: none. */
   touchDensity?: number;
+  /** The art sizes of which the view holds one whole (`EngineOptions.layouts`, the renderer's `layouts`), so the tree is as big as the HUD. Default none. */
+  layouts?: readonly Resolution[];
   /**
    * The device in use (the engine's `controls.device`): the bottom bar names its controls (taps and
    * pinches, the mouse and keys, a pad's buttons) whatever the screen's width. Default: a touch
@@ -751,7 +753,7 @@ export class TreeView {
     const h = c.clientHeight || window.innerHeight;
     const res = this.options.resolution ?? RESOLUTIONS.default;
     const dpr = window.devicePixelRatio || 1;
-    const f = (this.framing = computeFraming(w, h, dpr, res, this.options.aspect, touchScale({ width: w, height: h, dpr }, this.options.touchDensity ?? 0)));
+    const f = (this.framing = computeFraming(w, h, dpr, res, this.options.aspect, touchScale({ width: w, height: h, dpr }, this.options.touchDensity ?? 0), this.options.layouts));
     if (f.artWidth !== this.buf.width || f.artHeight !== this.buf.height) {
       const [tx, ty] = [this.cam.x, this.cam.y];
       this.buf = new PixelBuffer(f.artWidth, f.artHeight);

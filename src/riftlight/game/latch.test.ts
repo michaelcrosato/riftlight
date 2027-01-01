@@ -317,7 +317,9 @@ describe('R2’s latch in a session round', () => {
     (game.ports.loot as RealLoot).spawn([{ kind: 'item', item }], game.hero.actor.position.clone(), game.level!, game.services.rng);
     engine.input.noteDevice('pad');
     engine.step(40);
-    expect([engine.input.device, game.interactOffer()?.verb], 'loot in reach, on the pad').toEqual(['pad', t('touch.verb.take')]);
+    const near = game.ports.loot.ground().filter((l) => l.position.distanceTo(game.hero.actor.position) < 1.8);
+    expect([engine.input.device, near.map((l) => l.label)], 'loot in reach, on the pad').toEqual(['pad', ['Belt']]);
+    expect(game.interactOffer(), 'and nothing offers to take it').toBeNull();
     expect(right(sent), 'a round: let go').toBeNull();
     expect(engine.errors).toEqual([]);
   });

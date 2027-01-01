@@ -7,7 +7,7 @@ import type { Item } from '../core/types';
 import { type HeadlessRiftlight, headlessRiftlight } from '../headless';
 import { t } from '../lang';
 import { UNIQUES } from '../loot/content';
-import { bestFirst } from '../loot/filter';
+import { bestFirst, worthKeeping } from '../loot/filter';
 import { currencyItem, makeUnique, rollItem } from '../loot/generate';
 import { INVENTORY_SIZE, pickUp } from '../loot/inventory';
 import { itemLabel } from '../loot/names';
@@ -72,7 +72,9 @@ function drawn(g: HeadlessRiftlight): string[] {
   delete log.__PIXEL_TEXT_LOG__;
   return [...seen];
 }
-const rects = (w: LootWindow) => (w as unknown as { rects: { x: number; y: number; w: number; h: number }[] }).rects;
+const inner = (w: LootWindow) => w as unknown as { rects: { x: number; y: number; w: number; h: number }[]; actions(): readonly { id: string }[] };
+/** The rows in view, without the buttons. */
+const rects = (w: LootWindow) => inner(w).rects.slice(0, -inner(w).actions().length);
 const UPRIGHT = { width: 390, height: 844, dpr: 3 };
 const TV = { width: 1920, height: 1080, dpr: 1 };
 
@@ -116,6 +118,27 @@ describe('the boss’s trophy at the portal', () => {
   );
 
   it(
+    'with a full bag the bot keeps what is worth it in the stash, as a player can, says what it left, and wears what of it is better at home',
+    async () => {
+      const { h: g, loot } = await atPortal(60, TV);
+      const worth = FLOOR.filter((it) => worthKeeping(it));
+      const { done, report } = g.rl.bot.advance(1);
+      expect([done, g.game.screen]).toEqual([true, 'town']);
+      const stash = () => loot.store.state.stash.flatMap((s) => s.items.map((p) => p.item.uid));
+      expect(stash().sort()).toEqual(worth.map((it) => it.uid).sort());
+      expect(report.left).toEqual({ normal: 14, magic: 4 });
+      // the trophy is body armour and the hero wears none: out of the stash and on
+      g.rl.give({ levels: 30 });
+      const visit = g.rl.bot.town({ buy: false, gems: false, tree: false });
+      expect(visit.equipped.some((x) => x.includes(trophy.name)), JSON.stringify(visit.equipped)).toBe(true);
+      expect(stash()).not.toContain(trophy.uid);
+      const all = [...loot.owned()].map((it) => it.uid);
+      for (const it of worth.filter((x) => x.rarity !== 'rare')) expect(all, it.name).toContain(it.uid);
+    },
+    T,
+  );
+
+  it(
     'with a full bag a finger sends it to the stash by its chest, after a look down the list; it is in the save',
     async () => {
       const { h: g, loot, window, storage } = await atPortal(60, UPRIGHT, true);
@@ -127,9 +150,10 @@ describe('the boss’s trophy at the portal', () => {
         if (down !== undefined) (engine.input as unknown as { button(code: string, down: boolean): void }).button('Touch', down);
         engine.step(1);
       };
-      expect(drawn(g)).toEqual(expect.arrayContaining([itemLabel(trophy), t('panel.loot.no_room'), t('panel.loot.still_on_floor')]));
+      expect(drawn(g)).toEqual(expect.arrayContaining([itemLabel(trophy), t('panel.loot.no_room'), t('panel.loot.keep', { count: 5 })]));
+      expect(drawn(g).join(' ')).toContain('Worth keeping: 1 unique');
       // down the list and back up, by a finger
-      const rows = rects(window).slice(0, -2);
+      const rows = rects(window);
       const [top, low] = [rows[0]!, rows.at(-1)!];
       const drag = (from: number, to: number) => {
         finger(40, from, true);
@@ -168,7 +192,7 @@ describe('the boss’s trophy at the portal', () => {
       const { up, cross, triangle } = { up: 12, cross: 0, triangle: 3 };
       pad();
       expect(drawn(g), 'on Take all there is nothing to send').not.toContain(t('item.act.to_stash'));
-      for (let i = 0; i < 12; i++) tap(up);
+      for (let i = 0; i < 1 + rects(window).length; i++) tap(up); // (over Take all there is the button that sends the best)
       expect((window as unknown as { row: number | null }).row).toBe(0);
       expect(drawn(g), 'the legend says what Triangle does here').toContain(t('item.act.to_stash'));
       tap(triangle);

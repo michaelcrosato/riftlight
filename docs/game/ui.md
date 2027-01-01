@@ -104,7 +104,7 @@ blow of half the life, ground stood on, four attackers in three seconds, draught
 drink, a resistance or armour with room to grow, a hero well under the level) and carries them, so a
 new one comes with the case that leaves it out (`game/recap.test.ts`); the hero who fell to a designed
 boss, or fighting it, reads its hint (`bossHint`). Advice shows whole or not at all, the most telling
-before the lesser causes. The level's tables
+before the lesser causes. Who keeps falling at one depth has a button there to another way to fight (docs/game/sets.md). The level's tables
 (damage by type, the worst enemies) are behind Details (△ / Tab, or the button). The HUD's clock,
 kills and difficulty, the loot window's counts, the codex's headings and the item windows' hints are in
 the normal font, as are the skill panel's rows (names and costs: `ItemsUi.tenFoot`, the panel wider

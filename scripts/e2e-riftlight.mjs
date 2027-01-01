@@ -300,7 +300,8 @@ export async function runRiftlight(h) {
     need(rs.ui.includes('death'), `dying opens the death recap (ui ${rs.ui.join(',')})`);
     rs = await rise();
     need(rs.screen === 'level' && rs.ui.join() === 'loot', `fallen after the win, Enter has the hero by the portal, what lies there in the loot window (${rs.screen}, ui ${rs.ui.join(',')})`);
-    rs = await R(() => window.__RIFTLIGHT__.ui.click('leave'));
+    // (a boss's trophy may lie there: the way home asks once, then goes)
+    await R(() => ['leave', 'leave'].map((id) => window.__RIFTLIGHT__.ui.click(id)));
     rs = await R(() => window.__RIFTLIGHT__.state());
     need(rs.screen === 'town', `and from there home (${rs.screen})`);
     await R(() => window.__RIFTLIGHT__.enterDepth(1).then(() => {}));

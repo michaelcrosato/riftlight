@@ -327,6 +327,15 @@ export interface EngineOptions {
    */
   touchDensity?: number;
   /**
+   * The least art sizes the game's screens are laid out for, such as a wide one and an upright
+   * phone's (`[{ width: 268, height: 170 }, { width: 120, height: 260 }]`): under `fill` the view
+   * always holds at least one of them whole. Where the scale the viewport, the player's pixel size
+   * (Chunky) and `touchDensity` ask for would leave less, the art pixels get smaller until one fits
+   * (`layoutScale`), so a window drawn for 120 columns is never cut off on a narrow phone. Default
+   * none: the HUD takes whatever size comes.
+   */
+  layouts?: readonly Resolution[];
+  /**
    * The on-screen joystick: `fixed` (default) at the bottom left, or `floating`: its base appears
    * under the thumb anywhere in the lower left of the screen (about 45% of the width, the lower 60%
    * in portrait and 75% in landscape, the placed buttons excepted). That zone takes every touch in
@@ -967,6 +976,7 @@ export class Engine {
             filters: options.filters,
             look: options.look,
             touchDensity: (options.touch ?? TouchControls.wanted()) ? (options.touchDensity ?? DEFAULT_TOUCH_DENSITY) : 0,
+            layouts: options.layouts,
           })
             .then((r) => (gpu = r))
             .finally(() => (done.renderer = true)),
@@ -1027,6 +1037,7 @@ export class Engine {
           filters: options.filters,
           look: options.look,
           touchDensity: options.touch === true ? (options.touchDensity ?? DEFAULT_TOUCH_DENSITY) : 0, // as a page with touch controls
+          layouts: options.layouts,
         }),
       made: (engine) => (engine.debugKeys = startingDebugKeys(options.debugKeys, false)),
       finish: (engine) => {

@@ -13,15 +13,20 @@ before there was a profile keeps its records), and written with what is stored a
 Nothing of a 52in1 round or of a trial's own run goes into either. Those are the player's progress (`PROGRESS_KEYS`, the
 page's `hub:saves`: https://52in1.com/lib/hub/saves.md); everything else is the device's.
 
-- **When.** A find, gold, XP, a purchase or a codex entry (`stepForward`) is written at the end of its frame, every
-  `SAVE_EVERY` seconds at the most while a fight brings more, as the page is hidden or goes away
-  (`saveNow`: a phone drops a page without a word; a level waits with the pause menu up: `pauseLeft`), and before a level is built (no frame runs then).
-  Crafting and moving items count. Going home, a clear and leaving save too (`autosave`), and what a
+- **When.** What the player finds, buys, wears, crafts, moves or learns (`stepForward`) is written at the end of
+  its own frame: it comes at the pace of a hand, and a phone drops a page without a word. What a fight brings all the
+  time, XP and gold, waits (`'soon'`) till `SAVE_EVERY` seconds after the last write, or the page is hidden or goes away
+  (`saveNow`; a level waits with the pause menu up: `pauseLeft`), or a level is built (no frame runs then). One write
+  takes 0.4 ms at a desk with 160 rares stored and 2 to 5 with every cell full (`runText` is most of it; a phone takes some
+  four times that), so whatever comes every frame waits too.
+  Going home, a clear (in the frame the boss falls, paused or not: `settleClear`) and leaving save too (`autosave`), and what a
   trial earned is stored as it is decided (`trialDone`), not once its banner is read. `saveNow` works on a copy and changes nothing of the game: an item in hand is saved where
   it was picked up and stays in hand (docs/game/loot.md *Moving things by hand*). Nothing is written before the player goes on or starts anew.
 - **What it costs.** What a death costs is taken as the hero falls, and saved: closing the page before the
   recap keeps nothing back. In a level already won it costs nothing (`applyDeath`'s `won`).
 - **Auras.** `hero.auras` are the bar's slots whose aura is on: a run goes on with them on.
+- **Orbs.** `crafting` is the crafting stream as the last orb left it: a run gone on with, or come home to from a
+  trial, rolls on from there, so no orb is spent on what the one before it rolled.
 - **Other tabs** write to the same slots, so nothing is written on the strength of what was read before.
   A slot changes only while it holds this page's own run, as it was loaded to be played or stored last, or the
   very save the player was asked about (`SlotSummary.rev`, a hash of the run in it). Saving, trying again, deleting, importing and
@@ -37,6 +42,7 @@ page's `hub:saves`: https://52in1.com/lib/hub/saves.md); everything else is the 
   until the player agrees to replace it.
 - **An import** is made into a run apart from the one that is played, with the code that loads a slot, and
   read back from what would be stored, before it takes the slot. What can't be is refused, and the slot keeps what it had.
+  What its player made for good is in the profile from then on, stored and live (`takeIn`).
 
 Every access is in try/catch; blocked storage (or `?save=memory`) keeps saves in memory for the
 session. A write that finds no room is said (once in the feed as play goes on, and in the slots menu),

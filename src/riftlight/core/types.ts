@@ -522,6 +522,8 @@ export interface SaveData {
   deepest: number;
   /** The run has had its ending (game/ending.ts: home from the twelfth level). Optional: older saves lack it. */
   ended?: boolean;
+  /** Falls in a row at one depth, not cleared since: a few of them, and the recap points at another way to fight (trials/ways.ts `otherWay`). */
+  falls?: { depth: number; times: number };
   /** The way taken in this run (trials/ways.ts): a run has one. */
   way?: string;
   /** Passives are taken back for nothing until the next level is entered (a way was just taken). */
@@ -531,6 +533,8 @@ export interface SaveData {
   settings: Record<string, unknown>;
   /** Mechanic ids the codex has unlocked (first seen). Optional: older saves lack it. */
   codex?: string[];
+  /** The crafting stream (`Rng.state`), from the first time the bags were opened: the next orb rolls on from the last one, whenever the save is opened. */
+  crafting?: number;
   /** What was bought on this visit to town (its vendors' key), by uid: gone from their stock however often the save is opened. */
   bought?: { visit: string; uids: string[] };
   /** Steps of the first rift's guide the player has done (game/guide.ts), and bosses whose hint they have had (`boss:<id>`). Optional: older saves lack it. */

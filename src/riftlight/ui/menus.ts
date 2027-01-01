@@ -5,6 +5,7 @@
  * They talk to the game through `MenuHost`, which `Riftlight` implements.
  */
 import { FPS_OPTIONS, languageName, LOOK_PRESETS, MOTION_SENSITIVITY, PAD_GLYPHS, PIXEL_SIZES, VOICE_SENSITIVITY, type AudioManager, type Engine, type QualityLevel } from '../../engine';
+import { RESOLUTIONS, sameArt } from '../../engine/framing';
 import type { DifficultyTuning } from '../core/types';
 import {
   DIFFICULTY_KEYS,
@@ -424,10 +425,11 @@ function motionRows(h: MenuHost): Widget[] {
 export function engineMenu(h: MenuHost): Menu {
   const e = h.engine;
   const size = () => e.settings.values.pixelSize ?? 'fine'; // the game's own art resolution is fine
+  const one = () => sameArt(e.renderer, RESOLUTIONS.default, RESOLUTIONS.compare); // (a phone: its windows need every pixel it has)
   return new Menu(
     () => [
       { kind: 'toggle', id: 'pixelArt', label: t('menu.engine.pixel_art'), get: () => e.renderer.mode === 'pixel', set: (v) => e.settings.set({ pixelArt: v }), hint: t('menu.engine.pixel_art.hint') },
-      { kind: 'choice', id: 'pixelSize', label: t('menu.engine.pixel_size'), options: PIXEL_SIZES.map((p) => t(`menu.engine.pixel_size.${p}`)), get: () => PIXEL_SIZES.indexOf(size()), set: (i) => e.settings.set({ pixelSize: PIXEL_SIZES[i] }) },
+      { kind: 'choice', id: 'pixelSize', label: t('menu.engine.pixel_size'), options: PIXEL_SIZES.map((p) => t(`menu.engine.pixel_size.${p}`)), get: () => PIXEL_SIZES.indexOf(size()), set: (i) => e.settings.set({ pixelSize: PIXEL_SIZES[i] }), ...(one() ? { hint: t('menu.engine.pixel_size.same') } : {}) },
       { kind: 'choice', id: 'fps', label: t('menu.engine.fps'), options: FPS_OPTIONS.map((f) => (f ? t('menu.engine.fps.value', { fps: f }) : t('menu.engine.fps.screen'))), get: () => Math.max(0, FPS_OPTIONS.indexOf(e.maxFps)), set: (i) => e.settings.set({ fps: FPS_OPTIONS[i] }) },
       { kind: 'toggle', id: 'sound', label: t('menu.engine.sound'), get: () => !h.audio.muted, set: (v) => h.audio.setMuted(!v) },
       { kind: 'toggle', id: 'debugInfo', label: t('menu.engine.debug'), get: () => e.debugShown, set: (v) => e.settings.set({ debugInfo: v }), hint: t('menu.engine.debug.hint') },

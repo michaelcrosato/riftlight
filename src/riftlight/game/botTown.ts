@@ -11,7 +11,8 @@
  *      best fitting supports from the bag into their links;
  *   2. gear: the best upgrade per slot from the bag (two-handers and offhands push each
  *      other out, level requirements respected) until nothing improves the score;
- *   3. sell every bag item left over (junk, spare gems, currency);
+ *   3. sell every bag item left over (junk, spare gems, currency), then wear what in the stash is better
+ *      (what it kept there when its bag was full);
  *   4. buy: gems from the gem vendor (honed ones too) and gear from the smith that beat what
  *      is worn, then gamble surplus gold on the weakest slots (`GAMBLING`), wearing what is better;
  *   5. passive points: the greedy tree planner (`tree/planner.ts`) toward the bot's score.
@@ -21,7 +22,7 @@
  */
 import type { Mod, StatSheet } from '../core/mods';
 import type { Item, Rarity, SaveData } from '../core/types';
-import { bagItem, equip, equipItem, type LootState, lootFromSave, lootToSave, slotsFor } from '../loot/inventory';
+import { bagItem, equip, equipItem, type LootState, lootFromSave, lootToSave, slotsFor, transfer } from '../loot/inventory';
 import { baseOf, EQUIP_SLOTS, type EquipSlot, type Equipment, requiredLevel } from '../loot/itemMods';
 import { normalizeSockets, type SkillSocket } from '../loot/sockets';
 import { buy, buyPrice, sell, vendorStock } from '../loot/vendor';
@@ -219,7 +220,7 @@ export function planGear(eq: Equipment, pool: readonly Item[], base: StatSheet, 
 
 /**
  * One town visit: sockets, gear, selling, buying and passive points, applied to `save`
- * (hero equipment, bag, sockets, gold, allocated). The stash is left alone.
+ * (hero equipment, bag, sockets, gold, allocated). Of the stash it takes only what it wears.
  */
 export function townVisit(save: SaveData, o: TownVisitOptions): TownReport {
   const level = save.hero.level;
@@ -274,6 +275,17 @@ export function townVisit(save: SaveData, o: TownVisitOptions): TownReport {
     }
   };
   sellAll();
+  if (o.gear !== false) {
+    // what it kept in the stash at a portal: on with what is better now, what comes off for it is sold
+    const r = planGear(state.equipment, state.stash.flatMap((g) => g.items.map((p) => p.item)), o.sheet, sockets, level, depth, treeNow);
+    for (const { item } of r.picks) {
+      const tab = state.stash.findIndex((g) => g.items.some((p) => p.item.uid === item.uid));
+      const out = transfer(state, item.uid, tab, 'inventory');
+      if (out.ok) state = out.value;
+    }
+    wear(r.picks.map((p) => p.item));
+    sellAll();
+  }
 
   // 4. buy: supports from the gem vendor, then gear from the smith, while the gold lasts
   if (o.buy !== false) {

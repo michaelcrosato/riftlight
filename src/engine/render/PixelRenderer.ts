@@ -82,6 +82,8 @@ export interface PixelRendererOptions {
   look?: Look | string;
   /** About how many CSS pixels per art pixel on a phone (`touchScale`; `EngineOptions.touchDensity`), 0 for none. */
   touchDensity?: number;
+  /** The art sizes of which the view holds at least one whole (`EngineOptions.layouts`). */
+  layouts?: readonly Resolution[];
 }
 
 export interface CapturedFrame {
@@ -223,6 +225,7 @@ export class PixelRenderer implements View {
   private _resolution: Resolution;
   private _aspect: AspectMode;
   private _touchDensity: number;
+  readonly layouts: readonly Resolution[];
   /** Device pixels per art pixel (the framing's integer scale). */
   private readonly scale = uniform(1);
   private _look: Look;
@@ -258,6 +261,7 @@ export class PixelRenderer implements View {
     this._resolution = this._baseResolution;
     this._aspect = options.aspect ?? 'fill';
     this._touchDensity = options.touchDensity ?? 0;
+    this.layouts = options.layouts ?? [];
     this._look = startingLook({ look: options.look, filters: options.filters, edges: options.edges ?? DEFAULT_EDGES });
     this.graded = this._look;
     this.plan = planLook(this._look);
@@ -549,7 +553,7 @@ export class PixelRenderer implements View {
   layout(): void {
     const rect = this.container.getBoundingClientRect();
     this.viewport = { width: rect.width, height: rect.height, dpr: window.devicePixelRatio };
-    const { framing: f, resolution } = frameView(this.viewport, this._baseResolution, this._aspect, this._resolution, touchScale(this.viewport, this._touchDensity));
+    const { framing: f, resolution } = frameView(this.viewport, this._baseResolution, this._aspect, this._resolution, touchScale(this.viewport, this._touchDensity), this.layouts);
     this.framing = f;
     this._resolution = resolution;
     this.scale.value = f.scale; // a pixel-art pass renders at canvas / (scale × pixel size)

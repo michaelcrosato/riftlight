@@ -1480,6 +1480,22 @@ describe('couch co-op: each pad on its own (input.player)', () => {
     return { input, frame };
   }
 
+  it('a d-pad held wins over its own pad’s drifting stick, a guest’s as player 1’s: the same hands give the same direction', () => {
+    const { input, frame } = couch();
+    frame([pad([0, 0, 0, 0], [3]), pad()]); // player 1's pad is the one in use
+    input.joined.add(1);
+    const both = (axes: number[], pressed: number[] = []) => {
+      const { p1, p2 } = frame([pad(axes, pressed), pad(axes, pressed)]);
+      expect([p1.device, p2.move]).toEqual(['pad', p1.move]);
+      return p2.move;
+    };
+    const [up, right] = [12, 15];
+    expect(both([-0.2, 0, 0, 0], [right]), 'a stick resting off-centre').toEqual({ x: 1, y: 0 });
+    expect(both([-0.2, 0.2, 0, 0], [right, up])).toEqual({ x: expect.closeTo(Math.SQRT1_2, 6), y: expect.closeTo(Math.SQRT1_2, 6) });
+    expect(both([-0.9, 0, 0, 0], [right]), 'pushed for real, the stick moves them').toEqual({ x: -(0.9 - 0.15) / 0.85, y: 0 });
+    expect(both([-0.2, 0, 0, 0]).x, 'no direction held: the stick is all there is').toBeLessThan(0);
+  });
+
   it('reads every pad on its own while the merged input stays player 1’s; a pad that joined no longer drives player 1', () => {
     const { input, frame } = couch();
     // two pads: both drive the merged input (every game as before), and each reads on its own too

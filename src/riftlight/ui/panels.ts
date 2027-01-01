@@ -14,10 +14,11 @@ import type { MechanicInfo, Panel, WorldLoot } from '../game/ports';
 import type { Penalty } from '../game/progress';
 import { type Recap, recapTip } from '../game/recap';
 import { lang, lineKey, t } from '../lang';
+import { itemClass, KEPT } from '../loot/filter';
 import { damageName } from '../loot/names';
 import { type SkillNumbers, skillNumbers, type SkillSocket } from '../loot/sockets';
 import { talkText } from '../town/npcs';
-import { clip, inside, miniCovers, miniWidth, type Rect, scrollBar, UI, type UiCanvas, type UiEvent, wrap, wrapParts, wrapTo } from './kit';
+import { BUTTON_TWO_ROWS, clip, inside, miniCovers, miniWidth, type Rect, scrollBar, UI, type UiCanvas, type UiEvent, wrap, wrapParts, wrapTo } from './kit';
 import { type LegendItem, menuLegend } from './legend';
 
 /** A number in the player's language (12,500 · 12.500), `digits` after the point. */
@@ -559,15 +560,14 @@ const TAP_ROW = 15;
 
 // ------------------------------------------------------------------ death recap
 
+/** Its buttons: the tables, the way on, and another way to fight (`DeathRecap.other`). */
+type RecapButton = 'details' | 'continue' | 'other';
+
 export class DeathRecap implements Panel {
-  /** Agent API: 'continue', or 'details' (the tables, or back to the summary). */
+  /** Agent API: 'continue', 'details' (the tables, or back to the summary), or 'other' where it is offered. */
   activate(id: string): boolean {
-    if (id === 'details') {
-      this.details = !this.details;
-      return true;
-    }
-    if (id !== 'continue') return false;
-    this.onContinue();
+    if (id !== 'details' && id !== 'continue' && !(id === 'other' && this.other)) return false;
+    this.press(id);
     return true;
   }
 
@@ -577,9 +577,9 @@ export class DeathRecap implements Panel {
   }
   /** The tables show (damage by type, the worst enemies) instead of the summary: △ / Tab, or the Details button. */
   details = false;
-  private buttons: { id: 'details' | 'continue'; rect: Rect }[] = [];
-  /** The button focused (wide layout): Return to town unless moved. */
-  private focus: 'details' | 'continue' = 'continue';
+  private buttons: { id: RecapButton; rect: Rect }[] = [];
+  /** The button focused: Return to town unless moved. */
+  private focus: RecapButton = 'continue';
   /** Room the shell has (`fit`): a phone stacks the columns. */
   private room = { w: 300, h: 170 };
   /** A finger's target height (`fit`'s `tap`): the buttons that tall. */
@@ -591,11 +591,25 @@ export class DeathRecap implements Panel {
     readonly penalty: Penalty | null,
     private readonly where: string,
     private readonly onContinue: () => void,
+    /** Another way to fight, for a player who fell here before (`otherWay`): a button over the way home, which leads there. */
+    private readonly other: { readonly label: () => string; readonly go: () => void } | null = null,
   ) {}
+
+  private press(id: RecapButton): void {
+    if (id === 'details') this.details = !this.details;
+    else if (id === 'other') this.other?.go();
+    else this.onContinue();
+  }
 
   fit(w: number, h: number, tap = 0): void {
     this.room = { w, h };
     this.tap = tap;
+  }
+
+  /** The row of the other way's button over the others, and the gap under it; 0 without one. On a phone as tall as its words need. */
+  private get otherH(): number {
+    if (!this.other) return 0;
+    return (this.narrow ? (textWidthPx(this.other.label()) > this.room.w - 6 ? BUTTON_TWO_ROWS : 16) : this.buttonH) + 3;
   }
 
   get narrow(): boolean {
@@ -608,7 +622,7 @@ export class DeathRecap implements Panel {
   }
 
   get size(): { w: number; h: number } {
-    return this.narrow ? { w: this.room.w, h: Math.min(this.room.h, 236) } : { w: 300, h: 170 + this.buttonH - 14 };
+    return this.narrow ? { w: this.room.w, h: Math.min(this.room.h, 236) } : { w: 300, h: 170 + this.buttonH - 14 + this.otherH };
   }
 
   /** △ (Tab) shows the tables or the summary again; the button says what Cross does. */
@@ -647,10 +661,11 @@ export class DeathRecap implements Panel {
     ui.rect(r.x + 2, y - 2, r.w - 4, 1, 'slate');
     y += 2;
     const bh = this.buttonH;
-    const bottom = r.y + r.h - bh - 15; // the penalty line and the buttons
+    const over = this.otherH;
+    const bottom = r.y + r.h - bh - 15 - over; // the penalty line and the buttons
     if (this.details) this.drawTables(ui, r, y, bottom);
     else this.drawSummary(ui, r.x + 6, y, r.w - 12, bottom, NORMAL, [NORMAL]);
-    ui.text(r.x + r.w / 2, r.y + r.h - bh - 13, clip(this.lost(), r.w - 8, measure), { align: 'center', color: this.penalty ? 'orange' : 'lime' });
+    ui.text(r.x + r.w / 2, r.y + r.h - bh - 13 - over, clip(this.lost(), r.w - 8, measure), { align: 'center', color: this.penalty ? 'orange' : 'lime' });
     // Details (or Summary) and Return to town: a pad's Cross presses the focused one, △ toggles the tables
     const bw = Math.floor((r.w - 18) / 2);
     this.buttons = [
@@ -659,6 +674,13 @@ export class DeathRecap implements Panel {
     ];
     ui.button(this.buttons[0]!.rect, t(this.details ? 'legend.summary' : 'legend.details'), { focus: this.focus === 'details', glyph: 'confirm' });
     ui.button(this.buttons[1]!.rect, this.on(), { focus: this.focus === 'continue', glyph: 'confirm' });
+    this.drawOther(ui, { x: r.x + 6, y: r.y + r.h - bh - 2 - over, w: r.w - 12, h: over - 3 });
+  }
+
+  private drawOther(ui: UiCanvas, rect: Rect): void {
+    if (!this.other) return;
+    this.buttons.push({ id: 'other', rect });
+    ui.button(rect, this.other.label(), { focus: this.focus === 'other', accent: 'teal', glyph: 'confirm' });
   }
 
   /**
@@ -794,29 +816,28 @@ export class DeathRecap implements Panel {
     }
     // over the button what it cost, in full, and over that the last seconds
     const lost = wrapText(this.lost(), w, miniWidth);
-    let at = r.y + r.h - 19 - lost.reduce((h, l) => h + miniStep(l, 7), 0);
+    let at = r.y + r.h - 19 - this.otherH - lost.reduce((h, l) => h + miniStep(l, 7), 0);
     this.drawSummary(ui, x, y + 3, w, at - 3, MINI, [NORMAL, MINI]);
     for (const l of lost) {
       ui.mini(r.x + r.w / 2, at, l, this.penalty ? 'orange' : 'lime', 'center');
       at += miniStep(l, 7);
     }
     this.buttons = [{ id: 'continue', rect: { x: r.x, y: r.y + r.h - 17, w: r.w, h: 16 } }];
-    ui.button(this.buttons[0]!.rect, this.on(), { focus: true, glyph: 'confirm' });
+    ui.button(this.buttons[0]!.rect, this.on(), { focus: this.focus !== 'other', glyph: 'confirm' });
+    this.drawOther(ui, { x: r.x, y: r.y + r.h - 17 - this.otherH, w: r.w, h: this.otherH - 3 });
   }
 
   input(e: UiEvent): boolean {
-    const press = (id: 'details' | 'continue') => {
-      if (id === 'details') this.details = !this.details;
-      else this.onContinue();
-    };
-    if (e.kind === 'confirm') press(this.narrow ? 'continue' : this.focus);
+    if (e.kind === 'confirm') this.press(this.narrow && this.focus === 'details' ? 'continue' : this.focus);
     else if ((e.kind === 'key' && (e.code === 'PadY' || e.code === 'KeyV')) || e.kind === 'tab') {
       if (!this.narrow) this.details = !this.details;
-    } else if (e.kind === 'nav' && (e.dir === 'left' || e.dir === 'right') && !this.narrow) this.focus = e.dir === 'left' ? 'details' : 'continue';
+    } else if (e.kind === 'nav' && (e.dir === 'up' || e.dir === 'down')) {
+      if (this.other) this.focus = e.dir === 'up' ? 'other' : 'continue';
+    } else if (e.kind === 'nav' && !this.narrow) this.focus = e.dir === 'left' ? 'details' : 'continue';
     else if (e.kind === 'pointer') {
       const b = this.buttons.find((x) => inside(x.rect, e.x, e.y));
-      if (b && !this.narrow) this.focus = b.id;
-      if (b && e.type === 'down') press(b.id);
+      if (b) this.focus = b.id;
+      if (b && e.type === 'down') this.press(b.id);
     }
     return true;
   }
@@ -833,26 +854,37 @@ const MOST_ROWS = 12;
 /** The chest that sends a thing to the stash, at the end of its row. */
 const CHEST = ['.wwwwwww.', 'wwwwwwwww', 'wwwkgkwww', 'kkkkgkkkk', 'wwwkgkwww', 'wwwwwwwww', 'wwwwwwwww'];
 
-/** The stash, from the loot window: where there is room for a thing, and sending it there (false: no room). */
+/** The stash, from the loot window: where there is room for a thing, sending it there (false: no room), and what is worth it (left out: nothing is). */
 export interface LootChest {
   room(l: WorldLoot): { readonly bag: boolean; readonly stash: boolean };
   send(l: WorldLoot): boolean;
+  worth?(l: WorldLoot): boolean;
 }
+
+/** The loot window's buttons: what is worth keeping into the stash, all of it into the bag, the way home. */
+type LootButton = 'keep' | 'takeAll' | 'leave';
 
 /**
  * What is still on the floor as the hero leaves a cleared level, in the order it is given (the best
  * first): a list that scrolls through all of it, each row taken with a press, or sent to the stash
  * with its chest; then Take all, which goes down the list, and the way home. A thing the bag has no
- * room for says so.
+ * room for says so. With things worth keeping among them (`LootChest.worth`) it counts those, a button
+ * sends them all to the stash, and a loud one (`WorldLoot.tier`) is left behind with a second press only.
  */
 export class LootWindow implements Panel {
   readonly id = 'loot';
   get title(): string {
     return t('panel.loot.title');
   }
-  /** The thing focused, by its place in the list; null: one of the two buttons is (`button`), Take all first. */
+  /** The thing focused, by its place in the list; null: a button is (`button`), Take all first. */
   private row: number | null = null;
-  private button = 0;
+  private button: LootButton = 'takeAll';
+  /** There was something worth keeping as it opened: the button for it has its row, used or not, so nothing moves. */
+  private readonly keeps: boolean;
+  /** The way home was pressed with something loud still here: the next press of it is meant. */
+  private warned = false;
+  /** The most art rows the words about the floor have taken at this width (`words`): what they say changes, and nothing moves. */
+  private tallest = { w: 0, h: 0 };
   /** The pointer is on the focused row's chest. */
   private onChest = false;
   /** The first thing in view, and how many show. */
@@ -862,7 +894,7 @@ export class LootWindow implements Panel {
   private most = 0;
   /** What had no room for the thing just taken or sent: the window says why it is still there (the game's own word of it is in the dimmed feed behind). */
   private full: 'bag' | 'stash' | null = null;
-  /** The rows in view, then the two buttons, as drawn last. */
+  /** The rows in view, then the buttons (`actions`), as drawn last. */
   private rects: Rect[] = [];
   /** A press waiting to see a tap or a drag (a finger's, or any on a list that scrolls). */
   private press: { x: number; y: number; first: number; moved: boolean; touch: boolean } | null = null;
@@ -882,6 +914,24 @@ export class LootWindow implements Panel {
     private readonly chest?: LootChest,
   ) {
     this.items = [...loot()];
+    this.keeps = this.valued().length > 0;
+  }
+
+  /** What is worth keeping of what is left. */
+  private valued(): readonly WorldLoot[] {
+    return this.items.filter((l) => this.chest?.worth?.(l));
+  }
+
+  /** Of that, what the stash has room for. */
+  private stored(): readonly WorldLoot[] {
+    return this.valued().filter((l) => this.chest!.room(l).stash);
+  }
+
+  /** What is worth keeping here, counted ("1 unique · 3 rares"). */
+  private counted(): string {
+    const of = new Map<string, number>();
+    for (const l of this.valued()) if (l.drop.kind === 'item') of.set(itemClass(l.drop.item), (of.get(itemClass(l.drop.item)) ?? 0) + 1);
+    return KEPT.flatMap((k) => (of.has(k) ? [t(lineKey('panel.loot.count', k), { count: of.get(k)! })] : [])).join(' · ');
   }
 
   /** As many rows as the room holds between its words and its buttons, at most what there was to list. */
@@ -903,7 +953,17 @@ export class LootWindow implements Panel {
 
   /** The height of all but the rows: the words over them and the buttons under. */
   private get rest(): number {
-    return this.words(Math.min(WIDEST, this.room.w)).h + (this.narrow ? 2 : 1) * (this.buttonH + 2) + 2;
+    return this.words(Math.min(WIDEST, this.room.w)).h + (this.narrow ? 2 : 1) * (this.buttonH + 2) + (this.keeps && !this.abreast ? this.keepH + 2 : 0) + 2;
+  }
+
+  /** All three buttons side by side: on a phone held sideways, which has few rows, and buttons tall enough for two of words. */
+  private get abreast(): boolean {
+    return this.keeps && !this.narrow && this.buttonH >= BUTTON_TWO_ROWS;
+  }
+
+  /** The height of the button that sends what is worth keeping: a phone's has room for its words on two rows. */
+  private get keepH(): number {
+    return this.narrow ? Math.max(BUTTON_TWO_ROWS, this.buttonH) : this.buttonH;
   }
 
   /** The words over the rows in a window `w` wide, broken into lines: the summary, what is said of the floor (`full`: the bag is, or the stash), and how tall they are with the longest that could be said of it. */
@@ -923,10 +983,20 @@ export class LootWindow implements Panel {
     const items = this.items.length;
     const full = items > 0 ? this.full : null;
     // in the normal font (a phone: the mini font, where it can draw it)
-    const lines = (said: string) => (this.narrow ? wrapText(said, w - 6, miniWidth) : [clip(said, w - 6, measure)]);
-    const tall = (note: string[]) => (this.narrow ? note.reduce((n, l) => n + miniStep(l, 8), 0) : 10);
-    const notes = [lines(t('panel.loot.still_on_floor')), lines(t('panel.loot.bag_full')), lines(t('panel.loot.nothing_left')), lines(t('feed.stash_full'))];
-    return { summary, note: notes[full === 'stash' ? 3 : full ? 1 : items ? 0 : 2]!, full: !!full, h: 4 + summary.length * (this.narrow ? 9 : 10) + Math.max(...notes.map(tall)) };
+    const lines = (said: string) => (this.narrow ? wrapText(said, w - 6, miniWidth) : wrap(said, w - 6));
+    const tall = (note: string[]) => note.reduce((n, l) => n + (this.narrow ? miniStep(l, 8) : 10), 0);
+    const [loud] = this.items.filter((l) => l.tier === 'loud');
+    const counted = this.counted();
+    const notes = {
+      floor: lines(counted ? t('panel.loot.worth', { what: counted }) : t('panel.loot.still_on_floor')),
+      bag: lines(t('panel.loot.bag_full')),
+      none: lines(t('panel.loot.nothing_left')),
+      stash: lines(t('feed.stash_full')),
+      ...(loud && this.chest ? { sure: lines(t('panel.loot.sure', { item: loud.label })) } : {}),
+    };
+    const warned = this.warned && notes.sure;
+    this.tallest = { w, h: Math.max(w === this.tallest.w ? this.tallest.h : 0, ...Object.values(notes).map(tall)) };
+    return { summary, note: warned || notes[full ?? (items ? 'floor' : 'none')], full: !!full || !!warned, h: 4 + summary.length * (this.narrow ? 9 : 10) + this.tallest.h };
   }
 
   get narrow(): boolean {
@@ -957,14 +1027,27 @@ export class LootWindow implements Panel {
     this.first = Math.max(0, Math.min(this.items.length - this.shown, first));
   }
 
-  private actions(): { id: string; label: string; run: () => void }[] {
+  /** The buttons there are: the one that keeps what is worth it only while the stash has room for any of that. */
+  private actions(): { id: LootButton; label: string; run: () => void }[] {
     return [
+      ...(this.stored().length ? [{ id: 'keep' as const, label: this.keepLabel(), run: () => void (this.full = this.valued().filter((l) => !this.chest!.send(l)).length ? 'stash' : null) }] : []),
       { id: 'takeAll', label: t('panel.loot.take_all'), run: () => void (this.full = this.items.filter((l) => !this.take(l)).length ? 'bag' : null) },
-      { id: 'leave', label: t('panel.button.return_to_town'), run: this.leave },
+      { id: 'leave', label: t('panel.button.return_to_town'), run: () => this.goHome() },
     ];
   }
 
-  /** Agent API: 'takeAll' or 'leave'. */
+  private keepLabel(): string {
+    return t('panel.loot.keep', { count: this.valued().length });
+  }
+
+  /** The way home; with something loud still here, and a stash it could go to, said first, and gone at the next press. */
+  private goHome(): void {
+    const sure = this.warned || !this.chest || !this.items.some((l) => l.tier === 'loud');
+    this.warned = !sure;
+    if (sure) this.leave();
+  }
+
+  /** Agent API: 'keep' (what is worth keeping, to the stash), 'takeAll' or 'leave'. */
   activate(id: string): boolean {
     const i = this.actions().findIndex((x) => x.id === id);
     if (i < 0) return false;
@@ -976,35 +1059,50 @@ export class LootWindow implements Panel {
   /** The focus to place `i`: the things, then the buttons. */
   private focusOn(i: number): void {
     const n = this.items.length;
+    const button = this.actions()[i - n]?.id ?? 'takeAll';
+    if (i < n || button !== 'leave') this.warned = false;
     this.row = i < n ? i : null;
-    this.button = Math.max(0, i - n);
+    this.button = button;
     this.onChest = false;
     if (i < n) this.scrollTo(Math.max(i - this.shown + 1, Math.min(i, this.first)));
+  }
+
+  /** The focus to button `id`, or to Take all where there is none. */
+  private focusButton(id: LootButton): void {
+    const at = this.actions().findIndex((x) => x.id === id);
+    this.focusOn(this.items.length + (at < 0 ? this.actions().findIndex((x) => x.id === 'takeAll') : at));
   }
 
   /** What the focus is on, done: the thing taken (`stash`: sent to the stash), or the button pressed. */
   private act(stash = false): void {
     const thing = this.row === null ? undefined : this.items[this.row];
-    if (!thing) this.actions()[this.button]!.run();
+    const { button } = this;
+    if (!thing) this.actions().find((x) => x.id === button)?.run();
     else if (stash) this.full = this.chest && !this.chest.send(thing) ? 'stash' : null;
     else this.full = this.take(thing) ? null : 'bag';
-    // on the way home once nothing is left; while something is, a second press never leaves it behind
     this.items = [...this.loot()];
     const left = this.items.length;
-    this.focusOn(!left ? 1 : thing ? Math.min(this.row!, left) : left);
+    // on the way home once nothing is left, or the way home was asked and answered with what it would cost;
+    // after Take all on what the bag had no room for and the stash does; no second press leaves a thing behind unsaid
+    if (!left || (!thing && button === 'leave')) this.focusButton('leave');
+    else if (thing && this.row! < left) this.focusOn(this.row!);
+    else this.focusButton(button === 'leave' ? 'takeAll' : 'keep');
     this.scrollTo(this.first);
   }
 
   /** Up and down through the things and the buttons after them, around; left and right a page of the things at a time. */
   private nav(dir: 'up' | 'down' | 'left' | 'right'): void {
     const n = this.items.length;
+    const ids = this.actions().map((x) => x.id);
+    const button = Math.max(0, ids.indexOf(this.button));
+    const all = n + ids.length;
     const by = dir === 'up' || dir === 'left' ? -1 : 1;
     const end = by < 0 ? 0 : n - 1;
-    let to = (this.row ?? n + this.button) + by;
+    let to = (this.row ?? n + button) + by;
     if (this.row !== null && this.row !== end && (dir === 'left' || dir === 'right')) to = Math.max(0, Math.min(n - 1, this.row + by * this.shown));
     // up from the buttons: the row right over them, wherever the list is
-    else if (this.row === null && this.button === 0 && by < 0) to = Math.min(n, this.first + this.shown) - 1;
-    this.focusOn((to + n + 2) % (n + 2));
+    else if (this.row === null && button === 0 && by < 0) to = Math.min(n, this.first + this.shown) - 1;
+    this.focusOn((to + all) % all);
   }
 
   draw(ui: UiCanvas, r: Rect): void {
@@ -1037,13 +1135,22 @@ export class LootWindow implements Panel {
     }
     if (this.scrolls) scrollBar(ui, r, top, shown * rowH, items.length * rowH, first * rowH);
     const bh = this.buttonH;
-    this.actions().forEach((a, i) => {
-      const rect = narrow
-        ? { x: r.x, y: r.y + r.h - (2 - i) * (bh + 2), w: r.w, h: bh }
-        : { x: r.x + 6 + i * (r.w / 2), y: r.y + r.h - bh - 2, w: r.w / 2 - 12, h: bh };
+    const place = (id: LootButton): Rect => {
+      if (this.abreast) {
+        const w = Math.floor((r.w - 20) / 3);
+        return { x: r.x + 6 + ['keep', 'takeAll', 'leave'].indexOf(id) * (w + 4), y: r.y + r.h - bh - 2, w, h: bh };
+      }
+      if (id === 'keep') return { x: r.x + (narrow ? 0 : 6), y: r.y + r.h - (narrow ? 2 : 1) * (bh + 2) - this.keepH - 2, w: r.w - (narrow ? 0 : 12), h: this.keepH };
+      const i = id === 'leave' ? 1 : 0;
+      return narrow ? { x: r.x, y: r.y + r.h - (2 - i) * (bh + 2), w: r.w, h: bh } : { x: r.x + 6 + i * (r.w / 2), y: r.y + r.h - bh - 2, w: r.w / 2 - 12, h: bh };
+    };
+    const actions = this.actions();
+    for (const a of actions) {
+      const rect = place(a.id);
       this.rects.push(rect);
-      ui.button(rect, a.label, { focus: this.row === null && this.button === i, glyph: 'confirm' });
-    });
+      ui.button(rect, a.label, { focus: this.row === null && this.button === a.id, glyph: 'confirm', ...(a.id === 'keep' ? { accent: 'teal' as const } : {}) });
+    }
+    if (this.valued().length && actions[0]!.id !== 'keep') ui.button(place('keep'), this.keepLabel(), { disabled: true });
   }
 
   /** A thing's row: its name, that the bag has no room for it, and the chest. */
@@ -1138,7 +1245,7 @@ export class LootWindow implements Panel {
   private hit(x: number, y: number, press: boolean): boolean {
     const k = this.rects.findIndex((r) => inside(r, x, y));
     if (k < 0) return false;
-    const rows = this.rects.length - 2;
+    const rows = this.rects.length - this.actions().length;
     this.focusOn(k < rows ? this.first + k : this.items.length + k - rows);
     this.onChest = k < rows && !!this.chest && inside(this.chestIn(this.rects[k]!), x, y);
     if (press) this.act(this.onChest);

@@ -74,6 +74,10 @@ export function bestFirst(a: Item, b: Item): number {
   return standing(a) - standing(b) || sellPrice(b) - sellPrice(a);
 }
 
+/** What is worth a place in the stash, the best first: all that `bestFirst` has before plain gear. */
+export const KEPT = ['unique', 'currency', 'rare', 'gem'] as const;
+export const worthKeeping = (item: Item): boolean => (KEPT as readonly string[]).includes(itemClass(item));
+
 function standing(item: Item): number {
   const kind = itemClass(item);
   if (kind === 'unique') return item.unique && UNIQUES.get(item.unique).boss ? 0 : 1;

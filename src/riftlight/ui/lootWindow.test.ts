@@ -19,8 +19,9 @@ interface Drawn {
 }
 
 /** The window on a screen over things named `Thing <n>`, and what it was told to do with them. */
-function open(screen: keyof typeof SCREENS, many: number, o: { bag?: (id: number) => boolean; stash?: (id: number) => boolean } = {}) {
-  const things = Array.from({ length: many }, (_, id) => ({ id, label: `Thing ${id}`, color: 'white' }) as unknown as WorldLoot);
+function open(screen: keyof typeof SCREENS, many: number, o: { bag?: (id: number) => boolean; stash?: (id: number) => boolean; worth?: (id: number) => boolean; loud?: (id: number) => boolean } = {}) {
+  const item = (id: number) => ({ uid: `t${id}`, base: 'iron-ring', rarity: o.loud?.(id) ? 'unique' : o.worth?.(id) ? 'rare' : 'normal', level: 1, affixes: [] });
+  const things = Array.from({ length: many }, (_, id) => ({ id, label: `Thing ${id}`, color: 'white', drop: { kind: 'item', item: item(id) }, tier: o.loud?.(id) ? 'loud' : 'show' }) as unknown as WorldLoot);
   const log: string[] = [];
   const go = (l: WorldLoot, into: string, room: boolean) => {
     log.push(`${into} ${l.id}${room ? '' : ' no'}`);
@@ -28,7 +29,7 @@ function open(screen: keyof typeof SCREENS, many: number, o: { bag?: (id: number
     return room;
   };
   const room = (l: WorldLoot) => ({ bag: o.bag?.(l.id) ?? true, stash: o.stash?.(l.id) ?? true });
-  const window = new LootWindow(() => things, () => ['XII · Collapse cleared in 12:34', '105 kills · +123,456 xp · +12,345 gold'], (l) => go(l, 'bag', room(l).bag), () => void log.push('home'), { room, send: (l) => go(l, 'stash', room(l).stash) });
+  const window = new LootWindow(() => things, () => ['XII · Collapse cleared in 12:34', '105 kills · +123,456 xp · +12,345 gold'], (l) => go(l, 'bag', room(l).bag), () => void log.push('home'), { room, send: (l) => go(l, 'stash', room(l).stash), worth: (l) => !!o.worth?.(l.id) });
   const [w, h, tap] = SCREENS[screen];
   let drawn: Drawn[] = [];
   const keep = (width: (s: string) => number) => (x: number, y: number, s: string) => (drawn.push({ s, x, y }), width(s));
@@ -39,12 +40,14 @@ function open(screen: keyof typeof SCREENS, many: number, o: { bag?: (id: number
     drawn = [];
     const size = window.size;
     window.draw(ui, { x: 6, y: 16, w: Math.min(size.w, w), h: Math.min(size.h, h) });
-    return { size, rects: (window as unknown as { rects: Rect[] }).rects, drawn };
+    const { rects } = window as unknown as { rects: Rect[] };
+    const buttons = (window as unknown as { actions(): readonly { id: string }[] }).actions().map((x) => x.id);
+    return { size, rects, drawn, buttons, list: rects.slice(0, -buttons.length) };
   };
   /** The names in view, each with its row's rect. */
   const rows = () => {
-    const { rects, drawn: texts } = draw();
-    return rects.slice(0, -2).map((r) => ({ r, name: texts.find((d) => d.s.startsWith('Thing') && d.y >= r.y && d.y < r.y + r.h)?.s ?? '?' }));
+    const { list, drawn: texts } = draw();
+    return list.map((r) => ({ r, name: texts.find((d) => d.s.startsWith('Thing') && d.y >= r.y && d.y < r.y + r.h)?.s ?? '?' }));
   };
   const focus = () => {
     const { row, first } = window as unknown as { row: number | null; first: number };
@@ -175,6 +178,66 @@ describe('the loot window', () => {
       o.nav('down');
       expect([key(), o.window.legend().map((l) => l.actions[0])], 'on a button there is nothing to send').toEqual([false, ['confirm', 'back']]);
     }
+  });
+
+  it('with things worth keeping among them: it counts them, one press sends them all to the stash, and nothing moves as it does', () => {
+    for (const screen of Object.keys(SCREENS) as (keyof typeof SCREENS)[])
+      for (const many of [3, 12, 34]) {
+        const where = `${screen}, ${many} things`;
+        const [w, h, tap] = SCREENS[screen];
+        // a full bag; every third is a rare, the first a unique
+        const o = open(screen, many, { bag: () => false, worth: (id) => id % 3 === 0, loud: (id) => id === 0 });
+        const best = o.things.filter((_, i) => i % 3 === 0).map((l) => l.id);
+        const first = o.draw();
+        expect([first.size.w <= w, first.size.h <= h, first.list.length > 0], where).toEqual([true, true, true]);
+        expect(first.buttons, where).toEqual(['keep', 'takeAll', 'leave']);
+        const [keep] = first.rects.slice(-3);
+        const over = first.drawn.find((d) => d.s.startsWith('+') && d.s.endsWith('more')) ? 7 : 0;
+        expect(Math.max(...first.list.map((r) => r.y + r.h)) + over, `${where}: under the list`).toBeLessThanOrEqual(keep!.y);
+        expect(keep!.h, where).toBeGreaterThanOrEqual(Math.max(14, tap));
+        const buttons = first.rects.slice(-3);
+        expect(buttons.some((a, i) => buttons.slice(i + 1).some((b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h)), `${where}: no button over another`).toBe(false);
+        const said = () => o.draw().drawn.map((d) => d.s).join(' ');
+        expect(said().replace(/\s+/g, ' '), where).toContain(best.length > 2 ? '1 unique' : 'Worth keeping');
+        // Take all has the focus; the bag is full, so the next press keeps them
+        o.window.input({ kind: 'confirm' });
+        o.log.length = 0;
+        o.window.input({ kind: 'confirm' });
+        expect(o.log, where).toEqual(best.map((id) => `stash ${id}`));
+        const after = o.draw();
+        expect([after.size, after.buttons, after.rects.at(-1), after.list[0]], `${where}: nothing moves`).toEqual([first.size, ['takeAll', 'leave'], first.rects.at(-1), first.list[0]]);
+        // and no press of the same button goes home while anything lies there
+        for (let i = 0; i < 3; i++) o.window.input({ kind: 'confirm' });
+        expect(o.log, where).not.toContain('home');
+      }
+  });
+
+  it('the way home past something loud asks once, by its name; a rare or plain gear is left at a press, and so is all of it once the next press says so', () => {
+    for (const screen of Object.keys(SCREENS) as (keyof typeof SCREENS)[]) {
+      const o = open(screen, 6, { bag: () => false, worth: (id) => id < 3, loud: (id) => id === 1 });
+      const said = () => o.draw().drawn.map((d) => d.s).join(' ').replace(/\s+/g, ' ');
+      const sure = t('panel.loot.sure', { item: 'Thing 1' });
+      o.window.activate('leave');
+      expect([o.log, said().includes(sure)], screen).toEqual([[], true]);
+      // it went to something else first: asked again
+      o.nav('up');
+      expect(said()).not.toContain(sure);
+      o.window.activate('leave');
+      expect(o.log, screen).toEqual([]);
+      o.window.input({ kind: 'confirm' });
+      expect(o.log, screen).toEqual(['home']);
+      const plain = open(screen, 6, { bag: () => false, worth: (id) => id < 3 });
+      plain.window.activate('leave');
+      expect(plain.log, screen).toEqual(['home']);
+    }
+  });
+
+  it('a stash with no room for them: no button that could not do it, and the window says so once it is tried', () => {
+    const o = open('390×844', 4, { bag: () => false, stash: (id) => id === 0, worth: () => true });
+    expect(o.draw().buttons).toContain('keep');
+    o.window.activate('keep');
+    expect(o.log).toEqual(['stash 0', 'stash 1 no', 'stash 2 no', 'stash 3 no']);
+    expect([o.draw().buttons, o.draw().drawn.map((d) => d.s).join(' ').includes(t('feed.stash_full'))]).toEqual([['takeAll', 'leave'], true]);
   });
 
   it('whatever is pressed in whatever order, only what is drawn under the press or the focus is taken or sent', () => {

@@ -443,8 +443,10 @@ export class RealHero implements HeroPort {
     // the set taken up goes on with the auras it was put away with
     const due = skills.filter((s) => s.gem && this.laid.due.includes(s.gem.uid)).map((s) => s.slot);
     this.laid = { ...this.laid, due: [] };
-    if (this.actor.alive) this.hc.resumeAuras(due);
-    else this.on = due;
+    if (this.actor.alive) {
+      this.hc.resumeAuras(due);
+      this.on = this.hc.aurasOn(); // (now: under a pause no step says so before the run is saved)
+    } else this.on = due;
   }
 
   setMods(source: string, mods: readonly Mod[]): void {

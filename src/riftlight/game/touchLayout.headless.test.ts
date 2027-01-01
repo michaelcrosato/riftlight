@@ -444,6 +444,8 @@ describe('a phone in 52in1: the corner map', () => {
     { width: 844, height: 390, dpr: 2 },
     { width: 915, height: 412, dpr: 2.625 },
     { width: 812, height: 375, dpr: 3 },
+    // a small window: 300 art pixels across
+    { width: 500, height: 390, dpr: 3 },
   ] as const) {
     const sideways = viewport.width > viewport.height;
     it(
@@ -607,12 +609,10 @@ describe('a phone in 52in1 held sideways too short for a corner map below the hu
 
 describe('a 52in1 round on a phone held sideways with no room for a corner map below the hub’s wake band', () => {
   // a round has no pause menu (no ≡, no Map entry) and its corner map takes no tap: the Map button.
-  // 500×390 has room for a map there, but not for the mana orb beside one: at the top too, the orb
-  // climbed beside the controls (where it is on the game's own page)
   for (const viewport of [
     { width: 734, height: 343, dpr: 3 },
     { width: 882, height: 344, dpr: 2.625 },
-    { width: 500, height: 390, dpr: 3 },
+    { width: 568, height: 320, dpr: 2 },
   ] as const) {
     it(
       `${viewport.width}×${viewport.height}: the Map button in ≡'s place, below the band and a thumb across, opens the level's map by touch during the round and closes it; recorded, a replay with no hub behind it opens it too`,

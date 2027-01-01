@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Recording } from '../../engine';
 import { type HeadlessRiftlight, headlessRiftlight, hudTexts, makeRiftlight, stepUntil } from '../headless';
 import { t } from '../lang';
+import type { RealHero } from '../wire/hero';
 import { COOP } from './coop';
 import { Couch } from './testCouch';
 
@@ -227,6 +228,89 @@ describe('a guest’s controller goes', () => {
     h.engine.step(60);
     expect([h.game.coop.seats, [...h.engine.input.joined]]).toEqual([[3], [2]]);
   });
+});
+
+describe('what is pressed while the world stands still', () => {
+  const heroes = () => [h.game.hero, h.game.coop.guests[0]!.hero!] as RealHero[];
+  const swings = () => heroes().map((x) => x.hc.stats.attacks);
+  const sheltered = () => heroes().map((x) => x.sheltered > 0);
+
+  it('a guest’s Cross held on as player 1 plays on is no swing, as player 1’s is none; neither loses the shelter of a hero who just arrived; pressed anew it is one', { timeout: T }, async () => {
+    const c = await couch(1);
+    await h.rl.enterDepth(1);
+    h.engine.step(5);
+    c.tap(0, 'PadStart');
+    expect(h.game.worldPaused).toBe(true);
+    c.hold(1, { down: ['PadA'] });
+    h.engine.step(8);
+    c.hold(0, { down: ['PadA'] }); // on Resume
+    h.engine.step(10);
+    expect([h.rl.ui.stack(), swings(), sheltered()]).toEqual([[], [0, 0], [true, true]]);
+    // a save-state of that moment knows it too
+    const snap = structuredClone(await h.engine.snapshot());
+    await h.engine.restore(snap);
+    h.engine.step(10);
+    expect(swings()).toEqual([0, 0]);
+    for (const pad of [0, 1]) c.hold(pad);
+    h.engine.step(2);
+    for (const pad of [0, 1]) c.hold(pad, { down: ['PadA'] });
+    h.engine.step(3);
+    expect([swings(), sheltered()]).toEqual([[1, 1], [false, false]]);
+  });
+
+  it('a guest who was at it before the pause is at it after: only what went down in it is not play', { timeout: T }, async () => {
+    const c = await couch(1);
+    await h.rl.enterDepth(1);
+    h.game.dev.ai = false;
+    c.hold(1, { down: ['PadA'] });
+    h.engine.step(5);
+    c.tap(0, 'PadStart');
+    h.engine.step(30);
+    const before = swings()[1]!;
+    c.tap(0, 'PadStart');
+    h.engine.step(90);
+    expect(swings()[1]).toBeGreaterThan(before);
+  });
+});
+
+it('a tap shorter than a fixed step swings all the same: on the keys, player 1’s pad and a guest’s', { timeout: T }, async () => {
+  const c = await couch(1);
+  await h.rl.enterDepth(1);
+  h.game.dev.ai = false;
+  h.engine.step(30);
+  const swings = () => ([h.game.hero, h.game.coop.guests[0]!.hero!] as RealHero[]).map((x) => x.hc.stats.attacks);
+  const fast = (down: () => void, up: () => void) => {
+    const was = swings();
+    // at 120 Hz every other frame has no fixed step: whichever the press falls in
+    for (const offset of [0, 1]) {
+      h.engine.step(offset, 1 / 120);
+      down();
+      h.engine.step(1, 1 / 120);
+      up();
+      h.engine.step(1, 1 / 120);
+      h.engine.step(80);
+    }
+    return swings().map((n, i) => n - was[i]!);
+  };
+  expect(fast(() => h.engine.input.setKey('KeyJ', true), () => h.engine.input.setKey('KeyJ', false))).toEqual([2, 0]);
+  const pads = (down: readonly string[]) => () => [0, 1].forEach((pad) => c.hold(pad, { down }));
+  expect(fast(pads(['PadA']), pads([]))).toEqual([2, 2]);
+  expect(h.engine.errors).toEqual([]);
+});
+
+it('a town’s save-state says who may join from its first frame: Cross on another pad is a guest’s, never player 1’s swing', { timeout: T }, async () => {
+  const c = await couch();
+  c.plug(1);
+  h.engine.step(5);
+  const town = await h.engine.snapshot();
+  await h.rl.enterDepth(1);
+  h.engine.step(5);
+  await h.engine.restore(town);
+  c.hold(1, { down: ['PadA'] });
+  h.engine.step(1);
+  expect(h.engine.input.isDown('PadA'), 'not player 1’s').toBe(false);
+  await c.join(1);
+  expect([h.game.coop.seats, h.engine.input.padIndex]).toEqual([[2], 0]);
 });
 
 it('a session whose pads come and go replays to the same fingerprint', { timeout: T }, async () => {

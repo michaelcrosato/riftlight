@@ -4,7 +4,8 @@
 // once it matters, not before. Everything by the menus, as a player does it.
 import { afterEach, describe, expect, it } from 'vitest';
 import { Rng } from '../core/rng';
-import { type HeadlessRiftlight, headlessRiftlight, settle } from '../headless';
+import type { Actor } from '../actors/Actor';
+import { type HeadlessRiftlight, headlessRiftlight, hudTexts, settle } from '../headless';
 import { t } from '../lang';
 import { rollItem } from '../loot/generate';
 import { setThings } from '../loot/inventory';
@@ -17,6 +18,7 @@ import type { RealHero } from '../wire/hero';
 import type { RealLoot } from '../wire/loot';
 import { GUIDE } from './guide';
 import { SaveStore } from './save';
+import { Couch } from './testCouch';
 
 const T = 120_000;
 let h: HeadlessRiftlight | null = null;
@@ -299,6 +301,64 @@ describe('the invitation', () => {
     close();
     home();
     expect([vex(), line(), game.trialsCall()]).toEqual([null, null, null]);
+  });
+
+  it('stuck at one depth, the recap has a button to another way to fight; a first fall has none, and it never stands in the way of going home', { timeout: T }, async () => {
+    const store = new SaveStore(null);
+    const { rl, engine, game } = await run({ level: 8, store });
+    game.save.deepest = 3;
+    const fall = async (depth: number) => {
+      close();
+      await rl.enterDepth(depth);
+      game.hero.shelter?.(0);
+      const a = game.hero.actor as Actor;
+      a.iframes = 0;
+      a.takeHit({ source: null, tags: ['spell'], damage: { chaos: 1e9 }, crit: false });
+      for (let i = 0; i < 300 && !game.layer.has('death'); i++) engine.step(1);
+      engine.step(60); // (it is deaf as it opens)
+    };
+    const offers = () => hudTexts(engine).map((x) => x.text).join(' ');
+    const learn = (way: string) => t('way.fell.learn', { way: t(`way.${way}.name`) });
+    await fall(3);
+    expect([offers().includes(t('way.fell.learn', { way: '' }).trim()), rl.ui.click('other')]).toEqual([false, false]);
+    rl.press('Enter');
+    await fall(2); // somewhere else: no second fall in a row
+    expect(rl.ui.click('other')).toBe(false);
+    rl.press('Enter');
+    await fall(2);
+    expect(offers()).toContain(learn('ember'));
+    rl.press('Enter');
+    expect([game.screen, rl.ui.stack()], 'home as ever: it is only an offer').toEqual(['town', []]);
+    expect(store.load(0)!.falls, 'another day too').toEqual({ depth: 2, times: 2 });
+    await fall(2);
+    expect(offers(), 'the next of them').toContain(learn('frost'));
+    // on a pad: up to it, and Cross
+    const pad = new Couch(h!);
+    pad.plug(0);
+    pad.tap(0, 'ArrowUp');
+    pad.tap(0, 'PadA');
+    engine.step(5);
+    expect([game.screen, rl.ui.stack(), says().includes(t('way.frost.how'))]).toEqual(['town', ['trials.way'], true]);
+    expect(rows().some((x) => x.startsWith('trial.')), 'and the trials that teach it').toBe(true);
+    // learnt, it is there to be taken; taken, the other set is at hand
+    Object.assign(game.save.trials!, medal('bog-bombers'));
+    await fall(2);
+    expect(offers()).toContain(t('way.fell.take', { way: t('way.archer.name') }));
+    rl.ui.click('other');
+    rl.ui.click('take');
+    close();
+    await fall(2);
+    expect(offers()).toContain(t('way.fell.set', { set: t('sets.2') }));
+    rl.ui.click('other');
+    engine.step(5);
+    expect([game.screen, game.secondOn(), bar()[0]]).toEqual(['town', true, 'split-arrow']);
+    // the depth cleared, it is over
+    close();
+    await rl.enterDepth(2);
+    rl.killAll();
+    engine.step(200);
+    expect([game.cleared, game.save.falls]).toEqual([true, undefined]);
+    expect(engine.errors).toEqual([]);
   });
 
   it('a death brings it sooner; whoever took a way needs none, and is shown the other set’s button until they have used it', { timeout: T }, async () => {

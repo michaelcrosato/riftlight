@@ -116,7 +116,7 @@ export class RealLoot implements LootPort {
   private stockKey = '';
   /** What this visit's vendors had to sell at first, by uid. */
   private stocked: string[] = [];
-  /** Has the crafting stream been forked from the run's (the first time the windows open)? */
+  /** Has the run its crafting stream (`SaveData.crafting`)? Forked from the run's the first time the windows open. */
   private crafting = false;
 
   constructor() {
@@ -317,6 +317,11 @@ export class RealLoot implements LootPort {
       this.lastGold = save.hero.gold;
       this.store.stocks = {};
       this.stockKey = '';
+      // a run played before its crafting stream was saved goes on with one of its own: each page began that run's anew
+      const played = save.stats?.playtime;
+      const crafting = save.crafting ?? (played ? new Rng(save.seed).fork(`craft:${played}`).state : null);
+      this.crafting = crafting !== null;
+      if (crafting !== null) this.store.rng.state = crafting;
       this.clearGround();
     } finally {
       this.quiet--;
@@ -330,6 +335,7 @@ export class RealLoot implements LootPort {
     save.stash = l.stash;
     save.positions = l.positions;
     save.hero.skills = skills.map((x) => ({ ...x, supports: [...x.supports] }));
+    if (this.crafting) save.crafting = this.store.rng.state;
     if (this.stockKey) {
       const { stocks, vendor } = this.store; // the open tab's stock is the vendor's
       const left = new Set(Object.values({ ...stocks, [vendor.kind]: vendor.stock }).flatMap((s) => s.map((i) => i.uid)));

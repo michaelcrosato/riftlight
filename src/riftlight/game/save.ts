@@ -287,6 +287,7 @@ export function migrate(raw: unknown): SaveData {
   for (const k of ['runs', 'clears', 'deaths', 'kills', 'playtime'] as const) stats[k] = num(statsIn[k], 0);
   if (statsIn.best && typeof statsIn.best === 'object') for (const [k, v] of Object.entries(statsIn.best)) if (typeof v === 'number') stats.best[k] = v;
   const bought = r.bought as { visit?: unknown; uids?: unknown } | undefined;
+  const falls = r.falls as { depth?: unknown; times?: unknown } | undefined;
   const events = sanitizeEvents(r.events);
   const deepest = Math.min(DEEPEST, Math.floor(num(r.deepest, 0)));
   return {
@@ -296,6 +297,7 @@ export function migrate(raw: unknown): SaveData {
     ...(aside.length ? { aside } : {}),
     deepest,
     ...(r.ended === true || (r.taught === undefined && deepest > DESIGNED_LEVELS) ? { ended: true } : {}), // a save from before the ending, past the twelfth: it is no news
+    ...(num(falls?.times, 0) >= 1 && num(falls?.depth, 0) >= 1 ? { falls: { depth: Math.floor(num(falls?.depth, 1)), times: Math.floor(num(falls?.times, 1)) } } : {}),
     ...(typeof r.way === 'string' ? { way: r.way } : {}),
     ...(r.freeRefunds === true ? { freeRefunds: true } : {}),
     difficulty: sanitizeTuning(r.difficulty),
@@ -307,6 +309,7 @@ export function migrate(raw: unknown): SaveData {
     ...(Object.keys(positions).length ? { positions } : {}),
     ...(r.trials ? { trials: sanitizeTrials(r.trials) } : {}),
     ...(events ? { events } : {}),
+    ...(typeof r.crafting === 'number' && Number.isInteger(r.crafting) ? { crafting: r.crafting >>> 0 } : {}),
     ...(typeof bought?.visit === 'string' ? { bought: { visit: bought.visit, uids: texts(bought.uids) } } : {}),
     // the showcase's records (arcade times, the bestiary), cleaned
     ...(r.showcase ? { showcase: sanitizeShowcase(r.showcase) } : {}),
@@ -642,6 +645,9 @@ export class SaveStore {
     if (this.rev(slot) !== rev) this.elsewhere(slot);
     else if (this.put(slot, stored)) {
       this.retry();
+      const made = newProfile();
+      keepForGood(made, data);
+      this.saveProfile(made); // (the slot may be another run's by the next visit)
       return data;
     }
     throw new Error(this.lastError);

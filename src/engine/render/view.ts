@@ -34,6 +34,8 @@ export interface View {
   readonly aspect: AspectMode;
   /** About how many CSS pixels per art pixel on a phone, on a page with touch controls (`EngineOptions.touchDensity`, `touchScale`), 0 for none. */
   readonly touchDensity: number;
+  /** The art sizes of which the view holds at least one whole (`EngineOptions.layouts`, `layoutScale`); none: any size. */
+  readonly layouts: readonly Resolution[];
   readonly mode: RenderMode;
   readonly filters: readonly string[];
   /** The current look (a copy). */
