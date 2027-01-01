@@ -1195,6 +1195,28 @@ describe('couch co-op: the guests’ strips (players 2 to 4) on phones held both
     expect(broken, 'phones break the longest').toBeGreaterThan(20);
   }, 60_000);
 
+  it('what to do about a boss is said whole wherever the hero stands, in every language, unless only a place over the hero has room for it', () => {
+    const translations = riftlightTranslations();
+    let [cut, all] = [0, 0];
+    for (const code of ['en', ...Object.keys(translations)]) {
+      installLanguage(new Lang(riftlightLines(), translations, { code }));
+      for (const b of DESIGNED_BOSSES) {
+        const x = bossHint(b.id)!;
+        const advice = hintLines(x.hint).split('\n').at(-1)!;
+        for (const [vw, vh, dpr] of [[390, 844, 3], [360, 780, 3], [430, 932, 3], [360, 640, 2]] as const)
+          for (const dy of [-14, 0, 14]) {
+            const { W, H, boxes } = controlsFor(vw, vh, dpr);
+            const m: HudModel = { ...model(boxes, { guests: 0, boss: true, tuned: 0, map: true }), card: { kind: 'boss', title: x.boss, subtitle: hintLines(x.hint), age: 1, heroes: heroesOn(W, H, 0).map((h) => ({ ...h, y: h.y + dy })) } };
+            const said = drawn(W, H, m).map((t) => t.s).join('').replace(/\s/gu, '');
+            all++;
+            if (!said.includes(advice.replace(/\s/gu, ''))) cut++;
+            if (code === 'en') expect(said, `${W}×${H}, the hero ${dy} lower: ${x.boss}`).toContain(advice.replace(/\s/gu, ''));
+          }
+      }
+    }
+    expect(cut / all, 'a few of the longest, where nothing but the hero’s own place would hold them').toBeLessThan(0.04);
+  }, 60_000);
+
   it('a boss’s name over its bar is on a phone’s screen, the pips beside the bar or not, in every language', () => {
     const translations = riftlightTranslations();
     for (const code of ['en', ...Object.keys(translations)]) {

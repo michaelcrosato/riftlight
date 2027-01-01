@@ -85,6 +85,8 @@ export interface CombatEffect {
   render?(dt: number): void;
   /** One that stays on (an aura) goes on as its skill is now (its links, its level, the caster's sheet); false: it can't. */
   refit?(skill: ResolvedSkill): boolean;
+  /** The skill that one goes on as: the bar's own, by which its slot is known. */
+  readonly as?: ResolvedSkill;
   /** It ends (finished, stopped, its caster left): visuals go, and what it held is given back. */
   dispose(): void;
   /** Its state as data (save-states); `RESTORE` in deliveries/index.ts makes it again. */

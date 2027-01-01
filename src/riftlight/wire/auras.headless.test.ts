@@ -59,6 +59,17 @@ describe('an aura that is on is the bar’s', () => {
   };
   beforeEach(fresh);
 
+  it('two gems of one aura on the bar: it goes on as the one it was cast from', () => {
+    socket([['haste-aura'], ['haste-aura', 'enlighten'], null, null]);
+    const plain = (use(0), now());
+    use(0);
+    expect((use(1), now()), 'the second’s').not.toEqual(plain);
+    const linked = now();
+    expect(linked.reserved).toBeLessThan(plain.reserved);
+    hero().setMods('test', [flat('life', 1)]); // the sheet changes, and with it every skill
+    expect(now().reserved, 'still the second’s').toBe(linked.reserved);
+  });
+
   it('its gem taken out in the skills window: it goes off at once, the mana is free and the speed gone', () => {
     const loot = h.game.ports.loot as RealLoot;
     const bare = now();

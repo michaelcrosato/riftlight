@@ -882,6 +882,8 @@ function bannerSpot(W: number, H: number, m: HudModel, g: ReturnType<typeof hudG
   const onPlay = (p: Box) => heroes.reduce((sum, z) => sum + HERO_COVER * overlapArea(p, z), 0) + (band ? BAND_COVER * overlapArea(p, band) : 0);
   const least = Math.max(...title.map((row) => textWidthPx(row))) + 4;
   const overHero = (p: Box) => heroes.some((z) => overlaps(p, z, 0));
+  /** Its one line, cut for want of room (of several, `bannerRect` leaves out all but the last). */
+  const short = (p: BannerPlace) => p.sub.cut && !subtitle.includes('\n');
   const cheapest = (places: readonly BannerPlace[], cost: (p: Box) => number) => places.reduce<BannerPlace | null>((b, p) => (!b || cost(p) < cost(b) ? p : b), null);
   /** The place clear of what it must never cover (`never`, and the strips), or null with none. */
   const settle = (never: (z: HudBox) => boolean): BannerPlace | null => {
@@ -927,8 +929,7 @@ function bannerSpot(W: number, H: number, m: HudModel, g: ReturnType<typeof hudG
     const asides = rows.map(aside).filter((p) => p !== null);
     // its place where it is clear, else aside
     const chosen = clear(nominal) ? nominal : cheapest(asides, covered);
-    if (chosen && (!band || !onPlay(chosen))) return chosen;
-    if (!band) return null;
+    if (!band || (chosen && !onPlay(chosen) && !short(chosen))) return chosen;
     // over the heroes or their rows (or nowhere clear yet): aside of them in each row as well, the
     // row under the strips first, then the screen's top, under anything it must not cover above
     // them (≡, a boss's bar) and the row just above them; the least of the heroes and the HUD
@@ -938,8 +939,10 @@ function bannerSpot(W: number, H: number, m: HudModel, g: ReturnType<typeof hudG
     const above = hard.filter((z) => z.y + z.h < band.y).map((z) => z.y + z.h + 2);
     for (const top of [...(guests ? [guests.y + guests.h + 2] : []), ...rows, 4, ...above, band.y - nominal.h - 2]) places.push(...besideHeroes(top));
     places.push(...(chosen ? [chosen] : []), ...asides);
-    if (places.every(overHero)) places.push(...besideHeroes(band.y + band.h + 2));
-    return cheapest(places, (p) => covered(p) + onPlay(p));
+    const whole = (p: BannerPlace) => !overHero(p) && !short(p);
+    if (!places.some(whole)) places.push(...besideHeroes(band.y + band.h + 2));
+    // off the heroes and with all its words, else off the heroes
+    return cheapest([whole, (p: BannerPlace) => !overHero(p)].map((of) => places.filter(of)).find((of) => of.length) ?? places, (p) => covered(p) + onPlay(p));
   };
   // a wide screen keeps off the top-left block and the gold under the minimap as well, else off the
   // gold, wherever that leaves it a clear place (with the strips beside the top-left block, its row

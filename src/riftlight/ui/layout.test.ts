@@ -90,6 +90,14 @@ describe('BannerQueue', () => {
     expect(q.current!.age).toBeLessThan(0.5);
   });
 
+  it('a boss’s hint is over with the boss: LEVEL CLEAR cuts it short for good', () => {
+    const q = new BannerQueue();
+    q.push('boss', 'Vorgath', 'Lure it onto the braziers.');
+    q.update(1);
+    q.push('clear', 'LEVEL CLEAR');
+    expect([q.current?.kind, q.queue]).toEqual(['clear', []]);
+  });
+
   it('lets a level clear cut a level-up short, and brings the level-up back after', () => {
     const q = new BannerQueue();
     q.push('levelup', 'LEVEL 4');

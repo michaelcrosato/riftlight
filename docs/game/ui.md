@@ -15,7 +15,8 @@ time, a second level-up merges into the one showing, a clear cuts a level-up sho
 has the codex's sentence for a rule met for the first time (six seconds then), then the goal; with
 no place for all of it off the heroes, the goal alone. A designed boss's name and hint come as its bar
 does, once for good (`Riftlight.meetBoss`: `boss:<id>` in `SaveData.taught`; not in a round or a trial),
-with no place for both sentences the last alone, which says what to do. Its plate keeps beside the minimap
+with no place for both sentences the last alone, which says what to do; a place off the heroes that holds
+all its words goes before one that cuts them. Its plate keeps beside the minimap
 on a narrow wide screen, its title breaks between words where it is wider than the widest plate there
 (a rift's between its mechanics' names), and its line under the title wraps (`bannerSub`: the normal font, else
 the mini font, at most five rows) with the plate growing to hold both. A 52in1 moment's seconds

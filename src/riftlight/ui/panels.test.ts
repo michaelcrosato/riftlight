@@ -288,8 +288,9 @@ describe('the panels in any language', () => {
     let device: 'keyboard' | 'pad' = 'pad'; // what the engine's controls follow (input.device)
     lang().controlLabel = (a) => controlLabel(a, device);
     const tracker = new RecapTracker();
-    tracker.record({ source: { id: 7, name: 'Brute' }, tags: [], damage: { physical: 90 } } as never, { total: 90, byType: { physical: 90 }, crit: true, killed: true, ailments: [] }, 1, { life: 0, es: 0, maxLife: 100, maxEs: 0 }); // one great blow: to be rolled
-    tracker.fell(1, { actor: { stats: new StatSheet(), level: 5 } as never }, 1, null);
+    const hero = { actor: { stats: new StatSheet(), level: 5 } as never, vitals: () => ({ life: 0, maxLife: 100, mana: 0, maxMana: 0, es: 0, maxEs: 0 }) };
+    tracker.record({ source: { id: 7, name: 'Brute' }, tags: [], damage: { physical: 90 } } as never, { total: 90, byType: { physical: 90 }, crit: true, killed: true, ailments: [] }, 1, hero); // one great blow: to be rolled
+    tracker.fell(1, hero, 1, null);
     const death = new DeathRecap(tracker.recap(), { xp: 0, gold: 0 } as never, '', () => {});
     const tip = () => {
       const { ui, drawn } = recorder();
