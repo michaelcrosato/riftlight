@@ -26,7 +26,7 @@ library/*.ts ──► ModelDef (parts, palette slots, params) ──► buildMo
 | `src/engine/model/types.ts` | The format: `ModelDef`, parts, palette slots, params, anchors, light, provenance |
 | `src/engine/model/helpers.ts` | `model`, `around`, `rowOf`, `gridOf`, `scatterOf`, `boxFrame` (helpers only return parts) |
 | `src/engine/model/physics.ts` | `addModelColliders`: a build's collider data as static colliders |
-| `src/engine/model/library/<family>.ts` | The built-in library (`MODEL_LIBRARY`): architecture, containers, dressing, dungeon, furniture, lighting, nature, props (tools, loot, signs), town, weapons |
+| `src/engine/model/library/<family>.ts` | The built-in library (`MODEL_LIBRARY`): architecture, containers, dressing, dungeon, furniture, garden, lighting, nature, props (tools, loot, signs), town, weapons |
 | `src/engine/model/build.ts` | `buildModel`, `expandModel`, collider data, the light request |
 | `src/engine/model/validate.ts`, `readability.ts` | `validateModel`, `checkModel`: problems and warnings |
 | `src/engine/model/sheet.ts`, `diff.ts`, `view.ts` | The sheets (`modelSheet`, exported: the kit's `check.mjs --sheets` draws with it) and the diff the CLI draws and prints; the game's camera and its part raster |

@@ -64,6 +64,11 @@ repaints when the content or layout changed, and `renderer.capture()` does not i
 Button prompts (`hud.glyph`, `hud.glyphWidth`, `hud.prompt`: a key cap or a pad button for the
 device in use) are in docs/engine/game-api.md *Prompts*.
 
+**Marks on things in the world.** `hud.marker(wolf.position, '!', { color: 'red', rise: 24 })` puts words
+over a point of the world; out of the picture it is an arrow at the edge that points the way, its words
+on the inner side (`margin` by side where the HUD has a strip there; `edge: false`: nothing). `hud.spot(at)`
+is the point itself, `{ x, y, seen }` in art pixels (`rig.screenOf` in the camera's coordinates).
+
 ## Moods: light, sky, mist and grade by one name
 
 ```ts
@@ -84,6 +89,25 @@ change of mood compiles nothing after the first. It goes with the level, and a s
 on its way from one to another too; `engine.mood` and `state().mood` name it. A level's own fog
 (`scene.fog`, `scene.fogNode`) stays; its own sky, a texture too, is back with `setMood(null)`.
 Engine World's Tweak panel tries each in any room.
+
+## A painted sky (`src/engine/render/paintedSky.ts`)
+
+```ts
+const sky = paintSky(ctx.engine, { land: ['peaks', 'woods'], clouds: 0.4 });
+ctx.engine.setMood('dusk');                         // the sky follows: its colours are the light's
+sky.set({ clouds: 0.8, discAt: [0.3, 0.3, -1] });    // the sun (the moon when it is dark) where the picture has it
+```
+
+Without it the background is one colour, which is right for a camera that looks down and poor for any that
+sees the horizon. One shader on `scene.backgroundNode`, in art pixels: a stepped gradient with dithered
+edges, the sun with its light about it or a moon with a `phase`, `stars` of one pixel that come out as it
+gets dark, `clouds` in two tones that drift, and up to four ranges along the horizon, the farthest first
+(`land`: `hills`, `peaks`, `woods`, `roofs`, or `{ kind, height, color, haze, distance }`), paler with
+distance. The horizon is the background colour that moods and `applySky` set, so ground mist meets it;
+overhead it deepens toward the fill light's colour, and round a low sun it takes the sun's. Nothing has to be
+updated: it reads the light as it draws. `sky.set` is uniforms; other `land` is another sky (`dispose()`,
+`paintSky` again). Under an orthographic camera (`side`) it is a slice of the same sky, and the land passes by
+more slowly the farther it is. The level's end takes it down. To see it: Engine World, `skies`.
 
 ## Weather, sky and fog
 

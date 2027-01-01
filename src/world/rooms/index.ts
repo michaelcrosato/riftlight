@@ -30,6 +30,7 @@ import { REWIND } from './rewind';
 import { ROBOTS } from './robots';
 import { SANDBOX } from './sandbox';
 import { SHADERS } from './shaders';
+import { SKIES } from './skies';
 import { SWARM } from './swarm';
 import { VIEWS } from './views';
 import { TERRAIN } from './terrain';
@@ -68,6 +69,7 @@ export const ROOMS: readonly RoomDef[] = [
   PARTICLE_GARDEN,
   WATER,
   WEATHER,
+  SKIES,
   FOLIAGE,
   TRAILS,
   // looks & filters

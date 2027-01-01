@@ -1,4 +1,4 @@
-import { type Camera, MathUtils, OrthographicCamera, PerspectiveCamera, Vector3, WebGPUCoordinateSystem } from 'three/webgpu';
+import { type Camera, MathUtils, OrthographicCamera, PerspectiveCamera, type Vector2, Vector3, WebGPUCoordinateSystem } from 'three/webgpu';
 import { pow } from './math';
 import { type Resolution, snapToGrid, worldUnitsPerPixel } from './framing';
 import type { Input } from './input';
@@ -67,6 +67,7 @@ export interface CameraUpdate {
 }
 
 const UP = new Vector3(0, 1, 0);
+const seenFrom = new Vector3();
 
 /** Where a rig is and looks, as data (`engine.snapshot()`): the frame after a restore sees the camera the frame after the snapshot did. */
 export interface CameraRigState {
@@ -151,6 +152,26 @@ export abstract class CameraRig {
     }
     origin.applyMatrix4(cam.matrixWorld);
     dir.transformDirection(cam.matrixWorld);
+  }
+
+  /**
+   * The way back: where a point of the world is in the picture, in the coordinates `rayAt` takes
+   * (−1..1, y up), written to `out`. False when it is behind the camera; `out` is then far out on
+   * the side one would turn to. `hud.marker` draws a mark there.
+   */
+  screenOf(at: Vector3, out: Vector2): boolean {
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    const e = cam.projectionMatrix.elements;
+    const v = seenFrom.copy(at).applyMatrix4(cam.matrixWorldInverse);
+    if (!isPerspective(cam)) {
+      out.set(v.x * e[0]! + e[12]!, v.y * e[5]! + e[13]!);
+      return true;
+    }
+    const ahead = v.z < -cam.near;
+    const depth = ahead ? -v.z : 1e-3; // behind: pushed out past the edge, on its own side
+    out.set((v.x * e[0]!) / depth - e[8]!, (v.y * e[5]!) / depth - e[9]!);
+    return ahead;
   }
 
   /** Ask for a zoom (clamped to `minZoom`..`maxZoom`); `zoom` comes no closer than `minWidth` allows. */

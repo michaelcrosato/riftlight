@@ -8,6 +8,7 @@ const path = nav.path([x, 0, z], [hx, 0, hz]);            // world points, corne
 nav.lineOfSight(gx, gz, hx, hz);                          // true: no wall or crate in between
 nav.castWall(gx, gz, dirX, dirZ, 7);                      // distance to the first wall (vision cones)
 nav.flowTo(hx, hz); nav.flowDirection(x, z, out);         // one fill, then every agent reads its way
+nav.slide(x, z, 0.3, out);                                // a body of 0.3 m kept off the walls: it slides along them
 const flock = new Boids(120, { bounds: { min: [-10, 1, -10], max: [10, 6, 10] } });
 flock.flee = { at: heroPos, radius: 4 }; flock.step(dt); // then flock.pos / flock.vel (xyz each)
 ```
@@ -20,6 +21,8 @@ nearest open cell that can be reached, of the 8 nearest within 4 cells (else nul
 walks the cells under a segment (a DDA; `radius` tests all the ground a body that wide covers),
 the same from both ends: a line through a wall's corner is blocked, and `castWall` is the
 same walk, so a vision cone drawn with it shows exactly what `lineOfSight` would see.
+`slide` is for a game that moves its bodies itself, without colliders: move, then `slide` (steps
+shorter than the radius never pass through a wall).
 `flowTo` fills the grid with walking distances to one target (Dijkstra, rebuilt only when the
 target changes cell or `setOpen` changes the grid), and `flowDirection` is then a lookup per
 agent. `Boids` is Reynolds' flocking on typed arrays: separation, alignment and cohesion from

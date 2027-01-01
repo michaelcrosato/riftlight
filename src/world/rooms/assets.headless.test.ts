@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import type { Engine } from '../../engine';
+import { type Engine, MODEL_FAMILIES } from '../../engine';
 import { PUBLIC_DIR } from '../../riftlight/headless';
 import type { worldApi } from '../index';
 import { type AtriumBase, atriumBase, expectNoLeak, headlessWorld, roomApi, WORLD_T } from '../testWorld';
@@ -34,7 +34,7 @@ it(
     engine.step(20);
     const shelves = room().shelves() as Shelf[];
     const families = shelves.filter((s) => s.id.startsWith('library/'));
-    expect(families.length).toBe(10);
+    expect(families.map((s) => s.id)).toEqual(Object.keys(MODEL_FAMILIES).map((f) => `library/${f}`));
     for (const s of families) expect(s.count, s.id).toBeGreaterThan(0);
     expect(shelves.some((s) => s.id === 'textures/surfaces')).toBe(true);
     // each pack in the index makes a shelf of its models and one of its textures, those it has

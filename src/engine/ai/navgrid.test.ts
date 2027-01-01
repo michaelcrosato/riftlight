@@ -223,3 +223,41 @@ describe('NavGrid', () => {
     expect(nav.flowDistance(0.5, 0.5), 'the way is shut').toBe(Infinity);
   });
 });
+
+describe('slide', () => {
+  const rows = ['#########', '#.......#', '#..##...#', '#...#...#', '#.......#', '#########'];
+  const nav = NavGrid.fromRows(rows, { cell: 1, origin: [0, 0, 0] });
+  const out: [number, number] = [0, 0];
+
+  it('a body that walks about never stands in a wall, and along a wall keeps the way it goes', () => {
+    const rng = new Rng('slide');
+    let [x, z] = [1.5, 1.5];
+    let pushed = 0;
+    for (let i = 0; i < 20000; i++) {
+      if (nav.slide(x + rng.range(-0.25, 0.25), z + rng.range(-0.25, 0.25), 0.3, out)) pushed++;
+      [x, z] = out;
+      // no corner of a closed cell nearer than its radius
+      for (let r = 0; r < rows.length; r++)
+        for (let c = 0; c < 9; c++) {
+          if (nav.isOpen(c, r)) continue;
+          const d = Math.hypot(x - Math.min(c + 1, Math.max(c, x)), z - Math.min(r + 1, Math.max(r, z)));
+          if (d < 0.3 - 1e-6) throw new Error(`step ${i}: (${x.toFixed(3)}, ${z.toFixed(3)}) is ${d.toFixed(4)} m from cell ${c},${r}`);
+        }
+    }
+    expect(pushed).toBeGreaterThan(2000);
+    // into the long upper wall at a slant, over its cells' seams: x goes on as if it were not there
+    [x, z] = [1.5, 1.35];
+    for (let i = 0; i < 50; i++) {
+      nav.slide(x + 0.1, z - 0.1, 0.3, out);
+      [x, z] = out;
+    }
+    expect([x, z].map((v) => +v.toFixed(6))).toEqual([6.5, 1.3]);
+  });
+
+  it('lets a body through that touches nothing, and out of a wall it was put in', () => {
+    expect([nav.slide(6.5, 2.5, 0.3, out), out]).toEqual([false, [6.5, 2.5]]);
+    expect(nav.slide(3.2, 2.5, 0.3, out)).toBe(true); // inside the wall at column 3, nearest its open side
+    expect(out.map((v) => +v.toFixed(6))).toEqual([2.7, 2.5]);
+    expect(nav.slide(-4, 2.5, 0.3, out), 'past the grid, with no open cell beside it, it stays').toBe(false);
+  });
+});

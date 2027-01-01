@@ -3,6 +3,7 @@
 export { cube, pow, sq } from './math';
 export { Engine, optionsFromUrl, withUrlOptions, type EngineOptions, type Game, type GameContext, type HeadlessOptions, type SettingsPadButton } from './Engine';
 export { ENGINE_VERSION } from './version';
+export { findShot, type Shot, type ShotOptions, type ShotSubject } from './shot';
 export {
   CAMERA_PRESETS,
   CameraRig,
@@ -130,7 +131,7 @@ export {
   type Wave,
 } from './audio';
 export { PARTICLES, Particles, type BurstOptions, type ParticlePreset, type ParticlePresetName } from './particles';
-export { Hud, hudPlace, type HudAnchor, type HudColor, type HudOptions, type LegendItem } from './hud/Hud';
+export { Hud, hudPlace, type HudAnchor, type HudColor, type HudOptions, type LegendItem, type MarkerOptions } from './hud/Hud';
 export { drawDeviceText, surfaceScale, textWidthPx } from './hud/deviceText';
 export { wrapText } from './hud/wrap';
 export { clusters, drawText, fontCase, GLYPH_H, GLYPH_W, noteText, pixelCovers, setTextLocale, textLocale, textWidth } from './animation/font';
@@ -283,6 +284,7 @@ export { expand, PLANTS, turtle, type Branch, type Leaf, type LRule, type LSyste
 export { MAX_WAVES, WaterSurface, type WaterOptions } from './render/water';
 export { Precipitation, type PrecipitationKind, type PrecipitationOptions } from './render/precipitation';
 export { type Impact, type ImpactName, type ImpactOptions, IMPACTS } from './impact';
+export { paintSky, PaintedSky, SKY_LANDS, type PaintedSkyOptions, type PaintedSkySettings, type SkyLand, type SkyLandOptions } from './render/paintedSky';
 export { MOODS, MOOD_NAMES, mixMoods, type Mood, type MoodGrade } from './render/mood';
 export { applySky, groundFog, skyAt, type SkyState } from './render/sky';
 export { GrassField, MAX_PUSHERS, type GrassOptions } from './render/grass';

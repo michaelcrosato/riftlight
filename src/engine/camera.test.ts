@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Vector3, WebGLCoordinateSystem, WebGPUCoordinateSystem } from 'three/webgpu';
+import { Vector2, Vector3, WebGLCoordinateSystem, WebGPUCoordinateSystem } from 'three/webgpu';
 import { CAMERA_PRESETS, FirstPersonRig, FreeRig, OrthoRig, ThirdPersonRig, createCameraRig } from './camera';
 import { RESOLUTIONS } from './framing';
 import { Input } from './input';
@@ -311,5 +311,26 @@ describe('screen shake', () => {
       expect(b.state(), preset).toEqual(a.state());
       expect(b.camera.matrixWorld.elements, preset).toEqual(a.camera.matrixWorld.elements);
     }
+  });
+});
+
+describe('screenOf', () => {
+  it('is the way back from rayAt, in every preset, and says what is behind the camera and on which side', () => {
+    for (const preset of CAMERA_PRESETS) {
+      const rig = createCameraRig({ preset });
+      rig.setAspect(1.6);
+      rig.teleport(new Vector3(3, 1, -2));
+      update(rig);
+      const [origin, dir, out] = [new Vector3(), new Vector3(), new Vector2()];
+      for (const [x, y] of [[0, 0], [0.7, -0.4], [-0.9, 0.9]] as const) {
+        rig.rayAt(x, y, origin, dir);
+        expect(rig.screenOf(origin.addScaledVector(dir, 9), out), preset).toBe(true);
+        expect([out.x, out.y].map((v) => +v.toFixed(4) + 0), preset).toEqual([x, y]);
+      }
+    }
+    const rig = createCameraRig({ preset: 'fixed', position: [0, 2, 0], target: [0, 2, -10] });
+    const out = new Vector2();
+    expect([rig.screenOf(new Vector3(3, 2, 6), out), out.x > 1]).toEqual([false, true]); // behind, to its right
+    expect([rig.screenOf(new Vector3(-3, 2, 6), out), out.x < -1]).toEqual([false, true]);
   });
 });

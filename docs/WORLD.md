@@ -57,7 +57,7 @@ Each room is a technique to copy from: its guide says how the engine does it, it
   pixel sprites drawn in code, 300 in three draws.
 - **Visual Effects**: `lights` the light pool, flicker, the sun dial · `particles` every effect as data ·
   `water` waves, ripples, floating things · `weather` day and night, rain, lightning, snow, fog ·
-  `foliage` grass that parts, swaying trees · `trails` footprints, ribbons, splats, scorch marks.
+  `skies` a painted sky, a shot the engine finds · `foliage` grass that parts, swaying trees · `trails` footprints, ribbons, splats, scorch marks.
 - **Looks & Filters**: `consoles` old hardware · `layers` characters against environment · `filters` each on
   a pad · `transitions` nine, a flash, a shockwave · `gallery` every model, texture and pack, one at a time
   (docs/ASSETS.md, *Finding assets*).

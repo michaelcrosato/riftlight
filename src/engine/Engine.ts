@@ -174,8 +174,8 @@ export interface Game {
    * changes in the game goes through `ctx.input.send`, which the first frame that runs delivers.
    */
   paused?(ctx: GameContext, dt: number): void;
-  /** World position the camera follows. */
-  cameraTarget(ctx: GameContext): Vector3;
+  /** World position the camera follows (without it, `CameraConfig.target`, or the origin). */
+  cameraTarget?(ctx: GameContext): Vector3;
   /** First-person eye position (defaults to cameraTarget + 0.7 up). */
   eyePosition?(ctx: GameContext): Vector3;
   /** One-line status for the debug UI (score, lives...). */
@@ -627,6 +627,8 @@ export class Engine {
     castBall: (from: Vector3, dir: Vector3, max: number, radius: number) => this.physics.castBall(from, dir, max, radius, CAMERA_IGNORE),
   };
   private readonly cameraUpdate: CameraUpdate;
+  /** What the camera follows in a game that says nothing (`Game.cameraTarget`): its config's target, or the origin. */
+  private readonly stillTarget = new Vector3();
 
   private constructor(
     game: Game,
@@ -704,6 +706,7 @@ export class Engine {
     this.controls = new Controls(this.input, this.settings);
     this.controls.touch = options.touch === true; // a page says once its touch controls exist (finishStart)
     this.hud.controls = this.controls;
+    this.hud.lookedAt = (at, out) => this.camera.screenOf(at, out);
     setActiveControls(this.controls); // `{key:action}` in every line names this game's controls
     renderer.onError = (e) => this.reportError(e); // a view or mirror that throws: on screen, in errors
     this.context = {
@@ -1063,6 +1066,7 @@ export class Engine {
       const engine = new Engine(game, renderer, physics, camera, scene, options);
       undo = () => engine.dispose();
       engine.startCamera = { ...options.camera, preset: camera.preset };
+      engine.stillTarget.set(...(options.camera?.target ?? [0, 0, 0]));
       scene.background = new Color(options.background ?? PALETTE.night);
       engine.defaults = {
         background: scene.background.getHex(),
@@ -1172,6 +1176,7 @@ export class Engine {
         ...(ortho ? { viewHeight: (old.camera as OrthographicCamera).top * 2 } : { fov: config.fov ?? (old.camera as PerspectiveCamera).fov }),
       };
     }
+    if (cfg.target) this.stillTarget.set(...cfg.target);
     const rig = createCameraRig(cfg);
     rig.setAspect(this.renderer.resolution.width / this.renderer.resolution.height);
     rig.teleport(this.aimedAt());
@@ -1286,7 +1291,7 @@ export class Engine {
   /** Snapshot for tests, tooling and agents. */
   state() {
     const r = this.renderer;
-    const target = this.ready ? this.game.cameraTarget(this.context) : this.camera.focus;
+    const target = this.ready ? (this.game.cameraTarget?.(this.context) ?? this.stillTarget) : this.camera.focus;
     return {
       version: ENGINE_VERSION,
       game: this.game.name,
@@ -1535,6 +1540,7 @@ export class Engine {
   /** Switch the camera preset for a level that is loading (no game hooks, no URL sync). */
   private useCamera(config: CameraConfig): void {
     this.startCamera = { ...config, preset: config.preset ?? 'iso' };
+    this.stillTarget.set(...(config.target ?? [0, 0, 0]));
     const rig = createCameraRig(this.startCamera);
     rig.setAspect(this.renderer.resolution.width / this.renderer.resolution.height);
     rig.focus.copy(this.camera.focus);
@@ -2199,7 +2205,7 @@ export class Engine {
    */
   private aimedAt(): Vector3 {
     const { target } = this.cameraUpdate;
-    const next = this.game.cameraTarget(this.context);
+    const next = this.game.cameraTarget?.(this.context) ?? this.stillTarget;
     if (Number.isFinite(next.x + next.y + next.z)) target.copy(next);
     else this.reportError(new Error(`${this.game.name}: cameraTarget() gave (${next.x}, ${next.y}, ${next.z}): the camera stays where it was (a division by dt? it is 0 in a hitstop)`));
     return target;

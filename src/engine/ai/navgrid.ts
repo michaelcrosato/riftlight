@@ -86,6 +86,9 @@ const DIRS = [
   [-1, -1, Math.SQRT2],
 ] as const;
 
+/** The four sides of a cell, as `slide` counts them: −x, +x, −z, +z. */
+const SIDES = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const;
+
 export class NavGrid {
   readonly width: number;
   readonly height: number;
@@ -167,6 +170,59 @@ export class NavGrid {
     if (col < 0 || row < 0 || col >= this.width || row >= this.height) return;
     this.open[row * this.width + col] = open ? 1 : 0;
     this.version++;
+  }
+
+  /**
+   * Keep a body of `radius` off the closed cells: where a circle at (x, z) ends up once every
+   * closed cell it overlaps has pushed it out, so that one walking into a wall slides along it and
+   * round its corners. For a game that moves things itself, without the physics' colliders: move,
+   * then `slide`. Steps of less than `radius` a frame never pass through a wall. Past the grid's
+   * edge is a wall. Writes [x, z] to `out`; whether anything pushed.
+   */
+  slide(x: number, z: number, radius: number, out: [number, number]): boolean {
+    let pushed = false;
+    // its middle inside a closed cell: out by the nearest side that leads to an open one
+    const c0 = this.col(x);
+    const r0 = this.row(z);
+    if (!this.isOpen(c0, r0)) {
+      const left = this.ox + c0 * this.cell;
+      const top = this.oz + r0 * this.cell;
+      const ways = [x - left, left + this.cell - x, z - top, top + this.cell - z];
+      let side = -1;
+      for (let i = 0; i < 4; i++) if (this.isOpen(c0 + SIDES[i]![0], r0 + SIDES[i]![1]) && (side < 0 || ways[i]! < ways[side]!)) side = i;
+      if (side >= 0) {
+        x += SIDES[side]![0] * (ways[side]! + radius);
+        z += SIDES[side]![1] * (ways[side]! + radius);
+        pushed = true;
+      }
+    }
+    for (let pass = 0; pass < 4; pass++) {
+      // the cell it is deepest in first: a flush wall is one wall, not a corner per cell
+      let deepest = 1e-9;
+      let nx = 0;
+      let nz = 0;
+      for (let r = this.row(z - radius); r <= this.row(z + radius); r++) {
+        for (let c = this.col(x - radius); c <= this.col(x + radius); c++) {
+          if (this.isOpen(c, r)) continue;
+          const left = this.ox + c * this.cell;
+          const top = this.oz + r * this.cell;
+          const dx = x - Math.min(left + this.cell, Math.max(left, x));
+          const dz = z - Math.min(top + this.cell, Math.max(top, z));
+          const far = Math.hypot(dx, dz);
+          if (far === 0 || radius - far <= deepest) continue;
+          deepest = radius - far;
+          nx = dx / far;
+          nz = dz / far;
+        }
+      }
+      if (nx === 0 && nz === 0) break;
+      x += nx * deepest;
+      z += nz * deepest;
+      pushed = true;
+    }
+    out[0] = x;
+    out[1] = z;
+    return pushed;
   }
 
   // ------------------------------------------------------------------ paths
