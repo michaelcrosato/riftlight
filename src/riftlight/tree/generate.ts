@@ -133,6 +133,8 @@ export function generateTree(options: TreeGenOptions = {}): TreeNode[] {
   const masteries = options.masteries ?? MASTERIES;
   const root = new Rng(seed);
   const nodes = new Map<string, Draft>();
+  /** The same, in order, for the loops that ask all of them thousands of times. */
+  const list: Draft[] = [];
   const sector = 360 / regions.length;
   const usable = sector - 2 * L.sectorMargin;
 
@@ -140,14 +142,18 @@ export function generateTree(options: TreeGenOptions = {}): TreeNode[] {
     if (nodes.has(d.id)) throw new Error(`tree: duplicate node id ${d.id}`);
     const node: Draft = { ...d, links: new Set() };
     nodes.set(d.id, node);
+    list.push(node);
     return node;
   };
   const segments: [Draft, Draft][] = [];
+  /** Each link's least and greatest x and y, four numbers a link. */
+  const spans: number[] = [];
   const link = (a: Draft, b: Draft) => {
     if (a === b || a.links.has(b.id)) return;
     a.links.add(b.id);
     b.links.add(a.id);
     segments.push([a, b]);
+    spans.push(Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y));
   };
   const smallMods = (id: string, pool: readonly ModRoll[], budget: number): Mod[] => {
     const rng = root.fork(`mods:${id}`);
@@ -179,7 +185,10 @@ export function generateTree(options: TreeGenOptions = {}): TreeNode[] {
       for (const q of bPorts) {
         const d = Math.hypot(p.x - q.x, p.y - q.y) + (p.kind === 'notable' ? 45 : 0) + (q.kind === 'notable' ? 45 : 0);
         if (d >= bestScore) continue;
-        const bad = blocked(p, q) + crossings(p, q);
+        // (no more is counted than can matter: a pair with so many in its way has lost)
+        const most = Math.ceil((bestScore - d) / 1000);
+        const inWay = blocked(p, q, most);
+        const bad = inWay < most ? inWay + crossings(p, q, most - inWay) : inWay;
         const score = d + 1000 * bad;
         if (score < bestScore) [bestScore, best, bestClean] = [score, [p, q], bad === 0];
       }
@@ -198,8 +207,8 @@ export function generateTree(options: TreeGenOptions = {}): TreeNode[] {
     link(prev, q);
     return true;
   };
-  /** How many nodes (other than the ends) sit within `clearance` of the segment p→q. */
-  const blocked = (p: Draft, q: Draft): number => {
+  /** How many nodes (other than the ends) sit within `clearance` of the segment p→q, counted up to `most`. */
+  const blocked = (p: Draft, q: Draft, most: number): number => {
     const c = L.clearance;
     const x0 = Math.min(p.x, q.x) - c;
     const x1 = Math.max(p.x, q.x) + c;
@@ -209,24 +218,25 @@ export function generateTree(options: TreeGenOptions = {}): TreeNode[] {
     const dy = q.y - p.y;
     const len2 = dx * dx + dy * dy || 1;
     let hits = 0;
-    for (const n of nodes.values()) {
-      if (n === p || n === q || n.x < x0 || n.x > x1 || n.y < y0 || n.y > y1) continue;
+    for (const n of list) {
+      if (n.x < x0 || n.x > x1 || n.y < y0 || n.y > y1 || n === p || n === q) continue;
       const t = Math.max(0, Math.min(1, ((n.x - p.x) * dx + (n.y - p.y) * dy) / len2));
-      if (Math.hypot(n.x - (p.x + t * dx), n.y - (p.y + t * dy)) < c) hits++;
+      if (Math.hypot(n.x - (p.x + t * dx), n.y - (p.y + t * dy)) < c && ++hits >= most) break;
     }
     return hits;
   };
-  /** How many existing links the segment p→q would cross. */
-  const crossings = (p: Draft, q: Draft): number => {
+  /** How many existing links the segment p→q would cross, counted up to `most`. */
+  const crossings = (p: Draft, q: Draft, most: number): number => {
     let hits = 0;
     const x0 = Math.min(p.x, q.x);
     const x1 = Math.max(p.x, q.x);
     const y0 = Math.min(p.y, q.y);
     const y1 = Math.max(p.y, q.y);
-    for (const [a, b] of segments) {
+    for (let i = 0; i < segments.length; i++) {
+      if (spans[i * 4 + 1]! < x0 || spans[i * 4]! > x1 || spans[i * 4 + 3]! < y0 || spans[i * 4 + 2]! > y1) continue;
+      const [a, b] = segments[i]!;
       if (a === p || a === q || b === p || b === q) continue;
-      if (Math.max(a.x, b.x) < x0 || Math.min(a.x, b.x) > x1 || Math.max(a.y, b.y) < y0 || Math.min(a.y, b.y) > y1) continue;
-      if (segmentsCross(p, q, a, b)) hits++;
+      if (segmentsCross(p, q, a, b) && ++hits >= most) break;
     }
     return hits;
   };
@@ -404,7 +414,7 @@ export function generateTree(options: TreeGenOptions = {}): TreeNode[] {
   const beside = (port: Draft, far: number) => {
     const reach = far + 150;
     const close = (n: Draft) => Math.abs(n.x - port.x) < reach && Math.abs(n.y - port.y) < reach;
-    return { nodes: [...nodes.values()].filter((n) => n !== port && close(n)), links: segments.filter(([a, b]) => close(a) || close(b)) };
+    return { nodes: list.filter((n) => n !== port && close(n)), links: segments.filter(([a, b]) => close(a) || close(b)) };
   };
   /** How far (x, y) is from every node and link but `port`'s own (0 once under `least`, or when the way there is not clear). */
   const clearance = (by: ReturnType<typeof beside>, port: Draft, x: number, y: number, least: number): number => {

@@ -330,8 +330,9 @@ export const isKeystone = (id: string): boolean => id.startsWith('k:');
  * The mods a saved allocation grants: the StatSheet source `tree`.
  *   hero.stats.set('tree', treeMods(save.hero.allocated));
  */
-export function treeMods(allocated: readonly string[], tree: PassiveTree = defaultTree()): Mod[] {
-  return TreeState.load(tree, allocated).mods();
+export function treeMods(allocated: readonly string[], tree?: PassiveTree): Mod[] {
+  if (!allocated.length) return []; // a new run has spent nothing: the tree is not laid out for it
+  return TreeState.load(tree ?? defaultTree(), allocated).mods();
 }
 
 // ------------------------------------------------------------------ search
