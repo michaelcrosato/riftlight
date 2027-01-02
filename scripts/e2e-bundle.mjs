@@ -158,7 +158,7 @@ export async function runBundle(h) {
       );
     }
     // the look-up an agent is sent to, run on the kit as it ships: a part, a member, words, a model, a section
-    const asked = [['NavGrid', /^### class NavGrid[\s\S]*lineOfSight\(\)/], ['hud.text', /^### Hud\n\n- `text\(/], ['line of sight', /NavGrid\.lineOfSight/], ['model garden lantern', /^- path-lantern: /], ['guide camera', /^\(GUIDE\.md\)\n### Camera/]];
+    const asked = [['NavGrid', /^### class NavGrid[\s\S]*lineOfSight\(\)/], ['hud.text', /^### Hud\n\n- `text\(/], ['line of sight', /NavGrid\.lineOfSight/], ['model garden lantern', /^- path-lantern: /m], ['guide camera', /^\(GUIDE\.md\)\n### Camera/]];
     const answers = await Promise.all(asked.map(([words]) => run('node', [join(kitPath, 'find.mjs'), ...words.split(' ')])));
     const missed = await run('node', [join(kitPath, 'find.mjs'), 'NavGrd']);
     check(answers.every((a, i) => a.code === 0 && asked[i][1].test(a.out) && a.out.length < 3000) && missed.code === 1 && /nearest NavGrid/.test(missed.out), `find.mjs answers ${asked.map(([words]) => words).join(', ')}, and a name misspelt with the nearest`);
