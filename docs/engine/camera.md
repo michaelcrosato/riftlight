@@ -37,7 +37,8 @@ An ortho rig stands 40 m from what it frames (fog and haze can measure from ther
 far planes reach past the ground at the top and bottom of the picture however low and wide the view.
 
 Config keys (`CameraConfig`): `preset`, `zoom`, `minZoom`, `maxZoom`, `viewHeight` and `minWidth`
-(ortho), `pitch`/`yaw` (iso, third, first), `fov`, `distance` (third), `position`/`target`/`projection`
+(ortho), `pitch`/`yaw` (iso, third, first), `fov`, `fovAcross` (the fewest degrees across: a narrow window opens
+the view up and down), `distance` (third), `position`/`target`/`projection`
 (fixed/free), `stiffness` (follow smoothing). Movement is always camera-relative through
 `camera.groundBasis()`.
 

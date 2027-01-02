@@ -423,15 +423,14 @@ const hum = ctx.audio.loop('coin', { volume: 0 }); // per frame: const s = spati
 | `free`, `fixed` | authoring fly-cam; a frozen view | `{ preset: 'fixed', position, target, fov }` |
 
 Config:
-`{ preset, zoom, minZoom, maxZoom, viewHeight, minWidth, pitch, yaw, fov, distance, stiffness }`.
+`{ preset, zoom, minZoom, maxZoom, viewHeight, minWidth, pitch, yaw, fov, fovAcross, distance, stiffness }`.
 Players zoom with the wheel or + / -. `minWidth` (ortho presets) keeps that many metres across in
 view: a phone held upright zooms out until they fit (past `minZoom` if it must), the player zooms
 within it, and a wider window has the zoom asked for back; pass it rather than zooming each frame.
 From an angle a wall hides what stands behind it: one 1 m high, 1.6 m of ground in `iso` (its height ÷ tan
 of the `pitch`). Keep what a player walks behind low, or the `pitch` steep.
 In `first` the mouse, the right stick, a finger's drag and Q / E turn the view: E is no action key there.
-Its `fov` (70) is measured top to bottom, so a phone held upright sees 36° across: widen it there
-(`ctx.camera.camera.fov = 100`, then `ctx.camera.camera.updateProjectionMatrix()`).
+`first` and `third` show at least 55° and 45° across (`fovAcross`): a phone held upright sees farther up and down.
 `engine.setCamera(config, { syncUrl: false })` swaps the preset during play (a cutscene, a
 minigame); the game's `onCameraChange` fixes up anything preset-specific.
 

@@ -314,6 +314,31 @@ describe('screen shake', () => {
   });
 });
 
+describe('fovAcross', () => {
+  const across = (rig: { camera: unknown; aspect: number }) => {
+    const { fov, aspect } = rig.camera as { fov: number; aspect: number };
+    return (2 * Math.atan(Math.tan((fov * Math.PI) / 360) * aspect) * 180) / Math.PI;
+  };
+
+  it('opens a perspective view up and down in a narrow window, and gives it back in a wide one', () => {
+    for (const [preset, fov, least] of [['first', 70, 55], ['third', 50, 45]] as const) {
+      const rig = createCameraRig({ preset });
+      rig.setAspect(16 / 9);
+      expect((rig.camera as { fov?: number }).fov, `${preset}: as it was`).toBe(fov);
+      rig.setAspect(390 / 844);
+      expect(across(rig), preset).toBeCloseTo(least, 3);
+      rig.setAspect(16 / 9);
+      expect((rig.camera as { fov?: number }).fov).toBe(fov);
+      const own = createCameraRig({ preset, fovAcross: 30 });
+      own.setAspect(390 / 844);
+      expect((own.camera as { fov?: number }).fov).toBe(fov > 70 ? fov : Math.max(fov, 2 * Math.atan(Math.tan(Math.PI / 12) / (390 / 844)) * (180 / Math.PI)));
+    }
+    const sliver = createCameraRig({ preset: 'first' });
+    sliver.setAspect(0.1);
+    expect((sliver.camera as { fov?: number }).fov).toBe(110);
+  });
+});
+
 describe('screenOf', () => {
   it('is the way back from rayAt, in every preset, and says what is behind the camera and on which side', () => {
     for (const preset of CAMERA_PRESETS) {
