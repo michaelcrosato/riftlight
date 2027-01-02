@@ -8,6 +8,31 @@ A section is written when a kit is released, with the version's bump (minor whil
 merges since the last one changed in the public API (`src/bundle.ts` exports) or in what a game can see.
 `npm test` fails when `package.json`'s version has no section.
 
+## 0.87.0
+
+What two agents each had to write, or read, for the same small game: one had this kit, the other three.js alone.
+
+**New**
+
+- **`README.md` is the one page to read** before a game; `node find.mjs <name or words>` looks up everything else (`guide <title>`, `model <words>`). `HUB.md` holds what only 52in1 asks; `CONTROLS.md` is for every game.
+- `paintSky(engine, { land, clouds, … })`: a drawn sky that follows the mood: a stepped gradient, sun or moon, stars, clouds, and hills, peaks, woods or roofs along the horizon.
+- `findShot(scene, subject, { side, behind, … })`: where the camera sees a subject whole, nothing before it, with room for words: titles, endings, cuts.
+- `hud.marker(at, text)`: words over a point of the world, an arrow at the edge while it is out of sight; `hud.spot`, `rig.screenOf`.
+- `inReach(from, facing, things)`: the nearest thing a body faces and can use, steady between two. `NavGrid.slide`: a body kept off closed cells.
+- `ctx.best` keeps a best result between visits: `offer('time', seconds, 'lowest')` says whether it is one, `get('time')` gives it or null. Replays and headless runs write nothing.
+- `audio.heard()` lists each sound asked for and how loud it left the game.
+- `check.mjs --at 60 --at lost='game.lives === 0'`: pictures on the way; sounds with their loudest peak; the settings panel in the picture; Playwright found through `NODE_PATH`.
+- Models: hedge, hedge-arch, topiary, blossom-tree, pond, paper-lantern, stepping-stones.
+
+**Changed**
+
+- A clone of a `toonMaterial` or `glowMaterial` is the caller's own: freed with its level, and drawn if it can dissolve (it was not).
+- `first` and `third` show at least 55° and 45° across (`CameraConfig.fovAcross`), so a phone held upright sees farther up and down. A game that widens `camera.fov` itself can stop.
+- `Game.cameraTarget` may be left out: the camera's own `target`, or the origin.
+- `check.mjs` plays a player's frames: a pause holds the game, Esc and Options open the settings, and a run is the same each time. Keys recorded against an older kit can land a few frames off.
+- The particle warning counts inline presets that never repeat, not registered ones at rest.
+- Every game in `examples/` exports `createGame()`; `API.md` says what a class extends; `pixel-engine.js` keeps its line breaks (5.5 MB, 1.7 MB gzipped).
+
 ## 0.86.0
 
 A third outside audit's repairs: recordings and save-states hold on to more, and the checker and the engine say what they wait for.
