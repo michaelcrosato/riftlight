@@ -354,6 +354,10 @@ per fixed step: `floaters.step(dt)` and the ripple field's `step(dt)`.
 ### Procedural motion and sprites
 
 ```js
+const fox = new Animal('fox', { scale: 1.2 });                 // wolf dog cat deer horse cow sheep pig boar rabbit bear hen crow; { palette, ground, onStep }
+ctx.scene.add(fox.object);                                     // one draw; a herd of thirty is fine
+fox.update(dt, { x: 2, y: 0, z: 1 }, yaw);                     // every frame, where it is and faces: it walks, trots, gallops by its speed
+fox.want.sit = 1;                                              // also lie, crouch, graze, jaw, ears, tail, wag; fox.lookAt(point); fox.call()
 const tail = new SpringChain({ segments: 6, length: 0.12 });   // tail.update(dt, root, [right, up, forward]); tail.points
 const squash = new Squash();                                   // squash.kick(-5); squash.update(dt); squash.scale() → [xz, y]
 const legs = new LegStepper({ legs: [{ rest: [-0.6, 0.5], partners: [1] }, { rest: [0.6, 0.5], partners: [0] }] });
@@ -361,6 +365,9 @@ legs.update(dt, body, yaw, velocity, (x, z) => 0);             // legs.feet[i].a
 const sheet = drawSheet({ frame: [16, 16], frames: 4 }, (g, f) => { g.fillStyle = '#ffcd75'; g.fillRect(4, 4 + (f % 2), 8, 8); });
 const sprites = new SpriteBatch(sheet, { capacity: 100 });     // ctx.scene.add(sprites); sprites.spawn(at, { size: 1 })
 ```
+
+An animal is drawn, not steered: where it goes is yours. Its feet stay where they land; above the floor it leaps; on
+stairs and slopes give it `ground: (x, z, y) => height`; `state()` is plain data. One of your own: `animalParts`, `ASSETS.md`.
 
 Sprites face the camera, keep square pixels and are one draw per sheet: `sprites.set(i, { at, frame, flip })`.
 

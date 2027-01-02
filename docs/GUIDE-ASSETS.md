@@ -155,6 +155,10 @@ of two, unused slots.
   share geometry: place as many as you like.
 - **Your own models:** a `ModelCatalog` of the library and yours, passed as `catalog` (or
   `MODEL_LIBRARY.add(def)`); your own textures likewise in a `TextureCatalog`, passed as `textures`.
+- **Animals** (family `animals`: fox, wolf, dog, cat, deer, horse, cow, sheep, pig, boar, rabbit, bear, hen, crow) are
+  jointed: `new Animal('horse', { palette: { coat: 'white' } })` builds and moves one (GUIDE.md *Procedural motion and
+  sprites*). Write your own with `animalParts` (its joints from the side, `[height, forward]`, and `ringed` tubes round
+  them): `API.md` section 18.
 - **Textures:** `toonMaterial(PALETTE.white, { map: textureMap('bricks') })` on any mesh (the
   map is cached and shared: scale UVs, never the map); `new SpriteBatch(spriteSheet('coin-spin'),
   { capacity: 64 })`; `hudSprite('gem-icon')` gives rows and colours for `ctx.hud.sprite`.
@@ -168,8 +172,8 @@ of two, unused slots.
 ## 6. The example
 
 Market Corner, the kit's `examples/market.html`: library models (one re-coloured, three with
-params, the lamp post's light made brighter), a cobbled floor from `textureMap`, and a stall of
-the game's own in a module of its own. `node check.mjs examples/market.html` plays it;
+params, the lamp post's light made brighter), a dog, a cobbled floor from `textureMap`, and a stall
+of the game's own in a module of its own. `node check.mjs examples/market.html` plays it;
 `node check.mjs --sheets examples/market-models.js` draws its stall.
 
 ```js market-models
@@ -198,7 +202,7 @@ export const MODELS = new ModelCatalog([...MODEL_LIBRARY.all(), fruitStall]);
 ```js market
 // Market Corner: library models and the game's own fruit stall on a cobbled square at dusk.
 // Nothing to play: a scene to look at, and to build yours from (ASSETS.md). Esc / Options: settings.
-import { addModelColliders, buildModel, DEFAULT_TEXEL, Engine, hudSprite, PALETTE, TEXTURE_LIBRARY, textureMap, THREE, toonMaterial, withUrlOptions, wrapText } from './pixel-engine.js';
+import { addModelColliders, Animal, buildModel, DEFAULT_TEXEL, Engine, hudSprite, PALETTE, TEXTURE_LIBRARY, textureMap, THREE, toonMaterial, withUrlOptions, wrapText } from './pixel-engine.js';
 import { MODELS } from './market-models.js';
 
 const { Color, Mesh, PlaneGeometry, Vector3 } = THREE;
@@ -250,10 +254,14 @@ class MarketCorner {
       if (m.light) this.lights.push(ctx.lights.request({ ...m.light, position: m.object.localToWorld(new Vector3(...m.light.at)) }));
       this.placed.push(m);
     }
+    this.dog = new Animal('dog');
+    this.dog.want.sit = 1;
+    scene.add(this.dog.object);
     this.icon = hudSprite('gold-icon');
   }
 
-  update(ctx) {
+  update(ctx, dt) {
+    this.dog.update(dt, { x: 1.9, y: 0, z: 0 }, 0.4); // it stays; a position that moves makes it walk
     const { hud } = ctx;
     ctx.engine.touch?.show(false); // nothing to press: no stick, no buttons (touchButtons: [])
     hud.clear();
