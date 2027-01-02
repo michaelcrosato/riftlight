@@ -49,8 +49,7 @@ class Roamer {
     private readonly ground: (x: number, z: number, y: number) => number,
     yaw = 0,
   ) {
-    [this.at.x, this.at.z] = at;
-    this.at.y = ground(at[0], at[1], 0);
+    [this.at.x, this.at.z] = at; // at the floor's level: no ray finds it before the first physics step
     this.yaw = yaw;
   }
 
@@ -72,7 +71,8 @@ class Roamer {
     if (this.speed < 0.02) this.speed = 0;
     this.at.x += Math.sin(this.yaw) * this.speed * dt;
     this.at.z += Math.cos(this.yaw) * this.speed * dt;
-    this.at.y = this.ground(this.at.x, this.at.z, this.at.y);
+    const y = this.ground(this.at.x, this.at.z, this.at.y);
+    if (Number.isFinite(y)) this.at.y = y;
     this.animal.update(dt, this.at, this.yaw);
     return there;
   }
@@ -144,6 +144,8 @@ const late = g ? behind && (off > reach * 1.3 || f.strain > 1.03)`,
       kit.solid([x, 0.5, pz], [r * 2, 1, r * 2]);
     }
     const ground = floorBelow(ctx.physics);
+    /** The top of whatever is there, from above (0 before the first physics step, when no ray finds it). */
+    const floorAt = (x: number, gz: number) => Math.max(0, ground(x, gz, 0.6));
     const rng: Rng = ctx.random.fork('animals');
     const add = (id: string, o: { scale?: number; seed?: number; params?: Record<string, number> } = {}, steps = true): Animal => {
       const a = new Animal(id, { ...o, ground, ...(steps ? { onStep: (_x, _y, _z, force) => void (stepping && ctx.audio.play('step', { volume: force * 0.6, pitch: 4 - a.height * 8 })) } : {}) });
@@ -251,7 +253,7 @@ const late = g ? behind && (off > reach * 1.3 || f.strain > 1.03)`,
         d.yaw = turn(d.yaw, Math.atan2(vx, vz), 5 * dt);
         point.x = flock.pos[i * 3]!;
         point.z = flock.pos[i * 3 + 2]!;
-        point.y = ground(point.x, point.z, 0.6);
+        point.y = floorAt(point.x, point.z);
         d.animal.update(dt, point, d.yaw);
       });
     };
@@ -275,7 +277,7 @@ const late = g ? behind && (off > reach * 1.3 || f.strain > 1.03)`,
         rising -= 9.8 * dt;
         if (up <= 0) up = rising = 0;
       }
-      where.y = ground(where.x, where.z, 1) + up;
+      where.y = floorAt(where.x, where.z) + up;
       stepping = true;
       subject.update(dt, where, where.yaw);
       stepping = false;

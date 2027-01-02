@@ -22,8 +22,8 @@ const kept = fox.state(); fox.setState(kept);        // plain data: a save-state
   at any speed (the rabbit); two legs walk, then run. Turning on the spot is walking.
 - **Feet** stay where they land, in the world, until they lift: when their turn comes, or when the
   body leaves them behind. The drawn sole is put exactly there and the leg solved up from it
-  (`twoBoneIK`); where a leg is too short (a few per cent, at the end of a long stride, on a step) the
-  shoulder gives. So what slides is nothing, at any speed or frame rate: `Animal.test.ts` measures it
+  (`twoBoneIK`); where a leg is too short (a few per cent at the end of a long stride, more for a moment in a
+  hard start or stop) the shoulder gives. So what slides is nothing, at any speed or frame rate: `Animal.test.ts` measures it
   on the drawn corners, standing starts, hard turns, stops, steps and a minute of wandering included.
 - **The floor.** Without `ground` it is flat, at the height where the animal was first put. With it
   each foot lands at its own height and lies on the slope, the body climbs steps nose up, and a lift

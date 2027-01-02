@@ -15,7 +15,7 @@ export interface FloorOptions {
 /** How far down it looks (m): what is farther is no floor. */
 const DEEP = 60;
 
-/** Height of the floor at (x, z) for a body at height `y`; -Infinity where there is none. */
+/** Height of the floor at (x, z) for a body at height `y`; -Infinity where there is none (and before the level's first physics step, when no ray finds anything). */
 export function floorBelow(physics: Physics, o: FloorOptions = {}): (x: number, z: number, y: number) => number {
   const { ignore = ['character'], up = 0.4 } = o;
   const hit = { y: 0, nx: 0, ny: 0, nz: 0, id: 0 };

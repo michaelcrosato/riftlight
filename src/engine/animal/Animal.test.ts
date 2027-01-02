@@ -288,6 +288,17 @@ describe('floors that move, end or are not quite where the body is', () => {
     }
   });
 
+  it('set down before the level’s first physics step, when no ray finds its floor, it stands', () => {
+    let frame = 0;
+    const a = new Animal('dog', { ground: () => (frame < 4 ? -Infinity : 0) });
+    const gaits = new Set<string>();
+    for (; frame < 30; frame++) {
+      a.update(DT, { x: 0, y: 0, z: 0 }, 0);
+      gaits.add(a.gait);
+    }
+    expect([...gaits]).toEqual(['stand']);
+  });
+
   it('no floor at all, or no number, is no reason to fall apart', () => {
     for (const nothing of [NaN, -Infinity]) {
       const a = new Animal('fox', { ground: () => nothing });

@@ -274,10 +274,12 @@ export class Animal {
     s.yaw = yaw;
     s.velocity.fill(0);
     s.floor = this.o.ground ? this.below(at.x, at.z, at.y) : at.y;
-    s.turn = s.rest = s.dip = s.dipping = s.sag = s.short = 0;
+    if (s.floor <= at.y - FAR) s.floor = at.y; // none found: a level not stepped yet, more often than a void
+    s.turn = s.dip = s.dipping = s.sag = s.short = 0;
     const flies = at.y - s.floor > DROP * this.height;
     s.gait = flies ? 'air' : 'stand';
     s.air = flies ? 1 : 0;
+    s.rest = flies ? 0 : 1;
     s.shows.fill(0);
     this.posture();
     s.feet.forEach((f, i) => {
