@@ -158,7 +158,7 @@ of two, unused slots.
 - **Animals** (family `animals`: fox, wolf, dog, cat, deer, horse, cow, sheep, pig, boar, rabbit, bear, hen, crow) are
   jointed: `new Animal('horse', { palette: { coat: 'white' } })` builds and moves one (GUIDE.md *Procedural motion and
   sprites*). Write your own with `animalParts` (its joints from the side, `[height, forward]`, and `ringed` tubes round
-  them): `API.md` section 18.
+  them: both are in `API.md`).
 - **Textures:** `toonMaterial(PALETTE.white, { map: textureMap('bricks') })` on any mesh (the
   map is cached and shared: scale UVs, never the map); `new SpriteBatch(spriteSheet('coin-spin'),
   { capacity: 64 })`; `hudSprite('gem-icon')` gives rows and colours for `ctx.hud.sprite`.

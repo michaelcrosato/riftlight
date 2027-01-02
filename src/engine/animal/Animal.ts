@@ -50,7 +50,8 @@ export interface AnimalOptions extends Pick<ModelOptions, 'params' | 'palette' |
   readonly scale?: number;
   /**
    * How high the floor is at (x, z), near height `y`: feet land on it, and a body above it leaps.
-   * Without it the floor is flat, at the height where the animal was first put. In a level:
+   * Without it the floor is flat, at the height where the animal was first put. In a level, with
+   * `hit = { y: 0, nx: 0, ny: 0, nz: 0, id: 0 }` and the tags of whoever walks there left out:
    * `(x, z, y) => (ctx.physics.castDown(x, y + 1, z, 4, hit, ['character']) ? hit.y : y)`.
    */
   readonly ground?: (x: number, z: number, y: number) => number;
@@ -697,7 +698,7 @@ export class Animal {
     turned(Q_HEAD, b.slope * LEVELS.head + nod * 0.5 - tilt * 0.75 - calling * 0.45 + b.graze * rig.graze.head + run * 0.05, look, -b.lean * 0.3 - look * 0.1);
     this.put(rig.head, V, Q_HEAD);
     if (rig.jaw) this.put(rig.jaw, W.copy(rig.jawOff).applyQuaternion(Q_HEAD).add(V), Q.copy(Q_HEAD).multiply(turned(Q2, 0.55 * open, 0, 0)));
-    // ---- ears: laid back at a run and on command, and one flicks now and then
+    // ---- ears: laid back at a run and on command, upright over the grass, and one flicks now and then
     const ears = clamp(pose.ears - run * 0.75 * clamp(b.v * 0.45, 0, 1) - s.air * 0.4, -1, 1);
     const bounce = clamp(s.velocity[1]! * 0.08 + s.dipping * 0.1, -0.3, 0.3);
     for (let i = 0; i < rig.ears.length; i++) {
@@ -705,7 +706,7 @@ export class Animal {
       const cell = Math.floor(s.time / 1.3);
       const since = s.time - cell * 1.3;
       const flick = chance(seed, cell * 2 + i) < 0.3 ? Math.exp(-9 * since) * Math.min(1, since * 30) : 0;
-      turned(Q2, ears < 0 ? ears * 1.1 : ears * 0.2, (ears < 0 ? ears * 0.35 : 0) * side + flick * 0.8 * side, (Math.min(0, ears) * 0.25 - flick * 0.35 + bounce) * side);
+      turned(Q2, (ears < 0 ? ears * 1.1 : ears * 0.2) - b.graze * rig.graze.head * 0.8, (ears < 0 ? ears * 0.35 : 0) * side + flick * 0.8 * side, (Math.min(0, ears) * 0.25 - flick * 0.35 + bounce) * side);
       this.put(rig.ears[i]!, W.copy(rig.earOff[i]!).applyQuaternion(Q_HEAD).add(V), Q.copy(Q_HEAD).multiply(Q2));
     }
   }
