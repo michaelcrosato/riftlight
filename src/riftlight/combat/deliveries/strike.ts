@@ -77,7 +77,7 @@ class Strike extends EffectBase {
     }
     // the swoosh: a flat arc at chest height, white for the finisher
     const look = c.skill.def.look;
-    this.swoosh = this.show(arcDecal(fin ? 'white' : (look.glow?.[0] ?? look.color), arc, d.range * 0.45, d.range * 0.95));
+    this.swoosh = this.show(arcDecal(fin ? 'white' : (look.glow?.[0] ?? look.color), c.opts.within?.width ?? arc, d.range * 0.45, d.range * 0.95));
     if (from) this.swoosh.position.copy(v3(from.at));
     else this.swoosh.position.set(c.caster.position.x, c.caster.position.y + 0.95, c.caster.position.z);
     this.swoosh.rotation.y = Math.atan2(c.dir.x, c.dir.z);

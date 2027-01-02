@@ -3,7 +3,7 @@
 // every blow of its skills a sign lay under their feet for long enough to walk off it. A blow with no sign
 // is a light swing or bolt of an ordinary monster, and leaves who had all their life a third of it.
 import { Vector3 } from 'three/webgpu';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { covers, type Footprint } from '../combat/footprint';
 import { flat } from '../core/mods';
 import type { Telegraph } from '../game/ports';
@@ -56,6 +56,7 @@ describe('with its brain on', () => {
     home = openFloor(l.stage, 6, 5);
   }, T);
   afterAll(() => l.h.engine.dispose());
+  afterEach(() => void (l.h.game.dev.ai = true));
 
   /** The floor nearest `d` metres from `from` with nothing in the way there. */
   const spot = (from: Vector3, d: number): Vector3 =>
@@ -109,6 +110,46 @@ describe('with its brain on', () => {
     for (const off of offs) off();
     return out;
   };
+
+  it('a boss’s swing takes who walks round at its feet, and spares who steps back; its bolts count among the four that are aimed at once', () => {
+    const { stage, actor, h } = l;
+    h.game.dev.ai = false; // (it attacks when it is told)
+    const boss = (archetype: string) => {
+      clear(l);
+      const u = stage.spawn(5, home.clone(), 'boss', { archetype }) as MonsterUnit;
+      h.engine.step(1);
+      put(u.actor, home);
+      return u;
+    };
+    const unit = boss('tank');
+    const swings = ['bite', 'claw', 'swing'];
+    const off = unit.actor.radius + 0.8;
+    const struck = (skill: string, walk: (seconds: number) => Vector3) => {
+      (unit as unknown as { cds: Map<string, number> }).cds.clear();
+      put(unit.actor, home);
+      put(actor, home.clone().add(walk(0)));
+      expect(unit.brain.command(skill, stage.brainWorld, actor)).toBe(true);
+      let hit = false;
+      const done = stage.world.actors.events.on('hit', ({ target, hit: x }) => void (hit ||= target === actor && x.skill === skill));
+      for (let f = 1; unit.busy(); f++) {
+        put(actor, home.clone().add(walk(f / 60)));
+        h.engine.step(1);
+      }
+      done();
+      return hit;
+    };
+    const round = (speed: number) => (t: number) => new Vector3(Math.cos((speed * t) / off), 0, Math.sin((speed * t) / off)).multiplyScalar(off);
+    const back = (t: number) => new Vector3(off + Math.max(0, t - 0.25) * base['move.speed'], 0, 0); // (a quarter of a second to see it)
+    for (const skill of swings) {
+      for (const speed of [0, 1.5, 3]) expect(struck(skill, round(speed)), `${skill}, walked round at ${speed} m/s`).toBe(true);
+      expect(struck(skill, back), `${skill}, stepped back from`).toBe(false);
+    }
+    const caster = boss('caster');
+    put(actor, spot(home, 7));
+    expect(stage.brainWorld.aimed!()).toBe(0);
+    expect(caster.brain.command(caster.built.skills.find((s) => s.endsWith('bolt'))!, stage.brainWorld, actor)).toBe(true);
+    expect(stage.brainWorld.aimed!()).toBe(1);
+  }, T);
 
   it.each(ARCHETYPES.all().filter((a) => !a.mind).map((a) => a.id))(
     '%s: what it lands on a hero it showed them in time',

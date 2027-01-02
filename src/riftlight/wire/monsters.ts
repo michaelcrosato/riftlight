@@ -691,7 +691,7 @@ export class MonsterUnit implements MonsterHandle {
 
   /** A long shot or a shell of its is being aimed (a brain counts them: `MOST_AIMED`). */
   get aiming(): boolean {
-    return !!this.act && !this.act.fired && this.act.def.role === 'ranged' && !!this.act.def.telegraph;
+    return !!this.act && !this.act.fired && this.act.def.role === 'ranged' && this.act.lockAim;
   }
 
   get liveTelegraph(): LiveTelegraph | null {

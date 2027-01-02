@@ -518,9 +518,12 @@ describe("a finger's assists", () => {
       game.settings.touchAutoAttack = false; // the aim alone
       // a far monster along one way and a nearer one 45° off it (auto-aim's wide cone would take the
       // nearer: the assist's narrow one takes the one the stick points at), where the level has floor
-      const alive = (m: { id: number } | null) => !!m && h.rl.actors().some((a) => a.id === m.id);
-      let near: { id: number } | null = null;
-      let far: { id: number } | null = null;
+      type Spawned = ReturnType<typeof spawnAt>;
+      const stands = (m: Spawned | null, dx: number, dz: number) => !!m && Math.hypot(m.at[0] - hp.x - dx, m.at[1] - hp.z - dz) < 0.01;
+      const hp = game.hero.actor.position.clone();
+      let near: Spawned | null = null;
+      let far: Spawned | null = null;
+      let found = false;
       for (const [fx, fz, nx, nz] of [
         [4.5, 0, 2, 2],
         [-4.5, 0, -2, -2],
@@ -531,12 +534,12 @@ describe("a finger's assists", () => {
         far = spawnAt(fx, fz);
         near = spawnAt(nx, nz);
         engine.step(2);
-        if (alive(far) && alive(near)) break;
+        found = stands(far, fx, fz) && stands(near, nx, nz);
+        if (found) break;
       }
-      expect(alive(far) && alive(near), 'two monsters stand').toBe(true);
+      expect(found, 'two monsters stand where they were asked for').toBe(true);
       const pos = (id: number) => new Vector3().fromArray(h.rl.actors().find((a) => a.id === id)!.position);
       // the stick toward the far one
-      const hp = game.hero.actor.position;
       const to = pos(far!.id).clone().sub(hp);
       const right = new Vector3();
       const forward = new Vector3();

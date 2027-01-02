@@ -306,7 +306,7 @@ export class MonsterBrain implements BrainLike, EliteHost {
     for (const s of this.skills) {
       if (this.body.cooldown(s.id) > 0) continue;
       if (!sight && this.needsSight(s.id)) continue;
-      if (s.role === 'ranged' && s.telegraph && (world.aimed?.() ?? 0) >= MOST_AIMED) continue;
+      if (s.role === 'ranged' && this.signOf(s) && (world.aimed?.() ?? 0) >= MOST_AIMED) continue;
       const reach = s.range * Math.sqrt(this.scale);
       const min = (s.minRange ?? 0) * Math.sqrt(this.scale);
       if (d > reach || d < min || apart > this.farthest(s)) continue;
