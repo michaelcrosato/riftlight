@@ -1,29 +1,28 @@
 # Pixel Engine: start here
 
-Small 3D games in the browser, drawn as pixel art. You write one class with a few hooks; the engine has
-the loop, physics, input (keys, pad, touch), sound, HUD, lights and the player's settings. WebGPU only: a
-recent Chrome or Edge, Safari 26.
+Small 3D games in the browser, drawn as pixel art (WebGPU: a recent Chrome or Edge, Safari 26). You write
+one class with a few hooks; the engine has the loop, physics, input, sound, HUD, lights and the settings.
 
-**To begin, read this page and `game.js` (the starter: a whole game), and no more.** A usual small game
-needs nothing else read through. Look names up as you come to need them:
+**To begin, read this page and `game.js` (the starter: a whole game), and no more.** Look names up as you
+need them:
 
 ```
 node find.mjs NavGrid                  an export: its signature, what it does, its members' names
-node find.mjs physics.castRay hud.text   members of ctx's parts and of classes, whole; as many as you like
+node find.mjs physics.castRay hud.text   members, whole; as many names as you like
 node find.mjs slow motion              words: the exports, guide sections and models that fit
-node find.mjs model garden lantern     library models and textures: size, colours, parameters
-node find.mjs guide Camera             one section of a guide; `guide` alone lists every heading
+node find.mjs model garden lantern     library models and textures: size, slots, params
+node find.mjs guide Camera             one section of a guide; `guide` alone: every heading
 ```
 
 **Don't read** `API.md`, `LIBRARY.md`, `CREDITS.md`, `CHANGELOG.md` or `check.mjs`: `find.mjs` searches
-the first two. The guides say more of what section 3 below says in short: open a section for what you miss
-there, not to be sure. `HUB.md` is only for a game that goes on 52in1.
+the first two. The guides say at length what section 3 says in short: open a section for what you miss
+there. `HUB.md` is only for a game that goes on 52in1.
 
 ## 1. Begin
 
 Copy this folder, or `pixel-engine.js`, `index.html` and `game.js` out of it, and make `game.js` yours.
 Nothing to install, no build. Serve it over HTTP (`npx serve .`, `python3 -m http.server`): modules don't
-load from `file://`. Nearer to your game than the starter? Read that one instead, never all:
+load from `file://`. Nearer to your game? Read that instead, never all:
 
 | `examples/` | A whole game that shows |
 | --- | --- |
@@ -101,9 +100,11 @@ void ctx.engine.loadGame(createGame()); // or the next level
 The camera is one preset a game: `iso` (the default), `topdown`, `side`, `third`, `first`, `fixed`. On
 `first` and `third` hide the player's model while `ctx.camera.hidesTarget`.
 
-**Lovely** is mostly this: a title and an ending staged low, with sky, something near and something far; quiet
-floors (one texture, two close shades), so what matters stands out; light that pools where to look (a lamp
-hardly shows on dark ground: `new Decals(scene).add('pool', at, up, { size: 8, color, life: 0 })` does).
+**Lovely** is mostly: a title and an ending staged low, with sky, something near and something far; quiet
+floors (one texture, two close shades), so what matters stands out; light that pools where to look. At night a
+warm lamp shows on `red orange sand lime green white` ground, hardly on the rest (a painted pool does: `new
+Decals(scene).add('pool', at, up, { size: 8, color, life: 0 })`), and `teal navy slate night` are one dark
+blue: a hedge and its lawn need two families.
 
 **Every load is the same game** until you seed it: `ctx.random` starts from seed 1, and `loadGame` starts it
 again. `Engine.start(game, { seed: Date.now() % 1e9 })` makes each visit its own; `ctx.random.fork(`run
@@ -116,34 +117,34 @@ ${n}`)` makes each "again" its own.
 2. No `WebGLRenderer`, `EffectComposer`, `ShaderMaterial` or GLSL: a shader is TSL on a node material.
 3. What decides the game happens in `fixedUpdate`, from `ctx.input`, `ctx.time` and `ctx.random`, never
    `Math.random` or `performance.now()`: then a replay and a test in Node play the same game.
-4. Physics owns positions: `physics.bind(body, mesh)`, or the character poses its model. Don't move a mesh
-   that has a body.
+4. Physics owns positions: `physics.bind(body, mesh)`, or the character poses its model.
 5. `toonMaterial(palette.x)` for surfaces, `ctx.lights.request` for lights, never a `new PointLight()`.
-6. `setLookLayer(mesh, 'actors')` on characters and objects; keep vectors, make none each frame.
+6. `setLookLayer(mesh, 'actors')` on characters and objects; make no vectors each frame.
 
 ## 5. Every device
 
 - Each action has a key and a pad button; text never says "press Space": `hud.prompt(x, y, 'dash', 'DASH')`
   and `hud.legend` show the one in use, from `controls`.
 - Touch: `touchButtons: [{ label: 'DASH', code: 'Space' }]` in `Engine.start`'s options (each presses its key),
-  `touchStick: 'floating'`, `touchDensity: 2`.
-- Esc and Options open the engine's settings (picture, sound, controls), and that **pauses the game**: a
-  small game needs no pause menu of its own.
-- `camera: { minWidth: 14 }` keeps 14 m across in view, on a phone held upright too; a long line goes through
+  `touchStick: 'floating'`, `touchDensity: 2`. A tap on the picture is the code `Touch`, no click: read
+  `consumePress('MouseLeft', 'Touch')`.
+- Esc and Options open the engine's settings, and that **pauses the game**: a small game needs no pause menu.
+- `camera: { minWidth: 14 }` keeps 14 m across in view, upright phones too; a long line goes through
   `wrapText(line, hud.width - 12)`.
-- "Again" may share a button with play, a second after the end: a press still being struck must not skip
-  the result. More: `node find.mjs guide checklist`.
+- "Again" on a button of play waits a second after the end, or a press still being struck skips the result.
+  More: `node find.mjs guide checklist`.
 
 ## 6. Check it
 
 ```
-node check.mjs --keys KeyD*60,Space*4     play the page in a browser: check/index.png, errors, sounds
-node check.mjs --at 60 --at lost='game.lives === 0'   pictures on the way: after 60 frames, and as that first holds
-node check.mjs --keys PadLStick:1,0*60,PadA*4         with a pad; Mouse@x,y and MouseLeft@x,y with the mouse
-node check.mjs "index.html?touch=1" --size 390x844    as a phone held upright
-node check.mjs --headless game.js --keys KeyD*600     in Node, no browser: seconds of play in an instant, twice the same
+node check.mjs --keys KeyD*60,KeyD+Space*4   play the page in a browser: check/index.png, errors, sounds
+node check.mjs --keys PadLStick:1,0*60,PadA*4   a pad; MouseLeft@x,y*4 clicks, Touch@x,y*4 taps, at art pixels
+node check.mjs --player bot.js --seed 7   bot.js: export default (game, engine, frame) => ['KeyD'], null to end
+node check.mjs --at 60 --at lost='game.lives === 0'   pictures on the way: at a frame, as that first holds
+node check.mjs "index.html?touch=1" --size 390x844   as a phone held upright
+node check.mjs --headless game.js --player bot.js   in Node, at once: the same play twice
 ```
 
-**Look at the pictures**: a check that passes only says that nothing broke. It needs Playwright (`npm i -D
-playwright`, or `NODE_PATH` naming the `node_modules` that has it). Before you hand a game back: both ways of
-checking exit 0 with keys that play it, its start, its end and a phone look right, and each sound is heard.
+**Look at the pictures**: a pass only says nothing broke. It needs Playwright (`npm i -D playwright`, or
+`NODE_PATH` naming its `node_modules`). Hand a game back when a whole play exits 0, its start, its end and a
+phone look right, and each sound is heard.

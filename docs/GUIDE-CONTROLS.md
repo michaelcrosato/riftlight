@@ -18,16 +18,16 @@ A game that goes on 52in1 reads `HUB.md` too.
   moves, a legend of the buttons; no hover-only controls, small links, forms, or lists only a
   scroll bar moves: `MenuInput` and `FocusList` (section 3). Text at ten feet: capitals ≥ 1/40
   of the screen's height (`scale: 1` on 270 rows: 28 px at 1080p).
-- [ ] **Touch is an add-on.** A phone held either way plays it, the stick and a button at once;
+- [ ] **Touch is an add-on.** A phone held either way plays it, the stick and a button at once, and a tap
+  (`Touch`) does what a click (`MouseLeft`) does;
   the controls step aside while a pad or keys are used and come back on the next touch. A swipe
   dismisses, an action's button shows when there is something to do, and touch gets assists.
 - [ ] **The whole window at every shape.** `aspect: 'fill'` (the default) reaches every edge at
   16:9, 21:9, 4:3 and a phone's; lay the HUD out from `ctx.hud.width` / `height`, never 480 × 270.
 - [ ] **The end waits.** "Again" on the button that plays reads it only a second after the end, or a
   press still being struck skips the result.
-- [ ] **Checked on each device**, PNGs looked at (`node check.mjs`, GUIDE.md section 8): a pad
-  (`--keys PadLStick:1,0*60,PadDown*8,PadA*9`), the mouse (`--keys Mouse@240,120*5,MouseLeft@240,150*3`),
-  a phone each way (`"index.html?touch=1"`, `--size 390x844`, `844x390`), 21:9 (`--size 2100x900`).
+- [ ] **Checked on each device**, PNGs looked at (`node check.mjs`, GUIDE.md section 8): a pad, the mouse,
+  taps on a phone each way (`"index.html?touch=1"`, `--size 390x844`, `844x390`), 21:9 (`--size 2100x900`).
 
 ## 2. Controls as data, prompts for the device in use
 
@@ -40,7 +40,7 @@ Pad codes: `PadA` Cross / A · `PadB` Circle / B · `PadX` Square / X · `PadY` 
 `PadLB` `PadRB` L1 R1 · `PadLT` `PadRT` L2 R2 · `PadBack` Create / View · `PadStart` Options /
 Menu · `PadL3` `PadR3` · `PadTouchpad` (its click); the d-pad presses the arrows. Prompts
 also draw `PadLStick`, `PadRStick`, `DPad`. A table's `key` may name several (`WASD`, `Arrows`);
-its `touch` is a button's label or a gesture (`TouchTap`, `TouchSwipe`, `TouchStick`).
+its `touch` is a button's label or a gesture (`TouchTap`, which code reads as `Touch`, `TouchSwipe`, `TouchStick`).
 
 Beacon Yard plays on all three: Options opens a pause menu with the engine's settings, LIGHT
 shows only by a dark beacon (`examples/beacon-yard.html`):

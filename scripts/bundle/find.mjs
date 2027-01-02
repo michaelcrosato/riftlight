@@ -5,6 +5,7 @@
 //   node find.mjs NavGrid.path hud.text      members, whole (ctx's parts by their names: hud, input, physics,
 //                                            audio, engine...; hero is the hero). NavGrid.* is all of them
 //   node find.mjs line of sight              words: the exports, guide sections and models that match best
+//   node find.mjs NavGrid textureMap hedge   several names, and words among them: each one answered
 //   node find.mjs model garden lantern       models and textures of the library and the packs
 //   node find.mjs guide                      the guides' headings; guide camera: that section
 //
@@ -48,9 +49,11 @@ const brief = (doc, max = 150) => {
   const said = end > 0 ? line.slice(0, end) : line;
   return said.length > max ? `${said.slice(0, max - 1)}…` : said;
 };
+/** The sentence of a doc that says `name`. */
+const sentence = (doc, name) => doc.replace(/\s+/g, ' ').split(/(?<=\.) (?=[A-Z`])/).find((s) => s.includes(name)) ?? doc;
 const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
-/** API.md as entries by name: `{ name, kind, doc, members: [{ name, sig, doc, text }], text, base }`. */
+/** API.md as entries by name: `{ name, kind, doc, members: [{ name, sig, doc, text }], text, base, inner }` (`inner`: a type the kit does not export). */
 export function readApi(markdown) {
   const entries = new Map();
   for (const part of markdown.split(/^### /m).slice(1)) {
@@ -64,7 +67,7 @@ export function readApi(markdown) {
       return { name: m[1].startsWith('new ') ? 'new' : m[2], sig: m[1], doc: whole.slice(m[0].length), text: whole };
     });
     const doc = (at.length ? body.slice(0, at[0].index) : body.replace(/^```ts\n([\s\S]*?)^```\n?/m, '')).trim();
-    entries.set(name, { name, kind, doc, members, text: `### ${text}`, sig: /^```ts\n([\s\S]*?)\n```/m.exec(body)?.[1] ?? '', base: /^Extends `([\w$]+)/m.exec(doc)?.[1] ?? null });
+    entries.set(name, { name, kind, doc, members, text: `### ${text}`, sig: /^```ts\n([\s\S]*?)\n```/m.exec(body)?.[1] ?? '', base: /^Extends `([\w$]+)/m.exec(doc)?.[1] ?? null, inner: doc.startsWith('(A type only') });
   }
   return entries;
 }
@@ -99,11 +102,22 @@ export function resolve(api, name) {
 
 const call = (m) => `${m.name}${/^(static |get |readonly )*[\w$]+\??\(/.test(m.sig) ? '()' : ''}`;
 
+/** What the options a signature takes are, in a line (`TextureOptions: palette?: ..., catalog?: ...`): a look-up spared. */
+function optionsOf(api, sig) {
+  const options = [...sig.matchAll(/\b[A-Z]\w*Options\b/g)].map((m) => api.get(m[0])).find((e) => e && membersOf(api, e).length);
+  const line = options && `${options.name}: ${membersOf(api, options).map((m) => m.sig.replace(/^readonly /, '')).join('; ')}`;
+  return line && line.length <= 600 ? [line] : [];
+}
+
 /** An export as it is printed: whole when short, else its doc, how it is made, and its members' names. */
 export function shown(api, { entry, members }) {
   if (members) return `### ${entry.name}\n\n${members.map((m) => m.text).join('\n')}`;
   const all = membersOf(api, entry);
-  if (entry.text.length <= SHORT || !all.length) return entry.text;
+  if (entry.text.length <= SHORT || !all.length) {
+    const more = entry.sig.startsWith('function') ? optionsOf(api, entry.sig) : [];
+    if (entry.base && all.length > entry.members.length) more.push(clip(`From ${entry.base}: ${[...new Set(all.slice(entry.members.length).map((m) => m.sig.replace(/^readonly /, '')))].join('; ')}`, 600));
+    return [entry.text, ...more].join('\n\n');
+  }
   const made = all.filter((m) => m.name === 'new').map((m) => m.text);
   const names = [...new Set(all.filter((m) => m.name !== 'new').map(call))];
   return [`### ${entry.kind} ${entry.name}`, entry.doc, ...made, `Members (node find.mjs ${entry.name}.${names[0].replace('()', '')} prints one, ${entry.name}.* all): ${names.join(', ')}`].filter(Boolean).join('\n\n');
@@ -144,22 +158,26 @@ export function readGuides(files) {
 }
 
 /** One line for an export or a member: its name (a member's whole signature) and the first sentence of its doc. */
-const line = (e, m) => (m ? `- ${e.name}.${clip(m.sig.replace(/^((static|readonly|get|set) )+/, ''), 110)}: ${brief(m.doc)}` : `- ${e.name}${e.kind ? ` (${e.kind})` : e.sig.startsWith('function') ? '()' : ''}: ${brief(e.doc.replace(/^Extends `.*\n/, ''))}`).replace(/: $/, '');
+const line = (e, m) => (m ? `- ${e.name}.${clip(m.sig.replace(/^((static|readonly|get|set) )+/, ''), 110)}: ${brief(m.doc)}` : `- ${e.name}${e.kind ? ` (${e.kind})` : e.sig.startsWith('function') ? '()' : (/^const \w+: ("[^"]*"|[\d.]+)$/.exec(e.sig)?.[1] ?? '').replace(/^(?=.)/, ' = ')}: ${brief(e.doc.replace(/^Extends `.*\n/, ''))}`).replace(/: $/, '');
 
 /** Where the guides use `name` (an export, or a part's member: `hud.text`): up to three of their lines. */
 function used(sections, name) {
   const [member, owner] = name.replace(/^ctx\.(?=.*\.)/, '').split('.').reverse();
   const at = new RegExp(`(?<![\\w$])${(owner ? `${owner}.${member}` : member).replace(/[$.*]/g, '\\$&')}(?![\\w$])`);
-  const lines = sections.flatMap((s) => s.text.split('\n').slice(1).filter((l) => at.test(l)).map((l) => [s, l.trim()]));
+  const lines = sections.flatMap((s) => {
+    const all = s.text.split('\n');
+    // (a comment that ends in a colon goes on in the line under it)
+    return all.flatMap((l, i) => (i && at.test(l) ? [[s, `${l.trim()}${/\/\/.*:$/.test(l) ? ` ${(all[i + 1] ?? '').replace(/^\s*\/\/\s*/, '')}` : ''}`]] : []));
+  });
   const code = lines.filter(([, l]) => /[;{(]/.test(l) && !/^([|#-]|import )/.test(l));
-  return (code.length ? code : lines).slice(0, 3).map(([s, l]) => `  ${clip(l, 200)}   (${s.title})`);
+  return (code.length ? code : lines).slice(0, 3).map(([s, l]) => `  ${clip(l, 260)}   (${s.title})`);
 }
 
 /** The exports and members that answer `asked`, as `[entry, member or null]`, best first. */
 export function searchApi(api, asked, spare) {
   // a member that only its class's name answers is found with its class
   const itself = (m) => score(asked, [[wordsOf(`${m.name} ${brief(m.doc, 400)}`), 1]], asked.length - 1) > 0;
-  const all = [...api.values()].flatMap((e) => [[e, null], ...e.members.filter((m) => m.name !== 'new' && itself(m)).map((m) => [e, m])]);
+  const all = [...api.values()].filter((e) => !e.inner).flatMap((e) => [[e, null], ...e.members.filter((m) => m.name !== 'new' && itself(m)).map((m) => [e, m])]);
   return ranked(all, asked, ([e, m]) => (m ? [[wordsOf(m.name), 3], [wordsOf(e.name), 2], [wordsOf(brief(m.doc, 400)), 1]] : [[wordsOf(e.name), 4], [wordsOf(e.doc.slice(0, 900)), 1.2]]), spare);
 }
 
@@ -172,6 +190,21 @@ function modelLine(r) {
 const some = (list, n, say, more) => [...list.slice(0, n).map(say), ...(list.length > n ? [`  (${list.length - n} more${more})`] : [])];
 
 const NOT_ALL = 'Nothing has all of these words. Of some:';
+
+/** One name, answered: what it is and where the guides use it, whose member it is, the docs that speak of it, or the nearest names. */
+function answer(name, { api, guides }) {
+  const r = resolve(api, name);
+  // a part of ctx is called `ctx.time` in the guides
+  if (r && !r.missing) return { ok: true, text: [shown(api, r), ...used(guides(), /^[a-z]\w*$/.test(name) && !api.has(name) ? `ctx.${name}` : name)].join('\n') };
+  const owners = r ? [] : [...api.values()].filter((e) => !e.inner && e.members.some((m) => m.name === name));
+  if (owners.length) return { ok: true, text: owners.length < 3 ? owners.map((e) => shown(api, { entry: e, members: e.members.filter((m) => m.name === name) })).join('\n\n') : `${name} is a member of ${owners.map((e) => e.name).join(', ')}.` };
+  const own = r ? membersOf(api, r.entry).map(call) : [];
+  const near = nearest(r ? own.map((n) => n.replace('()', '')) : [...api.keys()], r ? r.missing : name.split('.')[0]);
+  // no name of its own, but the docs say it (`TouchTap`)
+  const spoken = r ? [] : [...api.values()].flatMap((e) => [[e, null, e.doc], ...e.members.map((m) => [e, m, m.doc])]).filter(([, , doc]) => new RegExp(`(?<![\\w$])${name.replace(/\W/g, '\\$&')}(?![\\w$])`).test(doc));
+  if (spoken.length) return { ok: true, text: [`${name} is no export. The docs that name it:`, ...some(spoken, 4, ([e, m, doc]) => `${line(e, m).replace(/: .*/s, '')}: ${clip(sentence(doc, name), 300)}`, '')].join('\n') };
+  return { ok: false, text: `${r ? `${r.entry.name} has no ${r.missing}` : `No ${name}`}${near.length ? `: nearest ${near.join(', ')}` : r ? `. It has ${own.join(', ')}` : ''}.` };
+}
 
 /** What the kit says to `args`: the text, and whether anything matched. */
 export function find(args, { api, guides, records }) {
@@ -194,24 +227,13 @@ export function find(args, { api, guides, records }) {
     const near = hits.length ? [] : nearest(all.map((r) => r.id), rest.join('-'));
     return hits.length ? { ok: true, text: [...(spare ? [NOT_ALL] : []), ...some(hits, 12, modelLine, ': say another word')].join('\n') } : none(`No model or texture for ${rest.join(' ')}${near.length ? `: nearest ${near.join(', ')}` : ''}. Fewer words find more.`);
   }
-  // names (a path, a capital inside or a bracket says so): each answered, or its nearest said
-  const isName = (a) => /\w\.[\w*]|[a-z\d][A-Z]|^[A-Z][a-z]|[A-Z]_[A-Z]|\($/.test(a.replace(/\)$/, ''));
-  if (args.every(isName) || (args.length === 1 && resolve(api, args[0])?.entry)) {
-    const sections = guides();
-    /** A part of ctx is called `ctx.time` there. */
-    const spelt = (a) => (/^[a-z]\w*$/.test(a) && !api.has(a) ? `ctx.${a}` : a);
-    const answers = args.map((a) => {
-      const r = resolve(api, a);
-      if (r && !r.missing) return { ok: true, text: [shown(api, r), ...used(sections, spelt(a))].join('\n') };
-      // a member by its own name (`setMood`, `touchButtons`): whose it is
-      const owners = r ? [] : [...api.values()].filter((e) => e.members.some((m) => m.name === a));
-      if (owners.length) return { ok: true, text: owners.length < 3 ? owners.map((e) => shown(api, { entry: e, members: e.members.filter((m) => m.name === a) })).join('\n\n') : `${a} is a member of ${owners.map((e) => e.name).join(', ')}.` };
-      const own = r ? membersOf(api, r.entry).map(call) : [];
-      const near = nearest(r ? own.map((n) => n.replace('()', '')) : [...api.keys()], r ? r.missing : a.split('.')[0]);
-      const what = r ? `${r.entry.name} has no ${r.missing}` : `No ${a}`;
-      return { ok: false, text: `${what}${near.length ? `: nearest ${near.join(', ')}` : r ? `. It has ${own.join(', ')}` : ''}.` };
-    });
-    if (args.length > 1 || answers[0].ok || args[0].includes('.')) return { ok: answers.every((a) => a.ok), text: answers.map((a) => a.text).join('\n\n') };
+  /** A name by its looks: a path, a capital inside, a bracket after it, or just an export's (`MOODS`). */
+  const isName = (a) => api.has(a) || /\w\.[\w*]|[a-z\d][A-Z]|[A-Z]_[A-Z]|\w\($/.test(a.replace(/\)$/, ''));
+  const named = args.filter(isName);
+  // names are each answered, the words among them too; a word alone may be a part of ctx, a class or a member
+  if (named.length || (args.length === 1 && resolve(api, args[0]))) {
+    const answers = args.map((a) => (isName(a) || args.length === 1 ? answer(a, { api, guides }) : find([a], { api, guides, records })));
+    if (args.length > 1 || answers[0].ok || isName(args[0])) return { ok: answers.every((a) => a.ok), text: answers.map((a, i) => (isName(args[i]) ? a.text : `${args.length > 1 ? `${args[i]}:\n` : ''}${a.text}`)).join('\n\n') };
   }
   const asked = wordsOf(args.join(' '));
   const { found: out } = loosen(args, (spare) => {

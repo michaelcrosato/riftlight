@@ -626,8 +626,13 @@ export const MOUSE_BUTTONS: readonly (readonly [code: string, bit: number])[] = 
   ['MouseMiddle', 4],
   ['MouseRight', 2],
 ];
-/** A finger on the canvas, as a key: held while one is down (not a mouse button, so a tap is not a click). */
+/**
+ * A finger on the canvas, a tap, as a key: held while one is down (not a mouse button, so a tap is not a
+ * click: read both, `consumePress('MouseLeft', 'Touch')`). `TouchTap`, its name in a `controls` table, reads the same.
+ */
 export const TOUCH_KEY = 'Touch';
+/** The code a game means: a tap is called `TouchTap` where its prompt is (`Game.controls`). */
+const readAs = (code: string): string => (code === 'TouchTap' ? TOUCH_KEY : code);
 /** What the pointer holds, among the keys held. */
 const POINTER_KEYS: ReadonlySet<string> = new Set([...MOUSE_BUTTONS.map(([code]) => code), TOUCH_KEY]);
 
@@ -1376,7 +1381,17 @@ export class Input {
     this.claims.clear();
   }
   private claim(codes: readonly string[]): void {
-    for (const c of codes) if (c === 'PadStart' || c === 'Escape') this.claims.set(c, this.now);
+    for (const c of codes) {
+      if (c === 'PadStart' || c === 'Escape') this.claims.set(c, this.now);
+      else if (c === 'MouseLeft') this.readsClick = true;
+      else if (readAs(c) === TOUCH_KEY) this.readsTap = true;
+    }
+  }
+  private readsClick = false;
+  private readsTap = false;
+  /** @internal The game has read `MouseLeft` and never `Touch`: on a phone its clicks do nothing. */
+  get deafToTaps(): boolean {
+    return this.readsClick && !this.readsTap;
   }
 
   /** Codes of the game's own (`know`), or its own names for something: asked for on purpose. */
@@ -1402,7 +1417,7 @@ export class Input {
   anyDown(codes: readonly string[]): boolean {
     this.askedFor(codes);
     if (this.claiming) this.claim(codes);
-    for (const c of codes) if (this.held.has(c) || this.padHeld.has(c)) return true;
+    for (const c of codes) if (this.held.has(readAs(c)) || this.padHeld.has(c)) return true;
     return false;
   }
 
@@ -1410,7 +1425,7 @@ export class Input {
   wasPressed(...codes: string[]): boolean {
     this.askedFor(codes);
     if (this.claiming) this.claim(codes);
-    return codes.some((c) => this.pressed.has(c));
+    return codes.some((c) => this.pressed.has(readAs(c)));
   }
 
   /**
@@ -1428,7 +1443,8 @@ export class Input {
     this.askedFor(codes);
     if (this.claiming) this.claim(codes);
     let hit = false;
-    for (const c of codes) {
+    for (const code of codes) {
+      const c = readAs(code);
       const t = this.queued.get(c);
       if (t === undefined) continue;
       this.queued.delete(c);
@@ -1627,6 +1643,39 @@ export class Input {
     if (down !== undefined) this.button('MouseLeft', down);
   }
 
+  /** What `setHand` has down: a button or a finger, where it is, and where and when it went down. */
+  private hand: { readonly code: string; x: number; y: number; readonly from: readonly [x: number, y: number, ms: number] } | null = null;
+
+  /**
+   * @internal Test hook: the mouse, or one finger, at (`x`, `y`) of a canvas `view` large (CSS pixels), with
+   * `code` down (`MouseLeft`, `Touch`; null: nothing), at `ms` of any clock. All that the canvas's own
+   * listeners make of a real one follows (`attachPointer`): it points, a held one drags the view, `device`
+   * turns with it, a finger flicked presses a swipe.
+   */
+  setHand(x: number, y: number, code: string | null, view: { readonly width: number; readonly height: number }, ms: number): void {
+    if (!this.live) return;
+    const finger = (code ?? this.hand?.code) === TOUCH_KEY;
+    this.setPointer((x / view.width) * 2 - 1, 1 - (y / view.height) * 2);
+    this.pointer.touch = finger;
+    if (!finger) this.mouseMoved(x, y);
+    if (this.hand) {
+      this.addPointer(x - this.hand.x, y - this.hand.y);
+      [this.hand.x, this.hand.y] = [x, y];
+      if (this.hand.code !== code) {
+        const [x0, y0, began] = this.hand.from;
+        const swipe = finger ? swipeDirection(x - x0, y - y0, ms - began, Math.min(view.width, view.height)) : null;
+        if (swipe) this.press(SWIPE_KEYS[swipe]);
+        this.button(this.hand.code, false);
+        this.hand = null;
+        if (finger) this.pointer.over = false;
+      }
+    }
+    if (!code || this.hand) return;
+    this.use(finger ? 'touch' : 'keyboard');
+    this.button(code, true);
+    this.hand = { code, x, y, from: [x, y, ms] };
+  }
+
   /** Test hook: hold mouse buttons (`PointerEvent.buttons` bits: 1 left, 2 right, 4 middle) as the canvas would. */
   setButtons(bits: number): void {
     for (const [code, bit] of MOUSE_BUTTONS) this.button(code, (bits & bit) !== 0);
@@ -1642,6 +1691,7 @@ export class Input {
   /** A pointer button (a key code) goes down (pressed, unless held already) or up, where the pointer is. */
   private button(code: string | undefined, down: boolean): void {
     if (!code || !this.live || down === this.held.has(code)) return;
+    if (down && code === TOUCH_KEY && this.deafToTaps) warnOnce('[input] a finger on the canvas pressed "Touch", and this game reads "MouseLeft" alone: a tap is no click. Read both where one should do: consumePress(\'MouseLeft\', \'Touch\')');
     this._buttonEvents.push({ code, down, x: this.pointer.x, y: this.pointer.y });
     if (!down) this.held.delete(code);
     else {

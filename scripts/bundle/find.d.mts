@@ -1,5 +1,5 @@
 export interface ApiMember { name: string; sig: string; doc: string; text: string }
-export interface ApiEntry { name: string; kind: string; doc: string; members: ApiMember[]; text: string; sig: string; base: string | null }
+export interface ApiEntry { name: string; kind: string; doc: string; members: ApiMember[]; text: string; sig: string; base: string | null; inner: boolean }
 export interface GuideSection { file: string; level: number; title: string; text: string }
 export function readApi(markdown: string): Map<string, ApiEntry>;
 export function resolve(api: Map<string, ApiEntry>, name: string): { entry: ApiEntry; members: ApiMember[] | null; missing?: string } | null;

@@ -36,7 +36,10 @@ const missed = (...args: string[]) => {
 
 describe('the kit’s find.mjs', () => {
   it('reads every entry of API.md, and every member a class or an interface has there', () => {
-    expect([...api.keys()].sort()).toEqual([...made.names].sort());
+    expect([...api.keys()].sort()).toEqual([...made.names, ...made.types].sort());
+    // a type a signature names is looked up like the rest, whether the kit exports it or not
+    expect(made.types).toContain('TextureOptions');
+    expect([...api.values()].filter((e) => e.inner).map((e) => e.name).sort()).toEqual([...made.types].sort());
     const members = [...api.values()].flatMap((e) => e.members);
     expect(members.length).toBeGreaterThan(2000);
     // a member's text is its bullet, no more: none holds another's, nor the next entry's heading
@@ -67,6 +70,15 @@ describe('the kit’s find.mjs', () => {
     expect(resolve(api, 'ctx.best')!.entry.name).toBe('BestResults');
   });
 
+  it('answers each of several names, and the words among them', () => {
+    const three = said('Mood MOODS toonMaterial');
+    expect(three).toMatch(/^### interface Mood\n[\s\S]*### MOODS\n[\s\S]*MOODS: noon dawn [\s\S]*### toonMaterial\(\)/);
+    const mixed = said('textureMap hedge glowMaterial');
+    expect(mixed).toMatch(/### textureMap\(\)[\s\S]*TextureOptions: catalog\?: TextureCatalog; palette\?: [\s\S]*\n\nhedge:\n[\s\S]*Models: hedge[\s\S]*### glowMaterial\(\)/);
+    expect(said('TextureOptions')).toMatch(/^### interface TextureOptions\n\n\(A type only[\s\S]*From BakeOptions: palette\?: /);
+    expect(said('Screen shake'), 'a word with a capital is a word').toContain('Engine.shake: CameraShake');
+  });
+
   it('finds by words what the names don’t say: exports, members, guide sections, models', () => {
     expect(said('line of sight')).toMatch(/^- NavGrid\.lineOfSight\(/);
     expect(said('screen shake')).toContain('Engine.shake: CameraShake');
@@ -81,6 +93,7 @@ describe('the kit’s find.mjs', () => {
     expect(missed('NavGrd')).toContain('nearest NavGrid');
     expect(missed('physics.triger')).toBe('Physics has no triger: nearest trigger.');
     expect(missed('toonMateral')).toContain('toonMaterial');
+    expect(said('TouchTap'), 'what the docs alone say').toMatch(/TouchTap is no export\.[\s\S]*TOUCH_KEY = "Touch": `TouchTap`, its name in a `controls` table, reads the same/);
     // of several names each is answered: the ones there are, and the nearest to the ones there aren't
     const some = missed('NavGrid.path', 'hud.promt', 'LightRequest', 'glowMaterial');
     expect(some).toMatch(/- `path\([\s\S]*Hud has no promt: nearest prompt\.[\s\S]*No LightRequest: nearest \w+[\s\S]*function glowMaterial/);
