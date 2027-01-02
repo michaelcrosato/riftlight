@@ -159,7 +159,7 @@ export async function runBundle(h) {
       );
     }
     // the look-up an agent is sent to, run on the kit as it ships: a part, a member, words, a model, a section
-    const asked = [['NavGrid', /^### class NavGrid[\s\S]*lineOfSight\(\)/], ['hud.text', /^### Hud\n\n- `text\(/], ['line of sight', /NavGrid\.lineOfSight/], ['model garden lantern', /^- path-lantern: /], ['guide camera', /^\(GUIDE\.md\)\n### Camera/]];
+    const asked = [['NavGrid', /^### class NavGrid[\s\S]*lineOfSight\(\)/], ['hud.text', /^### Hud\n\n- `text\(/], ['line of sight', /NavGrid\.lineOfSight/], ['model garden lantern', /^- paper-lantern: /], ['guide camera', /^\(GUIDE\.md\)\n### Camera/]];
     const answers = await Promise.all(asked.map(([words]) => run('node', [join(kitPath, 'find.mjs'), ...words.split(' ')])));
     const missed = await run('node', [join(kitPath, 'find.mjs'), 'NavGrd']);
     check(answers.every((a, i) => a.code === 0 && asked[i][1].test(a.out) && a.out.length < 3000) && missed.code === 1 && /nearest NavGrid/.test(missed.out), `find.mjs answers ${asked.map(([words]) => words).join(', ')}, and a name misspelt with the nearest`);
@@ -333,9 +333,9 @@ void Engine.start(game, { camera: { preset: 'sideways' } });
     );
     // the mouse at art pixels: in Beacon Yard's pause menu (Options) hovering Restart moves the focus
     // there and keeps the menu, a click on Resume closes it; the mouse is then the device in use
-    const hover = await checkTool(join(kitPath, 'examples/beacon-yard.html'), ['--keys', 'PadStart*3,Mouse@240,162*3', '--out', fileURLToPath(new URL('flags-hover', out))]);
-    const click = await checkTool(join(kitPath, 'examples/beacon-yard.html'), ['--keys', 'PadStart*3,MouseLeft@240,106*3,*1', '--out', fileURLToPath(new URL('flags-click', out))]);
-    const clickNode = await checkTool('', ['--headless', join(kitPath, 'examples/beacon-yard.js'), '--keys', 'PadStart*3,MouseLeft@240,106*3,*1', '--out', fileURLToPath(new URL('flags-click-node', out))]);
+    const hover = await checkTool(join(kitPath, 'examples/beacon-yard.html'), ['--keys', 'PadStart*3,*2,Mouse@240,162*5', '--out', fileURLToPath(new URL('flags-hover', out))]);
+    const click = await checkTool(join(kitPath, 'examples/beacon-yard.html'), ['--keys', 'PadStart*3,*2,MouseLeft@240,106*3,*1', '--out', fileURLToPath(new URL('flags-click', out))]);
+    const clickNode = await checkTool('', ['--headless', join(kitPath, 'examples/beacon-yard.js'), '--keys', 'PadStart*3,*2,MouseLeft@240,106*3,*1', '--out', fileURLToPath(new URL('flags-click-node', out))]);
     const [hr, cr, cn] = [await report('flags-hover'), await report('flags-click'), await report('flags-click-node')];
     // the focused row is sand, the others navy: Restart's (y 151..172 at 480×270) and Resume's (95..116)
     const hoverPng = hr.shots[0] ? await readFile(hr.shots[0].file) : null;
@@ -426,6 +426,13 @@ if (typeof document !== 'undefined') await Engine.start(createGame(), ${'${optio
       ends.push({ name, ok: inPage.code === 0 && inNode.code === 0 && a.fingerprint === b.fingerprint && a.seed === 20 && b.seed === 20, said: `${a.status}, ${a.fingerprint} and ${b.fingerprint}`, out: inPage.out + inNode.out });
     }
     check(ends.every((e) => e.ok), `keys, a pad, the mouse, taps, drags and swipes are heard alike in the page and in Node, frame for frame (${ends.map((e) => `${e.name}: ${e.said}`).join('; ')})${ends.every((e) => e.ok) ? '' : ':\n    ' + tail(ends.map((e) => e.out).join(''))}`);
+    // a finger on what lies over the picture: the starter's touch button jumps, its stick walks, each where the report says it is
+    const phone = [`${join(kitPath, 'index.html')}?touch=1`, '--size', '390x844'];
+    await checkTool(phone[0], [...phone.slice(1), '--keys', '*5', '--out', fileURLToPath(new URL('fingers-where', out))]);
+    const { stickAt, buttons: [jump] } = (await report('fingers-where')).touch;
+    const [fx, fy] = stickAt;
+    const pressed = await checkTool(phone[0], [...phone.slice(1), '--keys', `*10,Touch@${jump.at}*4,*40,Touch@${stickAt}*2,Touch@${fx + 18},${fy}*40,*5`, '--at', 'jumps=game.hero.vy > 1', '--at', 'walks=game.hero.feet.x > 2.5', '--at', 'rests=engine.frame > 97 && engine.input.analog.x === 0', '--out', fileURLToPath(new URL('fingers', out))]);
+    check(pressed.code === 0, `a finger in --keys presses the starter's touch button (${jump.label} at ${jump.at}) and drags its stick (at ${stickAt})${pressed.code ? ':\n    ' + tail(pressed.out) : ''}`);
     // --player: asked before each frame, in the page as in Node, the run ends when it says so; a page that takes no seed is told
     await writeFile(new URL('bot.js', hands), "export default (game, engine, frame) => (game.taps === 3 ? null : frame % 8 < 2 ? ['Touch@100,60', 'KeyD'] : []);\n");
     const bot = fileURLToPath(new URL('bot.js', hands));

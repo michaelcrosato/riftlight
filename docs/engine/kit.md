@@ -22,7 +22,7 @@ another agent*):
   together, and its names.
 - `find.mjs` (`scripts/bundle/find.mjs`): the look-up. An export, whole or (a big class) as its members'
   names; a member by its path (`NavGrid.path`, `hud.text`, `hero.hurt`, `MODEL_LIBRARY.search`), with the
-  guides' lines that use it; words, over exports, members, guide sections and models; `model <words>`;
+  guides' lines that use it; several names, and words among them, each on its own; words, over exports, members, guide sections and models; `model <words>`;
   `guide <title>`. What matches nothing gets the nearest names and exit 1. It reads `API.md`, the guides and
   `library.json` as shipped. `src/bundle-find.test.ts` runs it on the real ones, and every look-up the guides
   give.
@@ -91,7 +91,8 @@ another agent*):
   a new folder or file of the engine needs its place there), generated
   from the TypeScript program (`scripts/bundle/api.mjs`), nothing cut: whole docs (a member's
   later paragraphs indented under its bullet), whole types (no `... 4 more ...`), each type called
-  what the kit exports it as (`src/bundle-api.test.ts`). `src/examples.test.ts` compiles the examples in
+  what the kit exports it as, and an entry for each type a signature names that is no export
+  (`src/bundle-api.test.ts`). `src/examples.test.ts` compiles the examples in
   those doc comments, and the guides' snippets, against the engine: one that can't be copied fails. Mark a public member that games
   shouldn't use `/** @internal */`: it leaves API.md and the `.d.ts`.
 - `pixel-engine.d.ts` + `types/`: declarations (`stripInternal`); a strict TypeScript game
@@ -101,10 +102,14 @@ another agent*):
   folder, plays a page in headless Chromium on WebGPU as a player's page runs (`Engine.playerStep`: a pause
   holds the game, Esc and Options open the settings panel, which the report and a picture of the page show,
   and time is the tool's from the engine's first moment, so a run is the same each time and the same as in Node;
-  `--keys KeyD*60,KeyD+Space*4`, where a pad's
+  `--keys KeyD*60,KeyD+Space*4`, held for exactly those frames (what goes on into the next step stays down,
+  only a step repeated is a new press, so a run written down frame by frame ends at the same fingerprint in
+  the page and in Node), where a pad's
   button, d-pad (`PadUp` ...) or stick (`PadLStick:1,0`, y up) is held on a fake standard pad so
-  the pad's prompts show, `Mouse@x,y` / `MouseLeft@x,y` point and click at art pixels with the
-  browser's own mouse, and any other code is refused; `--cameras`, `--looks`; a page
+  the pad's prompts show, `Mouse@x,y` / `MouseLeft@x,y` / `Touch@x,y` point, click, tap and (held on at
+  another spot) drag at art pixels with the browser's own mouse and touch events, `Input.setHand` standing in
+  for them in Node, and any other code is refused; `--player bot.js` asks a module each frame what to hold,
+  `--seed` is the run's (one function plays all of it in both places: `playAll`, handed to the page as source); `--cameras`, `--looks`; a page
   with `?touch=1` plays as on a phone, Playwright's touch screen, touch the device in use, and adds
   `<page>-page.png`, the page with its touch controls, and the controls' rects as `report.touch`;
   `--at 60` and `--at lost='game.lives === 0'` take a picture on the way, after a frame and as JavaScript on

@@ -20,7 +20,8 @@
 //                                    into the next step stays down (KeyW*5,KeyW+KeyD*5: one press of W),
 //                                    so a run written down frame by frame plays the same. A step that
 //                                    repeats the one before is a new press (Space*4,Space*4: two, a frame
-//                                    of nothing between them); let go at the end with *1. Codes joined by
+//                                    of nothing between them); *1 lets go (Options presses as it is let
+//                                    go: PadStart*3,*1, and then what the menu is to hear). Codes joined by
 //                                    + are held together (KeyD+Space*10, PadLStick:1,0+PadA*10: a running
 //                                    jump). A code is a key's event.code (KeyD, Space, ArrowUp, Escape,
 //                                    ...), or on a fake standard pad (the device in use turns pad and the
@@ -1044,7 +1045,9 @@ try {
       const e = window.__PIXEL_ENGINE__;
       const box = (r) => r && { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
       const r = e.touch?.rects();
-      return { device: e.input.device, controls: !!e.touch, visible: !!e.touch?.visible, stick: box(r?.stick), zone: box(r?.zone), buttons: (r?.buttons ?? []).map((b) => ({ code: b.code, label: b.label, hidden: b.hidden, rect: box(b.rect) })) };
+      // its middle in art pixels: what Touch@x,y takes
+      const art = (b) => b && [(b.x + b.width / 2 - e.renderer.framing.offsetX) / e.renderer.framing.cssWidth, (b.y + b.height / 2 - e.renderer.framing.offsetY) / e.renderer.framing.cssHeight].map((v, i) => Math.floor(v * [e.renderer.resolution.width, e.renderer.resolution.height][i]));
+      return { stickAt: art(r?.stick), device: e.input.device, controls: !!e.touch, visible: !!e.touch?.visible, stick: box(r?.stick), zone: box(r?.zone), buttons: (r?.buttons ?? []).map((b) => ({ code: b.code, label: b.label, hidden: b.hidden, rect: box(b.rect), at: art(b.rect) })) };
     });
   }
   // Blank: one colour (nearly) everywhere. Low-colour looks (gameboy, onebit) have few
@@ -1099,7 +1102,7 @@ sayLimit(report.frames);
 for (const shot of report.shots) console.log(`  shot ${shot.file}  (${shot.at ? `frame ${shot.frame}, "${shot.status}"` : shot.colors === null ? `the page, with ${touch ? 'the touch controls' : 'the settings panel'}` : `${shot.colors} colours`})`);
 if (report.settings) console.log(`  the settings panel is open and the game ${s?.paused ? 'paused' : 'plays on'}`);
 saySounds(report.sounds);
-if (report.touch) console.log(`  touch: ${report.touch.controls ? `${report.touch.visible ? 'shown' : 'hidden'}, the device in use ${report.touch.device}, buttons ${report.touch.buttons.map((b) => `${b.label} (${b.code}${b.hidden ? ', hidden' : ''})`).join(', ') || 'none'}` : 'no touch controls'}`);
+if (report.touch) console.log(`  touch: ${report.touch.controls ? `${report.touch.visible ? 'shown' : 'hidden'}, the device in use ${report.touch.device},${report.touch.stickAt ? ` the stick at ${report.touch.stickAt},` : ''} buttons ${report.touch.buttons.map((b) => `${b.label} at ${b.at} (${b.code}${b.hidden ? ', hidden' : ''})`).join(', ') || 'none'}` : 'no touch controls'}`);
 for (const w of report.warnings.slice(0, 10)) console.log(`  warning: ${w}`);
 for (const e of report.errors) console.log(`  error: ${e}`);
 console.log(`  report ${join(out, 'report.json')}`);
