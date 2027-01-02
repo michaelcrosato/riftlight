@@ -272,6 +272,7 @@ export { RippleField, WAVES_CALM, WAVES_CHOPPY, waterHeight, type RippleOptions,
 export { Floaters, type FloaterOptions } from './physics/buoyancy';
 export { Ragdoll, type RagdollOptions, type RagdollPart } from './physics/ragdoll';
 export { NavGrid, type NavGridOptions } from './ai/navgrid';
+export { turnBetween, Walker, type WalkerOptions, type WalkerState } from './ai/walker';
 export { Boids, type BoidOptions } from './ai/boids';
 export { BulletPool, emitter, type Emitter, type Pattern, type PatternDef, type Team } from './ai/bullets';
 export { BehaviorTree, bt, BtNode, type Status as BtStatus, type TraceRow } from './ai/behavior';

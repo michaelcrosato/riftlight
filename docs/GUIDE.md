@@ -341,7 +341,7 @@ const floaters = new Floaters(ctx.physics.world, (x, z) => (water.covers(x, z) ?
 ctx.engine.setMood('dusk'); // sun, fill light, sky, mist and grade by name; { seconds: 3 } eases there. MOODS:
                                                                //   noon dawn golden dusk night overcast storm misty winter desert dungeon haunted neon underwater
 applySky(ctx.engine, skyAt(19)); // time of day: sun, colours, background
-paintSky(ctx.engine, { land: ['peaks', 'woods'], clouds: 0.4 }); // a drawn sky in the light's colours: sun or moon, stars, hills, roofs; `horizon` for a side-scroller
+paintSky(ctx.engine, { land: ['peaks', 'woods'], clouds: 0.4 }); // drawn in the light's colours; `horizon` for a side-scroller
 const rain = new Precipitation({ kind: 'rain', count: 3000 }); // also 'snow'; rain.intensity, rain.wind
 const grass = new GrassField({ area: [20, 14], at: [0, 0, 0], count: 6000 }); // grass.push(0, heroFeet, 0.8); its colours are set once, here
 const decals = new Decals(ctx.scene); // decals.add('scorch', at, normal, { size: 2 })
@@ -434,8 +434,8 @@ Config:
 Players zoom with the wheel or + / -. `minWidth` (ortho presets) keeps that many metres across in
 view: a phone held upright zooms out until they fit (past `minZoom` if it must), the player zooms
 within it, and a wider window has the zoom asked for back; pass it rather than zooming each frame.
-From an angle a wall hides what stands behind it: one 1 m high, 1.6 m of ground in `iso` (its height ÷ tan
-of the `pitch`). Keep what a player walks behind low, or the `pitch` steep.
+From an angle a wall hides what stands behind it: one 1 m high, 1.6 m of ground in `iso`. Keep what a player
+walks behind low, or the `pitch` steep.
 In `first` the mouse, the right stick, a finger's drag and Q / E turn the view: E is no action key there.
 `first` and `third` show at least 55° and 45° across (`fovAcross`): a phone held upright sees farther up and down.
 `engine.setCamera(config, { syncUrl: false })` swaps the preset during play (a cutscene, a

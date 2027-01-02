@@ -56,51 +56,54 @@ names: `ink plum red orange sand lime green teal navy blue sky cyan white mist s
 ## 3. What most games call
 
 ```js
-// setup: a collider for each solid thing; static meshes merged, one draw call a colour
+// setup: a collider for each solid thing; static meshes merged
 ctx.physics.addStaticBox({ position: [0, 0.5, 0], halfExtents: [2, 0.5, 2] });
 ctx.scene.add(...mergeStaticMeshes(meshes));
-const oak = buildModel('oak', { params: { h: 3 }, palette: { leaf: 'teal' } }); // names only params and slots the model has
+const oak = buildModel('oak', { params: { h: 3 }, palette: { leaf: 'teal' } }); // only params and slots it has
 oak.object.position.set(4, 0, 2);
 ctx.scene.add(oak.object);
 addModelColliders(ctx.physics, oak, [4, 0, 2], 0);
 ctx.physics.trigger({ sphere: 1 }, [4, 1, 2], { tag: 'character', once: true, onEnter: () => win() });
-const nav = NavGrid.fromRows(['#####', '#...#', '#####'], { blocked: '#' }); // nav.path(from, to), nav.lineOfSight(ax, az, bx, bz)
+const nav = NavGrid.fromRows(['#####', '#...#', '#####'], { blocked: '#' }); // nav.lineOfSight(ax, az, bx, bz)
 ctx.engine.setMood('night'); // noon, dawn, dusk, storm...: sun, sky and mist
 ctx.lights.request({ position: [0, 2, 3], color: 0xffa040, intensity: 6, radius: 7, flicker: 'torch' });
 ctx.audio.register('bell', { wave: 'triangle', freq: 880, decay: 0.4, volume: 0.3 }); // a sound is data: no files
 
-const fox = new Animal('fox'); // wolf dog cat deer horse cow sheep pig boar rabbit bear hen crow: it walks, trots, gallops and sits by itself
-ctx.scene.add(fox.object); // then each frame: fox.update(dt, at, yaw); fox.want.sit = 1
+const fox = new Animal('fox'); // wolf, cat, horse, sheep, bear, crow...: it walks, gallops
+ctx.scene.add(fox.object); // update, where its walker is: fox.update(dt, now, now.yaw); fox.want.sit = 1
 
-// fixedUpdate, a body of your own (the hero has readMoveInput): the stick or keys as a way on the ground
+// fixedUpdate, bodies of your own (the hero has readMoveInput): me, wolf = new Walker({ nav, radius: 0.4 })
 const axis = ctx.input.moveAxis();
 const { right, forward } = ctx.camera.groundBasis();
-at.addScaledVector(right, axis.x * 5 * dt).addScaledVector(forward, axis.y * 5 * dt);
+const way = right.multiplyScalar(axis.x).addScaledVector(forward, axis.y);
+me.head(way.x, way.z, 5 * way.length()); // it turns, slides along walls
+if (wolf.goTo(me.position, 4.5) === 'there') bite(); // the shortest way round them
+for (const w of [me, wolf]) w.step(dt, [me, wolf]); // in update, to draw: const now = me.drawn(ctx.physics.alpha)
 if (ctx.input.consumePress('Space', 'PadA')) dash(); // in update it is wasPressed(...); held: isDown(...)
-const near = inReach(at, yaw, chests, { reach: 1.8 }); // the nearest thing it faces, or null: a prompt, then the press
+const near = inReach(me.position, me.yaw, chests, { reach: 1.8 }); // the nearest it faces, or null
 
 // what happened, felt and heard
 ctx.audio.play('coin', { pitch: 3 });
 ctx.particles.burst('sparkle', at);
 ctx.engine.impact('heavy', at); // freeze, shake, flash, sound, rumble
-ctx.tweens.to(door.position, { y: 3 }, { duration: 0.8, ease: 'outBack' });
 
 // a picture worth looking at
-paintSky(ctx.engine, { land: ['peaks', 'woods'], clouds: 0.4 }); // wherever the camera sees the horizon; follows the mood
-const shot = findShot(ctx.scene, fox.object, { side: 'right', yaw: yaw + 0.4 }); // all of it in view, its face, the left free for words
-ctx.engine.setCamera(shot.camera); // for a title or an ending; for play again, your own: setCamera({ preset: 'iso' })
-ctx.hud.marker(wolf.position, '!', { color: 'red' }); // over it; an arrow at the edge while it is out of sight
+paintSky(ctx.engine, { land: ['peaks', 'woods'], clouds: 0.4 }); // where the camera sees the horizon
+const shot = findShot(ctx.scene, fox.object, { side: 'right', yaw: yaw + 0.4 }); // whole, its face, the left free for words
+ctx.engine.setCamera(shot.camera); // a title, an ending; for play again setCamera({ preset: 'iso' })
+ctx.hud.marker(wolf.position, '!', { color: 'red' }); // over it, or an arrow at the edge
 
 // the end, and again
-const record = ctx.best.offer('time', seconds, 'lowest'); // kept between visits; ctx.best.get('time') is the best, or null
-void ctx.engine.loadGame(createGame()); // a fresh game (or the next level)
+const record = ctx.best.offer('time', seconds, 'lowest'); // kept between visits; ctx.best.get('time')
+void ctx.engine.loadGame(createGame()); // or the next level
 ```
 
 The camera is one preset a game: `iso` (the default), `topdown`, `side`, `third`, `first`, `fixed`. On
 `first` and `third` hide the player's model while `ctx.camera.hidesTarget`.
 
 **Lovely** is mostly this: a title and an ending staged low, with sky, something near and something far; quiet
-floors (one texture, two close shades), so what matters stands out; light that pools where to look.
+floors (one texture, two close shades), so what matters stands out; light that pools where to look (a lamp
+hardly shows on dark ground: `new Decals(scene).add('pool', at, up, { size: 8, color, life: 0 })` does).
 
 **Every load is the same game** until you seed it: `ctx.random` starts from seed 1, and `loadGame` starts it
 again. `Engine.start(game, { seed: Date.now() % 1e9 })` makes each visit its own; `ctx.random.fork(`run

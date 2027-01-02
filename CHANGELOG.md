@@ -19,6 +19,8 @@ What two agents each had to write, or read, for the same small game: one had thi
 - `paintSky(engine, { land, clouds, … })`: a drawn sky that follows the mood: a stepped gradient, sun or moon, stars, clouds, and hills, peaks, woods or roofs along the horizon.
 - `findShot(scene, subject, { side, behind, … })`: where the camera sees a subject whole, nothing before it, with room for words: titles, endings, cuts.
 - `hud.marker(at, text)`: words over a point of the world, an arrow at the edge while it is out of sight; `hud.spot`, `rig.screenOf`.
+- `Walker`: a body that turns at a rate, goes where its nose points, finds its way on a `NavGrid`, slides along walls and keeps apart from others; steered by a player (`head`) or sent (`goTo`). What an `Animal` is drawn on. `turnBetween(from, to)`: the signed turn.
+- `Decals` shape `pool`: a round of light on the ground with an edge one can read as a rule.
 - `inReach(from, facing, things)`: the nearest thing a body faces and can use, steady between two. `NavGrid.slide`: a body kept off closed cells.
 - `ctx.best` keeps a best result between visits: `offer('time', seconds, 'lowest')` says whether it is one, `get('time')` gives it or null. Replays and headless runs write nothing.
 - `audio.heard()` lists each sound asked for and how loud it left the game.
