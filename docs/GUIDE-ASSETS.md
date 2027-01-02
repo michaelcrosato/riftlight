@@ -261,7 +261,7 @@ class MarketCorner {
   }
 
   update(ctx, dt) {
-    this.dog.update(dt, { x: 1.9, y: 0, z: 0 }, 0.4); // it stays; a position that moves makes it walk
+    this.dog.update(dt, { x: -0.3, y: 0, z: 0.4 }, 0.4); // it stays; a position that moves makes it walk
     const { hud } = ctx;
     ctx.engine.touch?.show(false); // nothing to press: no stick, no buttons (touchButtons: [])
     hud.clear();
