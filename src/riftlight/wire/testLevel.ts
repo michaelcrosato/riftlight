@@ -41,9 +41,9 @@ export function sturdy({ hero, actor }: TestLevel): void {
   hero.shelter(0);
 }
 
-/** Everyone gone but `keep`. */
+/** Everyone gone but `keep`, as if they had never been there: nothing of the level's is left on them, and a save-state taken later can be restored. */
 export function clear({ stage, h }: TestLevel, keep: (u: ReturnType<LevelStage['units']>[number]) => boolean = () => false): void {
-  for (const u of stage.units()) if (!keep(u)) u.actor.gone = true;
+  for (const u of stage.units()) if (!keep(u)) stage.vanish(u);
   h.engine.step(2);
 }
 

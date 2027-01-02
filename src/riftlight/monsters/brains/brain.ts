@@ -305,7 +305,7 @@ export class MonsterBrain implements BrainLike, EliteHost {
     const sight = world.sees?.(me, t.position) ?? true;
     for (const s of this.skills) {
       if (this.body.cooldown(s.id) > 0) continue;
-      if (!sight && s.role !== 'summon' && s.role !== 'support') continue;
+      if (!sight && this.needsSight(s.id)) continue;
       if (s.role === 'ranged' && s.telegraph && (world.aimed?.() ?? 0) >= MOST_AIMED) continue;
       const reach = s.range * Math.sqrt(this.scale);
       const min = (s.minRange ?? 0) * Math.sqrt(this.scale);
@@ -417,6 +417,11 @@ export class MonsterBrain implements BrainLike, EliteHost {
     const apart = to.distanceTo(from);
     if (spec.shape === 'circle' && apart > this.farthest(s)) to = from.clone().lerp(to, this.farthest(s) / apart);
     this.body.telegraph?.(spec, from, to, s.castTime);
+  }
+
+  /** Whether a skill of its (or an attack of its script) goes for nothing behind a wall from its target. */
+  needsSight(id: string): boolean {
+    return !['summon', 'support', 'antic'].includes(MONSTER_SKILLS.get(id).role);
   }
 
   /**

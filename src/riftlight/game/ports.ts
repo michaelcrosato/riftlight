@@ -349,7 +349,7 @@ export interface LevelHandle extends StageWorld {
   telegraphs(): readonly Telegraph[];
   /** Live monsters (handles carry names, ranks and telegraphs). */
   monsters(): readonly MonsterHandle[];
-  /** Dev / agent API: spawn a monster from a genome seed, of the kinds the level has or the one asked for. */
+  /** Dev / agent API: spawn a monster from a genome seed, of the kinds the level has or the one asked for; asked for in a wall or over the void, on the first floor from there toward the hero. */
   spawn(seed: number, at: Vector3, rank?: Rank, kind?: MonsterKind): MonsterHandle;
   /** Optional: healing pickups lying in the level (health globes), world positions. */
   pickups?(): readonly Vector3[];
@@ -416,8 +416,8 @@ export interface MonsterHandle {
   telegraph(): Telegraph | null;
   /** It is after someone: it noticed them, and has not given up. Optional: left out, whoever is near is. */
   readonly hunting?: boolean;
-  /** Dev / agent API: attack `target` now with a skill (or a boss attack) by id. False when it can't yet. */
-  attack?(skill: string, target: ActorLike): boolean;
+  /** Dev / agent API: attack `target` now with a skill (or a boss attack) by id. What keeps it from that, when it can't. */
+  attack?(skill: string, target: ActorLike): true | string;
   fixedUpdate(dt: number, ai: { hero: ActorLike; enabled: boolean }): void;
   update(dt: number): void;
   dispose(): void;

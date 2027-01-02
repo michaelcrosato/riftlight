@@ -6,6 +6,7 @@ import { HUB_PACKETS } from '../../engine';
 import type { Actor } from '../actors/Actor';
 import { StatQuery } from '../combat/stats';
 import { flat } from '../core/mods';
+import type { ActorLike } from '../core/types';
 import type { BrainWorld } from '../monsters';
 import type { MonsterUnit } from '../wire/monsters';
 import { openFloor } from '../wire/testLevel';
@@ -26,6 +27,8 @@ const host = (c: TestCopy): HostWorld => c.game.round!.modes.find((m) => m insta
 const client = (c: TestCopy): ClientWorld => c.game.round!.modes.find((m) => m instanceof ClientWorld) as ClientWorld;
 /** A blow of `share` of its life (chaos: nothing mitigates it) from copy `c`'s own hero. */
 const strike = (c: TestCopy, target: Actor, share: number) => target.takeHit({ source: c.game.hero.actor, tags: ['test'], damage: { chaos: target.maxLife * share }, crit: false });
+/** Monster `u` of copy `c` attacks `target` now, a wall between them or not. */
+const begin = (r: TestRound, c: TestCopy, u: MonsterUnit, skill: string, target: ActorLike): boolean => r.as(c, () => u.brain.command(skill, c.game.stageNow()!.brainWorld, target));
 /** The hero can't be hurt while a test looks at something else. */
 const safe = (c: TestCopy): void => void ((c.game.hero.actor as Actor).iframes = 1);
 
@@ -245,7 +248,7 @@ describe('a shared world', () => {
       const waves = (c: TestCopy) => (c.game.stageNow() as unknown as { hazards: { save(): { effects: { kind: string }[] } } }).hazards.save().effects.some((e) => e.kind === 'rings');
       const hits: string[] = [];
       g.game.events.on('hit', ({ target, result, hit }) => void (target === own && result.total > 0 && hits.push(hit.skill ?? '')));
-      expect(r.as(h, () => boss.attack('quake-slam', h.game.hero.actor))).toBe(true);
+      expect(begin(r, h, boss, 'quake-slam', h.game.hero.actor)).toBe(true);
       const shown = boss.liveTelegraph!.footprint();
       let sign: typeof shown | null = null;
       let early = false;
@@ -292,7 +295,7 @@ describe('a shared world', () => {
         await r.frame(40, safe); // the host sees them there
         hits.length = 0;
         (tank as unknown as { cds: Map<string, number> }).cds.clear(); // (ready again at once)
-        expect(r.as(h, () => tank.attack('spikes', host(h).remotes.get(1)!.hero!.actor))).toBe(true);
+        expect(begin(r, h, tank, 'spikes', host(h).remotes.get(1)!.hero!.actor)).toBe(true);
         const shown = tank.liveTelegraph!.footprint();
         let sign: typeof shown | null = null;
         const most = new Map<TestCopy, number>();
@@ -328,7 +331,7 @@ describe('a shared world', () => {
       /** Seconds from a slam's sign to its blow, at the host's and at the guest's. */
       const windups = async (): Promise<number[]> => {
         (boss as unknown as { cds: Map<string, number> }).cds.clear();
-        expect(r.as(h, () => boss.attack('quake-slam', h.game.hero.actor))).toBe(true);
+        expect(begin(r, h, boss, 'quake-slam', h.game.hero.actor)).toBe(true);
         const signed = new Map<MonsterUnit, number>();
         const struck = new Map<MonsterUnit, number>();
         await r.frame(150, (c) => {

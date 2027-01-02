@@ -382,15 +382,16 @@ export function createApi(game: Riftlight) {
       const p = game.hero.actor.position;
       const { seed, x, z, rank = o.elite?.length ? 'magic' : 'normal', ...kind } = o;
       const m = game.level.spawn(seed ?? game.services.rng.int(1, 1e9), new Vector3(x ?? p.x + 3, 0, z ?? p.z), rank, kind);
-      return { id: m.actor.id, name: m.name, rank: m.rank, life: m.actor.life, archetype: m.genome.archetype, plan: m.genome.plan, elite: [...m.genome.elite] };
+      const { position } = m.actor;
+      return { id: m.actor.id, at: [position.x, position.z] as [number, number], name: m.name, rank: m.rank, life: m.actor.life, archetype: m.genome.archetype, plan: m.genome.plan, elite: [...m.genome.elite] };
     },
     /**
      * Have a monster (its id: `spawn`, `actors`) attack the hero now with a skill, or a boss's attack
      * (docs/game/monsters.md), whatever it would choose itself. Works with `dev.ai` off too, when nothing
-     * else moves. False when it can't yet (mid-attack, the skill cooling down).
+     * else moves. True, or what keeps it from that: mid-attack, the skill cooling down, a wall between them.
      */
-    attack(id: number, skill: string): boolean {
-      return game.level?.monsters().find((m) => m.actor.id === id)?.attack?.(skill, game.hero.actor) ?? false;
+    attack(id: number, skill: string): true | string {
+      return game.level?.monsters().find((m) => m.actor.id === id)?.attack?.(skill, game.hero.actor) ?? `no monster ${id} stands in this level`;
     },
     /** `way`: a way to fight (docs/game/sets.md), as if a trial had taught it: the second set holds it. */
     give(o: { xp?: number; gold?: number; items?: number; levels?: number; way?: string }) {

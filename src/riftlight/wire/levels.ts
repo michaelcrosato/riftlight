@@ -383,9 +383,21 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
 
   spawn(seed: number, at: Vector3, rank: Rank = 'normal', kind?: MonsterKind): MonsterHandle {
     const genome = this.deps.monsters.genome(seed, this.depth, rank, this.spec.archetypes, kind);
+    at = this.footing(at);
     const u = this.build(genome, at, { boss: null, add: false });
     u.brain.home.copy(at);
     return u;
+  }
+
+  /** `at`, or in a wall or over the void the middle of the first floor from there toward the hero (who stands on some). */
+  private footing(at: Vector3): Vector3 {
+    const to = (this.heroActor()?.position ?? this.level.start).clone().setY(at.y);
+    const steps = Math.ceil(at.distanceTo(to) * 4);
+    for (let i = 0; i <= steps; i++) {
+      const p = at.clone().lerp(to, steps ? i / steps : 0);
+      if (this.walkable(p.x, p.z, false)) return i ? p.set(Math.floor(p.x) + 0.5, at.y, Math.floor(p.z) + 0.5) : at;
+    }
+    return at;
   }
 
   collide(p: Vector3, radius: number): void {

@@ -119,7 +119,7 @@ export class BossBrain extends MonsterBrain {
   /** What its script has next, when it is time: an attack its phase opens with, one that comes again, its signature. Behind a wall from `target` it keeps to what needs no sight of them. */
   private script(target: ActorLike, world: BrainWorld): void {
     const sees = world.sees?.(this.body.actor.position, target.position) ?? true;
-    const can = (id: string) => sees || BLIND.has(BOSS_ATTACKS.get(id).pattern);
+    const can = (id: string) => sees || !this.needsSight(id);
     const first = this.opening[0];
     if (first !== undefined) {
       if (can(first) && this.fire(first)) this.opening.shift();
@@ -145,6 +145,10 @@ export class BossBrain extends MonsterBrain {
     const own = super.signOf(s);
     const heavy = own ? null : heavySign(s);
     return heavy ? this.sized(heavy, true) : own;
+  }
+
+  override needsSight(id: string): boolean {
+    return BOSS_ATTACKS.has(id) ? !BLIND.has(BOSS_ATTACKS.get(id).pattern) : super.needsSight(id);
   }
 
   /** One of its script's attacks (`BOSS_ATTACKS`), else a skill as any monster's. */

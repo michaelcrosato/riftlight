@@ -662,8 +662,16 @@ export class MonsterUnit implements MonsterHandle {
     return heroes.filter((h) => h.alive).reduce<Actor | null>((a, h) => (a && from(a) <= from(h) ? a : h), null) ?? own;
   }
 
-  attack(skill: string, target: ActorLike): boolean {
-    return this.brain.command(skill, this.host.brainWorld, target);
+  attack(skill: string, target: ActorLike): true | string {
+    const { brain, actor, host } = this;
+    const needsSight = brain.needsSight(skill); // (a name there is not says which there are)
+    if (!actor.alive) return 'it has fallen';
+    if (actor.stopped) return 'it is frozen or stunned';
+    if (this.busy()) return `it is busy: ${this.acting ?? 'on its way'}`;
+    const left = this.cooldown(skill);
+    if (left > 0) return `${skill} is ready again in ${left.toFixed(1)} s`;
+    if (needsSight && !host.brainWorld.sees!(actor.position, target.position)) return 'a wall hides its target: it would land before that';
+    return brain.command(skill, host.brainWorld, target) || 'it could not begin';
   }
 
   telegraph(): Telegraph | null {
