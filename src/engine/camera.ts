@@ -1,4 +1,4 @@
-import { type Camera, MathUtils, OrthographicCamera, PerspectiveCamera, type Vector2, Vector3, WebGPUCoordinateSystem } from 'three/webgpu';
+import { type Camera, MathUtils, OrthographicCamera, PerspectiveCamera, type Vector2, Vector3, type Vector3Like, WebGPUCoordinateSystem } from 'three/webgpu';
 import { pow } from './math';
 import { type Resolution, snapToGrid, worldUnitsPerPixel } from './framing';
 import type { Input } from './input';
@@ -171,7 +171,7 @@ export abstract class CameraRig {
    * (−1..1, y up), written to `out`. False when it is behind the camera; `out` is then far out on
    * the side one would turn to. `hud.marker` draws a mark there.
    */
-  screenOf(at: Vector3, out: Vector2): boolean {
+  screenOf(at: Vector3Like, out: Vector2): boolean {
     const cam = this.camera;
     cam.updateMatrixWorld();
     const e = cam.projectionMatrix.elements;

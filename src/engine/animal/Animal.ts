@@ -308,7 +308,7 @@ export class Animal {
    */
   update(dt: number, at: Point, yaw: number, grounded?: boolean): void {
     const s = this.s;
-    if (!Number.isFinite(at.x + at.y + at.z + yaw)) return; // nowhere: it stays where it is
+    if (!Number.isFinite(at.x + at.y + at.z + yaw + dt)) return; // nowhere: it stays where it is
     const far = Math.hypot(at.x - s.at[0]!, at.y - s.at[1]!, at.z - s.at[2]!);
     if (!this.placed || far > Math.max(2.5, this.height * 4, dt * 40)) this.place(at, yaw);
     if (dt > 0) {
@@ -326,7 +326,7 @@ export class Animal {
 
   /** Turn its head to a point of the world, as far as its neck goes; null: ahead. Call it as the point moves. */
   lookAt(point: Point | null): void {
-    if (!point) this.s.look = null;
+    if (!point || !Number.isFinite(point.x + point.y + point.z)) this.s.look = null;
     else if (this.s.look) {
       this.s.look[0] = point.x;
       this.s.look[1] = point.y;

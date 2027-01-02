@@ -177,7 +177,7 @@ export interface Game {
    * changes in the game goes through `ctx.input.send`, which the first frame that runs delivers.
    */
   paused?(ctx: GameContext, dt: number): void;
-  /** World position the camera follows (without it, `CameraConfig.target`, or the origin). */
+  /** World position the camera follows (without it `CameraConfig.target`, or the origin, a person's height up in `third`). */
   cameraTarget?(ctx: GameContext): Vector3;
   /** First-person eye position (defaults to cameraTarget + 0.7 up). */
   eyePosition?(ctx: GameContext): Vector3;
@@ -472,6 +472,9 @@ export function withUrlOptions(options: EngineOptions, search = location.search)
   if (url.filters) delete merged.look;
   return merged;
 }
+
+/** What a camera follows in a game without a `cameraTarget`: the config's target, else the origin, at a person's height for a camera that stands behind one. */
+const stillAt = (c: CameraConfig | undefined): [number, number, number] => c?.target ?? [0, c?.preset === 'third' || c?.preset === 'first' ? 1.2 : 0, 0];
 
 export class Engine {
   /** The engine's version (package.json). */
@@ -1073,7 +1076,7 @@ export class Engine {
       const engine = new Engine(game, renderer, physics, camera, scene, options);
       undo = () => engine.dispose();
       engine.startCamera = { ...options.camera, preset: camera.preset };
-      engine.stillTarget.set(...(options.camera?.target ?? [0, 0, 0]));
+      engine.stillTarget.set(...stillAt(options.camera));
       scene.background = new Color(options.background ?? PALETTE.night);
       engine.defaults = {
         background: scene.background.getHex(),
@@ -1183,7 +1186,7 @@ export class Engine {
         ...(ortho ? { viewHeight: (old.camera as OrthographicCamera).top * 2 } : { fov: config.fov ?? (old.camera as PerspectiveCamera).fov }),
       };
     }
-    if (cfg.target) this.stillTarget.set(...cfg.target);
+    if (cfg.target || !this.game.cameraTarget) this.stillTarget.set(...stillAt(cfg));
     const rig = createCameraRig(cfg);
     rig.setAspect(this.renderer.resolution.width / this.renderer.resolution.height);
     rig.teleport(this.aimedAt());
@@ -1547,7 +1550,7 @@ export class Engine {
   /** Switch the camera preset for a level that is loading (no game hooks, no URL sync). */
   private useCamera(config: CameraConfig): void {
     this.startCamera = { ...config, preset: config.preset ?? 'iso' };
-    this.stillTarget.set(...(config.target ?? [0, 0, 0]));
+    this.stillTarget.set(...stillAt(config));
     const rig = createCameraRig(this.startCamera);
     rig.setAspect(this.renderer.resolution.width / this.renderer.resolution.height);
     rig.focus.copy(this.camera.focus);

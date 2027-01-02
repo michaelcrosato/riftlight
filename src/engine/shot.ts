@@ -227,6 +227,7 @@ export function findShot(scene: Object3D, subject: ShotSubject, o: ShotOptions =
   if (box.isEmpty()) throw new Error('findShot: the subject has no size (no mesh in it, or not added yet)');
   const bad = Object.entries({ fill: o.fill, yaw: o.yaw, fov: o.fov, aspect: o.aspect, 'pitch[0]': o.pitch?.[0], 'pitch[1]': o.pitch?.[1] }).find(([, v]) => v !== undefined && !Number.isFinite(v));
   if (bad) throw new Error(`findShot: ${bad[0]} is ${bad[1]}`);
+  if (!((o.fov ?? 40) > 0 && (o.fov ?? 40) < 180 && (o.aspect ?? 1) > 0)) throw new Error(`findShot: a picture of fov ${o.fov ?? 40} and aspect ${o.aspect ?? 1} shows nothing`);
   const centre = box.getCenter(new Vector3());
   const ball = box.getBoundingSphere(new Sphere());
   const half = box.getSize(new Vector3()).multiplyScalar(0.5);

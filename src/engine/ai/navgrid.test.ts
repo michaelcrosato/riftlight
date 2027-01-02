@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { Vector3 } from 'three/webgpu';
+import { describe, expect, it, vi } from 'vitest';
 import { Rng } from '../random';
 import { NavGrid } from './navgrid';
 
@@ -252,6 +253,16 @@ describe('slide', () => {
       [x, z] = out;
     }
     expect([x, z].map((v) => +v.toFixed(6))).toEqual([6.5, 1.3]);
+  });
+
+  it('leaves what is no place as it is, and takes a place as a Vector3 or as numbers', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect([nav.slide(Infinity, 2, 0.3, out), out]).toEqual([false, [Infinity, 2]]);
+    expect(nav.slide(1.5, 1.5, NaN, out)).toBe(false);
+    warn.mockRestore();
+    const [from, to] = [new Vector3(1.5, 0.2, 1.5), { x: 7.5, y: 0, z: 4.5 }];
+    expect(nav.path(from, to)).toEqual(nav.path([1.5, 0.2, 1.5], [7.5, 0, 4.5]));
+    expect(nav.path(from, to)!.length).toBeGreaterThan(1);
   });
 
   it('lets a body through that touches nothing, and out of a wall it was put in', () => {

@@ -1,3 +1,5 @@
+import { warnOnce } from '../names';
+
 /**
  * Navigation on a grid: which cells can be walked, the shortest path between two points
  * (A*, 8-connected, no corner cutting, smoothed by line of sight), a flow field toward one
@@ -17,6 +19,10 @@ export interface NavGridOptions {
   /** World x, z of the top-left cell's corner (column 0, row 0). Default: centred on the origin. */
   origin?: readonly [number, number, number];
 }
+
+/** A place for `path`: [x, y, z], or anything with an `x`, `y` and `z` (a Vector3, a body's position). */
+export type GridPoint = readonly [number, number, number] | { readonly x: number; readonly y: number; readonly z: number };
+const asPoint = (p: GridPoint): readonly [number, number, number] => ('x' in p ? [p.x, p.y, p.z] : p);
 
 /** A binary min-heap of cell ids keyed by cost. */
 class Heap {
@@ -181,6 +187,11 @@ export class NavGrid {
    */
   slide(x: number, z: number, radius: number, out: [number, number]): boolean {
     let pushed = false;
+    if (!Number.isFinite(x + z + radius)) {
+      warnOnce(`[NavGrid] slide(${x}, ${z}, ${radius}): not a place, left as it is`);
+      [out[0], out[1]] = [x, z];
+      return false;
+    }
     // its middle inside a closed cell: out by the nearest side that leads to an open one
     const c0 = this.col(x);
     const r0 = this.row(z);
@@ -234,7 +245,11 @@ export class NavGrid {
    * be inside a wall a little (an agent pushed into one, a target on a ledge): the way starts and
    * ends at the open cell nearest that point which has a way to the other.
    */
-  path(from: readonly [number, number, number], to: readonly [number, number, number]): [number, number, number][] | null {
+  path(from: GridPoint, to: GridPoint): [number, number, number][] | null {
+    return this.way(asPoint(from), asPoint(to));
+  }
+
+  private way(from: readonly [number, number, number], to: readonly [number, number, number]): [number, number, number][] | null {
     const goals = this.openNear(to[0], to[2]);
     let flooded = false; // a search that found no way has been everywhere its start leads (`g`)
     for (const start of this.openNear(from[0], from[2], this.cell)) {

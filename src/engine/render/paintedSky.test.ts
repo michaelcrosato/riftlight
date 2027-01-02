@@ -60,4 +60,25 @@ describe('paintSky', () => {
     expect(() => paintSky(engine, { land: ['sea' as never] })).toThrow(/hills, peaks, woods, roofs/);
     engine.dispose();
   });
+
+  it('the next level that wants the same takes it up again, as if new; who had it before has no say', async () => {
+    const [first, second] = [new Meadow(), new Meadow()];
+    const engine = await Engine.headless(first);
+    const node = behind(engine.scene);
+    first.sky!.set({ clouds: 1, discAt: [0, 0.3, -1], horizon: -0.2 });
+    await engine.loadGame(second);
+    expect(behind(engine.scene), 'nothing to compile').toBe(node);
+    engine.setMood('night');
+    const { dark } = second.sky!.colors;
+    first.sky!.set({ clouds: 0 });
+    first.sky!.dispose();
+    expect([behind(engine.scene), second.sky!.colors.dark, first.sky!.colors.dark]).toEqual([node, dark, 1]);
+    const other = await Engine.headless(new Meadow()); // a second page's worth: one of its own
+    expect(behind(other.scene)).not.toBe(node);
+    expect(behind(engine.scene)).toBe(node);
+    second.sky!.dispose();
+    expect([behind(engine.scene), behind(other.scene)].map(Boolean)).toEqual([false, true]);
+    engine.dispose();
+    other.dispose();
+  });
 });

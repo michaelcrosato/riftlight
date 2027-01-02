@@ -1,4 +1,4 @@
-import { Color, Vector2, type Vector3 } from 'three/webgpu';
+import { Color, Vector2, type Vector3Like } from 'three/webgpu';
 import { sq } from '../math';
 import { drawText, GLYPH_H, noteText, pixelCovers, textPixels } from '../animation/font';
 import { nearestName, warnOnce } from '../names';
@@ -134,13 +134,13 @@ export class Hud {
   }
 
   /** @internal The engine's camera (`CameraRig.screenOf`): what `spot` and `marker` look through. */
-  lookedAt: ((at: Vector3, out: Vector2) => boolean) | null = null;
+  lookedAt: ((at: Vector3Like, out: Vector2) => boolean) | null = null;
 
   /**
    * Where a point of the world is on the HUD, in art pixels from its top-left corner, and whether
    * it is in the picture. Off it, (x, y) is still the way there, past the edge.
    */
-  spot(at: Vector3): { x: number; y: number; seen: boolean } {
+  spot(at: Vector3Like): { x: number; y: number; seen: boolean } {
     const ahead = this.lookedAt?.(at, place) ?? false;
     return { x: Math.round((place.x * 0.5 + 0.5) * this.width), y: Math.round((0.5 - place.y * 0.5) * this.height), seen: ahead && Math.abs(place.x) <= 1 && Math.abs(place.y) <= 1 };
   }
@@ -154,7 +154,7 @@ export class Hud {
    *   hud.marker(wolf.position, '!', { color: 'red', rise: 24 });
    *   hud.marker(gate.position, '', { color: 'sand' });          // only the arrow, while it is out of sight
    */
-  marker(at: Vector3, text: string, o: MarkerOptions = {}): { x: number; y: number; seen: boolean } | null {
+  marker(at: Vector3Like, text: string, o: MarkerOptions = {}): { x: number; y: number; seen: boolean } | null {
     const color = o.color ?? 'white';
     const scale = o.scale ?? 1;
     const p = this.spot(at);

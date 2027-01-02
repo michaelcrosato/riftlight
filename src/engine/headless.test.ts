@@ -854,3 +854,20 @@ describe('Engine.headless', () => {
     }
   });
 });
+
+describe('a game that says nothing of where the camera looks', () => {
+  it('has it on the config’s target, or on the origin: over the floor in every preset, a person’s height up behind one', async () => {
+    const bare = { name: 'Bare', setup() {}, update() {} };
+    for (const preset of ['iso', 'topdown', 'side', 'third', 'first'] as const) {
+      const engine = await Engine.headless({ ...bare }, { camera: { preset } });
+      engine.step(5);
+      const { focus, camera } = engine.camera;
+      expect(focus.y, preset).toBe(preset === 'third' || preset === 'first' ? 1.2 : 0);
+      if (preset !== 'side') expect(camera.position.y, preset).toBeGreaterThan(0.5); // (not in the floor at 0)
+      engine.setCamera({ preset: 'fixed', position: [0, 3, 9], target: [1, 2, 3] });
+      engine.step(1);
+      expect(engine.camera.focus.toArray()).toEqual([1, 2, 3]);
+      engine.dispose();
+    }
+  });
+});

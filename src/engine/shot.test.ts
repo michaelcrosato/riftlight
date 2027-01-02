@@ -165,6 +165,7 @@ describe('findShot', () => {
     expect(findShot(scene, fox, { solid: (m) => m.parent !== cage }).seen).toBe(1);
     expect(() => findShot(scene, new Group())).toThrow(/no size/);
     expect(() => findShot(scene, fox, { yaw: NaN })).toThrow('yaw is NaN');
+    expect(() => findShot(scene, fox, { fov: 0 })).toThrow('shows nothing');
     expect(() => findShot(scene, fox, { within: new Box3(new Vector3(0, 0, 0), new Vector3(0.1, 0.1, 0.1)) })).toThrow(/no place for the camera/);
   });
 });

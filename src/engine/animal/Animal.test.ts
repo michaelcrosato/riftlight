@@ -304,6 +304,8 @@ describe('floors that move, end or are not quite where the body is', () => {
       const a = new Animal('fox', { ground: () => nothing });
       for (let i = 0; i < 60; i++) a.update(DT, { x: 0, y: 5 - i / 10, z: i / 20 }, 0);
       a.update(DT, { x: NaN, y: 0, z: 0 }, 0);
+      a.update(NaN, { x: 0, y: 0, z: 0 }, 0);
+      a.lookAt({ x: NaN, y: 1, z: 2 });
       a.place({ x: 0, y: NaN, z: 0 }, 0);
       expect(odd(a.state())).toEqual([]);
       expect(Object.values(a.part('head').position).every((v) => typeof v !== 'number' || Number.isFinite(v))).toBe(true);

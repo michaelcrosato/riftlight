@@ -110,8 +110,13 @@ function skyline(kind: SkyLand, turn: any, seed: number): any {
   return tall.mul(0.5).add(0.3).add(gable.mul(step(0.06, inCell)));
 }
 
-/** A painted sky on `host.scene`, up until `dispose()` or the level's end. */
-export class PaintedSky {
+/** What is drawn: the shader of one kind of sky and its numbers. Kept for the next level that wants the same, which then compiles nothing. */
+class Painting {
+  host!: PaintedSkyHost;
+  /** Whose it is now. */
+  holder: PaintedSky | null = null;
+  at: readonly [number, number, number] | null = null;
+  readonly node: Node;
   private readonly uTop = uniform(new Color()) as any;
   private readonly uLow = uniform(new Color()) as any;
   private readonly uHaze = uniform(new Color()) as any;
@@ -128,20 +133,25 @@ export class PaintedSky {
   private readonly uPhase = uniform(0.35) as any;
   private readonly uBands = uniform(14) as any;
   private readonly uHorizon = uniform(0) as any;
-  private at: readonly [number, number, number] | null = null;
-  private readonly node: Node;
 
-  constructor(private readonly host: PaintedSkyHost, o: PaintedSkyOptions = {}) {
-    this.set(o);
-    const land = (o.land ?? []).slice(0, 4).map((l) => (typeof l === 'string' ? { kind: l } : l));
-    const unknown = land.find((l) => !SKY_LANDS.includes(l.kind));
-    if (unknown) throw new Error(`paintSky: no land called "${unknown.kind}" (${SKY_LANDS.join(', ')})`);
+  constructor(land: readonly SkyLandOptions[], seed: number) {
     this.uTime.onRenderUpdate(() => (this.follow(), this.host.time));
-    this.node = this.paint(land, o.seed ?? 0);
+    this.node = this.paint(land, seed);
+  }
+
+  /** On `host`'s scene, as if new. */
+  put(host: PaintedSkyHost, o: PaintedSkyOptions): void {
+    this.host = host;
+    this.at = null;
+    this.set({ ...PLAIN_SKY, ...o });
     (host.scene as Scene & { backgroundNode: Node | null }).backgroundNode = this.node;
   }
 
-  /** Change what it shows: every one at once, compiling nothing. */
+  /** Whether a scene shows it. */
+  get up(): boolean {
+    return (this.host.scene as Scene & { backgroundNode: Node | null }).backgroundNode === this.node;
+  }
+
   set(s: PaintedSkySettings): void {
     if (s.clouds !== undefined) this.uClouds.value = s.clouds;
     if (s.stars !== undefined) this.uStars.value = s.stars;
@@ -152,16 +162,9 @@ export class PaintedSky {
     if (s.discAt !== undefined) this.at = s.discAt;
   }
 
-  /** The colours now, as the next picture has them (linear): over one's head, at the horizon, and how dark it is (0..1). */
-  get colors(): { readonly top: Color; readonly horizon: Color; readonly dark: number } {
+  colors(): { readonly top: Color; readonly horizon: Color; readonly dark: number } {
     this.follow();
     return { top: this.uTop.value, horizon: this.uLow.value, dark: this.uDark.value };
-  }
-
-  /** Down again: the plain background shows. */
-  dispose(): void {
-    const scene = this.host.scene as Scene & { backgroundNode: Node | null };
-    if (scene.backgroundNode === this.node) scene.backgroundNode = null;
   }
 
   /** The light there is, in the sky's colours. */
@@ -269,6 +272,53 @@ export class PaintedSky {
       c = mix(c, mix(body, this.uLow, clamp(floor(foot.mul(8).add(dither.mul(0.8)).add(0.5)).div(8), 0, 0.95)), step(up, min(top, 1)));
     });
     return (land.length ? c : mix(this.uLow, c, step(0, up))) as unknown as Node;
+  }
+}
+
+/** What a sky is where nothing else is asked. */
+const PLAIN_SKY: Required<Omit<PaintedSkySettings, 'discAt'>> = { clouds: 0.35, stars: 1, disc: 0.045, phase: 0.35, bands: 14, horizon: 0 };
+/** Every painting made, by what its shader was built of. */
+const paintings = new Map<string, Painting[]>();
+
+/** A painted sky on a scene, up until `dispose()` or the level's end. */
+export class PaintedSky {
+  private painting: Painting | null;
+
+  constructor(host: PaintedSkyHost, o: PaintedSkyOptions = {}) {
+    const land = (o.land ?? []).slice(0, 4).map((l) => (typeof l === 'string' ? { kind: l } : l));
+    const unknown = land.find((l) => !SKY_LANDS.includes(l.kind));
+    if (unknown) throw new Error(`paintSky: no land called "${unknown.kind}" (${SKY_LANDS.join(', ')})`);
+    const key = JSON.stringify([land.map((l) => [l.kind, l.height, l.color, l.haze, l.distance]), o.seed ?? 0]);
+    const all = paintings.get(key) ?? [];
+    paintings.set(key, all);
+    let free = all.find((p) => !p.up); // (two engines on a page each have their own)
+    if (!free) all.push((free = new Painting(land, o.seed ?? 0)));
+    free.put(host, o);
+    free.holder = this;
+    this.painting = free;
+  }
+
+  /** Change what it shows: every one at once, compiling nothing. */
+  set(s: PaintedSkySettings): void {
+    this.mine?.set(s);
+  }
+
+  /** The colours now, as the next picture has them (linear): over one's head, at the horizon, and how dark it is (0..1). Black once it is down. */
+  get colors(): { readonly top: Color; readonly horizon: Color; readonly dark: number } {
+    return this.mine?.colors() ?? { top: new Color(0), horizon: new Color(0), dark: 1 };
+  }
+
+  /** Down again: the plain background shows. */
+  dispose(): void {
+    const p = this.mine;
+    if (p) (p.host.scene as Scene & { backgroundNode: Node | null }).backgroundNode = null;
+    this.painting = null;
+  }
+
+  /** What it drew, while nobody else has it: a level's end took this one down, and the next may have taken it up. */
+  private get mine(): Painting | null {
+    if (this.painting && (!this.painting.up || this.painting.holder !== this)) this.painting = null;
+    return this.painting;
   }
 }
 
