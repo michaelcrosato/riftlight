@@ -19,7 +19,8 @@
 //             turns pad; the hero moves), points and clicks the mouse at art pixels (Beacon Yard's
 //             menu), and refuses a code it can't hold; "page.html?touch=1" plays as on a
 //             phone (touch in use, its controls in the report, a shot of the page); copied away
-//             from any node_modules, it plays with a global Playwright.
+//             from any node_modules, it plays with a global Playwright. --keys with every kind of hand ends
+//             at the same fingerprint in the page and in Node; --player, --seed.
 //   play      every recipe does what the guide says: Coin Garden's coins, Cliff Run's
 //             stomp, flag and next level, Lantern Night's crates, pads and gate, Look Lab's keys,
 //             Beacon Yard on a pad (its prompts, Options' menu), Gem Rush alone, Market Corner's
@@ -333,8 +334,8 @@ void Engine.start(game, { camera: { preset: 'sideways' } });
     // the mouse at art pixels: in Beacon Yard's pause menu (Options) hovering Restart moves the focus
     // there and keeps the menu, a click on Resume closes it; the mouse is then the device in use
     const hover = await checkTool(join(kitPath, 'examples/beacon-yard.html'), ['--keys', 'PadStart*3,Mouse@240,162*3', '--out', fileURLToPath(new URL('flags-hover', out))]);
-    const click = await checkTool(join(kitPath, 'examples/beacon-yard.html'), ['--keys', 'PadStart*3,MouseLeft@240,106*3', '--out', fileURLToPath(new URL('flags-click', out))]);
-    const clickNode = await checkTool('', ['--headless', join(kitPath, 'examples/beacon-yard.js'), '--keys', 'PadStart*3,MouseLeft@240,106*3', '--out', fileURLToPath(new URL('flags-click-node', out))]);
+    const click = await checkTool(join(kitPath, 'examples/beacon-yard.html'), ['--keys', 'PadStart*3,MouseLeft@240,106*3,*1', '--out', fileURLToPath(new URL('flags-click', out))]);
+    const clickNode = await checkTool('', ['--headless', join(kitPath, 'examples/beacon-yard.js'), '--keys', 'PadStart*3,MouseLeft@240,106*3,*1', '--out', fileURLToPath(new URL('flags-click-node', out))]);
     const [hr, cr, cn] = [await report('flags-hover'), await report('flags-click'), await report('flags-click-node')];
     // the focused row is sand, the others navy: Restart's (y 151..172 at 480×270) and Resume's (95..116)
     const hoverPng = hr.shots[0] ? await readFile(hr.shots[0].file) : null;
@@ -350,7 +351,7 @@ void Engine.start(game, { camera: { preset: 'sideways' } });
     // (an object's own names, toString and constructor, are no d-pad direction either)
     const refused = await Promise.all(['PadLStick*60', 'PadJump*3', 'Mouse*3', 'PadLStick:2,0*3', 'KeyD@3,4', 'toString*3', 'constructor'].map((k) => checkTool(join(kitPath, 'index.html'), ['--keys', k])));
     check(
-      refused.every((r) => r.code === 2) && /"PadLStick\*60": say where the stick is held/.test(refused[0].out) && /"PadJump" is not a code check.mjs can hold/.test(refused[1].out) && /say where the mouse goes/.test(refused[2].out) && /each -1..1/.test(refused[3].out) && /only the mouse takes a spot/.test(refused[4].out) &&
+      refused.every((r) => r.code === 2) && /"PadLStick": say where the stick is held/.test(refused[0].out) && /"PadJump" is not a code check.mjs can hold/.test(refused[1].out) && /say where the mouse goes/.test(refused[2].out) && /each -1..1/.test(refused[3].out) && /only the mouse and a finger take a spot/.test(refused[4].out) &&
         /"toString" is not a code check.mjs can hold/.test(refused[5].out) && /"constructor" is not a code check.mjs can hold/.test(refused[6].out),
       `--keys refuses what it can't hold, naming it (a stick with no direction, a made-up code, the mouse with no spot, a stick past 1, a key at a spot, toString, constructor: exit ${refused.map((r) => r.code).join(', ')})`,
     );
@@ -384,9 +385,63 @@ void Engine.start(game, { camera: { preset: 'sideways' } });
       routes.push({ target: (await report(`flags-same-${n}`)).state.target.join(), png: await readFile(new URL(`flags-same-${n}/index.png`, out)) });
     }
     const inNode = (await report('flags-same-node')).state.target.join();
+    // every kind of hand, each frame's reads written down by the game: real mouse and touch events in the page
+    // are heard in the same frames, at the same spots, as what stands in for them in Node
+    const hands = new URL('hands/', out);
+    await mkdir(hands, { recursive: true });
+    await symlink(join(kitPath, 'pixel-engine.js'), fileURLToPath(new URL('pixel-engine.js', hands)));
+    await writeFile(new URL('index.html', hands), (await readFile(new URL('index.html', kit), 'utf8')));
+    await writeFile(
+      new URL('game.js', hands),
+      `import { Engine, THREE, toonMaterial, withUrlOptions } from './pixel-engine.js';
+const at = new THREE.Vector3();
+const CODES = ['KeyW', 'KeyD', 'Space', 'PadA', 'PadStart', 'MouseLeft', 'MouseRight', 'Touch', 'SwipeLeft', 'SwipeRight', 'SwipeUp', 'SwipeDown'];
+export const createGame = () => ({
+  name: 'Hands',
+  heard: [],
+  taps: 0,
+  setup({ scene }) { scene.add(new THREE.Mesh(new THREE.BoxGeometry(4, 1, 3), toonMaterial('#38b764')), new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), toonMaterial('#b13e53'))); },
+  update({ input }) {
+    const { x, y, over, touch } = input.pointer;
+    if (input.wasPressed('Touch')) this.taps++;
+    this.heard.push([CODES.filter((c) => input.wasPressed(c)), CODES.filter((c) => input.isDown(c)), x, y, over, touch, { ...input.mouseDelta }, { ...input.padAxis }, input.device, input.buttonEvents]);
+    this.heard[this.heard.length - 1] = JSON.stringify(this.heard.at(-1));
+  },
+  cameraTarget: () => at,
+  status() { return this.heard.length + ' frames, ' + this.taps + ' taps'; },
+  fingerprint() { return this.heard.join(); },
+});
+if (typeof document !== 'undefined') await Engine.start(createGame(), ${'${options}'});
+`.replace('${options}', "withUrlOptions({ container: document.getElementById('app'), touchButtons: [], touchStick: 'floating', touchDensity: 2 })"),
+    );
+    const script = 'KeyW*5,KeyW+KeyD*5,Space*3,Space*3,PadLStick:1,0*6,PadLStick:1,0+PadA*3,PadStart*2,Mouse@240,120*9,MouseLeft@240,120*4,MouseLeft@300,100*10,MouseRight@20,30*3,Touch@200,60*3,*4,Touch@140,60*2,Touch@240,80*12,*2,Touch@240,80*2,Touch@200,80*50,*2';
+    const upright = 'Touch@100,80*4,*3,Touch@60,70*2,Touch@60,120*9,*2,KeyW+Touch@80,90*3,Touch@90,90*3,*3';
+    const game = fileURLToPath(new URL('game.js', hands));
+    const index = fileURLToPath(new URL('index.html', hands));
+    const ends = [];
+    for (const [name, keys, flags, size] of [['wide', script, '', '960x540'], ['phone', upright, '?touch=1', '390x844']]) {
+      const inPage = await checkTool(`${index}${flags}`, ['--keys', keys, '--size', size, '--seed', '20', '--out', fileURLToPath(new URL(`hands-${name}`, out))]);
+      const inNode = await checkTool('', ['--headless', `${game}${flags}`, '--keys', keys, '--size', size, '--seed', '20', '--out', fileURLToPath(new URL(`hands-${name}-node`, out))]);
+      const [a, b] = [await report(`hands-${name}`), await report(`hands-${name}-node`)];
+      ends.push({ name, ok: inPage.code === 0 && inNode.code === 0 && a.fingerprint === b.fingerprint && a.seed === 20 && b.seed === 20, said: `${a.status}, ${a.fingerprint} and ${b.fingerprint}`, out: inPage.out + inNode.out });
+    }
+    check(ends.every((e) => e.ok), `keys, a pad, the mouse, taps, drags and swipes are heard alike in the page and in Node, frame for frame (${ends.map((e) => `${e.name}: ${e.said}`).join('; ')})${ends.every((e) => e.ok) ? '' : ':\n    ' + tail(ends.map((e) => e.out).join(''))}`);
+    // --player: asked before each frame, in the page as in Node, the run ends when it says so; a page that takes no seed is told
+    await writeFile(new URL('bot.js', hands), "export default (game, engine, frame) => (game.taps === 3 ? null : frame % 8 < 2 ? ['Touch@100,60', 'KeyD'] : []);\n");
+    const bot = fileURLToPath(new URL('bot.js', hands));
+    const botPage = await checkTool(index, ['--player', bot, '--at', 'two=game.taps === 2', '--out', fileURLToPath(new URL('hands-bot', out))]);
+    const botNode = await checkTool('', ['--headless', game, '--player', bot, '--out', fileURLToPath(new URL('hands-bot-node', out))]);
+    const [bp, bn] = [await report('hands-bot'), await report('hands-bot-node')];
+    await writeFile(new URL('plain.js', hands), (await readFile(new URL('game.js', hands), 'utf8')).replace(/withUrlOptions\((.*)\)\);/, '$1);').replace(', withUrlOptions }', ' }'));
+    await writeFile(new URL('plain.html', hands), (await readFile(new URL('index.html', hands), 'utf8')).replace('./game.js', './plain.js'));
+    const deaf = await checkTool(fileURLToPath(new URL('plain.html', hands)), ['--seed', '4', '--out', fileURLToPath(new URL('hands-plain', out))]);
+    check(
+      botPage.code === 0 && botNode.code === 0 && bp.status === '17 frames, 3 taps' && bp.fingerprint === bn.fingerprint && bp.shots[0]?.at === 'two' && bp.shots[0].frame === 9 && deaf.code === 1 && /--seed: the game started with seed 1 all the same/.test(deaf.out),
+      `--player plays by the game until it says null, in the page and in Node alike ("${bp.status}", a picture of the second tap at frame ${bp.shots[0]?.frame}); a page whose Engine.start takes no seed is told${botPage.code || botNode.code ? ':\n    ' + tail(botPage.out + botNode.out) : ''}`,
+    );
     check(routes[0].target === routes[1].target && routes[0].png.equals(routes[1].png) && inNode === routes[0].target, `the same keys end in the same place and the same picture, twice in the page (${routes.map((r) => r.target).join(' and ')}) and in Node (${inNode})`);
     const never = await checkTool(yard, ['--at', 'won=game.lit() === 4', '--out', fileURLToPath(new URL('flags-never', out))]);
-    check(never.code === 1 && /--at won never came in 91 frames \(game\.lit\(\) === 4\)/.test(never.out), `a moment that never comes fails the check, saying so (exit ${never.code})${never.code === 1 ? '' : ':\n    ' + tail(never.out)}`);
+    check(never.code === 1 && /--at won never came in 90 frames \(game\.lit\(\) === 4\)/.test(never.out), `a moment that never comes fails the check, saying so (exit ${never.code})${never.code === 1 ? '' : ':\n    ' + tail(never.out)}`);
     const panel = await checkTool(join(kitPath, 'index.html'), ['--keys', 'KeyD*10,Escape*2,KeyD*30', '--at', 'panel=engine.settings.isOpen', '--out', fileURLToPath(new URL('flags-panel', out))]);
     const shut = await checkTool(join(kitPath, 'index.html'), ['--keys', 'KeyD*10,Escape*2,KeyD*30,Escape*2', '--out', fileURLToPath(new URL('flags-shut', out))]);
     const [pr, sr] = [await report('flags-panel'), await report('flags-shut')];
@@ -1465,8 +1520,8 @@ window.__RUNNING__ = listeners.size;
     const res = await headless(join(node, 'game.js'), ['--keys', 'KeyD*40,Space*5,KeyW*60']);
     const r = existsSync(join(node, 'check/report.json')) ? JSON.parse(await readFile(join(node, 'check/report.json'), 'utf8')) : {};
     check(
-      res.code === 0 && r.ok && r.frames === 108 && r.state?.backend === 'headless' && /^coins \d\/4$/.test(r.status ?? '') && r.fingerprint && r.replayed === r.fingerprint && r.errors.length === 0,
-      `the starter boots and plays 108 frames (each key let go for one), twice to the same fingerprint, in Node from the kit alone (${r.status}, ${r.fingerprint}, ${((Date.now() - t0) / 1000).toFixed(1)} s)${res.code ? ':\n    ' + tail(res.out) : ''}`,
+      res.code === 0 && r.ok && r.frames === 105 && r.state?.backend === 'headless' && /^coins \d\/4$/.test(r.status ?? '') && r.fingerprint && r.replayed === r.fingerprint && r.errors.length === 0,
+      `the starter boots and plays 105 frames, those of its keys, twice to the same fingerprint, in Node from the kit alone (${r.status}, ${r.fingerprint}, ${((Date.now() - t0) / 1000).toFixed(1)} s)${res.code ? ':\n    ' + tail(res.out) : ''}`,
     );
     // a game that throws, and one that never plays the same twice (Math.random in play): both fail
     const broken = (body) => `import { THREE } from './pixel-engine.js';

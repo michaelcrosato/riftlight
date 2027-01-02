@@ -155,7 +155,6 @@ export const createGame = () => new CoinGarden();
 if (typeof document !== 'undefined') await Engine.start(createGame(), withUrlOptions({ container: document.getElementById('app'), camera: { preset: 'iso', minWidth: 14 }, settings: { padButton: true }, touchButtons: [{ label: 'A', code: 'Space', hint: 'jump' }], touchDensity: 2 }));
 ```
 
-To make it yours: change the level, the coin spots, the camera, the HUD, the win condition.
 The hero starts in the middle of the coins and `minWidth: 14` keeps 14 m across in view, so a
 phone held upright sees every coin from the start (a TV sees the whole garden): move the coins
 and widen it to match. `withUrlOptions(options)` adds the review flags from the page URL on top
@@ -435,7 +434,16 @@ Players zoom with the wheel or + / -. `minWidth` (ortho presets) keeps that many
 view: a phone held upright zooms out until they fit (past `minZoom` if it must), the player zooms
 within it, and a wider window has the zoom asked for back; pass it rather than zooming each frame.
 From an angle a wall hides what stands behind it: one 1 m high, 1.6 m of ground in `iso` (its height ÷ tan
-of the `pitch`). Keep what a player walks behind low, or the `pitch` steep.
+of the `pitch`). Keep what a player walks behind low, the `pitch` steep, or thin out what is in front of them
+(see-through by pixels), each tall thing with materials of its own:
+
+```js
+const own = []; // in setup, for one hedge
+hedge.object.traverse((o) => o.isMesh && own.push((o.material = toonMaterial(o.material.color.getHex(), { map: o.material.map, dissolve: true }).clone())));
+const ray = new THREE.Raycaster(head, ctx.camera.camera.getWorldDirection(new THREE.Vector3()).negate()); // each frame, from the player's head
+for (const m of own) m.dissolve = ray.intersectObject(hedge.object).length ? 0.6 : 0; // 0 solid, 1 gone
+```
+
 In `first` the mouse, the right stick, a finger's drag and Q / E turn the view: E is no action key there.
 `first` and `third` show at least 55° and 45° across (`fovAcross`): a phone held upright sees farther up and down.
 `engine.setCamera(config, { syncUrl: false })` swaps the preset during play (a cutscene, a
@@ -744,8 +752,6 @@ README.md section 4 has the rules. What they come with:
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Blank page, console: CORS / "Failed to load module script" | opened with `file://` | serve the folder over HTTP |
-| Console: "Multiple instances of Three.js being imported" | three.js loaded twice | use `THREE` from the bundle, nothing else |
 | A red **GAME ERROR** box | an exception in a hook | the box and `engine.errors` have the message, the console the stack: fix the first one |
 | "Failed to start: ..." | `setup()` threw (often a bad model path or a typo'd name) | read the message; check the path or the name (`node find.mjs <name>`) |
 | The hero falls through the world | no collider under the mesh | `physics.addStaticBox` for every solid block |
@@ -754,7 +760,6 @@ README.md section 4 has the rules. What they come with:
 | A colour is black or a material missing | a colour name that isn't in the palette | the 16 names in section 4 |
 | A model 404s | path not relative to the page | `assets/x.glb` next to `index.html`; built-ins need no file |
 | A key does nothing in `fixedUpdate` | `wasPressed` there | `consumePress` in `fixedUpdate`, `wasPressed` in `update` |
-| The ⚙ sits over the HUD's top-right corner | the settings button | `settings: { button: 'top-left' }` (see *Starting*) |
 | Side-scroller hero drifts off the lane | `lockDepth` not passed | `lockDepth: ctx.camera.lockDepth` |
 | The camera doesn't follow | `cameraTarget` returns nothing before `setup` ends | return a fallback vector (see the quick start) |
 | Slow, low fps | hundreds of separate meshes | `mergeStaticMeshes` the static level; share materials (`toonMaterial` caches) |
@@ -797,11 +802,10 @@ cycle looks, M mute.
 player would: a pause holds the game, Esc and Options open the settings. It fails on anything wrong:
 
 ```
-node check.mjs                                  # index.html: start, run 90 frames, a picture
-node check.mjs --keys KeyD*60,KeyD+Space*8,KeyD*40   # hold each for that many frames, in order; + holds keys together
-node check.mjs --at 30,90 --at lit='game.lit > 2'    # pictures on the way: by frame, and when JavaScript on `game` or `engine` first holds
+node check.mjs --keys KeyD*60,KeyD+Space*8,KeyD*40   # each held for that many frames; what goes on stays down, a step repeated is a new press
 node check.mjs --keys PadLStick:1,0*60,PadUp*8,PadA*4   # a fake pad: a stick (x right, y up, -1..1), the d-pad, Cross
-node check.mjs --keys Mouse@240,120*5,MouseLeft@240,150*3   # the mouse at art pixels (the HUD's): hover, then click
+node check.mjs --keys Mouse@240,120*5,MouseLeft@240,150*3,*1,Touch@90,80*2,Touch@200,80*12   # hover, click, a finger's swipe
+node check.mjs --player bot.js --seed 7 --at 30,90 --at won='game.won'   # a module asked each frame what to hold; pictures on the way
 node check.mjs examples/side-scroller.html --cameras --looks noir,handheld
 node check.mjs "index.html?look=handheld&zoom=1.5"   # with URL flags; ?touch=1 --size 390x844 is a phone
 node check.mjs --sheets models.js               # sheets of your own models and textures (ASSETS.md)
@@ -837,8 +841,8 @@ await engine.replay(engine.recording(), () => engine.loadGame(createGame()));
 console.log(engine.state().status, engine.fingerprint() === end);
 ```
 
-Code that touches `document` guards it, as the starter does. A test player is a function that reads the game
-and holds keys before each `step(1)`: hundreds of runs in Node say how hard the game is.
+Code that touches `document` guards it, as the starter does. A `--player`'s function also plays hundreds of
+runs in such a script (`input.setKey` what it returns, `step(1)`): they say how hard the game is.
 
 ## 9. Versions
 
@@ -846,6 +850,4 @@ and holds keys before each `step(1)`: hundreds of runs in Node say how hard the 
 the kit's `CHANGELOG.md` says what changed in each. To upgrade a game, replace
 `pixel-engine.js` and `check.mjs` (and `pixel-engine.d.ts`, `types/` if you use them), read the changelog
 entries since the old version, then run `node check.mjs` again. The newest release of the kit is
-at the URL in `manifest.json`'s `latest`, and every release stays downloadable from
-`releases`. The kit's `README.md` says how to build
-it from the engine's repository (`source`) instead.
+at the URL in `manifest.json`'s `latest`, every release at `releases`.

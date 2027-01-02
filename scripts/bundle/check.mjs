@@ -227,7 +227,7 @@ function cssOf(e, [x, y], code) {
   const { width, height } = e.renderer.resolution;
   if (x < 0 || y < 0 || x >= width || y >= height) throw new Error(`check.mjs: ${code}@${x},${y} is off the art (${width}×${height} pixels)`);
   const { cssWidth, cssHeight } = e.renderer.framing;
-  return [Math.floor(((x + 0.5) / width) * cssWidth), Math.floor(((y + 0.5) / height) * cssHeight)];
+  return [Math.floor(((x + 0.5) / width) * cssWidth + 1e-6), Math.floor(((y + 0.5) / height) * cssHeight + 1e-6)];
 }
 
 /**

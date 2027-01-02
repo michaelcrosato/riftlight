@@ -114,8 +114,15 @@ export class Water {
   constructor(readonly first: Wave) {}
   height(waves: readonly Wave[], t = 0): Wave['length'] { return t; }
 }
+/** HOW A LAKE IS MADE. */
+interface LakeOptions { shore?: Shore; wave?: Wave }
+type Shore = 'sand' | 'reeds';
+interface Unseen { never: number }
 /** THE LAKE. */
-export class Lake extends Water {}
+export class Lake extends Water {
+  private readonly unseen: Unseen | null = null;
+  constructor(wave: Wave, readonly o: LakeOptions = {}) { super(wave); }
+}
 export interface Swell extends Wave { readonly from: number }
 export class Dry extends Error {}
 `,
@@ -162,6 +169,13 @@ describe("the kit's API.md", () => {
     expect(md).toContain('### class Lake\n\nExtends `Water`.\n\nTHE LAKE.');
     expect(md).toContain('### interface Swell\n\nExtends `WaterWave`.');
     expect(md.match(/^Extends /gm)).toHaveLength(2);
+  });
+
+  it('has an entry for a type that what it writes out names and the kit does not export, and for the ones that names', () => {
+    expect(md).toContain('### interface LakeOptions\n\n(A type only: nothing to import.)\n\nHOW A LAKE IS MADE.\n\n- `shore?: Shore`\n- `wave?: WaterWave`');
+    expect(md).toContain("### type Shore\n\n(A type only: nothing to import.)\n\n```ts\ntype Shore = 'sand' | 'reeds'");
+    expect(md, 'nor one that only private code names').not.toContain('Unseen');
+    expect(md, 'the count is the exports’').toMatch(/Every export of `pixel-engine\.js` \(14 names\)/);
   });
 
   it('files every name of the engine under what it is for, none under More', () => {

@@ -62,12 +62,16 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
   /** What the kit calls each thing it exports, which its own file may call something else (water's `Wave` is `WaterWave`). */
   const called = new Map();
   for (const s of exports) if (!called.has(own(s)) || s.name === own(s).name) called.set(own(s), s.name);
+  /** The engine's types that what is written out names and the kit does not export (`textureMap`'s `TextureOptions`): they get an entry too. */
+  const unexported = new Set();
   /** A type as its source has it, each name in it as the kit exports it. */
   const source = (node) => {
     const names = [];
     const visit = (n) => {
       const s = ts.isIdentifier(n) ? checker.getSymbolAtLocation(n) : undefined;
       const name = s && called.get(own(s));
+      const decl = s && !name && own(s).declarations?.[0];
+      if (decl && (ts.isInterfaceDeclaration(decl) || ts.isTypeAliasDeclaration(decl)) && decl.getSourceFile().fileName.startsWith(srcDir)) unexported.add(own(s));
       if (name && name !== n.text) names.push([n.getStart() - node.getStart(), n.text.length, name]);
       ts.forEachChild(n, visit);
     };
@@ -207,6 +211,14 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
   }
 
   const entries = exports.filter((s) => !internal(own(s))).map(entryFor).filter(Boolean);
+  const names = entries.map((e) => e.name);
+  // (a set grows while it is walked: a type's own entry may name another)
+  for (const sym of unexported) {
+    if (entries.some((e) => e.name === sym.name)) continue;
+    const e = entryFor(sym);
+    if (e) entries.push({ ...e, text: e.text.replace(/^(### .*\n)/, '$1\n(A type only: nothing to import.)\n') });
+  }
+  entries.sort((a, b) => a.name.localeCompare(b.name));
   const order = [...SECTIONS.map(([t]) => t), 'three.js and Rapier', 'More'];
   const bySection = new Map(order.map((t) => [t, []]));
   for (const e of entries) bySection.get(e.section).push(e);
@@ -214,8 +226,8 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
   const lines = [
     `# Pixel Engine API (v${version})`,
     '',
-    `Every export of \`pixel-engine.js\` (${entries.length} names), generated from the engine's TypeScript at build ${build}. ` +
-      'Signatures are the source declarations; descriptions are their doc comments; a type they name that has no entry here is in `types/`. Don\'t read it: ' +
+    `Every export of \`pixel-engine.js\` (${names.length} names), generated from the engine's TypeScript at build ${build}. ` +
+      'Signatures are the source declarations; descriptions are their doc comments; a type they name that is no export has its entry too. Don\'t read it: ' +
       '`node find.mjs <name or words>` prints the entries you need.',
     '',
     '## Sections',
@@ -227,5 +239,5 @@ export function generateApi(program, entryFile, srcDir, { version, build }) {
     lines.push(`## ${i + 1}. ${t}`, '');
     for (const e of bySection.get(t)) lines.push(e.text);
   });
-  return { markdown: lines.join('\n'), names: entries.map((e) => e.name) };
+  return { markdown: lines.join('\n'), names, types: entries.map((e) => e.name).filter((n) => !names.includes(n)) };
 }

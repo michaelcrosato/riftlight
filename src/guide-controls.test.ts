@@ -233,10 +233,10 @@ describe('docs/GUIDE-CONTROLS.md and docs/GUIDE-HUB.md', () => {
     const lead = spans.map((s) => s.match(/^(?:new )?([A-Za-z_$][\w$]*)(.*)/s)).filter((m): m is RegExpMatchArray => !!m && !/^\.(md|m?js|html|png)\b/.test(m[2]!) && m[2] !== '*');
     // input codes: a pad's must be one the engine presses or draws, a swipe's one it presses
     const padCodes = new Set([...Object.values(bundle.GAMEPAD_BUTTONS), ...Object.values(bundle.TOUCHPAD_KEYS), 'PadLStick', 'PadRStick', 'PadStick', 'DPad']);
-    const codes = lead.map((m) => m[1]!).filter((n) => /^(Pad|DPad$|Swipe|Touch[A-Z]|Key[A-Z]|Arrow|Escape$|Space$|Enter$|WASD$|Arrows$)/.test(n));
+    const codes = lead.map((m) => m[1]!).filter((n) => /^(Pad|DPad$|Swipe|Touch($|[A-Z])|MouseLeft$|Key[A-Z]|Arrow|Escape$|Space$|Enter$|WASD$|Arrows$)/.test(n));
     expect(codes.filter((c) => (c.startsWith('Pad') || c === 'DPad') && !padCodes.has(c))).toEqual([]);
     expect(codes.filter((c) => c.startsWith('Swipe') && !(Object.values(bundle.SWIPE_KEYS) as string[]).includes(c))).toEqual([]);
-    expect(codes.filter((c) => c.startsWith('Touch') && !['TouchTap', 'TouchSwipe', 'TouchStick', 'TouchControls'].includes(c))).toEqual([]);
+    expect(codes.filter((c) => c.startsWith('Touch') && ![bundle.TOUCH_KEY, 'TouchTap', 'TouchSwipe', 'TouchStick', 'TouchControls'].includes(c))).toEqual([]);
     // a capitalised name is an export; a call, an export or a method of the engine's input, HUD,
     // engine, controls or a session
     const named = lead.filter((m) => !codes.includes(m[1]!) && /^[A-Z]/.test(m[1]!)).map((m) => m[1]!);

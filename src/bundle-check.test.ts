@@ -190,10 +190,11 @@ export const createGame = () => ({
     for (const b of input.buttonEvents) if (!b.down) this.heard.push(b.code + ' up at ' + Math.floor(((b.x + 1) / 2) * engine.renderer.resolution.width) + ' ' + this.n);
     this.down = CODES.filter((c) => input.isDown(c)).join('+');
     this.dragged = (this.dragged ?? 0) + input.mouseDelta.x;
+    this.fastest = Math.max(this.fastest ?? 0, input.mouseDelta.x);
     this.stick = input.padAxis.x.toFixed(1);
   },
   cameraTarget: () => at,
-  status() { return this.heard.join(', ') + ' | ' + this.n + ' | ' + this.down + ' | ' + this.stick + ' | ' + this.dragged; },
+  status() { return this.heard.join(', ') + ' | ' + this.n + ' | ' + this.down + ' | ' + this.stick + ' | ' + this.dragged + (this.dragged ? ', ' + this.fastest + ' a frame' : ''); },
   fingerprint() { return this.status(); },
 });
 if (typeof document !== 'undefined') await Engine.start(createGame(), withUrlOptions({ container: document.getElementById('app') }));
@@ -211,13 +212,16 @@ if (typeof document !== 'undefined') await Engine.start(createGame(), withUrlOpt
     expect(heard('KeyW+Space*2,KeyW*1,KeyW+Space*2')).toBe('KeyW 1, Space 1, Space 4 | 5 | KeyW+Space | 0.0 | 0');
     expect(heard('*4,*4')).toBe(' | 8 |  | 0.0 | 0');
     expect(heard('PadLStick:1,0*5,PadLStick:1,0+PadA*3,PadLStick:0.5,0+PadA*3,*1'), 'a pad’s stick and buttons go on too').toMatch(/^PadA 6 \| 12 \| {2}\| 0\.0/);
-    expect(heard('MouseLeft@10,20*2,MouseLeft@30,20*10,*1'), 'a button held on at another spot drags: 20 art pixels, 40 on the page').toBe('MouseLeft 1, MouseLeft up at 30 13 | 13 |  | 0.0 | 40');
+    expect(heard('MouseLeft@10,20*2,MouseLeft@30,20*10,*1'), 'a button held on at another spot drags: 20 art pixels, 40 on the page').toBe('MouseLeft 1, MouseLeft up at 30 13 | 13 |  | 0.0 | 40, 4 a frame');
+    // a menu that opens lets go of everything (`input.release`): a key held on is no new press there
+    const { status } = checked(listening.replace('this.n++;', 'if (++this.n === 3) input.release();'), 'KeyW*5,KeyW+KeyD*5');
+    expect(status).toBe('KeyW 1, KeyD 6 | 10 | KeyD | 0.0 | 0');
   }, 60_000);
 
   it('a finger taps, drags and flicks; the name its prompt has says what to write', () => {
     expect(heard('Touch@100,80*4,*3,Touch@100,80*2,*1')).toBe('Touch 1, Touch up at 100 5, Touch 8, Touch up at 100 10 | 10 |  | 0.0 | 0');
-    expect(heard('Touch@100,80*2,Touch@200,80*10,*1'), 'quick: a swipe').toBe('Touch 1, SwipeRight 13, Touch up at 200 13 | 13 |  | 0.0 | 200');
-    expect(heard('Touch@100,80*2,Touch@200,80*40,*1'), 'slow: a drag').toBe('Touch 1, Touch up at 200 43 | 43 |  | 0.0 | 200');
+    expect(heard('Touch@100,80*2,Touch@200,80*10,*1'), 'quick: a swipe').toBe('Touch 1, SwipeRight 13, Touch up at 200 13 | 13 |  | 0.0 | 200, 20 a frame');
+    expect(heard('Touch@100,80*2,Touch@200,80*50,*1'), 'slow: a drag').toBe('Touch 1, Touch up at 200 53 | 53 |  | 0.0 | 200, 4 a frame');
     const { status, stderr } = check('TouchTap*3');
     expect([status, stderr]).toEqual([2, expect.stringMatching(/a finger \(Touch@x,y\); TouchTap is only its name in a prompt/)]);
   }, 60_000);
