@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Box3, BoxGeometry, type Camera, Group, InstancedMesh, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, Vector3 } from 'three/webgpu';
-import { findShot, type Shot } from './shot';
+import { Box3, BoxGeometry, type Camera, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, SphereGeometry, Vector3 } from 'three/webgpu';
+import { Animal } from './animal/Animal';
+import { Rng } from './random';
+import { findShot, Obstacles, type Shot } from './shot';
 
 const box = (w: number, h: number, d: number, at: readonly [number, number, number]): Mesh => {
   const m = new Mesh(new BoxGeometry(w, h, d), new MeshBasicMaterial());
@@ -82,6 +84,66 @@ describe('findShot', () => {
     const s = findShot(scene, fox, { side: 'left', yaw: 0 });
     expect(s.seen).toBe(1);
     expect(new Vector3(...s.camera.position).distanceTo(new Vector3(...open)), 'somewhere else').toBeGreaterThan(0.2);
+  });
+
+  it('sees what three’s own ray sees, from either side of a face, through any thing however large', () => {
+    const rng = new Rng('obstacles');
+    const scene = new Scene();
+    const many = new InstancedMesh(new BoxGeometry(0.6, 0.4, 0.5), new MeshBasicMaterial({ side: DoubleSide }), 12);
+    for (let i = 0; i < 12; i++) many.setMatrixAt(i, new Matrix4().makeRotationY(i).setPosition(rng.range(-6, 6), rng.range(0, 4), rng.range(-6, 6)));
+    for (let i = 0; i < 30; i++) {
+      const m = new Mesh(i % 3 ? new BoxGeometry(rng.range(0.1, 3), rng.range(0.1, 3), rng.range(0.1, 3)) : new SphereGeometry(rng.range(0.2, 1), 9, 6), new MeshBasicMaterial({ side: DoubleSide }));
+      m.position.set(rng.range(-8, 8), rng.range(0, 5), rng.range(-8, 8));
+      m.rotation.set(rng.range(0, 3), rng.range(0, 3), 0);
+      m.scale.setScalar(rng.range(0.5, 1.5));
+      scene.add(m);
+    }
+    const ground = new Mesh(new PlaneGeometry(200, 200).rotateX(-Math.PI / 2), new MeshBasicMaterial({ side: DoubleSide }));
+    scene.add(many, ground);
+    const region = new Box3(new Vector3(-9, -1, -9), new Vector3(9, 8, 9));
+    const obstacles = new Obstacles(scene, null, () => true, region);
+    const ray = new Raycaster();
+    let blocked = 0;
+    for (let i = 0; i < 1500; i++) {
+      const [a, b] = [0, 1].map(() => new Vector3(rng.range(-9, 9), rng.range(-0.5, 7), rng.range(-9, 9))) as [Vector3, Vector3];
+      const far = a.distanceTo(b);
+      ray.set(a, b.clone().sub(a).normalize());
+      [ray.near, ray.far] = [far * 1e-3, far];
+      const free = ray.intersectObjects(scene.children, false).length === 0;
+      if (!free) blocked++;
+      expect(obstacles.clear(a, b), `ray ${i}`).toBe(free);
+    }
+    expect(blocked).toBeGreaterThan(300);
+    expect(blocked).toBeLessThan(1300);
+  });
+
+  it('takes an animal for where it stands now, wherever that is and whatever it does', () => {
+    const scene = new Scene();
+    const fox = new Animal('fox');
+    scene.add(fox.object);
+    for (const at of [[5, 0, 3], [-30, 2, 12]] as const) {
+      for (const sit of [0, 1]) {
+        fox.place({ x: at[0], y: at[1], z: at[2] }, 1);
+        fox.want.sit = sit;
+        for (let i = 0; i < 90; i++) fox.update(1 / 60, { x: at[0], y: at[1], z: at[2] }, 1);
+        const s = findShot(scene, fox.object, { side: 'center' });
+        const [x, y, z] = s.camera.target;
+        expect(Math.hypot(x - at[0], z - at[2]), `at ${at.join()}, sit ${sit}`).toBeLessThan(0.35);
+        expect(y - at[1]).toBeGreaterThan(0.15);
+        expect(y - at[1]).toBeLessThan(0.9);
+      }
+    }
+  });
+
+  it('a level of a hundred thousand triangles in one mesh keeps nobody waiting', () => {
+    const { scene, fox } = garden();
+    const lawn = new Mesh(new PlaneGeometry(40, 40, 230, 230).rotateX(-Math.PI / 2), new MeshBasicMaterial());
+    const at = lawn.geometry.getAttribute('position');
+    for (let i = 0; i < at.count; i++) at.setY(i, Math.sin(i * 1.7) * 0.05);
+    scene.add(lawn);
+    const t = performance.now();
+    expect(findShot(scene, fox).seen).toBe(1);
+    expect(performance.now() - t, 'ms (three’s ray takes ten seconds and more)').toBeLessThan(1500);
   });
 
   it('looks through grass and hidden things, and says how much it sees where nothing is free', () => {
