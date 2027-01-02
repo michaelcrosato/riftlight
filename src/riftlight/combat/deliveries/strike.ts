@@ -1,6 +1,7 @@
-import type { Mesh } from 'three/webgpu';
+import { type Mesh, Vector3 } from 'three/webgpu';
 import type { Actor } from '../../actors/Actor';
 import type { Vec } from '../../core/saved';
+import { covers } from '../footprint';
 import { FINISHER } from '../tuning';
 import { arcDecal } from '../visuals';
 import { EffectBase, type CastContext, type CombatEffect, type EffectState, v3, vec } from './types';
@@ -31,6 +32,14 @@ export function inArc(c: CastContext, range: number, arcDeg: number): Actor[] {
   });
 }
 
+/** Whom a swing reaches: those on the sign it showed, else in its arc. */
+function inReach(c: CastContext, range: number, arc: number): Actor[] {
+  const { within } = c.opts;
+  if (!within) return inArc(c, range, arc);
+  const from = new Vector3(within.x, c.caster.position.y, within.z);
+  return c.combat.actors.query(from, within.size, [], (a) => a.alive && c.caster.hostileTo(a) && covers(within, a.position, a.radius));
+}
+
 /** A swing as data: its age, where the swoosh stands, who it hit (by id, those still around). */
 interface StrikeState extends EffectState {
   readonly age: number;
@@ -59,7 +68,7 @@ class Strike extends EffectBase {
         if (a) this.hit.push(a);
       }
     } else {
-      for (const t of inArc(c, d.range, arc)) {
+      for (const t of inReach(c, d.range, arc)) {
         if (c.combat.hides(c.caster.position, t)) continue;
         const r = c.combat.hit(c.caster, t, c.skill, { scale: fin ? FINISHER.damage : 1, knockback: fin ? FINISHER.knockback : 1 });
         if (r) this.hit.push(t);
@@ -68,7 +77,7 @@ class Strike extends EffectBase {
     }
     // the swoosh: a flat arc at chest height, white for the finisher
     const look = c.skill.def.look;
-    this.swoosh = this.show(arcDecal(fin ? 'white' : (look.glow?.[0] ?? look.color), arc, d.range * 0.45, d.range * 0.95));
+    this.swoosh = this.show(arcDecal(fin ? 'white' : (look.glow?.[0] ?? look.color), c.opts.within?.width ?? arc, d.range * 0.45, d.range * 0.95));
     if (from) this.swoosh.position.copy(v3(from.at));
     else this.swoosh.position.set(c.caster.position.x, c.caster.position.y + 0.95, c.caster.position.z);
     this.swoosh.rotation.y = Math.atan2(c.dir.x, c.dir.z);

@@ -1,26 +1,18 @@
-// Fair fights: what is shown is what hurts (docs/game/combat.md *Fair fights*), in the real levels
+// Fair fights: what is shown is what hurts (docs/game/attacks.md *Fair fights*), in the real levels
 // headless. Every attack lands where its sign lay and reaches whoever has their feet on it, no further;
 // and nothing that hurts a lot comes before its sign has lain there long enough to step off it.
 import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { decodeState, encodeState } from '../../engine/snapshot';
 import type { Actor } from '../actors/Actor';
 import { covers, type Footprint } from '../combat/footprint';
 import { AIM_RANGE } from '../combat/tuning';
-import type { Telegraph } from '../game/ports';
 import { BOSS_ATTACKS, type MonsterEvent } from '../monsters';
 import type { MonsterUnit } from './monsters';
-import { blows, clear, enterLevel, floor, openFloor, put, sturdy, type TestLevel } from './testLevel';
+import { blows, clear, enterLevel, floor, ground, openFloor, put, sturdy, type TestLevel } from './testLevel';
 import { WIRE_TUNING } from './tuning';
 
 const T = 120_000;
-
-/** A sign as the ground it covers. */
-function ground(t: Telegraph): Footprint {
-  const { x: dx, z: dz } = t.dir ?? { x: 0, z: 1 };
-  const size = t.kind === 'circle' ? t.radius : t.length!;
-  const back = t.kind === 'line' ? size / 2 : 0;
-  return { kind: t.kind!, x: t.at.x - dx * back, z: t.at.z - dz * back, dx, dz, size, width: t.width ?? 0 };
-}
 
 describe('an attack covers what it showed', () => {
   let l: TestLevel;
@@ -71,7 +63,7 @@ describe('an attack covers what it showed', () => {
     T,
   );
 
-  it.each([['charger', 'charge'], ['sniper', 'snipe']])(
+  it.each([['charger', 'charge'], ['sniper', 'snipe'], ['tank', 'spikes']])(
     'a %s’s %s: its line, from its start to its end and no wider',
     (archetype, skill) => {
       const { stage } = l;
@@ -94,6 +86,68 @@ describe('an attack covers what it showed', () => {
     },
     T,
   );
+
+  it('a row of spikes still running as its tank’s next attack begins (a boss’s long one, a host’s on another copy): its sign lies there to its last, in a save-state too', () => {
+    const { stage, actor, h } = l;
+    const home = openFloor(stage, 5, 4);
+    const from = home.clone().add(new Vector3(-3, 0, 0));
+    for (const falls of [false, true]) {
+      const unit = spawn('tank', from, 4);
+      put(actor, home);
+      h.engine.step(1);
+      put(unit.actor, from);
+      expect(unit.brain.command('spikes', stage.brainWorld, actor)).toBe(true);
+      const shown = unit.liveTelegraph!.footprint();
+      const row = () => stage.world.combat.active('spikes')[0]?.save() as unknown as { up: number } | undefined;
+      const lies = () => stage.telegraphs().some((t) => t.kind === 'line' && Math.hypot(ground(t).x - shown.x, ground(t).z - shown.z) < 0.01);
+      const decals = () => unit.actor.alive && stage.root.children.filter((o) => o.name === 'Telegraph:line').length;
+      for (let i = 0; i < 120 && row()?.up !== 2; i++) h.engine.step(1);
+      unit.showTelegraph({ shape: 'circle', size: 2, at: 'self' }, from, from, 1);
+      expect(unit.replaySkill('slam', from)).toBe(true);
+      expect(unit.liveTelegraph!.kind).toBe('circle');
+      if (falls) {
+        unit.actor.die(null);
+        expect(stage.telegraphs()).toEqual([]);
+        h.engine.step(60);
+        expect(row(), 'no more of them come').toBeUndefined();
+      } else {
+        unit.load(decodeState(JSON.parse(JSON.stringify(encodeState(unit.save())))) as ReturnType<MonsterUnit['save']>, stage.world.combat.index());
+        expect(decals()).toBe(1);
+        for (; (row()?.up ?? 9) < 7; h.engine.step(1)) expect(lies(), `${row()!.up} have come`).toBe(true);
+        h.engine.step(30);
+        expect([lies(), decals()], 'and goes').toEqual([false, 0]);
+      }
+      clear(l);
+    }
+  }, T);
+
+  it('who falls takes their blow along with its sign, whatever of it is under way', () => {
+    const { stage, actor, h } = l;
+    const home = openFloor(stage, 6, 5);
+    for (const [archetype, skill, d] of [['tank', 'spikes', 5], ['sniper', 'snipe', 8], ['mortar', 'mortar', 6], ['leaper', 'leap', 5], ['charger', 'charge', 5]] as const)
+      for (const falls of [false, true]) {
+        const at = floor(stage).filter((c) => stage.nav.walkableLine(home, c)).sort((p, q) => Math.abs(p.distanceTo(home) - d) - Math.abs(q.distanceTo(home) - d))[0]!;
+        const unit = spawn(archetype, home, 4);
+        h.engine.step(1);
+        put(unit.actor, home);
+        put(actor, at);
+        expect(unit.brain.command(skill, stage.brainWorld, actor)).toBe(true);
+        const { act } = unit as unknown as { act: { fired: boolean } };
+        const b = blows(l);
+        for (let i = 0; i < 150; i++) {
+          put(actor, at);
+          h.engine.step(1);
+          if (falls && act.fired && unit.actor.alive) {
+            expect(b.list, `${skill} is under way`).toEqual([]);
+            unit.actor.die(null);
+            expect(stage.telegraphs()).toEqual([]);
+          }
+        }
+        b.off();
+        expect(b.list.map((x) => x.what), falls ? `${archetype} fell` : `${archetype} stands`).toEqual(falls ? [] : [skill]);
+        clear(l);
+      }
+  }, T);
 
   it('a hazard’s strike: its circle, to the edge and not past it', () => {
     const { stage, actor, h } = l;

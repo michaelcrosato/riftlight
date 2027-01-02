@@ -41,6 +41,22 @@ describe('didYouMean', () => {
 });
 
 describe('a mistaken name says so, once', () => {
+  it('a tap by the name its prompt has is read; a game that clicks and never taps is told as a finger comes down', () => {
+    const tap = (i: Input) => i.setHand(5, 5, 'Touch', { width: 100, height: 100 }, 0);
+    const reads = new Input(null);
+    reads.claiming = true; // in the game's own hooks
+    reads.beginFrame(1, 1 / 60);
+    tap(reads);
+    expect([reads.isDown('TouchTap'), reads.wasPressed('TouchTap'), reads.consumePress('TouchTap'), reads.consumePress('Touch')], 'one press, used once').toEqual([true, true, true, false]);
+    for (const [codes, deaf] of [[['MouseLeft', 'Touch'], false], [['KeyW'], false], [['MouseLeft'], true]] as const) {
+      const i = new Input(null);
+      i.claiming = true;
+      i.wasPressed(...codes);
+      expect([i.deafToTaps, said(() => tap(i)).length], codes.join()).toEqual([deaf, deaf ? 1 : 0]);
+    }
+    expect(said(() => reads.wasPressed('TouchTap', 'TouchStick'))).toEqual([]);
+  });
+
   it('a key code nothing presses, read or set', () => {
     const i = new Input(null);
     expect(said(() => i.isDown('W', 'KeyA'))).toEqual([expect.stringMatching(/^\[input\] nothing presses "W" \(did you mean "KeyW"\?\): a code is a key by its place/)]);

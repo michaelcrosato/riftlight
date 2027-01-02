@@ -130,7 +130,7 @@ export function shaderKind(m: Mesh): string {
   return [m.type, m.receiveShadow, skeleton?.bones.length ?? 0, !!m.geometry.index, Object.keys(m.geometry.attributes).join(), ...materials.flatMap((x) => [x.customProgramCacheKey(), x.transparent, x.side, x.blending, x.depthWrite, x.vertexColors, !!(x as { map?: unknown }).map])].join('|');
 }
 
-/** One of each kind of thing a fight draws and a level at rest does not: what attacks show on the floor, what shines in a wind-up, flies or falls. */
+/** One of each kind of thing a fight draws and a level at rest does not: what attacks show on the floor, what shines in a wind-up, flies or falls (`levelGpu.headless.test.ts` has every attack there is drawn, and names what is missing here). */
 function fightKinds(): Object3D[] {
   const signs = (['circle', 'cone', 'line'] as const).map((shape) => createTelegraph({ shape, size: 1 }).object);
   const flying = (['arrow', 'rock'] as const).map((shape) => projectileMesh({ color: 'white', shape }));
@@ -160,7 +160,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   readonly rng: Rng;
   readonly brainWorld: BrainWorld;
   readonly skins = new MonsterSkins();
-  /** Watches what monsters start and who joins (a shared world's host: docs/game/session.md). */
+  /** Watches what monsters start and who joins (a shared world's host: docs/game/shared-world.md). */
   observer: MonsterObserver | null = null;
   /** No drops and no health globes (`LevelSpec.spoils`). */
   readonly noDrops: boolean;
@@ -368,10 +368,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
 
   telegraphs(): readonly Telegraph[] {
     const out: Telegraph[] = [];
-    for (const u of this.list) {
-      const t = u.actor.alive ? u.telegraph() : null;
-      if (t) out.push(t);
-    }
+    for (const u of this.list) if (u.actor.alive) out.push(...u.telegraphs());
     out.push(...this.hazards.telegraphs());
     return out;
   }
@@ -386,9 +383,21 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
 
   spawn(seed: number, at: Vector3, rank: Rank = 'normal', kind?: MonsterKind): MonsterHandle {
     const genome = this.deps.monsters.genome(seed, this.depth, rank, this.spec.archetypes, kind);
+    at = this.footing(at);
     const u = this.build(genome, at, { boss: null, add: false });
     u.brain.home.copy(at);
     return u;
+  }
+
+  /** `at`, or in a wall or over the void the middle of the first floor from there toward the hero (who stands on some). */
+  private footing(at: Vector3): Vector3 {
+    const to = (this.heroActor()?.position ?? this.level.start).clone().setY(at.y);
+    const steps = Math.ceil(at.distanceTo(to) * 4);
+    for (let i = 0; i <= steps; i++) {
+      const p = at.clone().lerp(to, steps ? i / steps : 0);
+      if (this.walkable(p.x, p.z, false)) return i ? p.set(Math.floor(p.x) + 0.5, at.y, Math.floor(p.z) + 0.5) : at;
+    }
+    return at;
   }
 
   collide(p: Vector3, radius: number): void {
@@ -1108,7 +1117,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     return handle;
   }
 
-  /** A monster the host made (a shared world's client): the same body here, a puppet of the host's (docs/game/session.md). */
+  /** A monster the host made (a shared world's client): the same body here, a puppet of the host's (docs/game/shared-world.md). */
   spawnPuppet(genome: Genome, at: Vector3, add: boolean): MonsterUnit {
     const u = this.build(genome, at, { boss: null, add });
     u.makePuppet();
@@ -1158,7 +1167,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   }
 
   spawnAdds(from: MonsterUnit, o: { count: number; archetype?: string; scale?: number; mode: 'summon' | 'split' | 'clone'; at: Vector3 }): void {
-    // a puppet's adds are its host's to make: they arrive by what the host says (docs/game/session.md)
+    // a puppet's adds are its host's to make: they arrive by what the host says (docs/game/shared-world.md)
     if (from.puppet) return;
     const alive = this.list.filter((u) => u.add && u.actor.alive).length;
     const n = Math.min(o.count, MAX_ADDS - alive);

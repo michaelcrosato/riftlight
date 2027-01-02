@@ -24,6 +24,7 @@ import { MECHANICS } from './mechanics';
 import { box, OctaGeo, mesh, PropTarget, type PropTargetState } from './mechanics/common';
 import type { LevelEnv, LevelHooks, LevelMechanicDef, LevelMechanicRuntime, MechanicElement, MechanicLevel, MechanicState, MonsterSpawn } from './mechanics/types';
 import { LevelNav, type NavState } from './nav';
+import { Wildlife, type WildlifeState } from './wildlife';
 import { type Feature, type Pack, type LevelPlan, planLevel, SHRINES } from './plan';
 import { glowMaterial, tint } from './themes/props';
 import type { LevelTheme } from './themes/themes';
@@ -44,7 +45,7 @@ export interface LevelContext {
   /** Every live actor (hero + monsters) the game simulates. */
   actors(): readonly ActorLike[];
   /**
-   * The players' heroes, the player's own first (a shared world has several: docs/game/session.md).
+   * The players' heroes, the player's own first (a shared world has several: docs/game/shared-world.md).
    * Default: the first living hero-faction actor.
    */
   heroes?(): readonly ActorLike[];
@@ -118,6 +119,8 @@ export interface LevelState {
   readonly mechanics: readonly { readonly id: string; readonly state: MechanicState }[];
   /** What happens on the way, as far as it has come. */
   readonly events: readonly { readonly id: string; readonly state: MechanicState }[];
+  /** The crows and rabbits about (none in a state from before there were any). */
+  readonly wildlife?: WildlifeState;
 }
 
 export interface Level {
@@ -156,7 +159,7 @@ export interface Level {
   condition(actor: ActorLike, name: string, on: boolean): void;
   /** An actor left the level while it goes on (a couch guest went home): what the level had on its sheet comes off. */
   release(actor: ActorLike): void;
-  /** One shared world for several copies of the game (docs/game/session.md): how this one takes part; null: it is its own. */
+  /** One shared world for several copies of the game (docs/game/shared-world.md): how this one takes part; null: it is its own. */
   shared: SharedLevel | null;
   /** What the host decided here (`SharedLevel.tell`): the same happens in this copy; `by`: this copy's hero, if theirs is what it gives. */
   told(of: string, what: readonly number[], by: ActorLike | null): void;
@@ -257,6 +260,7 @@ class LevelRuntime implements Level {
   private lastSafe = new Vector3();
   private revealTimer = 0;
   private readonly mctx: MechanicLevel;
+  private readonly wildlife: Wildlife;
 
   constructor(
     readonly plan: LevelPlan,
@@ -309,6 +313,11 @@ class LevelRuntime implements Level {
       this.happenings.push({ event, def, runtime: def.install({ ...this.mctx, rng: new Rng(event.seed).fork('level'), event, stage, packs: plan.packs, pack, sees }) });
     }
     this.applyTheme();
+    this.wildlife = new Wildlife(
+      { theme: plan.theme.id, seed: plan.spec.seed, layout: this.layout, nav: this.nav, keepOff: [this.start, this.exitPortal.position, ...[...plan.features, ...plan.packs.flatMap((p) => p.members)].map((p) => new Vector3(p.x + 0.5, 0, p.z + 0.5))] },
+      (kind) => void (kind === 'crow' && ctx.audio?.play('caw')),
+    );
+    this.root.add(this.wildlife.root);
 
     this.offs.push(
       // who falls, hero or monster, lies there without the level's rules on it, and rises without them
@@ -419,6 +428,7 @@ class LevelRuntime implements Level {
     for (const h of rest) this.marks.share(first!, h);
     this.animate();
     this.applyEnv();
+    this.wildlife.update(dt, this.party());
   }
 
   save(): LevelState {
@@ -449,6 +459,7 @@ class LevelRuntime implements Level {
       targets,
       mechanics: this.mechanics.map((m) => ({ id: m.def.id, state: m.runtime.save() })),
       events: this.happenings.map((h) => ({ id: h.event.id, state: h.runtime.save() })),
+      wildlife: this.wildlife.save(),
     };
   }
 
@@ -501,6 +512,7 @@ class LevelRuntime implements Level {
     Object.assign(this.env, s.env);
     this.rng.state = s.rng;
     this.mctx.rng.state = s.mechanicsRng;
+    if (s.wildlife) this.wildlife.load(s.wildlife);
     // props: the saved ones in their order (one taken away since stays away)
     this.propTargets.clear();
     s.targets.forEach((t, i) => {
@@ -538,6 +550,7 @@ class LevelRuntime implements Level {
     if (this.ctx.world) (this.ctx.world.scene as Scene & { fogNode: Node | null }).fogNode = null;
     // Removed from the scene here, so the engine's unload won't see it: free it ourselves
     // (merged level geometry; shared materials and geometries are kept).
+    this.wildlife.dispose();
     this.root.removeFromParent();
     disposeObject(this.root);
   }

@@ -28,6 +28,7 @@ import { type Impact, impact, type ImpactName, type ImpactOptions } from './impa
 import { LoadingScreen } from './LoadingScreen';
 import { Particles } from './particles/Particles';
 import { DEFAULT_TOUCH_BUTTONS, HUB_WAKE, hubTouchButtons, type TouchButton, TouchControls, type TouchCorner } from './TouchControls';
+import { BestResults } from './best';
 import { Settings, urlSettings } from './settings';
 import { type ControlTable, Controls, setActiveControls } from './controls';
 import { hidesPointer, PointerCursor } from './cursor';
@@ -97,6 +98,8 @@ export interface GameContext {
   readonly random: Rng;
   /** Sound effects, music, volumes (src/engine/audio). */
   readonly audio: AudioManager;
+  /** The player's best results, kept between visits: `best.offer('time', seconds, 'lowest')`, `best.get('time')` (src/engine/best.ts). */
+  readonly best: BestResults;
   /**
    * A DualSense's light bar and adaptive triggers through 52in1, only while the player allows them
    * (src/engine/hub/dualsense.ts): `dualsense.light(PALETTE.red)`. Outside 52in1, headless and
@@ -174,8 +177,8 @@ export interface Game {
    * changes in the game goes through `ctx.input.send`, which the first frame that runs delivers.
    */
   paused?(ctx: GameContext, dt: number): void;
-  /** World position the camera follows. */
-  cameraTarget(ctx: GameContext): Vector3;
+  /** World position the camera follows (without it `CameraConfig.target`, or the origin, a person's height up in `third`). */
+  cameraTarget?(ctx: GameContext): Vector3;
   /** First-person eye position (defaults to cameraTarget + 0.7 up). */
   eyePosition?(ctx: GameContext): Vector3;
   /** One-line status for the debug UI (score, lives...). */
@@ -470,6 +473,9 @@ export function withUrlOptions(options: EngineOptions, search = location.search)
   return merged;
 }
 
+/** What a camera follows in a game without a `cameraTarget`: the config's target, else the origin, at a person's height for a camera that stands behind one. */
+const stillAt = (c: CameraConfig | undefined): [number, number, number] => c?.target ?? [0, c?.preset === 'third' || c?.preset === 'first' ? 1.2 : 0, 0];
+
 export class Engine {
   /** The engine's version (package.json). */
   static readonly version = ENGINE_VERSION;
@@ -485,6 +491,8 @@ export class Engine {
   readonly ambient: AmbientLight;
   readonly context: GameContext;
   readonly audio: AudioManager;
+  /** The player's best results, kept beside the settings (`ctx.best`). */
+  readonly best: BestResults;
   /**
    * The player's 52in1 settings (`window.AIHubSettings`; defaults outside the hub): the engine
    * applies the music and effects volumes itself; a game reads the microphone's gate here.
@@ -627,6 +635,8 @@ export class Engine {
     castBall: (from: Vector3, dir: Vector3, max: number, radius: number) => this.physics.castBall(from, dir, max, radius, CAMERA_IGNORE),
   };
   private readonly cameraUpdate: CameraUpdate;
+  /** What the camera follows in a game that says nothing (`Game.cameraTarget`): its config's target, or the origin. */
+  private readonly stillTarget = new Vector3();
 
   private constructor(
     game: Game,
@@ -662,6 +672,7 @@ export class Engine {
     this.syncHubAudio();
     this.hubSettings.onChange(this.syncHubAudio);
     this.settings = new Settings(this, settingsKey);
+    this.best = new BestResults(page ? settingsKey : null);
     this.settings.onChange(() => this.moods.refresh()); // a look chosen or given back under a mood
     // rumbles follow the player's vibration (a host's, such as the AI Hub's, scales on top of it)
     this.input.vibration = this.settings.values.vibration ?? 1;
@@ -704,6 +715,7 @@ export class Engine {
     this.controls = new Controls(this.input, this.settings);
     this.controls.touch = options.touch === true; // a page says once its touch controls exist (finishStart)
     this.hud.controls = this.controls;
+    this.hud.lookedAt = (at, out) => this.camera.screenOf(at, out);
     setActiveControls(this.controls); // `{key:action}` in every line names this game's controls
     renderer.onError = (e) => this.reportError(e); // a view or mirror that throws: on screen, in errors
     this.context = {
@@ -723,6 +735,7 @@ export class Engine {
         return random();
       },
       audio: this.audio,
+      best: this.best,
       dualsense: this.dualsense,
       particles: this.particles,
       hud: this.hud,
@@ -1063,6 +1076,7 @@ export class Engine {
       const engine = new Engine(game, renderer, physics, camera, scene, options);
       undo = () => engine.dispose();
       engine.startCamera = { ...options.camera, preset: camera.preset };
+      engine.stillTarget.set(...stillAt(options.camera));
       scene.background = new Color(options.background ?? PALETTE.night);
       engine.defaults = {
         background: scene.background.getHex(),
@@ -1172,6 +1186,7 @@ export class Engine {
         ...(ortho ? { viewHeight: (old.camera as OrthographicCamera).top * 2 } : { fov: config.fov ?? (old.camera as PerspectiveCamera).fov }),
       };
     }
+    if (cfg.target || !this.game.cameraTarget) this.stillTarget.set(...stillAt(cfg));
     const rig = createCameraRig(cfg);
     rig.setAspect(this.renderer.resolution.width / this.renderer.resolution.height);
     rig.teleport(this.aimedAt());
@@ -1286,7 +1301,7 @@ export class Engine {
   /** Snapshot for tests, tooling and agents. */
   state() {
     const r = this.renderer;
-    const target = this.ready ? this.game.cameraTarget(this.context) : this.camera.focus;
+    const target = this.ready ? (this.game.cameraTarget?.(this.context) ?? this.stillTarget) : this.camera.focus;
     return {
       version: ENGINE_VERSION,
       game: this.game.name,
@@ -1535,6 +1550,7 @@ export class Engine {
   /** Switch the camera preset for a level that is loading (no game hooks, no URL sync). */
   private useCamera(config: CameraConfig): void {
     this.startCamera = { ...config, preset: config.preset ?? 'iso' };
+    this.stillTarget.set(...stillAt(config));
     const rig = createCameraRig(this.startCamera);
     rig.setAspect(this.renderer.resolution.width / this.renderer.resolution.height);
     rig.focus.copy(this.camera.focus);
@@ -1657,7 +1673,8 @@ export class Engine {
   /** What a recording that begins now says besides its frames; `from`: the save-state of this moment. */
   private head(from?: () => Snapshot): Head {
     const density = this.renderer.touchDensity;
-    return { engine: ENGINE_VERSION, game: this.game.name, ...gameArgs(this.game), seed: this._seed, time: this.time, view: this.framedFor(), ...(density > 0 ? { density } : {}), ...(this.controls.touch ? { touch: true } : {}), camera: this.camera.state(), ...this.input.begun(), ...(from ? { from } : {}) };
+    const best = this.best.values;
+    return { engine: ENGINE_VERSION, game: this.game.name, ...gameArgs(this.game), seed: this._seed, time: this.time, view: this.framedFor(), ...(density > 0 ? { density } : {}), ...(this.controls.touch ? { touch: true } : {}), camera: this.camera.state(), ...(Object.keys(best).length ? { best } : {}), ...this.input.begun(), ...(from ? { from } : {}) };
   }
 
   /** What the frames are framed for now, as a recording says it. */
@@ -1743,12 +1760,15 @@ export class Engine {
     this.settings.close(); // they pause the game and release its input: shut before the replay plays
     const volumes = { ...this.audio.volume };
     const settings = this.settings.values;
+    const best = this.best.values;
     const persist = { audio: this.audio.persist, settings: this.settings.persist }; // headless never stores them
     this.input.playing = true;
     this.syncHubAudio(); // the controller's speaker is an output: the speaker bus plays with the rest
     this.input.playFrom(rec); // what the level's setup read: the device, the pads that had joined... as the recorded level began
     this.audio.persist = false;
     this.settings.persist = false;
+    this.best.persist = false;
+    this.best.replace(rec.best ?? {});
     const live = () => {
       this.replaying = false;
       this.input.playing = false;
@@ -1758,6 +1778,8 @@ export class Engine {
       this.audio.persist = persist.audio;
       this.settings.replace(settings);
       this.settings.persist = persist.settings;
+      this.best.replace(best);
+      this.best.persist = true;
     };
     const slow = setTimeout(() => console.warn('[engine] replay: start() has not finished after 10 s; nothing advances during a replay, so it must not wait on frames (load without a transition)'), 10_000);
     try {
@@ -2030,6 +2052,42 @@ export class Engine {
   private liveFrame(timeMs: number, dt: number, since: number): void {
     const running = this.ready && !this.paused && !this.holds.size;
     this.measure(timeMs, since, running); // (a menu's frames, or a loading screen's, say nothing of the game's)
+    const thrown = this.playFrame(dt, running);
+    if (thrown) this.reportError(thrown.error);
+    if (this.disposed) return; // a game hook disposed the engine during this frame
+    this.renderer.screen.update(dt, this.camera.camera); // transitions run on real time, loads included
+    this.fitView();
+    this.renderer.render();
+    this.hud.sync(this.renderer.resolution, this.renderer.framing);
+    // The status line is only built while the panel is on screen.
+    if (running && this.debug?.visible) this.debug.update(this.game.status?.(this.context) ?? '');
+    const drawn = this.onDrawn;
+    if (drawn.length) {
+      this.onDrawn = [];
+      setTimeout(() => drawn.forEach((f) => f())); // once the browser has put this frame on screen
+    }
+  }
+
+  /**
+   * @internal Tooling (the kit's check.mjs): one frame of 1/60 s as a player's page has it, in manual
+   * time and with nothing drawn. Unlike `step()`, a pause holds the game while its menu or the settings
+   * panel runs, and Options (Esc) opens the panel. A hook's exception is thrown.
+   */
+  playerStep(): void {
+    this.manual = true;
+    if (!this.ready || this.holds.size) return;
+    const dt = 1 / 60;
+    const thrown = this.playFrame(dt, !this.paused);
+    if (!this.disposed) {
+      this.renderer.screen.update(dt, this.camera.camera);
+      this.endFrame();
+      this.hud.sync(this.renderer.resolution, this.renderer.framing);
+    }
+    if (thrown) throw thrown.error;
+  }
+
+  /** What a player's frame plays (`running`: the game, else a pause menu, the settings or a load), nothing drawn; what a game hook threw. */
+  private playFrame(dt: number, running: boolean): { error: unknown } | null {
     let gameDt = 0; // game time stops while paused, loading or held
     if (running) gameDt = this.startFrame(dt);
     else {
@@ -2045,30 +2103,21 @@ export class Engine {
     this.input.wantsPointerLock = this.camera.preset === 'first' || (this.camera instanceof FreeRig && !this.camera.fixed);
     this.audio.update();
 
+    let thrown: { error: unknown } | null = null;
     try {
       if (running) this.advance(gameDt, dt);
       else if (this.holds.size) for (const hold of this.holds) hold.draw?.(dt);
       else if (this.ready && !settingsOpen && !this.settings.isOpen) this.pauseMenu(dt); // not on the frame the settings close (the Esc that closed them)
     } catch (e) {
-      this.reportError(e);
+      thrown = { error: e };
     }
     if (!running) this.input.dropQueued(); // presses made during a pause, its menu's too, never fire later
-    if (this.disposed) return; // a game hook disposed the engine during this frame
+    if (this.disposed) return thrown;
     // Options (Esc) opens the panel once this frame has run as it was recorded (Esc still held;
     // Options presses as it is let go, `HOST_CHORD`): a replay never opens it, so the frame must not
     // run with them let go. Not on the frame the panel closed (the Esc that closed it).
     if (this.ready && !settingsOpen) this.openSettingsOnKey();
-    this.renderer.screen.update(dt, this.camera.camera); // transitions run on real time, loads included
-    this.fitView();
-    this.renderer.render();
-    this.hud.sync(this.renderer.resolution, this.renderer.framing);
-    // The status line is only built while the panel is on screen.
-    if (running && this.debug?.visible) this.debug.update(this.game.status?.(this.context) ?? '');
-    const drawn = this.onDrawn;
-    if (drawn.length) {
-      this.onDrawn = [];
-      setTimeout(() => drawn.forEach((f) => f())); // once the browser has put this frame on screen
-    }
+    return thrown;
   }
 
   /**
@@ -2199,7 +2248,7 @@ export class Engine {
    */
   private aimedAt(): Vector3 {
     const { target } = this.cameraUpdate;
-    const next = this.game.cameraTarget(this.context);
+    const next = this.game.cameraTarget?.(this.context) ?? this.stillTarget;
     if (Number.isFinite(next.x + next.y + next.z)) target.copy(next);
     else this.reportError(new Error(`${this.game.name}: cameraTarget() gave (${next.x}, ${next.y}, ${next.z}): the camera stays where it was (a division by dt? it is 0 in a hitstop)`));
     return target;

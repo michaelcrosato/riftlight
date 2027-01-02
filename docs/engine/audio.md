@@ -46,7 +46,9 @@ is suspended while the tab is hidden, as the game stands still then, and resumes
 back or after iOS interrupts audio (at the next input if the browser insists on one). Before that,
 and without Web Audio (headless), every call is a silent no-op that still counts plays in
 `audio.counts` / `audio.log`, so tests can assert on sounds (a name no sound has is not one: it is
-warned about once). Volumes and mute live in `localStorage` per game, beside its settings
+warned about once). `audio.heard()` lists what was asked for and the loudest each left the game
+(`peak`, 0..1 of full scale), worked out from the data, headless too: a footstep at 0.007 is one nobody
+hears (the kit's `check.mjs` warns under 0.02). Volumes and mute live in `localStorage` per game, beside its settings
 (`pixel-engine:audio:<settings key>`, `audioStorageKey`; no key, as in the labs: this session only),
 with try/catch. 52in1's games share one origin, so no key is shared: a game with no volumes of its
 own yet takes those of the key every game once shared (`pixel-engine:audio`) once, saves them as its

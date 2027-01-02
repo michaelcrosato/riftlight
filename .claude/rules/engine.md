@@ -19,7 +19,7 @@ Must not break:
 - Lights come from `ctx.lights`, never a runtime `PointLight`; colours from `PALETTE`.
 - What games use is exported from `src/engine/index.ts`. The version and `CHANGELOG.md` stay as they
   are: they change when a kit is released (docs/engine/kit.md *Releasing a version*).
-- The kit's guides (docs/GUIDE.md, docs/GUIDE-CONTROLS.md, docs/GUIDE-RECIPES.md, docs/GUIDE-ASSETS.md)
+- The kit's guides (docs/GUIDE.md, docs/GUIDE-START.md, -CONTROLS.md, -HUB.md, -RECIPES.md, -ASSETS.md)
   are corrected where a change makes them false and get nothing new; `src/guide*.test.ts` run their
   code blocks.
 
@@ -32,7 +32,7 @@ Docs for a folder (read the one you need; docs/ENGINE.md is the index):
   `snapshot.ts`, `physics/rewind.ts` → determinism.md
 - `Engine.ts`, `input.ts`, `controls.ts` (prompts, glyphs), `ui/` (menus), `settings.ts`, `clock.ts` → game-api.md
 - `loadGame`, unloading (`Engine.ts`), `lifecycle.ts` → levels.md
-- `animation/procedural.ts` → procedural-motion.md; the rest of `animation/` → docs/ANIMATION.md
+- `animal/` → animals.md · `animation/procedural.ts` → procedural-motion.md; the rest of `animation/` → docs/ANIMATION.md
 - `render/headlessView.ts`, `render/view.ts`, `node.ts`, `Engine.headless` → headless.md
 - `hub/` → hub.md (`settings.ts`, `dualsense.ts`, `microphone.ts` → hub-settings.md) · `lang/`, `hud/deviceText.ts`, `hud/wrap.ts`, `animation/font.ts` → lang.md
 - a pad per player (`input.player`) → couch.md · `inspect/` → tooling.md · `model/`, `texture/` → docs/ASSETS.md · `src/bundle.ts` → kit.md

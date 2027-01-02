@@ -4,14 +4,16 @@
 //   node scripts/bundle.mjs --out dist/engine  (npm run build does this: the e2e suite "bundle" checks it)
 //
 // The kit: pixel-engine.js (one self-contained ES module: engine, three.js, Rapier + wasm,
-// hero kit, built-in models, CSS), GUIDE.md (docs/GUIDE.md), CONTROLS.md (docs/GUIDE-CONTROLS.md:
-// controllers, prompts, touch, 52in1's settings and sessions), RECIPES.md (docs/GUIDE-RECIPES.md:
-// more whole games), ASSETS.md (docs/GUIDE-ASSETS.md: models and textures), LIBRARY.md and
-// CREDITS.md (generated from the model and texture libraries, scripts/bundle/assets.ts), API.md
-// (generated from the TypeScript), pixel-engine.d.ts + types/, CHANGELOG.md, a starter game
-// (index.html + game.js, the guide's quick start), examples/ (the guides' other named code
-// blocks), check.mjs (plays a page in a
-// browser and reports errors and screenshots; draws model and texture sheets) and manifest.json.
+// hero kit, built-in models, CSS), README.md (docs/GUIDE-START.md: the one page to read first, and the
+// file list), the guides to look things up in: GUIDE.md (docs/GUIDE.md), CONTROLS.md
+// (docs/GUIDE-CONTROLS.md: controllers, prompts, touch), HUB.md (docs/GUIDE-HUB.md: 52in1), RECIPES.md
+// (docs/GUIDE-RECIPES.md: more whole games), ASSETS.md (docs/GUIDE-ASSETS.md: models and textures),
+// LIBRARY.md and CREDITS.md (generated from the model and texture libraries,
+// scripts/bundle/assets.ts), API.md (generated from the TypeScript), pixel-engine.d.ts + types/,
+// CHANGELOG.md, a starter game (index.html + game.js, the guide's quick start), examples/ (the guides'
+// other named code blocks), find.mjs (prints the exports, guide sections and models that match a name
+// or words), check.mjs (plays a page in a browser and reports errors and screenshots; draws model and
+// texture sheets) and manifest.json.
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -21,7 +23,7 @@ import { tsImport } from 'tsx/esm/api';
 import ts from 'typescript';
 import { build } from 'vite';
 import { generateApi } from './bundle/api.mjs';
-import { examplePage, guideBlocks, guideHeads, startsEngine } from './bundle/guide.mjs';
+import { examplePage, gamesAsFiles, guideBlocks, guideHeads, startsEngine } from './bundle/guide.mjs';
 import { SESSION_CLIENT } from './hub/head.mjs';
 import { helpExit } from './manual.mjs';
 
@@ -94,7 +96,9 @@ await build({
     assetsInlineLimit: Number.MAX_SAFE_INTEGER,
     chunkSizeWarningLimit: 8000,
     lib: { entry: join(root, 'src/bundle.ts'), formats: ['es'], fileName: () => 'pixel-engine.js' },
-    rolldownOptions: { input: join(root, 'src/bundle.ts'), output: { codeSplitting: false } }, // minified as vite.config.ts says
+    // minified as vite.config.ts says, but for its lines: Node prints the whole line an uncaught error was
+    // thrown in, and one of 3 MB is an agent's whole context (4% more, gzipped)
+    rolldownOptions: { input: join(root, 'src/bundle.ts'), output: { codeSplitting: false, minify: { codegen: { removeWhitespace: false } } } },
   },
 });
 const built = readdirSync(tmp);
@@ -103,7 +107,7 @@ const engineJs = readFileSync(join(tmp, 'pixel-engine.js'), 'utf8');
 if (/new URL\(["'`][^"'`]*\.(wasm|glb)["'`]/.test(engineJs)) throw new Error('bundle: a file reference was left outside the bundle');
 const banner =
   `/*! Pixel Engine ${version} (build ${buildId}). One self-contained ES module: import it from game.js, ` +
-  'see GUIDE.md. Includes three.js r186 (MIT) and Rapier 0.20 (Apache-2.0). */\n';
+  'see README.md. Includes three.js r186 (MIT) and Rapier 0.20 (Apache-2.0). */\n';
 writeFileSync(join(out, 'pixel-engine.js'), banner + engineJs);
 rmSync(tmp, { recursive: true, force: true });
 
@@ -132,19 +136,15 @@ const api = generateApi(program, join(root, 'src/bundle.ts'), join(root, 'src'),
 writeFileSync(join(out, 'API.md'), api.markdown);
 
 // 3. The guides, their code blocks as runnable pages, the library and credits, the changelog and
-// the check tool.
-const guide = readFileSync(join(root, 'docs/GUIDE.md'), 'utf8');
-const stamp = `> Pixel Engine **${version}**, build ${buildId}. The kit: \`README.md\` (what is where), this guide, \`API.md\`, \`pixel-engine.js\`.\n`;
-writeFileSync(join(out, 'GUIDE.md'), guide.replace(/^(# .*\n)/, `$1\n${stamp}`));
-const controlsGuide = readFileSync(join(root, 'docs/GUIDE-CONTROLS.md'), 'utf8');
-const controlsStamp = `> Pixel Engine **${version}**, build ${buildId}. Read \`GUIDE.md\` first; \`API.md\` has every signature.\n`;
-writeFileSync(join(out, 'CONTROLS.md'), controlsGuide.replace(/^(# .*\n)/, `$1\n${controlsStamp}`));
-const recipesGuide = readFileSync(join(root, 'docs/GUIDE-RECIPES.md'), 'utf8');
-const recipesStamp = `> Pixel Engine **${version}**, build ${buildId}. Each game here is a page in \`examples/\`: \`node check.mjs examples/<name>.html\` plays it.\n`;
-writeFileSync(join(out, 'RECIPES.md'), recipesGuide.replace(/^(# .*\n)/, `$1\n${recipesStamp}`));
-const assetsGuide = readFileSync(join(root, 'docs/GUIDE-ASSETS.md'), 'utf8');
-const assetsStamp = `> Pixel Engine **${version}**, build ${buildId}. Read \`GUIDE.md\` first. \`LIBRARY.md\` lists the built-in models and textures, \`CREDITS.md\` where they came from.\n`;
-writeFileSync(join(out, 'ASSETS.md'), assetsGuide.replace(/^(# .*\n)/, `$1\n${assetsStamp}`));
+// the tools. In the kit a guide's games are files only (game.js, examples/): the guide names them, so
+// looking a section up costs no game.
+const stamp = `> Pixel Engine **${version}**, build ${buildId}.\n`;
+const stamped = (markdown) => markdown.replace(/^(# .*\n)/, `$1\n${stamp}`);
+/** Each guide's source, by its name in the kit. README.md is the first page, with the file list under it (4, below). */
+const guides = Object.fromEntries(
+  [['README.md', 'GUIDE-START.md'], ['GUIDE.md', 'GUIDE.md'], ['CONTROLS.md', 'GUIDE-CONTROLS.md'], ['HUB.md', 'GUIDE-HUB.md'], ['RECIPES.md', 'GUIDE-RECIPES.md'], ['ASSETS.md', 'GUIDE-ASSETS.md']].map(([name, file]) => [name, readFileSync(join(root, 'docs', file), 'utf8')]),
+);
+for (const [name, markdown] of Object.entries(guides)) if (name !== 'README.md') writeFileSync(join(out, name), stamped(gamesAsFiles(markdown)));
 // LIBRARY.md and CREDITS.md from the libraries themselves (TypeScript, loaded through tsx)
 const { creditsMarkdown, libraryJson, libraryMarkdown, libraryRecords } = await tsImport('./bundle/assets.ts', import.meta.url);
 const records = libraryRecords();
@@ -173,16 +173,16 @@ const code = [pkg('three', 'three.js', 'https://threejs.org/'), pkg('@dimforge/r
 writeFileSync(join(out, 'CREDITS.md'), creditsMarkdown({ version, builtins: Object.keys(builtins), code }));
 cpSync(join(root, 'CHANGELOG.md'), join(out, 'CHANGELOG.md'));
 cpSync(join(root, 'LICENSE'), join(out, 'LICENSE'));
-cpSync(join(root, 'scripts/bundle/check.mjs'), join(out, 'check.mjs'));
+for (const tool of ['check.mjs', 'find.mjs']) cpSync(join(root, 'scripts/bundle', tool), join(out, tool));
 
-const blocks = guideBlocks(guide);
+const blocks = Object.values(guides).flatMap(guideBlocks);
 const quick = blocks.find((b) => b.name === 'quickstart');
 if (!quick) throw new Error('bundle: docs/GUIDE.md has no ```js quickstart block');
 writeFileSync(join(out, 'game.js'), quick.code);
 writeFileSync(join(out, 'index.html'), examplePage({ title: 'Pixel Engine game', script: 'game.js' }));
 // examples/<name>.js for the guides' other blocks; a page for each that starts the engine (a
 // game), none for a module a game imports (ASSETS.md's models)
-const scripts = [...blocks.filter((b) => b.name !== 'quickstart'), ...guideBlocks(controlsGuide), ...guideBlocks(recipesGuide), ...guideBlocks(assetsGuide)];
+const scripts = blocks.filter((b) => b.name !== 'quickstart');
 const names = scripts.map((b) => b.name);
 if (new Set(names).size !== names.length) throw new Error(`bundle: two guide blocks share a name (${names.join(', ')})`);
 const examples = scripts.filter((b) => startsEngine(b.code));
@@ -190,7 +190,7 @@ if (scripts.length) mkdirSync(join(out, 'examples'));
 for (const b of scripts) writeFileSync(join(out, 'examples', `${b.name}.js`), b.code.replaceAll(`from './pixel-engine.js'`, `from '../pixel-engine.js'`));
 // a game whose guide gives its head (an `html <name>` fence: Gem Rush's 52in1 tags) gets it, after
 // 52in1's session client (scripts/hub/session.js, unmodified: https://52in1.com/lib/hub/session.js)
-const heads = new Map([guide, controlsGuide, recipesGuide, assetsGuide].flatMap((g) => [...guideHeads(g)]));
+const heads = new Map(Object.values(guides).flatMap((g) => [...guideHeads(g)]));
 for (const name of heads.keys()) if (!examples.some((b) => b.name === name)) throw new Error(`bundle: an \`html ${name}\` head but no game ${name}`);
 for (const b of examples) writeFileSync(join(out, 'examples', `${b.name}.html`), examplePage({ title: `Pixel Engine: ${b.name}`, script: `${b.name}.js`, head: heads.get(b.name), client: SESSION_CLIENT }));
 
@@ -209,42 +209,24 @@ const files = () => {
 };
 const tokens = (file) => Math.round(readFileSync(file, 'utf8').length / 4);
 const kb = (file) => `${Math.round(statSync(file).size / 1024)} KB`;
-const readme = `# Pixel Engine ${version}
-
-A WebGPU engine that renders 3D scenes as authentic pixel art (WebGPU only), with
-Rapier physics, a platformer character with a full animation set, pixel HUD, audio, particles
-and a look system (filters per layer). This folder is everything a game needs.
-
-Read in this order:
-
-1. \`GUIDE.md\` (~${Math.round(tokens(join(out, 'GUIDE.md')) / 1000)}k tokens): how to host a game, the mental model, a complete game, recipes, the rules and common mistakes. Its first table says which sections your task needs.
-2. \`CONTROLS.md\` (~${Math.round(tokens(join(out, 'CONTROLS.md')) / 1000)}k tokens): the standard every game meets (controller first, prompts for the device in use, touch, 52in1's settings and sessions), with two games. Read it whole before you write the controls.
-3. \`API.md\` (~${Math.round(tokens(join(out, 'API.md')) / 1000)}k tokens): every export with its signature and doc. Search it; don't read it whole.
-4. \`game.js\`: the guide's quick start, a complete game. Edit it into yours.
-5. \`RECIPES.md\` (~${Math.round(tokens(join(out, 'RECIPES.md')) / 1000)}k tokens): more whole games that meet CONTROLS.md's checklist (a top-down night with lights and crates, art styles per layer). Read the one nearest your game.
-6. \`ASSETS.md\` (~${Math.round(tokens(join(out, 'ASSETS.md')) / 1000)}k tokens), when the game builds with models and textures: the library, the format, the loop and the style rules. Read it whole; \`LIBRARY.md\` (~${Math.round(tokens(join(out, 'LIBRARY.md')) / 1000)}k tokens) lists every model and texture, built in or from a pack: search it (or filter \`library.json\`).
+const k = (file) => `${Math.round(tokens(join(out, file)) / 1000)}k`;
+const readme = `${stamped(guides['README.md'])}
+## 7. The files
 
 | File | What |
 | --- | --- |
-| \`pixel-engine.js\` | The engine, ${kb(join(out, 'pixel-engine.js'))}: one ES module with three.js (\`THREE\`, \`TSL\`), Rapier and its wasm, the hero kit, the built-in models (${Object.keys(builtins).map((k) => `\`${k}\``).join(', ')}) and the engine CSS. Never edit it. |
-| \`index.html\`, \`game.js\` | A game to start from: serve this folder over HTTP and open \`index.html\` |
-| \`examples/\` | The guides' games as pages, GUIDE.md section 5 says what each shows (${examples.map((b) => `\`${b.name}\``).join(', ')}) and the modules they import (${scripts.filter((b) => !examples.includes(b)).map((b) => `\`${b.name}.js\``).join(', ') || 'none'}) |
-| \`check.mjs\` | \`node check.mjs [page] [--keys KeyD*60,Space*4] [--cameras] [--looks a,b] [--size 960x540]\`: plays the page in a real browser, saves screenshots, fails on any error. Run it before you hand a game back, on each device CONTROLS.md's checklist names: \`--keys PadA*10\` presses a fake pad (its buttons, the d-pad \`PadUp\` ..., a stick \`PadLStick:1,0*60\`: the pad's prompts show), \`--keys Mouse@240,120*5,MouseLeft@240,150*3\` points and clicks at art pixels, and \`"index.html?touch=1" --size 390x844\` plays it as on a phone held upright (\`844x390\` sideways), touch in use, and writes \`index-page.png\` (\`<page>-page.png\`), the page with its touch controls. \`node check.mjs --headless game.js\` plays the game in Node with no browser, twice (GUIDE.md section 8); \`node check.mjs --sheets models.js\` draws your models and textures (ASSETS.md) |
-| \`ASSETS.md\`, \`LIBRARY.md\`, \`CREDITS.md\` | Models and textures as data; the built-in library and the imported packs, by family; where everything the kit carries came from (ship it with your game) |
-| \`library.json\` | Every model and texture as data (id, kind, family, pack, tags, size, licence): filter it to find what a game needs |
-| \`packs/\` | Imported packs (\`packs/index.json\` lists them): \`loadPack('packs/<id>.json')\` |
-| \`pixel-engine.d.ts\`, \`types/\` | TypeScript declarations (optional) |
-| \`CHANGELOG.md\` | What changed between engine versions |
-| \`LICENSE\` | The engine's licence (MIT) |
-| \`manifest.json\` | Version, build, where newer versions are (\`latest\`, \`releases\`, \`source\`) and every file with its size |
-
-Serve it: \`npx serve .\` or \`python3 -m http.server\` here, then open http://localhost:3000/ (or :8000).
-ES modules don't load from \`file://\`.
+| \`pixel-engine.js\` | The engine, ${kb(join(out, 'pixel-engine.js'))}: one ES module with three.js (\`THREE\`, \`TSL\`), Rapier and its wasm, the hero kit, the built-in models (${Object.keys(builtins).map((b) => `\`${b}\``).join(', ')}) and the engine CSS |
+| \`index.html\`, \`game.js\`, \`examples/\` | The starter, and the other games as pages |
+| \`find.mjs\`, \`check.mjs\` | The look-up and the check: \`node check.mjs --help\` has every option |
+| \`GUIDE.md\` (${k('GUIDE.md')} tokens), \`CONTROLS.md\` (${k('CONTROLS.md')}), \`ASSETS.md\` (${k('ASSETS.md')}), \`RECIPES.md\` (${k('RECIPES.md')}), \`HUB.md\` (${k('HUB.md')}) | The engine by system, hosting, mistakes, debugging; devices, menus, touch; models and textures as data; what the examples share; 52in1 |
+| \`API.md\` (${k('API.md')}), \`LIBRARY.md\` (${k('LIBRARY.md')}), \`library.json\`, \`packs/\` | Every export; every model and texture, as a table and as data; the imported packs |
+| \`CREDITS.md\`, \`LICENSE\` | Where everything the kit carries came from (ship it with your game); the engine's licence (MIT) |
+| \`pixel-engine.d.ts\`, \`types/\`, \`CHANGELOG.md\`, \`manifest.json\` | TypeScript declarations; what changed; version, build, newer versions, every file's size |
 
 Newer versions: the newest release of the kit is always ${latestZip}, and every release stays
 at ${releases} with what changed in it. To build one from
 the engine's repository instead: \`git clone --depth 1 ${repo} && cd ${repoDir} && npm ci && npm run bundle\`
-makes \`bundle/pixel-engine/\`. To upgrade a game, see GUIDE.md, section 10.
+makes \`bundle/pixel-engine/\`. To upgrade a game, see GUIDE.md, section 9.
 `;
 writeFileSync(join(out, 'README.md'), readme);
 const manifest = {
@@ -255,7 +237,7 @@ const manifest = {
   latest: latestZip,
   releases,
   entry: 'pixel-engine.js',
-  readFirst: ['README.md', 'GUIDE.md', 'CONTROLS.md'],
+  readFirst: ['README.md', 'game.js'],
   starter: { page: 'index.html', script: 'game.js' },
   examples: examples.map((b) => `examples/${b.name}.html`),
   assets: { guide: 'ASSETS.md', library: 'LIBRARY.md', index: 'library.json', packs: 'packs/index.json', credits: 'CREDITS.md' },

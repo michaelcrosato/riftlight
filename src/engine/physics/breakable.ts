@@ -152,7 +152,6 @@ export class Breakables {
     const o = b.o;
     const chunks = fractureBox(o.size, { cuts: o.cuts ?? [3, 3, 1], jitter: o.jitter ?? 0.3, seed: o.seed ?? Math.round(o.at[0] * 31 + o.at[2] * 17) });
     const material = toonMaterial(PALETTE[o.color], { dissolve: true }).clone() as DissolvableMaterial;
-    material.userData.shared = false;
     material.dissolve = 0;
     const yaw = o.rotationY ?? 0;
     const c = Math.cos(yaw);

@@ -1,6 +1,6 @@
 /**
  * What a warning on the ground covers, as plain data, and who stands in it: the rule every monster's
- * attack and every hazard keeps (docs/game/combat.md *Fair fights*). What was shown is where it lands,
+ * attack and every hazard keeps (docs/game/attacks.md *Fair fights*). What was shown is where it lands,
  * to where someone's feet stand and no further.
  */
 

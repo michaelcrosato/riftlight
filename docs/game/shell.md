@@ -153,7 +153,7 @@ which are input.
 | `newRun({slot, seed})`, `continueRun(slot?)`, `toTown()`, `toTitle()`, `await enterDepth(n, { events: ['hoarder'] })` | flow (`events`: what happens there on the way, docs/game/events.md) |
 | `step(n, intent?)`, `moveTo(x, z)`, `steer(x, z)`, `talkTo('vex')`, `interact()`, `press('Escape')`, `realtime()` | drive the hero and the menus (`steer` only returns one frame's intent; `realtime` hands time back to the render loop after `step`) |
 | `fight({skills})`, `collectGold()`, `pickupAll()`, `killAll()` | level helpers |
-| `spawn({archetype, plan, elite, rank, seed, x, z})`, `attack(id, 'slam')` | a monster of your choice, attacking when you say (docs/game/monsters.md *Test and look at an attack*) |
+| `spawn({archetype, plan, elite, rank, seed, x, z})`, `attack(id, 'slam')` | a monster of your choice, attacking when you say (docs/game/attacks.md *Test and look at an attack*) |
 | `give({xp, gold, items, levels, way})`, `setDifficulty({...})`, `dev` (god, ai, hitboxes), `setTimeOfDay(t)` (0 to 1; the town's clock stops there) | dev tools |
 | `hero(stat?, tags?)`, `actors()`, `loot()`, `log()` | inspect (`hero('damage')` returns `explain` sources) |
 | `ui.stack()`, `ui.open(id)`, `ui.close()`, `ui.widgets()`, `ui.click(id)`, `ui.hud()` | menus as data (every window by name: `PANEL_IDS`); the fixed HUD's rects and the touch controls |

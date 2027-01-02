@@ -8,7 +8,7 @@ import { FLOOR, VOID } from '../levels/layout/grid';
 import { LevelNav } from '../levels/nav';
 import type { RealHero } from './hero';
 import type { LevelStage } from './levels';
-import { enterLevel, floor, put, sturdy, type TestLevel } from './testLevel';
+import { enterLevel, floor, hereIn, put, sturdy, type TestLevel } from './testLevel';
 
 const T = 120_000;
 let open: TestLevel | null = null;
@@ -178,5 +178,45 @@ describe('a boss that gives up the chase', () => {
     for (const [x, z] of gone) layout.set(x, z, FLOOR);
     expect(s.back(120)).toBeLessThan(120);
     expect(s.boss.brain.home.distanceTo(s.home)).toBe(0);
+  }, T);
+});
+
+describe('a boss against a corner', () => {
+  it('whose prey stands still right behind it comes round, and strikes: in no more than six seconds, a save-state taken on the way too', async () => {
+    const l = (open = await enterLevel(10));
+    const { h, stage, actor } = l;
+    sturdy(l);
+    for (const u of stage.units()) if (!u.boss) stage.vanish(u);
+    const boss = stage.units().find((u) => u.boss)!;
+    const [there, here] = [{ x: 80.1, z: 25 }, { x: 81, z: 23.4 }]; // against each other, the corner of a wall between
+    put(boss.actor, there);
+    put(actor, here);
+    expect(stage.wall(boss.actor.position, actor.position)).not.toBeNull();
+    boss.brain.alert(actor);
+    let hurt = 0;
+    const off = stage.world.actors.events.on('hit', ({ target, hit }) => void (target === actor && hit.source === boss.actor && hurt++));
+    const play = (from: number, to: number): string => {
+      for (let f = from; f < to; f++) {
+        put(actor, here);
+        actor.impulse.set(0, 0, 0);
+        h.engine.step(1);
+      }
+      return boss.actor.position.toArray().map((v) => v.toFixed(4)).join();
+    };
+    // (it may call its like first, which takes a while: then it has six seconds)
+    play(0, 250);
+    const saved: Snapshot = await h.engine.snapshot();
+    const at = play(250, 9 * 60);
+    expect(hurt, 'blows in nine seconds').toBeGreaterThan(0);
+    off();
+    await h.engine.restore(saved);
+    const back = hereIn(h);
+    const again = back.stage.units().find((u) => u.boss)!;
+    for (let f = 250; f < 9 * 60; f++) {
+      put(back.actor, here);
+      back.actor.impulse.set(0, 0, 0);
+      h.engine.step(1);
+    }
+    expect(again.actor.position.toArray().map((v) => v.toFixed(4)).join()).toBe(at);
   }, T);
 });

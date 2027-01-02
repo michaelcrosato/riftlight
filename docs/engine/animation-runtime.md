@@ -89,7 +89,7 @@ than more foot-placement rules.
 
 ## Procedural motion outside clips
 
-Creatures and props that aren't on the hero rig move with `src/engine/animation/procedural.ts`
+Animals are `Animal` (docs/engine/animals.md). Other creatures and props that aren't on the hero rig move with `src/engine/animation/procedural.ts`
 (see docs/engine/procedural-motion.md): spring chains for scarves and tails, squash and
 stretch, planted feet that step (`LegStepper`) and a 3D two-bone IK with a pole. None of it is
 a clip, so `npm run anim` doesn't measure it: its unit tests and the Engine World rooms

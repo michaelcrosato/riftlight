@@ -1,6 +1,7 @@
 // docs/GUIDE-CONTROLS.md is the kit's CONTROLS.md (scripts/bundle.mjs): the standard every game
 // built on the kit meets (controller first, prompts for the device in use, menus at ten feet, touch
-// as an add-on, the player's 52in1 settings, sessions). These checks keep it true to the code: its
+// as an add-on); docs/GUIDE-HUB.md its HUB.md: what a game on 52in1 meets besides (the player's
+// settings, sessions, the head), and nothing of it is in the first. These checks keep it true to the code: its
 // games import only what pixel-engine.js exports and play headless as the guide says (prompts follow
 // the device, Options pauses as it is let go and never under 52in1's chord, a moment readies up by
 // itself and reports once in a LocalHub round); the names and codes its prose and its unnamed code
@@ -26,7 +27,9 @@ import { readHead } from '../scripts/hub/head.mjs';
 import * as bundle from './bundle';
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const guide = read('docs/GUIDE-CONTROLS.md');
+const controls = read('docs/GUIDE-CONTROLS.md');
+const hubGuide = read('docs/GUIDE-HUB.md');
+const guide = `${controls}\n${hubGuide}`;
 const blocks = guideBlocks(guide);
 /** The prose: the guide without its fenced code. */
 const prose = guide.replace(/^```[\s\S]*?^```$/gm, '');
@@ -69,7 +72,7 @@ const flat = (map: Map<string, Set<string>>) => new Set([...map.keys(), ...[...m
 /** The `Game` hooks (`Game.controls`): a `Game.<x>` in the prose is one of them. */
 const GAME_HOOKS = new Set(members('src/engine/Engine.ts', 'Game').keys());
 /** An option the prose names as `name: value`: `Engine.start`'s (EngineOptions, its `settings`' and `camera`'s under it) or a HUD text's (`scale: 2`). */
-const OPTIONS = new Map([...members('src/engine/Engine.ts', 'EngineOptions'), ['camera', new Set(members('src/engine/camera.ts', 'CameraConfig').keys())], ...members('src/engine/hud/Hud.ts', 'HudOptions')]);
+const OPTIONS = new Map([...members('src/engine/hub/local.ts', 'LocalHubOptions'), ...members('src/engine/Engine.ts', 'EngineOptions'), ['camera', new Set(members('src/engine/camera.ts', 'CameraConfig').keys())], ...members('src/engine/hud/Hud.ts', 'HudOptions')]);
 /**
  * A bare lower-case name the prose gives (`touchButtons`, `micLater`, `zone`, `at`, `height`,
  * `update`): an option, a hook, a field of the touch controls (`ctx.engine.touch`, a button), the
@@ -81,6 +84,7 @@ const FIELDS = new Set([
   ...GAME_HOOKS,
   ...flat(members('src/engine/TouchControls.ts', 'TouchControls', 'TouchButton', 'TouchButtonState')),
   ...flat(members('src/engine/hub/settings.ts', 'HubSettings')),
+  ...flat(members('src/engine/hub/session.ts', 'HubSession', 'FinishOptions')),
   ...flat(members('src/engine/hud/Hud.ts', 'Hud')),
   ...flat(members('src/engine/controls.ts', 'Control')),
   ...Object.keys(bundle),
@@ -192,7 +196,7 @@ function captionCalls(hud: bundle.Hud, text: { mock: { calls: unknown[] } }): Se
 /** A standard pad holding `pressed` (button indices). */
 const pad = (...pressed: number[]): bundle.GamepadLike => ({ connected: true, mapping: 'standard', index: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, (_, i) => ({ pressed: pressed.includes(i), value: pressed.includes(i) ? 1 : 0 })) });
 
-describe('docs/GUIDE-CONTROLS.md', () => {
+describe('docs/GUIDE-CONTROLS.md and docs/GUIDE-HUB.md', () => {
   it('has games named apart from the other guides, and the pages it names are its games', () => {
     const names = blocks.map((b) => b.name);
     expect(names.length).toBeGreaterThanOrEqual(2);
@@ -229,10 +233,10 @@ describe('docs/GUIDE-CONTROLS.md', () => {
     const lead = spans.map((s) => s.match(/^(?:new )?([A-Za-z_$][\w$]*)(.*)/s)).filter((m): m is RegExpMatchArray => !!m && !/^\.(md|m?js|html|png)\b/.test(m[2]!) && m[2] !== '*');
     // input codes: a pad's must be one the engine presses or draws, a swipe's one it presses
     const padCodes = new Set([...Object.values(bundle.GAMEPAD_BUTTONS), ...Object.values(bundle.TOUCHPAD_KEYS), 'PadLStick', 'PadRStick', 'PadStick', 'DPad']);
-    const codes = lead.map((m) => m[1]!).filter((n) => /^(Pad|DPad$|Swipe|Touch[A-Z]|Key[A-Z]|Arrow|Escape$|Space$|Enter$|WASD$|Arrows$)/.test(n));
+    const codes = lead.map((m) => m[1]!).filter((n) => /^(Pad|DPad$|Swipe|Touch($|[A-Z])|MouseLeft$|Key[A-Z]|Arrow|Escape$|Space$|Enter$|WASD$|Arrows$)/.test(n));
     expect(codes.filter((c) => (c.startsWith('Pad') || c === 'DPad') && !padCodes.has(c))).toEqual([]);
     expect(codes.filter((c) => c.startsWith('Swipe') && !(Object.values(bundle.SWIPE_KEYS) as string[]).includes(c))).toEqual([]);
-    expect(codes.filter((c) => c.startsWith('Touch') && !['TouchTap', 'TouchSwipe', 'TouchStick', 'TouchControls'].includes(c))).toEqual([]);
+    expect(codes.filter((c) => c.startsWith('Touch') && ![bundle.TOUCH_KEY, 'TouchTap', 'TouchSwipe', 'TouchStick', 'TouchControls'].includes(c))).toEqual([]);
     // a capitalised name is an export; a call, an export or a method of the engine's input, HUD,
     // engine, controls or a session
     const named = lead.filter((m) => !codes.includes(m[1]!) && /^[A-Z]/.test(m[1]!)).map((m) => m[1]!);
@@ -249,7 +253,7 @@ describe('docs/GUIDE-CONTROLS.md', () => {
 
   it('every dotted name in its prose and its unnamed code is the engine’s', async () => {
     const unnamed = [...guide.matchAll(/^```js\n([\s\S]*?)^```$/gm)].map((m) => m[1]!);
-    expect(unnamed.length, 'section 5’s snippet').toBeGreaterThan(0);
+    expect(unnamed.length, 'HUB.md section 2’s snippet').toBeGreaterThan(0);
     // `a.b.c` and `a?.b(`: the root, then each member (a file's name and the page's own globals aside)
     const chains = [...spans, ...unnamed]
       .flatMap((text) => [...text.matchAll(/(?<![\w$.'"/-])([A-Za-z_$][\w$]*)((?:\??\.[A-Za-z_$][\w$]*)+)/g)].map((m) => [m[1]!, ...m[2]!.split(/\??\./).slice(1)]))
@@ -263,7 +267,7 @@ describe('docs/GUIDE-CONTROLS.md', () => {
       const hub = new bundle.LocalHub({ mode: 'moments', moment: { id: 'gem-dash', seconds: 8 }, players: 1 });
       const session = (await bundle.HubSession.join({ mode: 'moments', seats: [1, 4], client: hub.client(0), autoFlush: false, clock: () => hub.now }))!;
       const ctx = engine.context;
-      const roots: Record<string, unknown> = { ...bundle, ctx, input: ctx.input, hud: ctx.hud, engine: ctx.engine, session, info: session.info, lang: bundle.Lang.prototype };
+      const roots: Record<string, unknown> = { ...bundle, ctx, input: ctx.input, hud: ctx.hud, engine: ctx.engine, session, hub, info: session.info, lang: bundle.Lang.prototype };
       const onPage: Record<string, object> = { touch: bundle.TouchControls.prototype };
       const resolves = ([root, ...path]: string[]): boolean => {
         if (root === 'Game') return path.length === 1 && GAME_HOOKS.has(path[0]!); // a type (API.md has it): one of its hooks
@@ -643,7 +647,13 @@ describe('docs/GUIDE-CONTROLS.md', () => {
   });
 
   it('stays within its token budget (~4 characters a token)', () => {
-    expect(guide.length / 4).toBeLessThan(6000);
+    expect(controls.length / 4).toBeLessThan(3200);
+    expect(hubGuide.length / 4).toBeLessThan(3800);
+  });
+
+  it('keeps what only 52in1 needs out of CONTROLS.md: it says where that is, and no more', () => {
+    expect(controls.match(/52in1|hub:|HubSession|LocalHub|HOST_CHORD|AIHub/g)).toEqual(['52in1']);
+    expect(controls).toContain('`HUB.md`');
   });
 });
 

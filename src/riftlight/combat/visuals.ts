@@ -14,6 +14,7 @@ import {
   OctahedronGeometry,
   RingGeometry,
 } from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE, type PaletteColor } from '../../engine/palette';
 import { toonMaterial } from '../../engine/render/toon';
 import type { SkillLook } from '../skills/types';
@@ -135,6 +136,22 @@ export function boxMesh(color: PaletteColor | number, toon = false): Mesh {
 /** A unit box whose base sits at y = 0 and that extends along +Z (beams from the hand). */
 export function beamMesh(color: PaletteColor | number): Mesh {
   return mesh(shared('beam', () => new BoxGeometry(1, 1, 1).translate(0, 0, 0.5)), glow(color));
+}
+
+/** Each jag of a `spikeMesh`: where it stands, how thick and how tall it is, its lean (radians). */
+const JAGS = [
+  [0, 0.04, 0.24, 1, 0.08],
+  [-0.25, -0.18, 0.18, 0.7, 0.28],
+  [0.27, 0.16, 0.17, 0.62, -0.28],
+] as const;
+/** The jags from `from` of their height up, `wide` times as thick as they are there. */
+const jags = (from: number, wide: number) => () =>
+  mergeGeometries(JAGS.map(([x, z, r, h, lean]) => new ConeGeometry(r * (1 - from) * wide, h * (1 - from), 4).translate(0, (h * (1 + from)) / 2, 0).rotateZ(lean).translate(x, 0, z)));
+/** Jags out of the ground over a metre square, a metre tall, their feet at y = 0 (scaled by the caller): stone, and tips that shine on any floor. */
+export function spikeMesh(look: SkillLook): Object3D {
+  const g = new Group();
+  g.add(mesh(shared('spikes', jags(0, 1)), toonMaterial(PALETTE[look.color]), true), mesh(shared('spike-tips', jags(0.55, 1.15)), glow(look.glow?.[0] ?? 'white')));
+  return g;
 }
 
 /** A small trap / mine model. */

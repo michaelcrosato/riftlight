@@ -61,6 +61,7 @@ export function totemRange(skill: ResolvedSkill): number {
     case 'aura':
       return d.radius;
     case 'beam':
+    case 'spikes':
       return d.length;
     case 'slam':
     case 'dash':

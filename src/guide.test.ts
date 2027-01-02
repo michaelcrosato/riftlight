@@ -30,33 +30,11 @@ const listAfter = (marker: string) => {
 const section = (title: string) => guide.split(/^### /m).find((s) => s.startsWith(`${title}\n`)) ?? '';
 
 describe('docs/GUIDE.md', () => {
-  it('has a quick start and uniquely named recipes, and names every game page of the kit', () => {
+  it('has a quick start and uniquely named recipes', () => {
     const names = blocks.map((b) => b.name);
     expect(names[0]).toBe('quickstart');
     expect(names.length).toBeGreaterThanOrEqual(2);
     expect(new Set(names).size).toBe(names.length);
-    // its recipes and the other guides' games (RECIPES.md, CONTROLS.md, ASSETS.md), by their pages' names
-    const pages = ['docs/GUIDE.md', 'docs/GUIDE-RECIPES.md', 'docs/GUIDE-CONTROLS.md', 'docs/GUIDE-ASSETS.md']
-      .flatMap((path) => guideBlocks(read(path)))
-      .filter((b) => b.name !== 'quickstart' && startsEngine(b.code))
-      .map((b) => b.name);
-    expect([...new Set([...guide.matchAll(/examples\/([a-z0-9-]+)\.html/g)].map((m) => m[1]!))].sort()).toEqual(pages.sort());
-  });
-
-  it('sends a reader to headings that are there, by task', () => {
-    const rows = [...guide.slice(0, guide.indexOf('\n## ')).matchAll(/^\| (?!To |---)(.+) \| (.+) \|$/gm)];
-    expect(rows.length).toBeGreaterThan(8);
-    for (const [, task, where] of rows) {
-      const places = [
-        ...[...where!.matchAll(/\*([^*]+)\*/g)].map((m) => [guide, `### ${m[1]}`] as const),
-        ...[...where!.matchAll(/(?:`([A-Z]+)\.md` )?sections? ([\d, -]+)/g)].flatMap(([, file, list]) => {
-          const text = file ? read(`docs/GUIDE-${file}.md`) : guide;
-          return list!.split(',').filter((n) => n.trim()).flatMap((n) => n.split('-').map((of) => [text, `## ${of.trim()}. `] as const));
-        }),
-      ];
-      expect(places.length || /`ASSETS\.md`/.test(where!), task).toBeTruthy();
-      for (const [text, heading] of places) expect(text, `${task}: ${heading}`).toContain(`\n${heading}`);
-    }
   });
 
   it('every game imports only names pixel-engine.js exports, and starts the engine', () => {
@@ -73,8 +51,8 @@ describe('docs/GUIDE.md', () => {
         for (const n of names) expect(code.split(n).length - 1, `${name}: THREE.${n} used`).toBeGreaterThan(1);
       }
       for (const n of imported) expect(code.split(n).length - 1, `${name}: ${n} used`).toBeGreaterThan(1);
-      // the starter also exports createGame() and starts only where there is a page (check.mjs --headless)
-      const start = name === 'quickstart' ? /\nexport const createGame = \(\) => new \w+\(\);\n\nif \(typeof document !== 'undefined'\) await Engine\.start\(createGame\(\), / : /await Engine\.start\(new \w+\(\), /;
+      // it exports createGame() and starts only where there is a page (check.mjs --headless)
+      const start = /\nexport const createGame = \(\) => new \w+\(\);\n\nif \(typeof document !== 'undefined'\) await Engine\.start\(createGame\(\), /;
       expect(code, name).toMatch(new RegExp(`${start.source}withUrlOptions\\(\\{ container: document\\.getElementById\\('app'\\), .*\\}\\)\\);\\n$`));
       // scripts/bundle.mjs gives a block a page only when it starts the engine: every one here does
       expect(startsEngine(code), `${name} is a game (a page in the kit)`).toBe(true);
@@ -216,7 +194,56 @@ describe('docs/GUIDE.md', () => {
   );
 
   it('stays within its token budget (~4 characters a token)', () => {
-    expect(guide.length / 4).toBeLessThan(15000);
+    expect(guide.length / 4).toBeLessThan(13500);
+  });
+});
+
+const GUIDES = ['GUIDE-START', 'GUIDE', 'GUIDE-CONTROLS', 'GUIDE-HUB', 'GUIDE-RECIPES', 'GUIDE-ASSETS'];
+
+describe('docs/GUIDE-START.md, the kit’s README.md: the one page an agent reads before it writes a game', () => {
+  const start = read('docs/GUIDE-START.md');
+  /** The code spans of the paragraph or table that begins with `marker`. */
+  const spans = (marker: string) => {
+    const from = start.indexOf(marker);
+    expect(from, marker).toBeGreaterThan(-1);
+    return [...start.slice(from, start.indexOf('\n\n', from)).matchAll(/`([^`]+)`/g)].map((m) => m[1]!);
+  };
+
+  it('is short, and all the guides together no longer than they were without it', () => {
+    expect(start.length / 4).toBeLessThan(2300);
+    expect(GUIDES.reduce((n, g) => n + read(`docs/${g}.md`).length, 0) / 4).toBeLessThan(29_600);
+  });
+
+  it('names every game and module of examples/, and nothing else there', () => {
+    const files = GUIDES.flatMap((g) => guideBlocks(read(`docs/${g}.md`))).filter((b) => b.name !== 'quickstart').map((b) => `${b.name}.js`);
+    expect(spans('| `examples/` |').filter((s) => s.endsWith('.js')).sort()).toEqual(files.sort());
+  });
+
+  it('has the engine’s names: the hooks, all that ctx holds, the colours, the camera presets', async () => {
+    const source = read('src/engine/Engine.ts');
+    /** The members an interface of Engine.ts declares. */
+    const members = (name: string) => [...source.slice(source.indexOf(`export interface ${name} {`)).split(/^}/m)[0]!.matchAll(/^ {2}(?:readonly )?(\w+)\??[:(]/gm)].map((m) => m[1]!);
+    const hooks = spans('| Hook |').filter((s) => /^[a-z]\w*(\(ctx(, dt)?\))?$/.test(s)).map((s) => s.replace(/\(.*/, ''));
+    expect(hooks.length).toBeGreaterThanOrEqual(8);
+    expect(hooks.filter((h) => !members('Game').includes(h))).toEqual([]);
+    // (what it leaves out: a DualSense's extras, 52in1's; what ends with a level)
+    expect([...new Set(spans('`ctx` has').slice(1))].filter((s) => s !== 'THREE').sort()).toEqual(members('GameContext').filter((m) => !['dualsense', 'signal', 'onUnload'].includes(m)).sort());
+    expect(spans('Metres, +Y up').find((s) => s.startsWith('ink '))!.split(' ')).toEqual(Object.keys(PALETTE));
+    expect(spans('The camera is one preset a game').filter((s) => /^[a-z]+$/.test(s)).filter((s) => !(CAMERA_PRESETS as readonly string[]).includes(s))).toEqual([]);
+  });
+
+  it('a seed from the clock makes each load its own game, and a fork each run: as it says, the same without', async () => {
+    const draws = async (options: bundle.HeadlessOptions, run?: number) => {
+      const out: number[] = [];
+      const engine = await bundle.Engine.headless({ name: 'Seeds', setup: (ctx) => void out.push((run === undefined ? ctx.random : ctx.random.fork(`run ${run}`)).next()), cameraTarget: () => new THREE.Vector3() }, options);
+      await engine.loadGame(engine.game);
+      engine.dispose();
+      return out;
+    };
+    const [first, again] = await draws({});
+    expect([again, await draws({})]).toEqual([first, [first, first]]);
+    expect((await draws({ seed: 1_798_761_600_123 % 1e9 }))[0]).not.toBe(first);
+    expect((await draws({}, 2))[0]).not.toBe((await draws({}, 1))[0]);
   });
 });
 

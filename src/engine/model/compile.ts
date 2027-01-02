@@ -25,6 +25,8 @@ export interface CompiledPart {
   readonly matrix: Matrix4;
   /** Index into `pivots`, or −1 for the model's root. */
   readonly pivot: number;
+  /** The pivot it bends toward when the model is built whole. */
+  readonly bend?: number;
   /** Size of the part's own box (box kinds) or of its own-frame bounds (profile kinds). */
   readonly extent: Vec3;
 }
@@ -112,6 +114,7 @@ export function compileParts(parts: readonly Part[]): Compiled {
   const problems: string[] = [];
   const names = new Map<string, Range[]>();
   const ons: OnNode[] = [];
+  const bends: { readonly part: number; readonly to: string; readonly suffix: string; readonly label: string }[] = [];
 
   const walk = (list: readonly Part[], frame: Matrix4, pivot: number, path: string, suffix: string): void => {
     list.forEach((p, i) => {
@@ -153,6 +156,7 @@ export function compileParts(parts: readonly Part[]): Compiled {
         const label = partLabel(p, at) + (suffix ? ` (mirrored)` : '');
         const box = BOX_KINDS.has(kind) ? ((prim as unknown as Record<string, unknown>)[kind] as Vec3) : null;
         for (const [slot, t] of tris) {
+          if (prim.bend) bends.push({ part: out.length, to: prim.bend, suffix, label });
           out.push({ label, ...(named ? { name: named } : {}), kind, slot, glow: prim.glow === true, ...(prim.collide === false ? { collide: false as const } : {}), ...(prim.tex ? { tex: prim.tex } : {}), tris: t, matrix: m, pivot, extent: box ?? ownBounds(t) });
         }
       }
@@ -223,6 +227,15 @@ export function compileParts(parts: readonly Part[]): Compiled {
     node.done = true;
   };
   for (const n of ons) resolve(n);
+
+  // ---- `bend`: the other joint, in the same mirrored copy if it has one
+  for (const { part, to, suffix, label } of bends) {
+    const own = out[part]!.pivot;
+    let i = pivots.findIndex((p) => p.name === to + suffix);
+    if (i < 0) i = pivots.findIndex((p) => p.name === to);
+    if (own < 0 || i < 0 || i === own) problems.push(`${label} bends toward '${to}', ${own < 0 ? 'but is in no pivot: put it in the one it bends from' : i < 0 ? 'which no pivot is named: name that joint or drop `bend`' : 'the pivot it is in: name the joint at its other end'}`);
+    else out[part] = { ...out[part]!, bend: i };
+  }
   const named = [...names].flatMap(([name, rs]) => rs.map((r) => ({ name, start: r.start, end: r.end })));
   return { parts: out, pivots, problems, named };
 }

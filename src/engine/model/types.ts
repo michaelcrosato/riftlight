@@ -49,7 +49,15 @@ export interface PartBase {
   readonly tex?: string;
   /** Sides of round kinds; default by size (6 / 8 / 10). */
   readonly seg?: number;
+  /**
+   * In a pivot, the name of another: between the two joints the part bends from one to the other
+   * (a back from `hips` to `chest`). Only a model built `whole` bends; else it is the pivot's own.
+   */
+  readonly bend?: string;
 }
+
+/** A `tube`'s section at one of its points: a radius, or two: across (along X) and up. */
+export type TubeRadius = number | readonly [across: number, up: number];
 
 /** `cyl` with `top`: the wider end fills the box; `top` is the top width ÷ the bottom width. */
 export type Prim = PartBase &
@@ -63,7 +71,8 @@ export type Prim = PartBase &
     | { readonly torus: Vec3 }
     | { readonly lathe: readonly (readonly [number, number])[] }
     | { readonly slab: readonly (readonly [number, number])[] | string; readonly depth: number }
-    | { readonly tube: readonly Vec3[]; readonly r: number | readonly [number, number] }
+    // one radius, two that taper from end to end, or a section per point (a body, a boat, a horn)
+    | { readonly tube: readonly Vec3[]; readonly r: number | readonly [number, number] | readonly TubeRadius[] }
     | { readonly mesh: MeshData }
   );
 

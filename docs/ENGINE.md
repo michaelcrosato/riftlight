@@ -24,6 +24,7 @@ art. Read only the topic file you need. Stack and hard constraints: AGENTS.md.
 | docs/engine/determinism.md | `ctx.random`, recording and replay, `ctx.input.send`, fingerprints, save-states, time rewind |
 | docs/engine/procgen.md | noise, terrain and erosion, wave function collapse, L-systems |
 | docs/engine/procedural-motion.md | spring chains, squash, leg steppers, two-bone IK |
+| docs/engine/animals.md | `Animal`: four-legged animals (and birds) that walk, trot, gallop, sit, graze and leap; the library's fourteen, writing another |
 | docs/engine/animation-runtime.md | what plays a clip in the game: the blend space, cross-fades, lean, look and impact layers, foot placement |
 | docs/engine/tooling.md | `window.__PIXEL_ENGINE__`, the CLIs, browser e2e, how to build an agent tool |
 | docs/engine/hub.md | 52in1 sessions: `HubSession` (parallel, ghost, shared world, challenges; several modes; rng), the hub's events as input, reporting, sending (`stream`, `step`, `send`), `RemoteClock` and `RemoteTrack`, `LocalHub` for tests; `playBegan` |

@@ -77,6 +77,13 @@ open on contact. Grid cell (x, z) covers world [x, x+1] × [z, z+1]; floors are 
 The ARPG camera is the `iso` preset at pitch 42°, yaw 45°, view height 15 (zoom with the
 wheel); the lab sets it unless the URL picks a camera.
 
+## Wildlife
+
+`wildlife.ts`: crows, rabbits and deer about the way, by theme (`WILDLIFE`), away from packs, chests and the
+start. They peck and graze until a hero comes near; then the flock is up and away, or they bolt (`HABITS`: how
+near, how fast). They matter to nothing: no hits, no collider, no part in a save-state, a fingerprint or a round,
+and dice of their own. Only what nobody takes for a monster belongs here.
+
 ## Layouts
 
 Six styles: `dungeon` (rooms + corridors), `caves` (cellular-automata blobs), `ruins` (broken
@@ -126,7 +133,7 @@ and the rest as per-member `power` for the monsters system (bigger bodies, parts
 mods), so deep packs get stronger rather than bigger. The boss room holds the boss plus packs.
 None stands within `QUIET` (18) metres' walk of the entrance, or in plain view that near (seen from either
 end), unless its whole room does; nobody notices a hero from farther than 16 m, nor one who has come in
-and done nothing yet (docs/game/combat.md *Fair fights*). From
+and done nothing yet (docs/game/attacks.md *Fair fights*). From
 depth 3 a pack may bring an escort (`ESCORTS`: docs/game/monsters.md). The maps point to the boss from
 the start (`LevelHandle.bossAt`).
 The game spawns the monsters system's boss there: `designedBoss(depth)` for depths 1–12,

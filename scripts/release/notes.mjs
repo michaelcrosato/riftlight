@@ -20,7 +20,7 @@ export function changelogSection(changelog, version) {
 /** The release notes for `version` of the engine whose repository is `repo` (https://github.com/<owner>/<name>). */
 export function releaseNotes({ changelog, version, repo }) {
   const section = changelogSection(changelog, version);
-  return `Pixel Engine ${version} as the engine kit: \`pixel-engine.zip\` below holds the engine as one ES module, its guides, a starter game and \`check.mjs\`. Unzip it, then read \`README.md\` and \`GUIDE.md\`.
+  return `Pixel Engine ${version} as the engine kit: \`pixel-engine.zip\` below holds the engine as one ES module, its guides, a starter game and \`check.mjs\`. Unzip it, then read \`README.md\`.
 
 The newest release is always ${repo}/releases/latest/download/pixel-engine.zip; this one stays at ${repo}/releases/download/engine-v${version}/pixel-engine.zip.
 

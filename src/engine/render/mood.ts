@@ -53,7 +53,7 @@ const mood = (sun: readonly [number, number, readonly [number, number, number]],
   grade: { ...PLAIN, ...o.grade },
 });
 
-/** Named moods. Suns are low enough for long shadows wherever the hour allows one. */
+/** Named moods: noon dawn golden dusk night overcast storm misty winter desert dungeon haunted neon underwater. Suns are low enough for long shadows wherever the hour allows one. */
 export const MOODS: Readonly<Record<string, Mood>> = {
   noon: mood([0xfff4e0, 3.2, [-0.55, 1, 0.35]], [0xa7c6d8, 1.1], 0x41a6f6),
   dawn: mood([0xf7ae86, 2.6, [0.85, 0.5, 0.3]], [0x8a92c8, 1.0], 0xe6b0a6, { mist: 0.16, mistTop: 1, grade: { saturation: 1.05, vignette: 0.2 } }),

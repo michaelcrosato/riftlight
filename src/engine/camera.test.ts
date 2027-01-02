@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Vector3, WebGLCoordinateSystem, WebGPUCoordinateSystem } from 'three/webgpu';
+import { Vector2, Vector3, WebGLCoordinateSystem, WebGPUCoordinateSystem } from 'three/webgpu';
 import { CAMERA_PRESETS, FirstPersonRig, FreeRig, OrthoRig, ThirdPersonRig, createCameraRig } from './camera';
 import { RESOLUTIONS } from './framing';
 import { Input } from './input';
@@ -311,5 +311,51 @@ describe('screen shake', () => {
       expect(b.state(), preset).toEqual(a.state());
       expect(b.camera.matrixWorld.elements, preset).toEqual(a.camera.matrixWorld.elements);
     }
+  });
+});
+
+describe('fovAcross', () => {
+  const across = (rig: { camera: unknown; aspect: number }) => {
+    const { fov, aspect } = rig.camera as { fov: number; aspect: number };
+    return (2 * Math.atan(Math.tan((fov * Math.PI) / 360) * aspect) * 180) / Math.PI;
+  };
+
+  it('opens a perspective view up and down in a narrow window, and gives it back in a wide one', () => {
+    for (const [preset, fov, least] of [['first', 70, 55], ['third', 50, 45]] as const) {
+      const rig = createCameraRig({ preset });
+      rig.setAspect(16 / 9);
+      expect((rig.camera as { fov?: number }).fov, `${preset}: as it was`).toBe(fov);
+      rig.setAspect(390 / 844);
+      expect(across(rig), preset).toBeCloseTo(least, 3);
+      rig.setAspect(16 / 9);
+      expect((rig.camera as { fov?: number }).fov).toBe(fov);
+      const own = createCameraRig({ preset, fovAcross: 30 });
+      own.setAspect(390 / 844);
+      expect((own.camera as { fov?: number }).fov).toBe(fov > 70 ? fov : Math.max(fov, 2 * Math.atan(Math.tan(Math.PI / 12) / (390 / 844)) * (180 / Math.PI)));
+    }
+    const sliver = createCameraRig({ preset: 'first' });
+    sliver.setAspect(0.1);
+    expect((sliver.camera as { fov?: number }).fov).toBe(110);
+  });
+});
+
+describe('screenOf', () => {
+  it('is the way back from rayAt, in every preset, and says what is behind the camera and on which side', () => {
+    for (const preset of CAMERA_PRESETS) {
+      const rig = createCameraRig({ preset });
+      rig.setAspect(1.6);
+      rig.teleport(new Vector3(3, 1, -2));
+      update(rig);
+      const [origin, dir, out] = [new Vector3(), new Vector3(), new Vector2()];
+      for (const [x, y] of [[0, 0], [0.7, -0.4], [-0.9, 0.9]] as const) {
+        rig.rayAt(x, y, origin, dir);
+        expect(rig.screenOf(origin.addScaledVector(dir, 9), out), preset).toBe(true);
+        expect([out.x, out.y].map((v) => +v.toFixed(4) + 0), preset).toEqual([x, y]);
+      }
+    }
+    const rig = createCameraRig({ preset: 'fixed', position: [0, 2, 0], target: [0, 2, -10] });
+    const out = new Vector2();
+    expect([rig.screenOf(new Vector3(3, 2, 6), out), out.x > 1]).toEqual([false, true]); // behind, to its right
+    expect([rig.screenOf(new Vector3(-3, 2, 6), out), out.x < -1]).toEqual([false, true]);
   });
 });

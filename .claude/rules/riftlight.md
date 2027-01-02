@@ -23,11 +23,11 @@ Must not break (docs/GAME.md *The design language*):
 - Check with the system's CLI (`npm run monster|loot|tree|level|combat|balance|trial|playtest`), and a
   playtest or film for anything that plays. A balance change moves the trials too: `npm run trial -- check`.
 
-Docs for a folder (docs/GAME.md is the index): `core/` → docs/game/core.md · `combat/`, `skills/` →
-combat.md · `actors/` → actors.md · `monsters/` → monsters.md, monster-parts.md · `levels/` →
+Docs for a folder (docs/GAME.md is the index): **an attack of a monster or a boss → docs/game/attacks.md alone** · `core/` → core.md · `combat/`, `skills/` →
+combat.md (charges, curses, totems, traps, auras: builds.md) · `actors/` → actors.md · `monsters/` → monsters.md, monster-parts.md; `bosses/` → bosses.md · `levels/` →
 levels.md; `levels/themes/`, `levels/mechanics/` → mechanics.md; `levels/events/`, `town/favours.ts` → events.md · `tree/` → tree.md · `loot/`,
 `ui/items/` → loot.md · `balance/` → balance.md · `game/` → shell.md (`save.ts`, `settings.ts`: saves.md; snapshots: save-states.md; `touch.ts`: touch.md; `guide.ts`, `ending.ts`: guide.md) ·
-`ui/` → ui.md · `wire/` → wire.md · `town/` → town.md · `showcase/` → showcase.md · `session/` →
-session.md · `trials/` → trials.md · the two sets of skills and the ways
+`ui/` → ui.md · `wire/` → wire.md (item windows, sockets: sockets.md) · `town/` → town.md · `showcase/` → showcase.md · `session/` →
+session.md; `shared.ts`, `remote.ts` → shared-world.md · `trials/` → trials.md · the two sets of skills and the ways
 that fill the second (`trials/ways.ts`, `loot/`) → sets.md · `game/coop.ts` → coop.md · `lang/` → lang.md · the 52in1 package
 (`scripts/hub/package.mjs`) → hub.md.

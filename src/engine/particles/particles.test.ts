@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { rng } from '../audio/synth';
 import { PALETTE } from '../palette';
 import { type InstancedBufferAttribute, type InstancedBufferGeometry, OrthographicCamera, type Sprite, Vector3 } from 'three/webgpu';
@@ -73,6 +73,25 @@ describe('Particles emitters', () => {
     expect(fx.group.children.length).toBe(1);
     fx.burst({ count: 3, life: 0.5, speed: 1, size: [2, 1], colors: ['red'] }, [0, 0, 0]);
     expect(fx.emitterCount).toBe(2); // different content: its own emitter
+  });
+
+  it('warns once of inline presets that never repeat, never of registered ones, however many', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const fx = make();
+      const puff = (life: number) => ({ count: 1, life, speed: 1, size: [2, 1] as [number, number], colors: ['white' as const] });
+      for (let i = 0; i < 60; i++) {
+        fx.register(`puff${i}`, puff(1));
+        fx.burst(`puff${i}`, [0, 0, 0]);
+      }
+      for (let i = 0; i < 32; i++) fx.burst(puff(1 + i / 100), [0, 0, 0]);
+      expect(warn).not.toHaveBeenCalled();
+      for (let i = 0; i < 9; i++) fx.burst(puff(2 + i / 100), [0, 0, 0]);
+      expect(warn.mock.calls.map(([m]) => /register/.test(String(m)))).toEqual([true]);
+      fx.dispose();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('never draws more instances than its buffers hold, a preset of one particle included', () => {

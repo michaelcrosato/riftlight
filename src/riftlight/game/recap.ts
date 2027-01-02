@@ -14,13 +14,14 @@ import { AILMENTS } from '../combat/ailments';
 import { physicalReduction, resistance, resistanceCap } from '../combat/damage';
 import type { StatSheet } from '../core/mods';
 import { SCALING } from '../core/scaling';
-import type { DamageType, Genome, Hit, HitResult } from '../core/types';
+import type { DamageType, Delivery, Genome, Hit, HitResult } from '../core/types';
 import { DAMAGE_TYPES } from '../core/types';
 import { lang, t } from '../lang';
 import { lineKey } from '../lang/area';
 import { bossHint, bossNameShown, bossShortName } from '../lang/monsters';
 import { ailmentName } from '../lang/skills';
 import { monsterNameParts } from '../monsters/names';
+import { monsterGems } from '../wire/hazards';
 import { monsterName, unitOf } from '../wire/monsters';
 import type { HeroPort } from './ports';
 
@@ -115,14 +116,16 @@ function whoOf(hit: Hit): { name: string; who?: RecapWho } {
   return { name: source.name ?? 'a monster' };
 }
 
-/** How a blow came, by what the hit says of itself ('' for a plain one, or one that doesn't say). */
+/** How each kind of a monster's attack comes ('': a plain blow). */
+const HOW: Readonly<Record<Delivery['kind'], (typeof HOWS)[number] | ''>> = { strike: '', slam: 'slam', spikes: 'slam', dash: 'charge', projectile: 'shot', beam: 'shot', nova: 'blast', trap: 'blast', curse: '', summon: '', aura: '' };
+
+/** How a blow came: what the hit says of itself, else by the skill it is of ('' for a plain one). */
 function howOf({ tags, skill }: Hit): string {
   if (tags.includes('dot')) return skill ?? '';
   if (tags.includes('hazard')) return HOWS.find((h) => tags.includes(h)) ?? ''; // (`Hazards.hit`)
-  if (skill === 'charge' || skill === 'thorns') return skill;
-  if (skill === 'slam' || skill === 'leap' || skill === 'mortar') return 'slam';
-  if (tags.includes('projectile')) return 'shot';
-  return tags.includes('area') && !tags.includes('melee') ? 'blast' : '';
+  if (skill === 'thorns') return skill;
+  const gem = skill === undefined ? undefined : monsterGems(skill);
+  return gem ? HOW[gem.delivery.kind] : '';
 }
 
 /** An attacker's name in the player's language. */

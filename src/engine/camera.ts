@@ -1,4 +1,4 @@
-import { type Camera, MathUtils, OrthographicCamera, PerspectiveCamera, Vector3, WebGPUCoordinateSystem } from 'three/webgpu';
+import { type Camera, MathUtils, OrthographicCamera, PerspectiveCamera, type Vector2, Vector3, type Vector3Like, WebGPUCoordinateSystem } from 'three/webgpu';
 import { pow } from './math';
 import { type Resolution, snapToGrid, worldUnitsPerPixel } from './framing';
 import type { Input } from './input';
@@ -33,6 +33,12 @@ export interface CameraConfig {
   yaw?: number;
   /** Perspective presets: vertical field of view in degrees. */
   fov?: number;
+  /**
+   * Perspective presets: the fewest degrees the picture shows across (default 55 in `first`, 45 in
+   * `third`, none in `free` and `fixed`). A narrow window (a phone held upright) opens the view
+   * up and down until they fit, to 110 at most.
+   */
+  fovAcross?: number;
   /** third: orbit distance at zoom 1. */
   distance?: number;
   /** fixed: camera position and look-at target. */
@@ -67,6 +73,7 @@ export interface CameraUpdate {
 }
 
 const UP = new Vector3(0, 1, 0);
+const seenFrom = new Vector3();
 
 /** Where a rig is and looks, as data (`engine.snapshot()`): the frame after a restore sees the camera the frame after the snapshot did. */
 export interface CameraRigState {
@@ -93,6 +100,10 @@ function rigCamera<T extends OrthographicCamera | PerspectiveCamera>(camera: T):
   camera.updateProjectionMatrix();
   return camera;
 }
+
+/** The vertical field of view that shows `across` degrees from side to side at `aspect`, or the one asked for where that is enough. */
+const fovFor = (f: { readonly fov: number; readonly across: number }, aspect: number): number =>
+  Math.max(f.fov, Math.min(110, MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(f.across) / 2) / aspect))));
 
 /** Base rig: owns the three.js camera, zoom and the ground-plane movement basis. */
 export abstract class CameraRig {
@@ -123,6 +134,8 @@ export abstract class CameraRig {
   /** Viewport aspect (width / height), following the art resolution (see `setAspect`). */
   aspect = 16 / 9;
   protected readonly stiffness: number;
+  /** A perspective rig's field of view up and down, and the fewest degrees across (`CameraConfig.fovAcross`). */
+  protected fovs: { readonly fov: number; readonly across: number } | null = null;
 
   constructor(config: CameraConfig) {
     this.zoom = this.wanted = config.zoom ?? 1;
@@ -151,6 +164,26 @@ export abstract class CameraRig {
     }
     origin.applyMatrix4(cam.matrixWorld);
     dir.transformDirection(cam.matrixWorld);
+  }
+
+  /**
+   * The way back: where a point of the world is in the picture, in the coordinates `rayAt` takes
+   * (−1..1, y up), written to `out`. False when it is behind the camera; `out` is then far out on
+   * the side one would turn to. `hud.marker` draws a mark there.
+   */
+  screenOf(at: Vector3Like, out: Vector2): boolean {
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    const e = cam.projectionMatrix.elements;
+    const v = seenFrom.copy(at).applyMatrix4(cam.matrixWorldInverse);
+    if (!isPerspective(cam)) {
+      out.set(v.x * e[0]! + e[12]!, v.y * e[5]! + e[13]!);
+      return true;
+    }
+    const ahead = v.z < -cam.near;
+    const depth = ahead ? -v.z : 1e-3; // behind: pushed out past the edge, on its own side
+    out.set((v.x * e[0]!) / depth - e[8]!, (v.y * e[5]!) / depth - e[9]!);
+    return ahead;
   }
 
   /** Ask for a zoom (clamped to `minZoom`..`maxZoom`); `zoom` comes no closer than `minWidth` allows. */
@@ -188,6 +221,7 @@ export abstract class CameraRig {
     const cam = this.camera;
     if (cam instanceof PerspectiveCamera) {
       cam.aspect = aspect;
+      if (this.fovs) cam.fov = fovFor(this.fovs, aspect);
       cam.updateProjectionMatrix();
     } else this.applyZoom();
   }
@@ -410,7 +444,8 @@ export class ThirdPersonRig extends CameraRig {
     super(config);
     this.snap = false;
     // (near enough that a ball the near plane fits in fits beside a hero who hugs a wall: `step`)
-    this.camera = rigCamera(new PerspectiveCamera(config.fov ?? 50, this.aspect, 0.1, 160));
+    this.fovs = { fov: config.fov ?? 50, across: config.fovAcross ?? 45 };
+    this.camera = rigCamera(new PerspectiveCamera(fovFor(this.fovs, this.aspect), this.aspect, 0.1, 160));
     this.baseDistance = config.distance ?? 7;
     this.currentDistance = this.baseDistance;
     this.yaw = MathUtils.degToRad(config.yaw ?? 0);
@@ -469,7 +504,8 @@ export class FirstPersonRig extends CameraRig {
   constructor(config: CameraConfig = {}) {
     super({ ...config, zoom: 1 });
     this.snap = false;
-    this.camera = rigCamera(new PerspectiveCamera(config.fov ?? 70, this.aspect, 0.05, 160));
+    this.fovs = { fov: config.fov ?? 70, across: config.fovAcross ?? 55 };
+    this.camera = rigCamera(new PerspectiveCamera(fovFor(this.fovs, this.aspect), this.aspect, 0.05, 160));
     this.camera.rotation.order = 'YXZ';
     this.yaw = MathUtils.degToRad(config.yaw ?? 0);
   }

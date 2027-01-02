@@ -64,7 +64,6 @@ export class WaterSurface extends Mesh {
     const seg = o.segments ?? (o.ripples ? [o.ripples.cols, o.ripples.rows] : [Math.max(4, Math.round(w * 4)), Math.max(4, Math.round(d * 4))]);
     const geometry = new PlaneGeometry(w, d, seg[0], seg[1]).rotateX(-Math.PI / 2);
     const material = toonMaterial(o.deep ?? 0x3b5dc9).clone();
-    material.userData.shared = false;
     super(geometry, material);
     this.size = o.size;
     this.position.set(o.at[0], o.at[1], o.at[2]);

@@ -35,6 +35,14 @@ export interface SpringChainOptions {
   gravity?: number;
 }
 
+/** A spring chain as data (`SpringChain.state`). */
+export interface SpringChainState {
+  readonly points: readonly (readonly number[])[];
+  readonly prev: readonly (readonly number[])[];
+  readonly root: readonly number[];
+  readonly pending: number;
+}
+
 /** Spring chains step at a fixed 120 Hz, so they swing the same at any frame rate. */
 const CHAIN_STEP = 1 / 120;
 
@@ -105,6 +113,21 @@ export class SpringChain {
     // the root is drawn where it is now; the chain catches up on the next frame with a step
     if (n > 0) for (let c = 0; c < 3; c++) this.lastRoot[c] = root[c]!;
     for (let c = 0; c < 3; c++) p0[c] = root[c]!;
+  }
+
+  /** Where its points are and how they move, as data (save-states). */
+  state(): SpringChainState {
+    return { points: this.points.map((p) => [...p]), prev: this.prev.map((p) => [...p]), root: [...this.lastRoot], pending: this.pending };
+  }
+
+  setState(s: SpringChainState): void {
+    for (let c = 0; c < 3; c++) {
+      this.lastRoot[c] = s.root[c]!;
+      this.points.forEach((p, i) => (p[c] = s.points[i]![c]!));
+      this.prev.forEach((p, i) => (p[c] = s.prev[i]![c]!));
+    }
+    this.pending = s.pending;
+    this.started = true;
   }
 
   /** How far the tip is from where the rest pose puts it (m): how much it is swinging. */

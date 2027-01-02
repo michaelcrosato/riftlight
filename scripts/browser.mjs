@@ -8,6 +8,7 @@
  * faster than the full browser; `CHROMIUM_PATH` still picks another. `renderer.capture()` reads
  * frames back (a page screenshot can't see a WebGPU canvas).
  */
+/* global requestAnimationFrame -- page.evaluate callbacks run in the browser */
 import { chromium } from 'playwright-core';
 
 /** WebGPU on SwiftShader's Vulkan; ANGLE on SwiftShader too, which the shell needs to present. */
@@ -39,3 +40,10 @@ export async function shellPath() {
 export function launchChromium({ args = [] } = {}) {
   return chromium.launch({ executablePath: headlessShell(), headless: true, args: [...WEBGPU_ARGS, ...args] });
 }
+
+/** Wait until `page` has drawn `frames` more frames of its own: what a view that repaints on them shows by then, however slow the machine (a number of ms says nothing of that). */
+export const framesOn = (page, frames = 4) =>
+  page.evaluate((n) => new Promise((done) => {
+    const next = () => (n-- > 0 ? requestAnimationFrame(next) : done());
+    next();
+  }), frames);

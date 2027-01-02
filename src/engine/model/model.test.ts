@@ -1,5 +1,6 @@
-import { type BufferGeometry, Group, type Mesh, type MeshToonNodeMaterial, Vector3 } from 'three/webgpu';
+import { type BufferGeometry, Group, type Mesh, type MeshToonNodeMaterial, type SkinnedMesh, Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
+import { worldTriangles } from '../inspect/render';
 import { PALETTE } from '../palette';
 import { Physics } from '../physics/Physics';
 import { glowMaterial, toonMaterial } from '../render/toon';
@@ -20,6 +21,7 @@ import {
   scatterOf,
   svgOutlines,
   validateModel,
+  type ModelBuild,
   type ModelDef,
   type Part,
   type Prim,
@@ -134,6 +136,7 @@ describe('primitives face outward', () => {
     ['slab clockwise', { slab: [[0, 0], [0.5, 1], [1, 0]], depth: 0.2 }],
     ['slab svg', { slab: 'M0 0 L1 0 Q1 1 0 1 Z', depth: 0.1 }],
     ['tube', { tube: [[0, 0, 0], [0, 0.5, 0.2], [0.3, 1, 0.2]], r: [0.1, 0.05] }],
+    ['tube in sections', { tube: [[0, 0.5, -1], [0, 0.5, -0.9], [0, 0.6, 0], [0, 0.5, 0.8]], r: [[0.05, 0.05], [0.3, 0.4], 0.35, [0.1, 0.05]], seg: 8 }],
   ];
   for (const [label, p] of closed) {
     it(label, () => {
@@ -169,6 +172,17 @@ describe('primitives face outward', () => {
   it('a lathe touching the axis leaves no degenerate triangles', () => {
     const t = tris({ lathe: [[0, 0], [0.3, 0], [0.3, 1], [0, 1]], seg: 8 });
     expect(t.length / 9).toBe(8 * 4); // 8 bottom + 16 side + 8 top, none at the poles
+  });
+
+  it('a tube takes a section per point, [across, up]: across lies along X', () => {
+    const box = (t: number[]) => [0, 1, 2].map((c) => Math.max(...t.filter((_, i) => i % 3 === c)) - Math.min(...t.filter((_, i) => i % 3 === c)));
+    const along = (p: Prim) => box(tris(p)).map((v) => +v.toFixed(3));
+    expect(along({ tube: [[0, 0, -1], [0, 0, 1]], r: [[0.3, 0.1], [0.3, 0.1]], seg: 8 })).toEqual([0.6, 0.2, 2]);
+    expect(along({ tube: [[0, 1, 0], [0, 0, 0]], r: [[0.3, 0.1], [0.3, 0.1]], seg: 8 })).toEqual([0.6, 1, 0.2]); // a limb: across, then front to back
+    expect(along({ tube: [[-1, 0, 0], [1, 0, 0]], r: [[0.3, 0.1], [0.3, 0.1]], seg: 8 })).toEqual([2, 0.2, 0.6]);
+    // two numbers taper from end to end however many points there are, as they always did
+    expect(along({ tube: [[0, 0, 0], [0, 0, 1], [0, 0, 2]], r: [0.3, 0.1], seg: 8 })).toEqual([0.6, 0.6, 2]);
+    expect(() => tris({ tube: [[0, 0, 0], [0, 0, 1]], r: [0.1, 0.2, 0.3] })).toThrow(/a tube of 2 points has 3 sections/);
   });
 
   it('svg paths: M L H V C Q Z, absolute and relative', () => {
@@ -383,6 +397,65 @@ describe('buildModel', () => {
     } catch (e) {
       expect((e as ModelError).problems).toHaveLength(2);
     }
+  });
+});
+
+describe('built whole', () => {
+  const arm: ModelDef = {
+    id: 'arm',
+    about: 'two joints, a back that bends, a lamp',
+    tags: [],
+    palette: { a: 'red', b: 'blue', lamp: 'sand' },
+    parts: [
+      { box: [0.2, 0.2, 0.2], at: [0, 0.1, -1], c: 'b' }, // in no joint
+      { name: 'low', pivot: true, at: [0, 0.5, 0], group: [
+        { tube: [[0, 0, 0], [0, 0, 0.5], [0, 0, 1]], r: 0.1, seg: 8, c: 'a', bend: 'high' },
+        { name: 'high', pivot: true, at: [0, 0, 1], group: [{ box: [0.3, 0.3, 0.3], c: 'b' }, { box: [0.1, 0.1, 0.1], at: [0, 0.2, 0], c: 'lamp', glow: true }] },
+      ] },
+    ],
+  };
+  const skins = (b: ModelBuild) => b.object.children.filter((c) => (c as SkinnedMesh).isSkinnedMesh) as SkinnedMesh[];
+  /** Where a build's corners are drawn, sorted (built whole or not). */
+  const drawn = (b: ModelBuild) => worldTriangles(b.object).flatMap((t) => [t.a, t.b, t.c].map((v) => v.toArray().map((x) => x.toFixed(4)).join())).sort();
+
+  it('one mesh whatever it has of joints and colours, one more for what glows; its corners are where they were', () => {
+    const [whole, parts] = [buildModel(arm, { whole: true }), buildModel(arm)];
+    expect(skins(whole).map((m) => m.name)).toEqual(['arm:whole', 'arm:lamp:glow']);
+    expect(whole.report).toMatchObject({ draws: 2, tris: parts.report.tris });
+    expect(drawn(whole)).toEqual(drawn(parts));
+    // every colour in the vertices, so a re-bound slot is another geometry, and two alike share one
+    expect(skins(buildModel(arm, { whole: true }))[0]!.geometry).toBe(skins(whole)[0]!.geometry);
+    expect(skins(buildModel(arm, { whole: true, palette: { a: 'green' } }))[0]!.geometry).not.toBe(skins(whole)[0]!.geometry);
+    expect(skins(whole)[0]!.material).toBe(toonMaterial(0xffffff, { vertexColors: true }));
+  });
+
+  it('its pivots are still the joints: what rides on one follows it, and a part that bends goes over from one to the other', () => {
+    const b = buildModel(arm, { whole: true });
+    b.object.getObjectByName('high')!.position.y += 1;
+    const heights = new Map<string, number>();
+    for (const t of worldTriangles(b.object)) for (const v of [t.a, t.b, t.c]) if (Math.abs(v.x) < 0.16) heights.set(v.z.toFixed(2), Math.max(heights.get(v.z.toFixed(2)) ?? -9, v.y));
+    expect(heights.get('0.00')).toBeCloseTo(0.6, 2); // at its own joint it stays
+    expect(heights.get('0.50')).toBeCloseTo(1.1, 2); // halfway it goes half the way
+    expect(heights.get('1.15')).toBeCloseTo(1.65, 2); // the far joint's box went all of it
+    // built joint by joint, the bending part is its own joint's alone
+    const p = buildModel(arm);
+    p.object.getObjectByName('high')!.position.y += 1;
+    expect(Math.max(...worldTriangles(p.object).filter((t) => Math.max(t.a.z, t.b.z, t.c.z) < 0.8).map((t) => t.a.y))).toBeLessThan(0.61);
+  });
+
+  it('`bend` names another joint, and a part in none has nothing to bend from', () => {
+    const with_ = (parts: ModelDef['parts']): string => validateModel({ ...arm, parts }).problems.join();
+    expect(with_([{ name: 'j', pivot: true, group: [{ box: [0.3, 0.3, 0.3], at: [0, 0.2, 0], bend: 'k' }] }])).toMatch(/bends toward 'k', which no pivot is named/);
+    expect(with_([{ name: 'j', pivot: true, group: [{ box: [0.3, 0.3, 0.3], at: [0, 0.2, 0], bend: 'j' }] }])).toMatch(/the pivot it is in/);
+    expect(with_([{ box: [0.3, 0.3, 0.3], at: [0, 0.2, 0], bend: 'j' }])).toMatch(/is in no pivot/);
+  });
+
+  it('a model used inside another keeps its joints and bends, under its name', () => {
+    const catalog = new ModelCatalog([arm]);
+    const outer: ModelDef = { id: 'two', about: '', tags: [], palette: { a: 'red' }, parts: [{ use: 'arm', name: 'left' }] };
+    const b = buildModel(outer, { catalog, whole: true });
+    expect(b.object.getObjectByName('left/high')).toBeTruthy();
+    expect([...new Set(Array.from({ length: skins(b)[0]!.geometry.getAttribute('skinWeight').count }, (_, i) => skins(b)[0]!.geometry.getAttribute('skinWeight').getY(i).toFixed(1)))].sort()).toEqual(['0.0', '0.5', '1.0']);
   });
 });
 

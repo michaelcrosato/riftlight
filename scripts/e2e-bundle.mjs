@@ -2,11 +2,12 @@
 // e2e suite "bundle": the engine kit that `npm run build` puts in dist/engine (scripts/bundle.mjs),
 // used the way an agent outside this repo uses it:
 //
-//   files     README, GUIDE, CONTROLS, RECIPES, ASSETS, LIBRARY, CREDITS, API (nothing in it cut short), CHANGELOG, the engine
+//   files     README, GUIDE, CONTROLS, HUB, RECIPES, ASSETS, LIBRARY, CREDITS, API (nothing in it cut short), CHANGELOG, the engine
 //             with its types, the starter game, one page per named game block of docs/GUIDE.md,
-//             docs/GUIDE-CONTROLS.md, docs/GUIDE-RECIPES.md and docs/GUIDE-ASSETS.md (its models
+//             docs/GUIDE-CONTROLS.md, -HUB.md, -RECIPES.md and -ASSETS.md (its models
 //             module beside them, with no page; Gem Rush's with 52in1's session client and its head
-//             tags, which 52in1's own checker passes but for the model and covers each game gives), check.mjs;
+//             tags, which 52in1's own checker passes but for the model and covers each game gives), check.mjs,
+//             find.mjs (run: an export, words, a model, a guide's section);
 //             manifest.json lists every file with its size; the kit says where newer versions are
 //             (manifest.json's latest, releases and source, README.md's build line, all from
 //             package.json's repository); the zip holds them all; the repository README's download
@@ -18,7 +19,8 @@
 //             turns pad; the hero moves), points and clicks the mouse at art pixels (Beacon Yard's
 //             menu), and refuses a code it can't hold; "page.html?touch=1" plays as on a
 //             phone (touch in use, its controls in the report, a shot of the page); copied away
-//             from any node_modules, it plays with a global Playwright.
+//             from any node_modules, it plays with a global Playwright. --keys with every kind of hand ends
+//             at the same fingerprint in the page and in Node; --player, --seed.
 //   play      every recipe does what the guide says: Coin Garden's coins, Cliff Run's
 //             stomp, flag and next level, Lantern Night's crates, pads and gate, Look Lab's keys,
 //             Beacon Yard on a pad (its prompts, Options' menu), Gem Rush alone, Market Corner's
@@ -134,12 +136,12 @@ export async function runBundle(h) {
         readme.includes(manifest.latest) && readme.includes(manifest.releases) && readme.includes(`\`${buildLine}\``),
       `the kit says where newer versions are: manifest.json's latest (${manifest.latest}), releases and source, and README.md's build line`,
     );
-    const need = ['README.md', 'GUIDE.md', 'CONTROLS.md', 'RECIPES.md', 'ASSETS.md', 'LIBRARY.md', 'library.json', 'packs/index.json', 'CREDITS.md', 'API.md', 'CHANGELOG.md', 'LICENSE', 'pixel-engine.js', 'pixel-engine.d.ts', 'types/bundle.d.ts', 'index.html', 'game.js', 'check.mjs', 'manifest.json'];
+    const need = ['README.md', 'GUIDE.md', 'CONTROLS.md', 'HUB.md', 'RECIPES.md', 'ASSETS.md', 'LIBRARY.md', 'library.json', 'packs/index.json', 'CREDITS.md', 'API.md', 'CHANGELOG.md', 'LICENSE', 'pixel-engine.js', 'pixel-engine.d.ts', 'types/bundle.d.ts', 'index.html', 'game.js', 'check.mjs', 'find.mjs', 'manifest.json'];
     const listed = new Map(manifest.files.map((f) => [f.path, f.bytes]));
     check(need.every((f) => listed.has(f)), `the kit has ${need.join(', ')}`);
     check(
-      manifest.examples.length >= 6 && ['market', 'beacon-yard', 'gem-rush', 'top-down', 'looks'].every((n) => manifest.examples.includes(`examples/${n}.html`)) && manifest.readFirst.includes('CONTROLS.md'),
-      `one page per guide recipe: ${manifest.examples.join(', ')}; CONTROLS.md is read first`,
+      manifest.examples.length >= 6 && ['market', 'beacon-yard', 'gem-rush', 'top-down', 'looks'].every((n) => manifest.examples.includes(`examples/${n}.html`)) && manifest.readFirst.join() === 'README.md,game.js',
+      `one page per guide recipe: ${manifest.examples.join(', ')}; README.md and the starter are all there is to read first`,
     );
     check(listed.has('examples/market-models.js') && !listed.has('examples/market-models.html'), "ASSETS.md's models module ships beside its game, with no page of its own");
     // every file but manifest.json itself carries its size
@@ -147,13 +149,20 @@ export async function runBundle(h) {
     check(manifest.files.every((f, i) => sizes[i] === f.bytes), `every listed file exists with its size (${manifest.files.length} files)`);
     const engine = await readFile(new URL('pixel-engine.js', kit), 'utf8');
     check(engine.startsWith(`/*! Pixel Engine ${version} `) && engine.length > 3e6 && !/new URL\(["'`][^"'`]*\.wasm/.test(engine), `pixel-engine.js is one self-contained module (${(engine.length / 1e6).toFixed(1)} MB, version banner, wasm inlined)`);
-    const guide = await readFile(new URL('GUIDE.md', kit), 'utf8');
-    check(guide.includes(`Pixel Engine **${version}**`), 'GUIDE.md is stamped with the version');
-    const controls = await readFile(new URL('CONTROLS.md', kit), 'utf8');
-    check(
-      controls.includes(`Pixel Engine **${version}**`) && controls.includes('```js beacon-yard') && readme.includes('`CONTROLS.md`') && readme.includes('`--keys PadA*10`') && readme.includes('`"index.html?touch=1" --size 390x844`'),
-      'CONTROLS.md (docs/GUIDE-CONTROLS.md) is stamped with the version, holds its games, and README.md sends readers to it and says how check.mjs plays its checklist’s devices (a fake pad, a phone)',
-    );
+    // the guides are stamped, and hold no game's code: that is in its file, which they name
+    for (const name of ['README.md', 'GUIDE.md', 'CONTROLS.md', 'HUB.md', 'RECIPES.md', 'ASSETS.md']) {
+      const text = await readFile(new URL(name, kit), 'utf8');
+      const games = [...text.matchAll(/^\(`([\w./-]+\.js)`, [\d.]+ KB, is that game's code\.\)$/gm)].map((m) => m[1]);
+      check(
+        text.includes(`Pixel Engine **${version}**`) && !/^```js \w/m.test(text) && games.every((f) => listed.has(f)) && (name === 'README.md') === !games.length && (name === 'README.md' || readme.includes(`\`${name}\``)),
+        `${name} is stamped with the version${games.length ? ` and names the files of its games (${games.join(', ')})` : ''}`,
+      );
+    }
+    // the look-up an agent is sent to, run on the kit as it ships: a part, a member, words, a model, a section
+    const asked = [['NavGrid', /^### class NavGrid[\s\S]*lineOfSight\(\)/], ['hud.text', /^### Hud\n\n- `text\(/], ['line of sight', /NavGrid\.lineOfSight/], ['model garden lantern', /^- path-lantern: /m], ['guide camera', /^\(GUIDE\.md\)\n### Camera/]];
+    const answers = await Promise.all(asked.map(([words]) => run('node', [join(kitPath, 'find.mjs'), ...words.split(' ')])));
+    const missed = await run('node', [join(kitPath, 'find.mjs'), 'NavGrd']);
+    check(answers.every((a, i) => a.code === 0 && asked[i][1].test(a.out) && a.out.length < 3000) && missed.code === 1 && /nearest NavGrid/.test(missed.out), `find.mjs answers ${asked.map(([words]) => words).join(', ')}, and a name misspelt with the nearest`);
     // API.md cuts nothing: no doc ends in "…", no type reads "... 4 more ..."; KEYMAP's pad buttons whole
     const apiMd = await readFile(new URL('API.md', kit), 'utf8');
     const cut = apiMd.split('\n').filter((l) => /…`?$/.test(l) || /\.\.\. \d+ more \.\.\./.test(l));
@@ -162,13 +171,6 @@ export async function runBundle(h) {
       cut.length === 0 && /readonly sit: readonly \["KeyB", "PadL3"\]/.test(keymap) && /B · L3\s+sit/.test(keymap),
       `API.md writes every doc and type whole (${cut.length} cut${cut.length ? `: ${cut.slice(0, 3).map((l) => l.slice(0, 80)).join(' | ')}` : ''}); KEYMAP's type and table name every pad button`,
     );
-    const recipes = await readFile(new URL('RECIPES.md', kit), 'utf8');
-    check(
-      recipes.includes(`Pixel Engine **${version}**`) && recipes.includes('```js top-down') && recipes.includes('```js looks') && readme.includes('`RECIPES.md`'),
-      'RECIPES.md (docs/GUIDE-RECIPES.md) is stamped with the version and holds its games, and README.md names it',
-    );
-    const assets = await readFile(new URL('ASSETS.md', kit), 'utf8');
-    check(assets.includes(`Pixel Engine **${version}**`) && assets.includes('```js market-models'), 'ASSETS.md (docs/GUIDE-ASSETS.md) is stamped with the version and holds the example');
     // Gem Rush's page as handed out joins a 52in1 round: the hub's client, byte for byte, its first
     // script right after <meta charset>, then its tags (hub:session 1, its modes and moments); no
     // other page carries the client
@@ -331,9 +333,9 @@ void Engine.start(game, { camera: { preset: 'sideways' } });
     );
     // the mouse at art pixels: in Beacon Yard's pause menu (Options) hovering Restart moves the focus
     // there and keeps the menu, a click on Resume closes it; the mouse is then the device in use
-    const hover = await checkTool(join(kitPath, 'examples/beacon-yard.html'), ['--keys', 'PadStart*3,Mouse@240,162*3', '--out', fileURLToPath(new URL('flags-hover', out))]);
-    const click = await checkTool(join(kitPath, 'examples/beacon-yard.html'), ['--keys', 'PadStart*3,MouseLeft@240,106*3', '--out', fileURLToPath(new URL('flags-click', out))]);
-    const clickNode = await checkTool('', ['--headless', join(kitPath, 'examples/beacon-yard.js'), '--keys', 'PadStart*3,MouseLeft@240,106*3', '--out', fileURLToPath(new URL('flags-click-node', out))]);
+    const hover = await checkTool(join(kitPath, 'examples/beacon-yard.html'), ['--keys', 'PadStart*3,*2,Mouse@240,162*5', '--out', fileURLToPath(new URL('flags-hover', out))]);
+    const click = await checkTool(join(kitPath, 'examples/beacon-yard.html'), ['--keys', 'PadStart*3,*2,MouseLeft@240,106*3,*1', '--out', fileURLToPath(new URL('flags-click', out))]);
+    const clickNode = await checkTool('', ['--headless', join(kitPath, 'examples/beacon-yard.js'), '--keys', 'PadStart*3,*2,MouseLeft@240,106*3,*1', '--out', fileURLToPath(new URL('flags-click-node', out))]);
     const [hr, cr, cn] = [await report('flags-hover'), await report('flags-click'), await report('flags-click-node')];
     // the focused row is sand, the others navy: Restart's (y 151..172 at 480×270) and Resume's (95..116)
     const hoverPng = hr.shots[0] ? await readFile(hr.shots[0].file) : null;
@@ -349,7 +351,7 @@ void Engine.start(game, { camera: { preset: 'sideways' } });
     // (an object's own names, toString and constructor, are no d-pad direction either)
     const refused = await Promise.all(['PadLStick*60', 'PadJump*3', 'Mouse*3', 'PadLStick:2,0*3', 'KeyD@3,4', 'toString*3', 'constructor'].map((k) => checkTool(join(kitPath, 'index.html'), ['--keys', k])));
     check(
-      refused.every((r) => r.code === 2) && /"PadLStick\*60": say where the stick is held/.test(refused[0].out) && /"PadJump" is not a code check.mjs can hold/.test(refused[1].out) && /say where the mouse goes/.test(refused[2].out) && /each -1..1/.test(refused[3].out) && /only the mouse takes a spot/.test(refused[4].out) &&
+      refused.every((r) => r.code === 2) && /"PadLStick": say where the stick is held/.test(refused[0].out) && /"PadJump" is not a code check.mjs can hold/.test(refused[1].out) && /say where the mouse goes/.test(refused[2].out) && /each -1..1/.test(refused[3].out) && /only the mouse and a finger take a spot/.test(refused[4].out) &&
         /"toString" is not a code check.mjs can hold/.test(refused[5].out) && /"constructor" is not a code check.mjs can hold/.test(refused[6].out),
       `--keys refuses what it can't hold, naming it (a stick with no direction, a made-up code, the mouse with no spot, a stick past 1, a key at a spot, toString, constructor: exit ${refused.map((r) => r.code).join(', ')})`,
     );
@@ -362,6 +364,98 @@ void Engine.start(game, { camera: { preset: 'sideways' } });
     check(
       onTouch.code === 0 && touchReport.state?.status === 'beacons 0/4, touch' && JSON.stringify(touchButtons) === '["LIGHT KeyE hidden","≡ Escape"]' && !!touchReport.touch?.stick && !!pageShot && existsSync(pageShot.file),
       `"beacon-yard.html?touch=1" --size 390x844 plays as on a phone: touch in use ("${touchReport.state?.status}"), its controls in report.json (${JSON.stringify(touchButtons)}), the page shot (${pageShot?.file})${onTouch.code ? ':\n    ' + tail(onTouch.out) : ''}`,
+    );
+    // --at: pictures at moments of the run, by frame and by JavaScript on the game; sounds; Esc opens the
+    // settings panel, which pauses the game: the report says so, and the picture is of the page that shows it
+    const yard = join(kitPath, 'examples/beacon-yard.html');
+    const at = await checkTool(yard, ['--keys', 'KeyA+KeyW*66,KeyA*24,KeyE*2,KeyD*30', '--at', '30', '--at', 'lit=game.lit() === 1', '--out', fileURLToPath(new URL('flags-at', out))]);
+    const ar = await report('flags-at');
+    const [early, lit, last] = ar.shots;
+    check(
+      at.code === 0 && ar.shots.length === 3 && early.at === '30' && early.frame === 30 && /^beacons 0/.test(early.status) && lit.at === 'lit' && lit.frame > 90 && lit.frame < 97 && /^beacons 1/.test(lit.status) && ar.shots.every((s) => s.colors >= 4) && last.at === undefined &&
+        ar.sounds.some((s) => s.name === 'coin' && s.times === 1 && s.peak > 0.1) && /sounds, loudest peak: coin 0\.\d+\n/.test(at.out) && ar.settings === false,
+      `--at 30 and --at lit='game.lit() === 1' take a picture each on the way (${ar.shots.map((s) => `${s.name}${s.at ? ` at frame ${s.frame}` : ''}`).join(', ')}), and the coin sound is said with its peak${at.code ? ':\n    ' + tail(at.out) : ''}`,
+    );
+    // a run is the same each time, in the page and in Node: no frame of the page's own comes before the keys
+    const routes = [];
+    for (const n of [1, 2]) {
+      const keys = ['--keys', 'KeyD*37,KeyW+KeyA*50,Space*3,KeyS*41'];
+      await checkTool(join(kitPath, 'index.html'), [...keys, '--out', fileURLToPath(new URL(`flags-same-${n}`, out))]);
+      if (n === 2) await checkTool('', ['--headless', join(kitPath, 'game.js'), ...keys, '--out', fileURLToPath(new URL('flags-same-node', out))]);
+      routes.push({ target: (await report(`flags-same-${n}`)).state.target.join(), png: await readFile(new URL(`flags-same-${n}/index.png`, out)) });
+    }
+    const inNode = (await report('flags-same-node')).state.target.join();
+    // every kind of hand, each frame's reads written down by the game: real mouse and touch events in the page
+    // are heard in the same frames, at the same spots, as what stands in for them in Node
+    const hands = new URL('hands/', out);
+    await mkdir(hands, { recursive: true });
+    await symlink(join(kitPath, 'pixel-engine.js'), fileURLToPath(new URL('pixel-engine.js', hands)));
+    await writeFile(new URL('index.html', hands), (await readFile(new URL('index.html', kit), 'utf8')));
+    await writeFile(
+      new URL('game.js', hands),
+      `import { Engine, THREE, toonMaterial, withUrlOptions } from './pixel-engine.js';
+const at = new THREE.Vector3();
+const CODES = ['KeyW', 'KeyD', 'Space', 'PadA', 'PadStart', 'MouseLeft', 'MouseRight', 'Touch', 'SwipeLeft', 'SwipeRight', 'SwipeUp', 'SwipeDown'];
+export const createGame = () => ({
+  name: 'Hands',
+  heard: [],
+  taps: 0,
+  setup({ scene }) { scene.add(new THREE.Mesh(new THREE.BoxGeometry(4, 1, 3), toonMaterial('#38b764')), new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), toonMaterial('#b13e53'))); },
+  update({ input }) {
+    const { x, y, over, touch } = input.pointer;
+    if (input.wasPressed('Touch')) this.taps++;
+    this.heard.push([CODES.filter((c) => input.wasPressed(c)), CODES.filter((c) => input.isDown(c)), x, y, over, touch, { ...input.mouseDelta }, { ...input.padAxis }, input.device, input.buttonEvents]);
+    this.heard[this.heard.length - 1] = JSON.stringify(this.heard.at(-1));
+  },
+  cameraTarget: () => at,
+  status() { return this.heard.length + ' frames, ' + this.taps + ' taps'; },
+  fingerprint() { return this.heard.join(); },
+});
+if (typeof document !== 'undefined') await Engine.start(createGame(), ${'${options}'});
+`.replace('${options}', "withUrlOptions({ container: document.getElementById('app'), touchButtons: [], touchStick: 'floating', touchDensity: 2 })"),
+    );
+    const script = 'KeyW*5,KeyW+KeyD*5,Space*3,Space*3,PadLStick:1,0*6,PadLStick:1,0+PadA*3,PadStart*2,Mouse@240,120*9,MouseLeft@240,120*4,MouseLeft@300,100*10,MouseRight@20,30*3,Touch@200,60*3,*4,Touch@140,60*2,Touch@240,80*12,*2,Touch@240,80*2,Touch@200,80*50,*2';
+    const upright = 'Touch@100,80*4,*3,Touch@60,70*2,Touch@60,120*9,*2,KeyW+Touch@80,90*3,Touch@90,90*3,*3';
+    const game = fileURLToPath(new URL('game.js', hands));
+    const index = fileURLToPath(new URL('index.html', hands));
+    const ends = [];
+    for (const [name, keys, flags, size] of [['wide', script, '', '960x540'], ['phone', upright, '?touch=1', '390x844']]) {
+      const inPage = await checkTool(`${index}${flags}`, ['--keys', keys, '--size', size, '--seed', '20', '--out', fileURLToPath(new URL(`hands-${name}`, out))]);
+      const inNode = await checkTool('', ['--headless', `${game}${flags}`, '--keys', keys, '--size', size, '--seed', '20', '--out', fileURLToPath(new URL(`hands-${name}-node`, out))]);
+      const [a, b] = [await report(`hands-${name}`), await report(`hands-${name}-node`)];
+      ends.push({ name, ok: inPage.code === 0 && inNode.code === 0 && a.fingerprint === b.fingerprint && a.seed === 20 && b.seed === 20, said: `${a.status}, ${a.fingerprint} and ${b.fingerprint}`, out: inPage.out + inNode.out });
+    }
+    check(ends.every((e) => e.ok), `keys, a pad, the mouse, taps, drags and swipes are heard alike in the page and in Node, frame for frame (${ends.map((e) => `${e.name}: ${e.said}`).join('; ')})${ends.every((e) => e.ok) ? '' : ':\n    ' + tail(ends.map((e) => e.out).join(''))}`);
+    // a finger on what lies over the picture: the starter's touch button jumps, its stick walks, each where the report says it is
+    const phone = [`${join(kitPath, 'index.html')}?touch=1`, '--size', '390x844'];
+    await checkTool(phone[0], [...phone.slice(1), '--keys', '*5', '--out', fileURLToPath(new URL('fingers-where', out))]);
+    const { stickAt, buttons: [jump] } = (await report('fingers-where')).touch;
+    const [fx, fy] = stickAt;
+    const pressed = await checkTool(phone[0], [...phone.slice(1), '--keys', `*10,Touch@${jump.at}*4,*40,Touch@${stickAt}*2,Touch@${fx + 18},${fy}*40,*5`, '--at', 'jumps=game.hero.vy > 1', '--at', 'walks=game.hero.feet.x > 2.5', '--at', 'rests=engine.frame > 97 && engine.input.analog.x === 0', '--out', fileURLToPath(new URL('fingers', out))]);
+    check(pressed.code === 0, `a finger in --keys presses the starter's touch button (${jump.label} at ${jump.at}) and drags its stick (at ${stickAt})${pressed.code ? ':\n    ' + tail(pressed.out) : ''}`);
+    // --player: asked before each frame, in the page as in Node, the run ends when it says so; a page that takes no seed is told
+    await writeFile(new URL('bot.js', hands), "export default (game, engine, frame) => (game.taps === 3 ? null : frame % 8 < 2 ? ['Touch@100,60', 'KeyD'] : []);\n");
+    const bot = fileURLToPath(new URL('bot.js', hands));
+    const botPage = await checkTool(index, ['--player', bot, '--at', 'two=game.taps === 2', '--out', fileURLToPath(new URL('hands-bot', out))]);
+    const botNode = await checkTool('', ['--headless', game, '--player', bot, '--out', fileURLToPath(new URL('hands-bot-node', out))]);
+    const [bp, bn] = [await report('hands-bot'), await report('hands-bot-node')];
+    await writeFile(new URL('plain.js', hands), (await readFile(new URL('game.js', hands), 'utf8')).replace(/withUrlOptions\((.*)\)\);/, '$1);').replace(', withUrlOptions }', ' }'));
+    await writeFile(new URL('plain.html', hands), (await readFile(new URL('index.html', hands), 'utf8')).replace('./game.js', './plain.js'));
+    const deaf = await checkTool(fileURLToPath(new URL('plain.html', hands)), ['--seed', '4', '--out', fileURLToPath(new URL('hands-plain', out))]);
+    check(
+      botPage.code === 0 && botNode.code === 0 && bp.status === '17 frames, 3 taps' && bp.fingerprint === bn.fingerprint && bp.shots[0]?.at === 'two' && bp.shots[0].frame === 9 && deaf.code === 1 && /--seed: the game started with seed 1 all the same/.test(deaf.out),
+      `--player plays by the game until it says null, in the page and in Node alike ("${bp.status}", a picture of the second tap at frame ${bp.shots[0]?.frame}); a page whose Engine.start takes no seed is told${botPage.code || botNode.code ? ':\n    ' + tail(botPage.out + botNode.out) : ''}`,
+    );
+    check(routes[0].target === routes[1].target && routes[0].png.equals(routes[1].png) && inNode === routes[0].target, `the same keys end in the same place and the same picture, twice in the page (${routes.map((r) => r.target).join(' and ')}) and in Node (${inNode})`);
+    const never = await checkTool(yard, ['--at', 'won=game.lit() === 4', '--out', fileURLToPath(new URL('flags-never', out))]);
+    check(never.code === 1 && /--at won never came in 90 frames \(game\.lit\(\) === 4\)/.test(never.out), `a moment that never comes fails the check, saying so (exit ${never.code})${never.code === 1 ? '' : ':\n    ' + tail(never.out)}`);
+    const panel = await checkTool(join(kitPath, 'index.html'), ['--keys', 'KeyD*10,Escape*2,KeyD*30', '--at', 'panel=engine.settings.isOpen', '--out', fileURLToPath(new URL('flags-panel', out))]);
+    const shut = await checkTool(join(kitPath, 'index.html'), ['--keys', 'KeyD*10,Escape*2,KeyD*30,Escape*2', '--out', fileURLToPath(new URL('flags-shut', out))]);
+    const [pr, sr] = [await report('flags-panel'), await report('flags-shut')];
+    const dim = pr.shots.find((s) => s.at === 'panel');
+    check(
+      panel.code === 0 && pr.settings === true && pr.state.paused === true && pr.shots.map((s) => s.name).join() === 'index-panel,index,index-page' && dim.colors === null && /the settings panel is open and the game paused/.test(panel.out) && shut.code === 0 && sr.settings === false && sr.state.paused === false && sr.shots.length === 1,
+      `Esc opens the starter's settings panel, which pauses the game, and the page is in the picture (${pr.shots.map((s) => s.name).join(', ')}); Esc again plays on${panel.code || shut.code ? ':\n    ' + tail(panel.out + shut.out) : ''}`,
     );
     const bad = await checkTool(join(kitPath, 'index.html'), ['--looks', 'nope', '--out', fileURLToPath(new URL('flags-bad', out))]);
     check(bad.code === 1 && /unknown look "nope"/.test(bad.out), 'an unknown look fails the check');
@@ -399,12 +493,13 @@ void Engine.start(game, { camera: { preset: 'sideways' } });
     if (!globalRoot.startsWith(away + sep)) throw new Error(`npm root -g gave ${globalRoot}, outside ${away}`);
     await mkdir(globalRoot, { recursive: true });
     await symlink(fileURLToPath(new URL('node_modules/playwright-core', root)), join(globalRoot, 'playwright-core'), 'dir');
-    const play = (prefix) => run('node', [join(away, 'engine/check.mjs'), join(away, 'engine/index.html'), '--out', fileURLToPath(new URL(`playwright-${prefix}`, out))], { env: env(prefix) });
+    const play = (prefix, more = {}) => run('node', [join(away, 'engine/check.mjs'), join(away, 'engine/index.html'), '--out', fileURLToPath(new URL(`playwright-${prefix}`, out))], { env: { ...env(prefix), NODE_PATH: '', ...more } });
     const found = await play('global');
     const none = await play('empty');
+    const named = await play('empty', { NODE_PATH: globalRoot }); // the way the message names
     check(
-      found.code === 0 && none.code === 2 && /needs Playwright/.test(none.out),
-      `a kit away from any node_modules plays with a global Playwright (npm root -g; exit ${found.code}) and says when there is none (exit ${none.code})${found.code ? ':\n    ' + tail(found.out) : ''}`,
+      found.code === 0 && none.code === 2 && /needs Playwright.*NODE_PATH=\S+ node check\.mjs/.test(none.out) && named.code === 0,
+      `a kit away from any node_modules plays with a global Playwright (npm root -g; exit ${found.code}), or one NODE_PATH names (exit ${named.code}), and says so when there is none (exit ${none.code})${found.code || named.code ? ':\n    ' + tail(found.out + named.out) : ''}`,
     );
   } catch (e) {
     check(false, `check.mjs with a global Playwright: ${e.message}`);
@@ -1432,8 +1527,8 @@ window.__RUNNING__ = listeners.size;
     const res = await headless(join(node, 'game.js'), ['--keys', 'KeyD*40,Space*5,KeyW*60']);
     const r = existsSync(join(node, 'check/report.json')) ? JSON.parse(await readFile(join(node, 'check/report.json'), 'utf8')) : {};
     check(
-      res.code === 0 && r.ok && r.frames === 108 && r.state?.backend === 'headless' && /^coins \d\/4$/.test(r.status ?? '') && r.fingerprint && r.replayed === r.fingerprint && r.errors.length === 0,
-      `the starter boots and plays 108 frames (each key let go for one), twice to the same fingerprint, in Node from the kit alone (${r.status}, ${r.fingerprint}, ${((Date.now() - t0) / 1000).toFixed(1)} s)${res.code ? ':\n    ' + tail(res.out) : ''}`,
+      res.code === 0 && r.ok && r.frames === 105 && r.state?.backend === 'headless' && /^coins \d\/4$/.test(r.status ?? '') && r.fingerprint && r.replayed === r.fingerprint && r.errors.length === 0,
+      `the starter boots and plays 105 frames, those of its keys, twice to the same fingerprint, in Node from the kit alone (${r.status}, ${r.fingerprint}, ${((Date.now() - t0) / 1000).toFixed(1)} s)${res.code ? ':\n    ' + tail(res.out) : ''}`,
     );
     // a game that throws, and one that never plays the same twice (Math.random in play): both fail
     const broken = (body) => `import { THREE } from './pixel-engine.js';

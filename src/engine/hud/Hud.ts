@@ -1,4 +1,4 @@
-import { Color } from 'three/webgpu';
+import { Color, Vector2, type Vector3Like } from 'three/webgpu';
 import { sq } from '../math';
 import { drawText, GLYPH_H, noteText, pixelCovers, textPixels } from '../animation/font';
 import { nearestName, warnOnce } from '../names';
@@ -28,6 +28,31 @@ export interface HudOptions {
   /** Default 'top-left': x/y are offsets from that screen corner/edge, in art pixels. */
   anchor?: HudAnchor;
 }
+
+export interface MarkerOptions extends Pick<HudOptions, 'color' | 'scale' | 'shadow'> {
+  /** Art pixels from the point up to the words' foot (default 12). */
+  rise?: number;
+  /** How far in from the picture's edges the arrow stays (default 10): one number, or by side where the HUD has a strip there. */
+  margin?: number | { readonly left?: number; readonly right?: number; readonly top?: number; readonly bottom?: number };
+  /** False: nothing is drawn while the point is out of the picture. */
+  edge?: boolean;
+}
+
+/** An arrow pointing right, and one pointing down and right; the other six are these, turned. */
+const ARROW = ['.kk....', '.kakk..', '.kaaakk', '.kaaaak', '.kaaakk', '.kakk..', '.kk....'];
+const ARROW_ASLANT = ['....kkk', '..kkaak', '.kkaaak', 'kkaaaak', 'kaaaaak', '.kkaaak', '...kkkk'];
+const turned = (rows: readonly string[]): string[] => rows.map((_, y) => rows.map((__, x) => rows[rows.length - 1 - x]![y]).join(''));
+/** By eighths of a turn from right, clockwise on the screen. */
+const ARROWS: readonly (readonly string[])[] = (() => {
+  const out: string[][] = [];
+  let [a, b] = [[...ARROW], [...ARROW_ASLANT]];
+  for (let i = 0; i < 4; i++) {
+    out.push(a, b);
+    [a, b] = [turned(a), turned(b)];
+  }
+  return out;
+})();
+const place = new Vector2();
 
 type Item =
   | { kind: 'text'; x: number; y: number; text: string; o: HudOptions }
@@ -106,6 +131,58 @@ export class Hud {
   sprite(x: number, y: number, rows: readonly string[], colors: Record<string, HudColor>, options: HudOptions = {}): void {
     if (Object.values(colors).some((c) => !isDrawable(c))) colors = Object.fromEntries(Object.entries(colors).map(([k, c]) => [k, drawable(c)]));
     this.items.push({ kind: 'sprite', x, y, rows, colors, o: options });
+  }
+
+  /** @internal The engine's camera (`CameraRig.screenOf`): what `spot` and `marker` look through. */
+  lookedAt: ((at: Vector3Like, out: Vector2) => boolean) | null = null;
+
+  /**
+   * Where a point of the world is on the HUD, in art pixels from its top-left corner, and whether
+   * it is in the picture. Off it, (x, y) is still the way there, past the edge.
+   */
+  spot(at: Vector3Like): { x: number; y: number; seen: boolean } {
+    const ahead = this.lookedAt?.(at, place) ?? false;
+    return { x: Math.round((place.x * 0.5 + 0.5) * this.width), y: Math.round((0.5 - place.y * 0.5) * this.height), seen: ahead && Math.abs(place.x) <= 1 && Math.abs(place.y) <= 1 };
+  }
+
+  /**
+   * A mark on a point of the world: words centred over it, `rise` pixels up. When it is out of the
+   * picture, an arrow at the edge that points the way (`edge: false`: nothing), `margin` pixels in,
+   * with the words beside it. Draw it each frame like the rest of the HUD; `at` may be a thing that
+   * moves. Returns where it was drawn, or null.
+   *
+   *   hud.marker(wolf.position, '!', { color: 'red', rise: 24 });
+   *   hud.marker(gate.position, '', { color: 'sand' });          // only the arrow, while it is out of sight
+   */
+  marker(at: Vector3Like, text: string, o: MarkerOptions = {}): { x: number; y: number; seen: boolean } | null {
+    const color = o.color ?? 'white';
+    const scale = o.scale ?? 1;
+    const p = this.spot(at);
+    if (p.seen) {
+      if (!text) return p;
+      const size = this.measure(text, scale);
+      const y = Math.max(2, Math.round(p.y - (o.rise ?? 12) - size.height)); // (its words stay in the picture with it)
+      this.text(Math.min(this.width - size.width - 2, Math.max(2, Math.round(p.x - size.width / 2))), y, text, { color, scale, shadow: o.shadow });
+      return { x: p.x, y, seen: true };
+    }
+    if (o.edge === false) return null;
+    const { width: W, height: H } = this;
+    const given = o.margin ?? 10;
+    const { left = 10, right = 10, top = 10, bottom = 10 } = typeof given === 'number' ? { left: given, right: given, top: given, bottom: given } : given;
+    const dx = p.x - W / 2;
+    const dy = p.y - H / 2;
+    // along the line from the middle of the picture, as far as the margins let it
+    const k = Math.min((dx < 0 ? W / 2 - left : W / 2 - right) / Math.max(1e-6, Math.abs(dx)), (dy < 0 ? H / 2 - top : H / 2 - bottom) / Math.max(1e-6, Math.abs(dy)));
+    const x = Math.round(W / 2 + dx * k);
+    const y = Math.round(H / 2 + dy * k);
+    const eighth = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
+    this.sprite(x - 3, y - 3, ARROWS[eighth]!, { a: color, k: 'ink' });
+    if (text) {
+      const size = this.measure(text, scale);
+      const tx = x < W / 2 ? Math.min(x + 7, W - size.width - 2) : Math.max(2, x - 7 - size.width);
+      this.text(tx, Math.min(H - size.height - 2, Math.max(2, Math.round(y - size.height / 2))), text, { color, scale, shadow: o.shadow });
+    }
+    return { x, y, seen: false };
   }
 
   /** @internal The engine's controls (`engine.controls`): what `glyph` and `prompt` draw. */

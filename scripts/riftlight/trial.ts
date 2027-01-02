@@ -15,6 +15,10 @@
 // Where the goal is to make the most, the bot makes 1.2 to 2.5 times the target. A couch may be quicker than
 // that, and may miss it once in six (four have to stand where one had), but never idle. Tune one with its
 // set-up only (src/riftlight/trials/table.ts: hero, level, tuning, back, packs, seconds).
+//
+// `check` of every trial on six seeds is over an hour of one core's work: 5 minutes on 32 cores, half of that
+// with `--seeds 3`, and one trial a few seconds to a minute. It says nothing before it is done: give
+// it its time, or run it in the background.
 import { fork } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -91,6 +95,7 @@ if (args[0] === 'list') {
   process.send!(await run(args[1]!, Number(args[2]), args[3] as 'decent' | 'idle'));
   process.disconnect();
 } else if (args[0] === 'check') {
+  const began = Date.now();
   const seeds = Array.from({ length: Number(flag('seeds', '6')) }, (_, i) => i + 1);
   const list = pick();
   const jobs = list.flatMap((x) => seeds.flatMap((seed) => (['decent', 'idle'] as const).map((how) => ({ x, seed, how }))));
@@ -111,7 +116,8 @@ if (args[0] === 'list') {
       results.set(`${j.x.id}:${j.seed}:${j.how}`, r);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(jobs.length, Number(flag('jobs', String(Math.max(1, availableParallelism() - 4))))) }, worker));
+  const atOnce = Math.min(jobs.length, Number(flag('jobs', String(Math.max(1, availableParallelism() - 4)))));
+  await Promise.all(Array.from({ length: atOnce }, worker));
   let bad = 0;
   const table: unknown[] = [];
   for (const x of list) {
@@ -140,7 +146,7 @@ if (args[0] === 'list') {
     if (!has('json')) console.log(`${problems.length ? '✘' : '✔'} ${x.id.padEnd(17)} ${`${x.seconds} s`.padEnd(6)} decent ${range(decent.map((r) => r.seconds)).padEnd(13)} life ${range(decent.map((r) => r.life * 100), 0).padEnd(7)}% score ${range(decent.map((r) => r.score), 0)}/${decent[0]!.target}   idle ${range(idle.map((r) => r.seconds)).padEnd(12)} score ${range(idle.map((r) => r.score), 0)}${problems.length ? `   ${problems.join('; ')}` : ''}`);
   }
   if (has('json')) console.log(JSON.stringify(table, null, 1));
-  else console.log(bad ? `\n${bad} of ${list.length} trial(s) to tune` : `\n${list.length} trial(s) ok`);
+  else console.log(`\n${bad ? `${bad} of ${list.length} trial(s) to tune` : `${list.length} trial(s) ok`} (${jobs.length} runs, ${atOnce} at a time, ${Math.round((Date.now() - began) / 1000)} s)`);
   process.exitCode = bad ? 1 : 0;
 } else {
   console.error(`trial: ${args[0]} is not one of list, check, play (npm run trial -- help)`);

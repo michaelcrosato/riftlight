@@ -8,6 +8,39 @@ A section is written when a kit is released, with the version's bump (minor whil
 merges since the last one changed in the public API (`src/bundle.ts` exports) or in what a game can see.
 `npm test` fails when `package.json`'s version has no section.
 
+## 0.87.0
+
+What two agents each had to write, or read, for the same small game: one had this kit, the other three.js alone.
+
+**New**
+
+- **`README.md` is the one page to read** before a game; `node find.mjs <name or words>` looks up everything else (`guide <title>`, `model <words>`). `HUB.md` holds what only 52in1 asks; `CONTROLS.md` is for every game.
+- **Animals.** `new Animal('fox')` walks, trots, canters and gallops by its speed for its size, its feet where they land; it sits, lies, crouches, grazes, looks, calls and leaps. In the library: fox, wolf, dog, cat, deer, horse, cow, sheep, pig, boar, rabbit, bear, hen, crow. One draw each; `state()` / `setState()` are plain data. `floorBelow(ctx.physics)` is a level's floor for their feet; `animalParts` and `ringed` make one of your own from a side view.
+- `paintSky(engine, { land, clouds, … })`: a drawn sky that follows the mood: a stepped gradient, sun or moon, stars, clouds, and hills, peaks, woods or roofs along the horizon.
+- `findShot(scene, subject, { side, behind, … })`: where the camera sees a subject whole, nothing before it, with room for words: titles, endings, cuts.
+- `Silhouette`: a body drawn through whatever covers it, a chequered shape, so a hedge or a wall never hides the player.
+- `hud.marker(at, text)`: words over a point of the world, an arrow at the edge while it is out of sight; `hud.spot`, `rig.screenOf`.
+- `Walker`: a body that turns at a rate, goes where its nose points, finds its way on a `NavGrid`, slides along walls and keeps apart from others; steered by a player (`head`) or sent (`goTo`). What an `Animal` is drawn on. `turnBetween(from, to)`: the signed turn.
+- `Decals` shape `pool`: a round of light on the ground with an edge one can read as a rule.
+- `inReach(from, facing, things)`: the nearest thing a body faces and can use, steady between two. `NavGrid.slide`: a body kept off closed cells.
+- `ctx.best` keeps a best result between visits: `offer('time', seconds, 'lowest')` says whether it is one, `get('time')` gives it or null. Replays and headless runs write nothing.
+- `audio.heard()` lists each sound asked for and how loud it left the game.
+- `check.mjs --player bot.js`: a module says each frame what to hold (`export default (game, engine, frame) => ['KeyD']`, null to end), in a page or with `--headless`. `--seed 7`; `Touch@x,y` taps and drags; `report.json` has the run's `seed` and `fingerprint`, the same in a page and in Node.
+- `check.mjs --at 60 --at lost='game.lives === 0'`: pictures on the way; sounds with their loudest peak; the settings panel in the picture; Playwright found through `NODE_PATH`.
+- `buildModel(id, { whole: true })`: a model of many joints as one skinned mesh, its pivots still yours to turn. A part with `bend: 'joint'` bends between two joints; `tube` takes a section per point (`r: [[across, up], …]`); `SpringChain.state()` / `setState()`.
+- Models: hedge, hedge-arch, topiary, blossom-tree, pond, paper-lantern, stepping-stones.
+
+**Changed**
+
+- A clone of a `toonMaterial` or `glowMaterial` is the caller's own: freed with its level, and drawn if it can dissolve (it was not).
+- `first` and `third` show at least 55° and 45° across (`CameraConfig.fovAcross`), so a phone held upright sees farther up and down. A game that widens `camera.fov` itself can stop.
+- `Game.cameraTarget` may be left out: the camera's own `target`, or the origin.
+- `check.mjs --keys` plays exactly the frames it is given, as a player's: a key that goes on into the next step stays down, a pause holds the game, Esc and Options open the settings, and a run is the same each time. Older key lists come out shorter; end with `*1` to let go.
+- `TouchTap` reads the same as `Touch` (a tap on the picture), and a game that reads `MouseLeft` alone is warned at the first finger.
+- `NavGrid.path` takes a Vector3 as well as `[x, y, z]`.
+- The particle warning counts inline presets that never repeat, not registered ones at rest.
+- Every game in `examples/` exports `createGame()`; `API.md` says what a class extends and has an entry for every type its signatures name; `pixel-engine.js` keeps its line breaks (5.5 MB, 1.7 MB gzipped).
+
 ## 0.86.0
 
 A third outside audit's repairs: recordings and save-states hold on to more, and the checker and the engine say what they wait for.

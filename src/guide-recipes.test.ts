@@ -2,7 +2,7 @@
 // GUIDE.md's own. These checks keep it true to the code: its games import only what
 // pixel-engine.js exports and use all of it, the names its prose gives are real exports, it stays
 // within its token budget. Then every recipe of the kit (GUIDE.md's Cliff Run, this guide's games,
-// ASSETS.md's Market Corner; CONTROLS.md's own games are src/guide-controls.test.ts's) meets
+// ASSETS.md's Market Corner; CONTROLS.md's and HUB.md's are src/guide-controls.test.ts's) meets
 // CONTROLS.md's checklist, played headless: a controls table, touch buttons of its own,
 // `touchDensity: 2` and the settings on a pad; every text it draws inside the HUD, clear of the
 // others and in whole words, in every state on every device, on a phone held either way, a tall
@@ -33,12 +33,12 @@ const games = RECIPES.filter((b) => b.name !== 'quickstart' && startsEngine(b.co
 
 const tmp = mkdtempSync(join(tmpdir(), 'guide-recipes-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
-/** The page's last line, `await Engine.start(new X(), withUrlOptions({ container: …, options }))`. */
-const START = /^await Engine\.start\(new (\w+)\(\), withUrlOptions\(\{ container: document\.getElementById\('app'\), (.*)\}\)\);$/m;
+/** A game's last lines: `createGame()`, and the start where there is a page, `withUrlOptions({ container: …, options })`. */
+const START = /^export const createGame = \(\) => new (\w+)\(\);\n\nif \(typeof document !== 'undefined'\) await Engine\.start\(createGame\(\), withUrlOptions\(\{ container: document\.getElementById\('app'\), (.*)\}\)\);$/m;
 /**
  * A recipe as a module Node imports: its './pixel-engine.js' this repo's src/bundle.ts, a module
- * of its guide beside it, and its start line turned into `createGame()` and the options it starts
- * with (`startOptions`), so `Engine.headless` plays it as its page would.
+ * of its guide beside it, and its start line turned into the options it starts with (`startOptions`),
+ * so `Engine.headless` plays it as its page would.
  */
 async function load(name: string): Promise<{ createGame: () => bundle.Game; startOptions: bundle.EngineOptions }> {
   const write = (b: { name: string; code: string }) => {
@@ -141,17 +141,14 @@ const STATES: Record<string, [string, (game: Recipe, ctx: bundle.GameContext) =>
 };
 
 describe('docs/GUIDE-RECIPES.md', () => {
-  it('has games named apart from the other guides, the pages it names are its games, and GUIDE.md names each', () => {
+  it('has games named apart from the other guides, and the pages it names are its games', () => {
     const names = blocks.map((b) => b.name);
     expect(names.length).toBeGreaterThanOrEqual(2);
     expect(new Set(names).size).toBe(names.length);
-    const others = ['docs/GUIDE.md', 'docs/GUIDE-CONTROLS.md', 'docs/GUIDE-ASSETS.md'].flatMap((g) => guideBlocks(read(g))).map((b) => b.name);
+    const others = ['docs/GUIDE.md', 'docs/GUIDE-CONTROLS.md', 'docs/GUIDE-HUB.md', 'docs/GUIDE-ASSETS.md'].flatMap((g) => guideBlocks(read(g))).map((b) => b.name);
     expect(names.filter((n) => others.includes(n))).toEqual([]);
     for (const [, page] of guide.matchAll(/examples\/([a-z0-9-]+)\.html/g)) expect(names, page).toContain(page);
-    for (const name of names) {
-      expect(guide, `${name} has a page named in the prose`).toContain(`examples/${name}.html`);
-      expect(read('docs/GUIDE.md'), `GUIDE.md's recipes name ${name}`).toMatch(new RegExp(`^\\| \`examples/${name}\\.html\` \\|.*\`RECIPES\\.md\``, 'm'));
-    }
+    for (const name of names) expect(guide, `${name} has a page named in the prose`).toContain(`examples/${name}.html`);
   });
 
   it('every game parses, imports only what pixel-engine.js exports and uses all of it, and starts the engine', () => {

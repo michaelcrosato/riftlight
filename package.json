@@ -1,7 +1,7 @@
 {
   "name": "pixel-engine",
   "private": true,
-  "version": "0.86.0",
+  "version": "0.87.0",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -37,6 +37,7 @@
     "trial": "tsx --import ./scripts/trace/register.ts scripts/riftlight/trial.ts",
     "replay": "tsx scripts/replay.ts",
     "balance": "tsx --import ./scripts/trace/register.ts scripts/riftlight/balance.ts",
+    "headless": "node --import tsx --import ./scripts/trace/register.ts",
     "inspect": "tsx --import ./scripts/trace/register.ts scripts/inspect.ts",
     "lang": "tsx scripts/lang.ts",
     "model": "tsx scripts/model.ts",

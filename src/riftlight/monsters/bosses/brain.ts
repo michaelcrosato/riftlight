@@ -1,7 +1,7 @@
 import type { ActorIndex } from '../../core/saved';
 import type { ActorLike } from '../../core/types';
 import { MonsterBrain, type BrainOptions, type MonsterBrainState } from '../brains/brain';
-import { MONSTER_SKILLS } from '../brains/skills';
+import { heavySign, MONSTER_SKILLS, type MonsterSkillDef, type TelegraphSpec } from '../brains/skills';
 import type { BrainWorld } from '../brains/types';
 import { BOSS_ATTACKS, type BossPattern } from './attacks';
 import type { BossDef, BossPhase } from './types';
@@ -119,7 +119,7 @@ export class BossBrain extends MonsterBrain {
   /** What its script has next, when it is time: an attack its phase opens with, one that comes again, its signature. Behind a wall from `target` it keeps to what needs no sight of them. */
   private script(target: ActorLike, world: BrainWorld): void {
     const sees = world.sees?.(this.body.actor.position, target.position) ?? true;
-    const can = (id: string) => sees || BLIND.has(BOSS_ATTACKS.get(id).pattern);
+    const can = (id: string) => sees || !this.needsSight(id);
     const first = this.opening[0];
     if (first !== undefined) {
       if (can(first) && this.fire(first)) this.opening.shift();
@@ -138,6 +138,17 @@ export class BossBrain extends MonsterBrain {
         if (repeats > 1) this.again = { attack: id, left: repeats - 1 };
       } else this.nextSignature = 0.5;
     }
+  }
+
+  /** Every blow of a boss's is a heavy one: its swings and bolts show where they land too. */
+  protected override signOf(s: MonsterSkillDef): TelegraphSpec | null {
+    const own = super.signOf(s);
+    const heavy = own ? null : heavySign(s);
+    return heavy ? this.sized(heavy, true) : own;
+  }
+
+  override needsSight(id: string): boolean {
+    return BOSS_ATTACKS.has(id) ? !BLIND.has(BOSS_ATTACKS.get(id).pattern) : super.needsSight(id);
   }
 
   /** One of its script's attacks (`BOSS_ATTACKS`), else a skill as any monster's. */

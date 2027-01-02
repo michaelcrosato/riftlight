@@ -48,7 +48,7 @@ it('every example in the docs compiles against the engine', () => {
       }
     }
   }
-  for (const guide of ['GUIDE', 'GUIDE-CONTROLS', 'GUIDE-RECIPES', 'GUIDE-ASSETS']) for (const [, code] of readFileSync(`${root}/docs/${guide}.md`, 'utf8').matchAll(/^```js\n([\s\S]*?)^```/gm)) add(`docs/${guide}.md`, code!);
+  for (const guide of ['GUIDE-START', 'GUIDE', 'GUIDE-CONTROLS', 'GUIDE-HUB', 'GUIDE-RECIPES', 'GUIDE-ASSETS']) for (const [, code] of readFileSync(`${root}/docs/${guide}.md`, 'utf8').matchAll(/^```js\n([\s\S]*?)^```/gm)) add(`docs/${guide}.md`, code!);
   expect(unread, 'an example with a hole in it (`...`) is no example').toEqual([]);
   expect(examples.length).toBeGreaterThan(100);
 

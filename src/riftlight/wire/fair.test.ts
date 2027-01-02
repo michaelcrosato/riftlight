@@ -16,8 +16,8 @@ import { LevelNav } from '../levels/nav';
 import type { Footprint } from '../combat/footprint';
 import type { LevelStage } from './levels';
 import type { RealHero } from './hero';
-import { onTarget, type MonsterUnit } from './monsters';
-import { MONSTER_SKILLS } from '../monsters';
+import { landsOn, onTarget, type MonsterUnit } from './monsters';
+import { BOSS_ATTACKS, MONSTER_SKILLS } from '../monsters';
 import { NOTICES } from '../monsters/brains/brain';
 import { enterLevel } from './testLevel';
 import { buildSkill } from '../skills/build';
@@ -227,8 +227,17 @@ describe('a monster’s attack', () => {
     expect(dash.castTime).toBeCloseTo(2);
     expect((dash.delivery as { distance: number }).distance).toBeCloseTo(16);
     expect((dash.delivery as { hitWidth: number }).hitWidth).toBeCloseTo(1);
+    // a row of spikes fills its line, as close together as ever
+    expect(onTarget(as({ kind: 'spikes', length: 7, width: 1, count: 7, every: 0.1 }), { ...line, size: 4.2 }, 1, 1).delivery).toEqual({ kind: 'spikes', length: 4.2, width: 2.3, count: 4, every: 0.1 });
     // a shot starts half a metre ahead of who shoots it
     expect(onTarget(as({ kind: 'projectile', speed: 20, count: 1, spread: 0, pierce: 1, chain: 0, range: 40 }), line, 1, 1, 9).delivery).toMatchObject({ range: 8.5 });
+  });
+  it('lands on the sign it shows, whatever it is: none shows one it does not keep to', () => {
+    for (const s of MONSTER_SKILLS.all()) if (s.telegraph) expect(landsOn(s.telegraph.shape, s.delivery), s.id).toBe(true);
+    for (const a of BOSS_ATTACKS.all()) {
+      const s = MONSTER_SKILLS.get(a.skill);
+      if (a.telegraph && s.effects.some((e) => e.kind === 'damage')) expect(landsOn(a.telegraph.shape, s.delivery), a.id).toBe(true);
+    }
   });
   it('with none reaches from the edge of its body: a brute as well as a beetle', () => {
     const reach = (body: number, scale: number) => (onTarget(as({ kind: 'strike', range: 1, arc: 90 }), null, body, scale).delivery as { range: number }).range - body;

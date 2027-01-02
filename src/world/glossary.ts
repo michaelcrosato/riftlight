@@ -125,7 +125,7 @@ export const GLOSSARY: readonly Term[] = [
   { term: 'squash and stretch', section: 'animation', text: 'Squashing a shape on impact and stretching it in fast motion while keeping its volume: the oldest trick for weight and life.' },
   { term: 'procedural animation', section: 'animation', text: 'Motion computed every frame from rules (where feet should be, how a spring swings) instead of played from keyframes.' },
   { term: 'IK', section: 'animation', text: 'Inverse kinematics: working out the joints from where the end should be (the foot on the step, the hand on the ledge). Two bones solve exactly with the law of cosines.' },
-  { term: 'gait', section: 'animation', text: 'The pattern in which legs take turns: a trot, an insect\'s tripod. Here it emerges from "a leg waits while its neighbours step".' },
+  { term: 'gait', section: 'animation', text: 'The pattern in which legs take turns: a walk, a trot, a gallop, an insect\'s tripod. A table of when each foot lands (Animals), or what emerges from "a leg waits while its neighbours step" (Procedural Legs).' },
   { term: 'sprite', section: 'pixels', text: 'A small 2D picture (often one frame of a sheet) drawn as it is: characters, items, effects. Frames flip to animate.' },
   { term: 'billboard', section: 'rendering', text: 'A flat picture that always turns to face the camera: pixel sprites in a 3D world, like Doom\'s monsters or Paper Mario.' },
   // games

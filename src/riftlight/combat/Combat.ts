@@ -166,7 +166,7 @@ export interface HitOptions {
 
 /**
  * The combat runtime: casts skills through their delivery (strike, slam, projectile, nova,
- * beam, dash, summon, aura, trap), resolves hits through the damage pipeline, and plays the
+ * beam, dash, summon, aura, trap, curse, spikes), resolves hits through the damage pipeline, and plays the
  * juice: hit-stop, knockback, flashes, damage numbers, screen shake, sounds, particles and
  * dynamic lights. One per level; the hero controller and monster brains call `cast`.
  *

@@ -9,6 +9,41 @@ engine.step(600);                       // play on (another level, a death, anyt
 await engine.restore(snap);             // back at that moment: town in milliseconds, a level in under a second
 ```
 
+To add state to something, the next section is all you need.
+
+## Adding to one
+
+Each part's `save` / `load` sits beside its code. The rules they share:
+
+- **A combat effect** (`combat/deliveries/`) saves `{ kind, cast, ...its own }`, the cast as data (caster
+  by id, the skill as `SavedSkill`, aim, direction, options). `RESTORE` (`deliveries/index.ts`) makes it
+  again: state, meshes, its light asked for again, a dash's motion linked back onto its caster, and
+  none of its start-up (no hits, sounds or bursts).
+- **A closure is wiring, not state.** A cast's `held` is saved as what it tests (`CastOptions.hold`, the
+  hero's key name) and `aimNow` as a flag; the caster's owner makes them again (`Combat.wire(actor,
+  wiring)`). What waits (a queued repeat, a delayed hazard) is data run by a dispatcher (`LaterOp`).
+- **What points at an actor** saves its id. Minions, totems and trap stand-ins come back by their
+  construction arguments (`Combat.adopt`, `proxyOf`). An actor that is gone but still pointed at (a
+  monster that crumbled while its flame wall burns) comes back bare, as a *ghost*, unless the stage has a
+  body of its own for that id (`Combat.giveWay`): one id, one body, whoever points at it.
+- **Order**: the stage builds its own actors, `world.make(s)` makes combat's with their saved ids
+  (`setActorIds(id)` right before each), every other actor's state loads through `world.index()`, and
+  `world.load(s)` comes last.
+- **Monsters** (`LevelStage.saveUnits()`) keep what they were made from when the level's build didn't make
+  them (an add, a split, a clone, a dev spawn), the action and telegraph in progress, brain, mover and
+  clip. **The level** (`Level.save()`, `saveRuntime()`) keeps the clock, packs, chests, shrines, the
+  explored map, random streams, props, and each mechanic's runtime (`install()` returns it).
+- **Pictures are drawn again**, never saved: decals from their owner's progress, status visuals from
+  the actors' state.
+- **What can't be kept is refused, saying why**, before anything changes: a cast held by a closure with
+  no `hold` or that nothing wires again, a minion whose brain or mover keeps no state, a level built
+  differently (pack count, mechanics, prop or actor ids).
+
+`combat/saved.test.ts` plays a scripted fight with every delivery and saves it all through (`SAVES`);
+each comes back the same in a fresh world, mid-fight, and loaded twice.
+
+## What is kept, and how it comes back
+
 `Riftlight.snapshot()` keeps the save and the slots it knows, the run's random stream and the
 presentation's (shake, damage numbers, sound pitch: a restored moment shakes as it did), the id
 counters (actors from 1, props from 1,000,000), the hero (`RealHero.saveState`: the controller
@@ -62,39 +97,7 @@ kept, because they are pictures that play never reads: particles, light flicker,
 progress and the feet foot placement has planted (a restore lets them go, so a stride may settle
 a few frames differently).
 
-Tests: headless, `src/riftlight/game/snapshot.*.test.ts` (town, every designed depth and a couch of
-four, mid-fight, restored and played on to the same fingerprint; the `riftlight-snapshot` e2e suite
-restores one of each in the browser for its frames) and the unit tests that
-round-trip each part (`actors/saved.test.ts`, `town/saved.test.ts`, `combat/saved.test.ts`,
-`wire/monsters-saved.test.ts`, `levels/saveState.test.ts`, `wire/levelSave.test.ts`).
-
-## Adding to one
-
-Each part's `save` / `load` sits beside its code. The rules they share:
-
-- **A combat effect** (`combat/deliveries/`) saves `{ kind, cast, ...its own }`, the cast as data (caster
-  by id, the skill as `SavedSkill`, aim, direction, options). `RESTORE` (`deliveries/index.ts`) makes it
-  again: state, meshes, its light asked for again, a dash's motion linked back onto its caster, and
-  none of its start-up (no hits, sounds or bursts).
-- **A closure is wiring, not state.** A cast's `held` is saved as what it tests (`CastOptions.hold`, the
-  hero's key name) and `aimNow` as a flag; the caster's owner makes them again (`Combat.wire(actor,
-  wiring)`). What waits (a queued repeat, a delayed hazard) is data run by a dispatcher (`LaterOp`).
-- **What points at an actor** saves its id. Minions, totems and trap stand-ins come back by their
-  construction arguments (`Combat.adopt`, `proxyOf`). An actor that is gone but still pointed at (a
-  monster that crumbled while its flame wall burns) comes back bare, as a *ghost*, unless the stage has a
-  body of its own for that id (`Combat.giveWay`): one id, one body, whoever points at it.
-- **Order**: the stage builds its own actors, `world.make(s)` makes combat's with their saved ids
-  (`setActorIds(id)` right before each), every other actor's state loads through `world.index()`, and
-  `world.load(s)` comes last.
-- **Monsters** (`LevelStage.saveUnits()`) keep what they were made from when the level's build didn't make
-  them (an add, a split, a clone, a dev spawn), the action and telegraph in progress, brain, mover and
-  clip. **The level** (`Level.save()`, `saveRuntime()`) keeps the clock, packs, chests, shrines, the
-  explored map, random streams, props, and each mechanic's runtime (`install()` returns it).
-- **Pictures are drawn again**, never saved: decals from their owner's progress, status visuals from
-  the actors' state.
-- **What can't be kept is refused, saying why**, before anything changes: a cast held by a closure with
-  no `hold` or that nothing wires again, a minion whose brain or mover keeps no state, a level built
-  differently (pack count, mechanics, prop or actor ids).
-
-`combat/saved.test.ts` plays a scripted fight with every delivery and saves it all through (`SAVES`);
-each comes back the same in a fresh world, mid-fight, and loaded twice.
+Tests: `game/snapshot.*.test.ts` (town, every designed depth, a couch of four, mid-fight, played on to the
+same fingerprint; the `riftlight-snapshot` e2e suite for its frames), and beside each part its own round trip
+(`actors/`, `town/` and `combat/saved.test.ts`, `wire/monsters-saved.test.ts`, `levels/saveState.test.ts`,
+`wire/levelSave.test.ts`).

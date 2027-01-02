@@ -124,6 +124,15 @@ describe('what hurt the hero', () => {
     expect(JSON.stringify(f.recap.save()), 'no finished words in the state').not.toContain(labels[0]);
   });
 
+  it('a blow is named by the skill it is of: every kind of attack a monster has', () => {
+    const how = (skill: string) => {
+      const [c] = new Fight().blow(5, { skill, tags: ['attack'] }).fell().last.causes;
+      return c!.label.replace(/^Brute(: )?/, '');
+    };
+    const named = Object.fromEntries(['claw', 'tailwhip', 'slam', 'spikes', 'leap', 'mortar', 'charge', 'snipe', 'firebolt', 'hazard-bolt-cold', 'nova', 'explode'].map((s) => [s, how(s)]));
+    expect(named).toEqual({ claw: '', tailwhip: '', slam: 'slam', spikes: 'slam', leap: 'slam', mortar: 'slam', charge: 'charge', snipe: 'shot', firebolt: 'shot', 'hazard-bolt-cold': 'shot', nova: 'blast', explode: 'blast' });
+  });
+
   it('a save-state tells the same recap', () => {
     const f = new Fight();
     f.draughts = 2;

@@ -1,6 +1,6 @@
 # Monster bodies, parts and animation (`monsters/plans/`, `parts/`, `anim/`)
 
-The genome, brains, bosses and adding content: docs/game/monsters.md.
+The genome, brains and adding content: docs/game/monsters.md.
 
 ## Body plans (`plans/`)
 
@@ -150,7 +150,7 @@ speed), `update(dt, { lookAt, ground })` returns `hit` / `end` events and applie
 (neck and head), hit flinch (`flinch(from)`), optional foot placement on uneven ground
 (`ground(x, z)`) and the wind-up glow (`setGlow(t)`). `createTelegraph(spec, damageType)`
 builds the ground decals (circle, cone, line) that fill up as the wind-up runs out (combat's
-pixel telegraphs, docs/game/wire.md *Telegraphs*).
+pixel telegraphs, docs/game/attacks.md *Signs on the floor*).
 
 **Performance**: `buildMonster` builds the rig, merges the meshes and poses one standing frame. Bodies
 built with one `MonsterSkins` (`{ skins }`, a level's) share the merged meshes of their shape and

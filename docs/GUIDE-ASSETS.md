@@ -1,22 +1,19 @@
 # Pixel Engine: models and textures
 
-For an agent building a game on the kit; read `GUIDE.md` first. Objects and pixel-art textures
-are **plain data** you write, check and look at, then fix: a `ModelDef` of keyed primitives that
+Read it when a game makes models or textures of its own; to place the library's, README.md section 3 and
+`node find.mjs model <words>` are enough. Objects and pixel-art textures are **plain data** you write, check and look at, then fix: a `ModelDef` of keyed primitives that
 the engine turns into toon meshes, a `TextureDef` of layers it bakes into texels. No modelling
-tool and no image files. `LIBRARY.md` lists the built-in models and textures and the imported
-packs (`library.json` holds the same as data), `check.mjs --sheets` draws what you write, and `examples/market.html` is a scene built this way
-(section 6). Every name here comes from `./pixel-engine.js`; `API.md` has the signatures.
+tool and no image files. `check.mjs --sheets` draws what you write, and `examples/market.html` is a scene
+built this way (section 6). Every name here comes from `./pixel-engine.js`.
 
 Contents: 1 The loop · 2 Models · 3 Textures · 4 Style rules · 5 In a game · 6 The example ·
 7 Credits
 
 ## 1. The loop
 
-1. **Start from the library.** Search `LIBRARY.md` (by family, then each pack; id, size, params,
-   palette slots, tags, one row each, a model's variants like `rock-large-a` … `-f` sharing
-   one), filter `library.json`, or search in code:
-   `MODEL_LIBRARY.search('wooden chair')` ranks id words over tags over `about`, plurals and
-   parts of words included; `MODEL_LIBRARY.get('fence')` takes an id. Place library models as
+1. **Start from the library.** `node find.mjs model wooden chair` gives each match's size, params and
+   palette slots (`library.json` holds them all as data; in code, `MODEL_LIBRARY.search('wooden chair')`,
+   and `MODEL_LIBRARY.get('fence')` by id). Place library models as
    they are, re-coloured or with other params, and `use` them inside your own: a stall with
    crates is a few lines.
 2. **Write** your defs in a module of their own (`models.js`) that exports them; the game
@@ -70,7 +67,7 @@ about `at`), and round kinds stretch to it:
   `wedge` (a ramp, full height at the back, −Z); `torus` (a ring in XZ as thick as the box is tall).
 - Profile kinds use their own coordinates, placed at `at`: `lathe` ((radius, height) points
   turned about Y), `slab` (an XY outline or SVG path, extruded `depth` along Z), `tube` (points
-  and a radius `r`, or a pair that tapers).
+  and `r`: a radius, two that taper, or one per point, each a radius or `[across, up]`).
 - Every part takes `c` (its slot; default the first), `name`, `glow: true` (unlit: a flame's
   heart, eyes), `tex` (a texture id, section 3), `seg` and `collide: false` (no box of its own
   under `collider: 'parts'`: a doorway's mortar ring).
@@ -78,7 +75,8 @@ about `at`), and round kinds stretch to it:
 **Composition:**
 
 - `{ group: [...], at, rot, scale, c }`: a frame whose `c` is its parts' default. `pivot: true`
-  with a `name` keeps it a movable Group (a door, a lid: `build.object.getObjectByName('lid')`).
+  with a `name` keeps it a movable Group (a door, a lid: `build.object.getObjectByName('lid')`);
+  many of them draw as one mesh with `buildModel(id, { whole: true })`.
 - `{ mirror: [...], axis: 'x' }`: the parts and their mirror image (`axis: 'z'` mirrors front to back).
 - `{ use: 'barrel', at, rot, scale, params, seed, palette: { theirs: 'ours' } }`: another model
   by id. Its slots map onto yours through `palette`, else onto yours of the same name, else keep
@@ -157,6 +155,10 @@ of two, unused slots.
   share geometry: place as many as you like.
 - **Your own models:** a `ModelCatalog` of the library and yours, passed as `catalog` (or
   `MODEL_LIBRARY.add(def)`); your own textures likewise in a `TextureCatalog`, passed as `textures`.
+- **Animals** (family `animals`) are
+  jointed: `new Animal('horse', { palette: { coat: 'white' } })` builds and moves one (GUIDE.md *Procedural motion and
+  sprites*). Write your own with `animalParts` (its joints from the side, `[height, forward]`, and `ringed` tubes round
+  them: both are in `API.md`).
 - **Textures:** `toonMaterial(PALETTE.white, { map: textureMap('bricks') })` on any mesh (the
   map is cached and shared: scale UVs, never the map); `new SpriteBatch(spriteSheet('coin-spin'),
   { capacity: 64 })`; `hudSprite('gem-icon')` gives rows and colours for `ctx.hud.sprite`.
@@ -170,8 +172,8 @@ of two, unused slots.
 ## 6. The example
 
 Market Corner, the kit's `examples/market.html`: library models (one re-coloured, three with
-params, the lamp post's light made brighter), a cobbled floor from `textureMap`, and a stall of
-the game's own in a module of its own. `node check.mjs examples/market.html` plays it;
+params, the lamp post's light made brighter), a dog, a cobbled floor from `textureMap`, and a stall
+of the game's own in a module of its own. `node check.mjs examples/market.html` plays it;
 `node check.mjs --sheets examples/market-models.js` draws its stall.
 
 ```js market-models
@@ -200,7 +202,7 @@ export const MODELS = new ModelCatalog([...MODEL_LIBRARY.all(), fruitStall]);
 ```js market
 // Market Corner: library models and the game's own fruit stall on a cobbled square at dusk.
 // Nothing to play: a scene to look at, and to build yours from (ASSETS.md). Esc / Options: settings.
-import { addModelColliders, buildModel, DEFAULT_TEXEL, Engine, hudSprite, PALETTE, TEXTURE_LIBRARY, textureMap, THREE, toonMaterial, withUrlOptions, wrapText } from './pixel-engine.js';
+import { addModelColliders, Animal, buildModel, DEFAULT_TEXEL, Engine, hudSprite, PALETTE, TEXTURE_LIBRARY, textureMap, THREE, toonMaterial, withUrlOptions, wrapText } from './pixel-engine.js';
 import { MODELS } from './market-models.js';
 
 const { Color, Mesh, PlaneGeometry, Vector3 } = THREE;
@@ -252,10 +254,14 @@ class MarketCorner {
       if (m.light) this.lights.push(ctx.lights.request({ ...m.light, position: m.object.localToWorld(new Vector3(...m.light.at)) }));
       this.placed.push(m);
     }
+    this.dog = new Animal('dog');
+    this.dog.want.sit = 1;
+    scene.add(this.dog.object);
     this.icon = hudSprite('gold-icon');
   }
 
-  update(ctx) {
+  update(ctx, dt) {
+    this.dog.update(dt, { x: -0.3, y: 0, z: 0.4 }, 0.4); // it stays; a position that moves makes it walk
     const { hud } = ctx;
     ctx.engine.touch?.show(false); // nothing to press: no stick, no buttons (touchButtons: [])
     hud.clear();
@@ -275,7 +281,9 @@ class MarketCorner {
   }
 }
 
-await Engine.start(new MarketCorner(), withUrlOptions({ container: document.getElementById('app'), camera: { preset: 'iso', zoom: 1.6, minWidth: 12 }, settings: { padButton: true }, touchButtons: [], touchDensity: 2 }));
+export const createGame = () => new MarketCorner();
+
+if (typeof document !== 'undefined') await Engine.start(createGame(), withUrlOptions({ container: document.getElementById('app'), camera: { preset: 'iso', zoom: 1.6, minWidth: 12 }, settings: { padButton: true }, touchButtons: [], touchDensity: 2 }));
 ```
 
 ## 7. Credits

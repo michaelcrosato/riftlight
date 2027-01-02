@@ -78,9 +78,9 @@ export const ARCHETYPES = new Registry<MonsterArchetypeDef>('archetypes', [
   A({
     id: 'tank',
     name: 'Tank',
-    description: 'Slow, armoured, blocks hits from the front; slams the ground.',
+    description: 'Slow, armoured, blocks hits from the front; slams the ground, and sends a row of spikes along it at who keeps away.',
     planWeights: { brute: 3, quadruped: 1, biped: 1, centipede: 0.5 },
-    skills: ['slam', 'melee'],
+    skills: ['slam', 'spikes', 'melee'],
     mods: [more('life', 0.5), more('damage.taken', -0.2, ['physical']), flag('frontalBlock'), inc('move.speed', -0.2), flat('stun.threshold', 0.5)],
     brain: { aggro: 10, leash: 20, range: [0, 1.3], strafe: 0, retreat: 0, flee: 0, speed: 0.75, think: 0.4 },
     pack: [1, 2],

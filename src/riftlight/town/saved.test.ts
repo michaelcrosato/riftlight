@@ -2,7 +2,7 @@ import { Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { decodeState, encodeState } from '../../engine/snapshot';
 import { Rng } from '../core/rng';
-import { Cat } from './critters';
+import { Cat, Dog } from './critters';
 import { Npc, NPCS } from './npcs';
 
 // Save-states (docs/game/save-states.md): a townsperson and the cat saved while they walk, bark and flee,
@@ -49,5 +49,26 @@ describe('town save-states', () => {
     expect(kept(b.save())).toEqual(s);
     for (let f = 500; f < 1200; f++) b.update(DT, heroAt(f), []);
     expect({ at: b.position.toArray(), save: kept(b.save()) }).toEqual(went);
+  });
+
+  it('the cat sits and watches, walks on four feet that stay where they land, and runs from you; the hunter’s dog lies by the fire and sits up for a visitor', () => {
+    const cat = new Cat(new Rng('cat'), new Vector3(1, 0, 1), path);
+    const gaits = new Set<string>();
+    for (let f = 0; f < 1500; f++) {
+      cat.update(DT, f > 1200 ? cat.position.clone().add(new Vector3(0.8, 0, 0)) : null, []);
+      gaits.add(cat.animal.gait);
+    }
+    expect([...gaits].sort()).toEqual(['gallop', 'stand', 'trot', 'walk']);
+    expect(cat.root.position.distanceTo(cat.position)).toBeLessThan(1e-9);
+
+    const dog = new Dog(new Vector3(5, 0, 5), 1);
+    const stay = (hero: Vector3 | null) => {
+      for (let f = 0; f < 200; f++) dog.update(DT, hero);
+      const { sit, lie, wag } = dog.animal.state().pose;
+      return [sit, lie, wag].map(Math.round);
+    };
+    expect(stay(null)).toEqual([0, 1, 0]);
+    expect(stay(new Vector3(6, 0, 6))).toEqual([1, 0, 1]);
+    expect(stay(new Vector3(12, 0, 6))).toEqual([0, 1, 0]);
   });
 });

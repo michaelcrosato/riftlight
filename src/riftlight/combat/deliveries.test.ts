@@ -5,7 +5,7 @@ import type { LightRequest } from '../core/types';
 import { Actor } from '../actors/Actor';
 import { ActorManager } from '../actors/ActorManager';
 import { buildSkill } from '../skills/build';
-import type { SupportLink } from '../skills/types';
+import type { SkillGem, SupportLink } from '../skills/types';
 import { Combat } from './Combat';
 import { VOLLEY_REPEAT } from './deliveries/projectile';
 import type { TotemBrain } from './totems';
@@ -300,6 +300,76 @@ describe('beam', () => {
     w.combat.cast(w.hero, w.skill('searing-beam'), new Vector3(9, 0, 0), { held: () => true });
     w.run(30);
     expect(a.counters.hitsTaken).toBe(0);
+  });
+});
+
+/** Six spikes over 6 m, a tenth of a second apart. */
+const ROW: SkillGem = {
+  id: 'row', name: 'Row', description: 'Row', tags: ['spell', 'area', 'physical'], cost: 0, cooldown: 0, castTime: 0.5, anim: 'Cast',
+  delivery: { kind: 'spikes', length: 6, width: 1.8, count: 6, every: 0.1 },
+  effects: [{ kind: 'damage', base: { physical: [10, 10] } }],
+  look: { color: 'mist' },
+};
+
+describe('spikes', () => {
+  const cast = (w: ReturnType<typeof world>) => w.combat.cast(w.hero, buildSkill(ROW, [], w.hero.stats), new Vector3(9, 0, 0))!;
+  it('come one after another along the aim, each where it stands, and the row hits nobody twice', () => {
+    const w = world();
+    const row = [1.5, 3.5, 5.5].map((x) => w.dummy(x, 0.5, 1e6));
+    const on = w.dummy(3, 0, 1e6); // over the edge between two of them
+    const beside = [w.dummy(3.5, 1.6, 1e6), w.dummy(6.8, 0, 1e6), w.dummy(-0.8, 0, 1e6)];
+    w.actors.rebuild();
+    cast(w);
+    const came = new Map<Actor, number>();
+    for (let f = 1; f <= 60; f++) {
+      w.run(1);
+      for (const a of [...row, on]) if (hurt(a) > 0 && !came.has(a)) came.set(a, f);
+    }
+    const [first, third, fifth] = row.map((a) => came.get(a)!) as [number, number, number];
+    expect(first, 'not before its moment: the second of them').toBeGreaterThan(6);
+    expect([third - first, fifth - third], 'two spikes on, two tenths of a second later').toEqual([12, 12]);
+    expect([...row, on].map((a) => a.counters.hitsTaken)).toEqual([1, 1, 1, 1]);
+    expect(beside.map(hurt)).toEqual([0, 0, 0]);
+    w.run(30);
+    expect(w.combat.active('spikes')).toEqual([]);
+  });
+  it('spare who has left before theirs comes, and hit who walks in as it does', () => {
+    const w = world();
+    const [leaves, comes] = [w.dummy(4.5, 0, 1e6), w.dummy(5.5, 3, 1e6)];
+    const go = (a: Actor, x: number, z: number) => (a.mover.teleport(x, 0, z), a.position.copy(a.mover.position));
+    cast(w);
+    w.run(20); // the first three are up
+    go(leaves, 4.5, 2);
+    go(comes, 5.5, 0);
+    w.run(40);
+    expect([hurt(leaves), hurt(comes) > 0]).toEqual([0, true]);
+  });
+  it('show from the first one on, but for those that come under whoever sent them, where that one stands by then', () => {
+    const shown = (thrown: number) => {
+      const w = world();
+      Object.assign(w.hero, { radius: 0.8 });
+      w.hero.mover.teleport(0, 0, thrown);
+      w.hero.position.copy(w.hero.mover.position);
+      w.combat.cast(w.hero, buildSkill(ROW, [], w.hero.stats), new Vector3(9, 0, 0), { within: { kind: 'line', x: 0, z: 0, dx: 1, dz: 0, size: 6, width: 1.8 } });
+      w.run(3);
+      return w.combat.root.children.filter((o) => o.visible).length;
+    };
+    expect([shown(0), shown(3)]).toEqual([0, 1]);
+  });
+  it('stop at a wall, and with whoever sent them', () => {
+    const w = world({ wallX: 3 });
+    const behind = w.dummy(4, 0, 1e6);
+    const row = cast(w);
+    expect(row.save(), 'it ends there').toMatchObject({ row: { size: 3 } });
+    w.run(60);
+    expect(hurt(behind)).toBe(0);
+    const v = world();
+    const [near, far] = [v.dummy(1.5, 0, 1e6), v.dummy(5.5, 0, 1e6)];
+    cast(v);
+    v.run(20);
+    v.hero.die(null);
+    v.run(60);
+    expect([hurt(near) > 0, hurt(far)]).toEqual([true, 0]);
   });
 });
 

@@ -253,7 +253,7 @@ export class HeroController {
    */
   began = 0;
   /**
-   * Another player's hero, played from what its own copy began (docs/game/session.md): that copy has
+   * Another player's hero, played from what its own copy began (docs/game/shared-world.md): that copy has
    * paid for it and waited for it, so nothing is refused here, and what is on gives way to it.
    */
   follows = false;

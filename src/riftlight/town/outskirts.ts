@@ -34,6 +34,8 @@ import { iso, screenOf, TOWN_LAYOUT } from './layout';
 export interface OutskirtsBuild {
   /** The hunter's fire: its light, embers and smoke. */
   readonly campfire: Vector3;
+  /** Where the hunter's dog lies, and facing what (radians, 0 = +Z). */
+  readonly dog: { readonly at: Vector3; readonly yaw: number };
   /** The rift's crack at the Old Watch: a cyan glow. */
   readonly rift: Vector3;
   /** Chimney tops (smoke). */
@@ -127,6 +129,7 @@ type Keep = (sx: number, sy: number) => boolean;
 class Outskirts {
   readonly chimneys: Vector3[] = [];
   campfire = new Vector3();
+  dog = { at: new Vector3(), yaw: 0 };
   rift = new Vector3();
   /** Trunks and big pieces placed so far (screen space), so scattered dressing keeps off them. */
   private readonly taken: { sx: number; sy: number; r: number }[] = [];
@@ -433,6 +436,9 @@ class Outskirts {
     this.k.blockers.push({ kind: 'circle', x: iso(cx, cy)[0], z: iso(cx, cy)[1], r: 0.75 });
     this.campfire = new Vector3(...at(cx, cy, 0.9));
     this.taken.push({ sx: cx, sy: cy, r: 2.2 });
+    const [dx, , dz] = at(cx + 1.6, cy + 1.3);
+    this.dog = { at: new Vector3(dx, 0, dz), yaw: Math.atan2(this.campfire.x - dx, this.campfire.z - dz) + 0.7 };
+    this.k.blockers.push({ kind: 'circle', x: dx, z: dz, r: 0.35 });
     this.put('kenney-nature/tent-detailed-open', cx + 1.3, cy + 3.4, { yaw: toward(cx + 1.3, cy + 3.4, cx, cy), r: 1.8 });
     // seats round the fire with room to walk between them and up to it
     // (the west one a metre off the water: no gap there narrower than a walker)
@@ -755,7 +761,7 @@ export function buildOutskirts(k: Kit, rng: Rng, tree: Object3D): OutskirtsBuild
   o.gate();
   o.woodlands();
   o.forest();
-  return { campfire: o.campfire, rift: o.rift, chimneys: o.chimneys };
+  return { campfire: o.campfire, dog: o.dog, rift: o.rift, chimneys: o.chimneys };
 }
 
 /** Screen spots on (or within `margin` of) the water, the stream and the pond: the ground's patches and tufts keep off. */

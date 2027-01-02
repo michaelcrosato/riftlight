@@ -239,6 +239,7 @@ function applyChanges(d: Delivery, q: StatQuery, tags: readonly string[], c: { p
     case 'trap':
       return { ...d, radius: d.radius * radius, duration: d.duration * duration, arm: d.arm * Math.max(0, q.scale('trap.arm', tags)) };
     case 'beam':
+    case 'spikes':
       return { ...d, width: d.width * radius };
     case 'summon':
       return { ...d, count: d.count + Math.round(q.flat('minions', tags)), duration: d.duration * duration };

@@ -176,9 +176,10 @@ export class Particles {
   private emitter(key: string, def: ParticlePreset): Emitter {
     let e = this.emitters.get(key);
     if (e) return e;
-    if (this.emitters.size >= 32 && !this.warnedMany) {
+    // a registered preset keeps the one emitter it has; objects built with new numbers each time never stop adding them
+    if (key[0] === '#' && !this.warnedMany && [...this.emitters.keys()].filter((k) => k[0] === '#').length >= 32) {
       this.warnedMany = true;
-      console.warn('[particles] 32+ emitters (one draw call each): register presets and vary bursts with options instead of building new presets');
+      console.warn('[particles] more than 32 different inline presets, each with an emitter of its own (buffers, and a draw call while it lives): `register` the presets and vary bursts with options (count, speed, scale, colors)');
     }
     const pool = new ParticlePool(def);
     const attr = (size: number) => new InstancedBufferAttribute(new Float32Array(pool.max * size), size).setUsage(DynamicDrawUsage);

@@ -53,6 +53,7 @@ export const MONSTER_SKILLS = new Registry<MonsterSkillDef>('monster skills', [
   S({ id: 'claw', name: 'Claw Swipe', tags: ['attack', 'melee'], role: 'melee', range: 1.15, cooldown: 1.2, castTime: 0.65, anim: 'Claw', delivery: { kind: 'strike', range: 1.15, arc: 120 }, effects: [dmg('physical', 4, 8)] }),
   S({ id: 'swing', name: 'Weapon Swing', tags: ['attack', 'melee'], role: 'melee', range: 1.4, cooldown: 1.4, castTime: 0.75, anim: 'Claw', delivery: { kind: 'strike', range: 1.4, arc: 110 }, effects: [dmg('physical', 6, 10), { kind: 'knockback', force: 2 }] }),
   S({ id: 'slam', name: 'Ground Slam', tags: ['attack', 'melee', 'area'], role: 'area', range: 1.8, cooldown: 5, castTime: 1.1, anim: 'Slam', delivery: { kind: 'slam', radius: 2.2, delay: 0 }, effects: [dmg('physical', 9, 14), { kind: 'knockback', force: 5 }, { kind: 'particles', preset: 'impact', count: 20 }], telegraph: { shape: 'circle', size: 2.2, at: 'self' } }),
+  S({ id: 'spikes', name: 'Row of Spikes', tags: ['attack', 'area'], role: 'ranged', range: 6, minRange: 2, cooldown: 7, castTime: 1.1, anim: 'Slam', delivery: { kind: 'spikes', length: 7, width: 1.8, count: 7, every: 0.09 }, effects: [dmg('physical', 9, 14), { kind: 'knockback', force: 3 }], telegraph: { shape: 'line', size: 7, width: 1.8, at: 'self' }, look: { color: 'mist', glow: ['sand'], burst: 'impactSmall', sound: { cast: 'swing', impact: 'explode', hit: 'hit' }, shake: 0.2 } }),
   S({ id: 'charge', name: 'Charge', tags: ['attack', 'melee', 'movement', 'charge'], role: 'charge', range: 8, minRange: 3, cooldown: 6, castTime: 0.8, anim: 'ChargeWindup', loopAnim: 'Charge', delivery: { kind: 'dash', distance: 8, hitWidth: 1 }, effects: [dmg('physical', 8, 13), { kind: 'knockback', force: 7 }], telegraph: { shape: 'line', size: 8, width: 2.3, at: 'self' } }),
   S({ id: 'leap', name: 'Pounce', tags: ['attack', 'melee', 'area', 'movement'], role: 'leap', range: 6.5, minRange: 2.5, cooldown: 5, castTime: 0.9, anim: 'Leap', delivery: { kind: 'slam', radius: 1.5, delay: 0 }, effects: [dmg('physical', 7, 11), { kind: 'knockback', force: 3 }], telegraph: { shape: 'circle', size: 1.5, at: 'target' } }),
   S({ id: 'tailwhip', name: 'Tail Whip', tags: ['attack', 'melee', 'area'], role: 'melee', range: 1.6, cooldown: 4, castTime: 0.8, anim: 'TailWhip', delivery: { kind: 'strike', range: 1.6, arc: 240 }, effects: [dmg('physical', 6, 9), { kind: 'knockback', force: 4 }, { kind: 'ailment', ailment: 'poison', chance: 0.2 }] }),
@@ -91,6 +92,18 @@ export const MONSTER_SKILLS = new Registry<MonsterSkillDef>('monster skills', [
   antic('tear', 'Tear', 1.2),
   antic('squeeze', 'Squeeze', 2.23),
 ]);
+
+/**
+ * The sign of an attack that has none of its own, where every blow is a heavy one (a boss's): the way of what it
+ * throws, and for a swing the half circle before it. Its aim is fixed as the sign goes down, and a narrower arc
+ * is left by whoever only walks on round it.
+ */
+export function heavySign({ delivery: d, effects, range }: MonsterSkillDef): TelegraphSpec | null {
+  if (!effects.some((e) => e.kind === 'damage')) return null;
+  if (d.kind === 'strike') return { shape: 'cone', size: d.range, width: Math.max(180, d.arc), at: 'self' };
+  if (d.kind !== 'projectile') return null;
+  return d.count > 1 ? { shape: 'cone', size: range, width: d.spread + 12, at: 'self' } : { shape: 'line', size: range, width: 1.1, at: 'self' };
+}
 
 /** Element bolt for a theme. */
 export function boltFor(tags: readonly string[]): string {

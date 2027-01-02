@@ -1,44 +1,11 @@
 # Pixel Engine: the guide
 
-This guide is for an AI agent (or a person) building a game on Pixel Engine from the kit:
-`pixel-engine.js` plus this guide, `API.md` and a starter game. Read sections 1-3 and 6-8 first
-(about 6k tokens), then what your task needs, by the table; the whole guide is 14k. `API.md` has every
-export with its exact signature: search it when you need a name or a parameter.
-
-| To | Read (*italic*: a heading of section 4; `sed -n '/^### Camera/,/^##/p' GUIDE.md` prints one) |
-| --- | --- |
-| start, choose the camera, the page's options | *Starting*, *Camera* |
-| build a level; know when something is touched | *Building a level*, *Physics queries and triggers* |
-| move a hero or a body of your own | *The hero*, *Input* |
-| lifts, doors, ropes, things that break, cars | *Physics toys*, *Guards, paths, flocks* |
-| enemies, paths, bullets | section 5 (Cliff Run), *Guards, paths, flocks*, *Behaviour trees* |
-| controls, prompts, menus, touch, couch co-op | `CONTROLS.md` sections 1-4, 7 |
-| the HUD, sound and music, hits that feel like hits | *HUD*, *Audio*, *Game feel and scene changes* |
-| light, weather, water, particles | *Particles and lights*, *Water, weather, grass* |
-| another art style | *Looks*, `RECIPES.md` section 3 |
-| models and textures | `ASSETS.md` |
-| the next level, random levels | *Game feel and scene changes* (`loadGame`), *Procedural generation* |
-| find a bug, play by script, replay, save a moment | sections 7, 8 |
-| publish on 52in1, play online | `CONTROLS.md` section 6 |
-| hand it back, upgrade the engine | sections 9, 10 |
+For looking up, section by section: `node find.mjs guide Camera` prints one, `node find.mjs guide` lists
+them all. `README.md` comes first and says what every game needs.
 
 ## 1. Host it
 
-A game is static files next to the engine. Nothing to install, no build step:
-
-```
-my-game/
-  pixel-engine.js     the engine (never edit it; upgrade by replacing it)
-  index.html          a page with <div id="app"> that loads game.js as a module
-  game.js             your game: import { ... } from './pixel-engine.js'
-  assets/             your own .glb models, if any (optional)
-```
-
-The kit's `index.html` and `game.js` are exactly that: copy the kit folder and edit `game.js`.
-
-- **Serve it over HTTP** (ES modules don't load from `file://`): `npx serve .`,
-  `python3 -m http.server`, any static host.
-- **One import.** `pixel-engine.js` is one self-contained ES module (about 4.8 MB, 1.6 MB
+- **One import.** `pixel-engine.js` is one self-contained ES module (about 5.4 MB, 1.7 MB
   gzipped). It holds the engine, three.js r186 (as `THREE` and `TSL`), Rapier physics with its
   wasm, the hero (model, rig and every animation clip), three built-in models (`assets/hero.glb`,
   `assets/coin.glb`, `assets/tree.glb`) and the engine's CSS. Don't load anything else.
@@ -55,48 +22,25 @@ The kit's `index.html` and `game.js` are exactly that: copy the kit folder and e
 
 ## 2. Mental model
 
-**The engine renders 3D as pixel art.** You build a small 3D world out of chunky low-poly
-shapes and toon materials in a 16-colour palette. The renderer draws it at a low art
-resolution (about 270 rows, shaped like the window), adds pixel outlines and scales it
-up by whole pixels. You never draw sprites; the pixel art comes from the camera and the
-pipeline. A **look** can change that: other palettes, CRT, cel shading, or clean
-full-resolution rendering, per layer (section 4, *Looks*).
-
-**The engine owns the machinery; a game is a plain object with hooks.** The engine owns the
-renderer, camera rig, physics stepping, the sun and ambient light, input, audio, particles,
-the pixel HUD, the loading screen and the debug tools. You write a class:
-
-| Hook | When | Do here |
-| --- | --- | --- |
-| `name`, `assets` | before start | the title; models to start downloading early |
-| `async setup(ctx)` | once | build the level: meshes, colliders, models, characters, triggers |
-| `fixedUpdate(ctx, dt)` | 60 times a second, before each physics step | movement, forces, anything gameplay that must be exact |
-| `update(ctx, dt)` | every rendered frame, after physics | animation, visuals, pickups, HUD |
-| `cameraTarget(ctx)` | every frame | return the `Vector3` the camera follows |
-| `status(ctx)` | tooling | a one-line summary (`'coins 3/4'`), shown by the check tool |
-| `fingerprint(ctx)` | tooling | the game's own state as a string (positions, counters), part of `engine.fingerprint()` so a replay can be compared |
-| `snapshot(ctx)`, `restore(ctx, state)`, `beforeRestore(ctx)` | save-states | the game's own state as plain data, and back (`await engine.snapshot()`, `await engine.restore(snap)`); physics bodies are the engine's: keep their handles; `beforeRestore` leaves a mode with its own camera first |
-| `paused(ctx, dt)` | every rendered frame while `ctx.engine.paused`, in `update`'s place | the game's own pause menu: read `ctx.input`, draw on `ctx.hud`, `ctx.engine.paused = false` to play on (not recorded: what it changes in play goes through `ctx.input.send`) |
-| `onCameraChange(ctx)`, `eyePosition(ctx)`, `dispose(ctx)` | optional | camera swaps, first-person eye, cleanup |
-| `ready(ctx)` | optional: when the engine starts running the game, and after each `loadGame` | page handles for tools (`window.__MYGAME__`) |
-
-`ctx` (the `GameContext`) is the same object in every hook: `ctx.scene` (three.js scene),
-`ctx.physics`, `ctx.input`, `ctx.camera`, `ctx.audio`, `ctx.particles`, `ctx.hud`,
-`ctx.lights`, `ctx.palette`, `ctx.loadModel`, `ctx.time`, `ctx.random` and `ctx.engine`.
+**The engine renders 3D as pixel art.** Chunky low-poly shapes in toon materials are drawn at a low art
+resolution (about 270 rows, shaped like the window), get pixel outlines and are scaled up by whole
+pixels. A **look** can change that: other palettes, CRT, cel shading, or clean full-resolution rendering,
+per layer (*Looks*).
 
 **Physics owns positions; visuals follow.** Bodies move in fixed 60 Hz steps (Rapier).
 Meshes are interpolated between steps, so motion is smooth at any frame rate. A character
 controller moves its body in `fixedUpdate`; its model is posed in `update`.
 
-**Scale.** One unit is one metre, Y is up, the ground is usually at y = 0. The hero is 1.6 m
-tall, runs at 6.5 m/s and jumps 1.7 m (double jump 2.4 m, triple 3.5 m; it also grabs ledges).
-At the default zoom the camera shows about 13.5 m vertically, so one art pixel is about
-5 cm: give shapes at least 0.25 m so they read.
+**More hooks** than README.md's (`node find.mjs Game.*`): `paused` runs in `update`'s place while
+`ctx.engine.paused`, for a pause menu of the game's own; `fingerprint` adds the game's state to
+`engine.fingerprint()`, so a replay can be compared; `snapshot`, `restore` and `beforeRestore` make
+save-states; `onCameraChange`, `eyePosition` (first person), `ready` and `dispose`.
+
+**The hero** runs at 6.5 m/s and jumps 1.7 m (double jump 2.4 m, triple 3.5 m; it also grabs ledges).
 
 ## 3. Quick start
 
-A complete game, and the kit's `game.js`. Walk with WASD or the arrows, jump with Space,
-collect the four coins.
+A complete game, the kit's `game.js`: collect the four coins.
 
 ```js quickstart
 // Coin Garden: walk (WASD / arrows / stick), jump (Space / Cross), collect every coin; Esc / Options: settings.
@@ -211,7 +155,6 @@ export const createGame = () => new CoinGarden();
 if (typeof document !== 'undefined') await Engine.start(createGame(), withUrlOptions({ container: document.getElementById('app'), camera: { preset: 'iso', minWidth: 14 }, settings: { padButton: true }, touchButtons: [{ label: 'A', code: 'Space', hint: 'jump' }], touchDensity: 2 }));
 ```
 
-To make it yours: change the level, the coin spots, the camera, the HUD, the win condition.
 The hero starts in the middle of the coins and `minWidth: 14` keeps 14 m across in view, so a
 phone held upright sees every coin from the start (a TV sees the whole garden): move the coins
 and widen it to match. `withUrlOptions(options)` adds the review flags from the page URL on top
@@ -220,28 +163,32 @@ key by key.
 
 ## 4. The API by system
 
-Everything below comes from `./pixel-engine.js`. `API.md` has the full signatures.
+Everything below comes from `./pixel-engine.js`. `node find.mjs <name>` prints a signature and its doc.
 
 ### Starting
 
 ```js
-const engine = await Engine.start(new MyGame(), withUrlOptions({  // + review flags from the URL
+const engine = await Engine.start(new MyGame(), withUrlOptions({ // + review flags from the URL
   container: document.getElementById('app'),
-  camera: { preset: 'iso', zoom: 1.2 },  // one preset per game (see Camera)
-  look: LOOK_PRESETS.pixel_heroes,       // optional: the art style (see Looks)
-  background: PALETTE.sky,               // clear colour (default PALETTE.night)
+  camera: { preset: 'iso', zoom: 1.2 }, // one preset per game (see Camera)
+  look: LOOK_PRESETS.pixel_heroes, // optional: the art style (see Looks)
+  background: PALETTE.sky, // clear colour (default PALETTE.night)
+  seed: Date.now() % 1e9, // left out it is 1, and every load the same game (?seed=7 in the URL wins)
 }));
-await engine.loadGame(new Level2());     // next level: same renderer, camera, input, audio
+await engine.loadGame(new Level2()); // next level: same renderer, camera, input, audio
 ```
 
+`ctx.random` starts again with every `loadGame`, from the seed and the game's `name`: for a second run that
+differs, give the game a number and fork by it (`ctx.random.fork('run ' + n)`).
+
 Shipping options: the debug panel and the engine hotkeys (P, R, \`, [, ], M) are off outside
-`?debug=1`; players get a settings panel (picture, sound, controls; saved per game) from the ⚙
-button, top right (`settings: { button: 'top-left' }` moves it, `false` hides it). A game with a
+`?debug=1`; players get a settings panel (picture, sound, controls; saved per game), which pauses the game
+while it is open, from the ⚙ button, top right (`settings: { button: 'top-left' }` moves it, `false`
+hides it). A game with a
 pause menu opens the panel from there (`ctx.engine.settings.open()`) and hides the ⚙; in one with
 none, Options and Esc open it by themselves (`padButton: 'auto'`, the default: off while the game's
 code reads them or its `controls` bind them to an action of its own; `true` always, as the kit's
-`game.js`). In a 52in1 round,
-which never pauses, Gem Rush turns both off (CONTROLS.md). A game that uses R, P or M itself
+`game.js`). A game that uses R, P or M itself
 moves that hotkey for `?debug=1` with `debugKeys: { resolution: 'F2' }`.
 
 Touch (CONTROLS.md): `touchButtons` replaces the on-screen buttons (each presses a key code; `at`
@@ -250,9 +197,7 @@ puts one in a corner, thumb sized), `touchStick: 'floating'` brings the stick un
 CSS pixels on a phone too short for them), and `layouts: [{ width: 120, height: 260 }]` keeps the art
 at least that big on every screen, whatever pixel size the player picks (for windows that can't get smaller);
 `ctx.engine.touch?.rects()` says where they are (a floating stick rests low in its `zone`, which
-takes every touch in it). In 52in1 a touch, or the mouse, less than 90 CSS px from the top (`HUB_WAKE`)
-brings the hub's bar over the game: there the engine moves a top corner's buttons and the ⚙ down below
-it. Keep your HUD's own taps below it too, and your buttons low enough for a phone 300 px tall held
+takes every touch in it). Keep your buttons low enough for a phone 300 px tall held
 sideways (a button's `at` takes a second place for that: `sideways: { x, y }`).
 
 `loadGame` works from anywhere (a trigger, `update`); the swap happens after the frame and
@@ -286,7 +231,8 @@ two seconds. A material or texture of your own goes with `disposeObject(object)`
 **Models and textures as data.** The kit has a library of models (crates, stalls, lamps, trees,
 doors, weapons...) and pixel-art textures, and a format to write your own:
 `buildModel('market-stall', { palette: { cloth: 'blue' } })` gives merged toon meshes, their
-collider data and light, `textureMap('cobbles')` a map for `toonMaterial`. Read `ASSETS.md` (the
+collider data and light (`palette` names only slots the model has, else it throws and says them; `node
+find.mjs model stall` lists them), `textureMap('cobbles')` a map for `toonMaterial`. Read `ASSETS.md` (the
 format, the loop, the style rules) before you write one; `LIBRARY.md` lists the library.
 
 ### The hero
@@ -329,15 +275,14 @@ For a simpler walk-and-jump capsule (tagged and disposed the same) there is `Cha
 between steps), `moveAxis()` (`{ x, y }` from keys, stick or touch). Codes are
 `KeyboardEvent.code` values: `KeyA`, `Space`, `ArrowUp`, `Digit1`, `ShiftLeft`; a pad's are `Pad*`
 (`PadA` Cross, `PadB` Circle, `PadStart` Options...: `GAMEPAD_BUTTONS`; the d-pad is the arrows),
-so bind both: `isDown('Space', 'PadA')`. **`CONTROLS.md` is the standard every game meets** (pads,
-prompts, menus, touch, 52in1): read it.
+so bind both: `isDown('Space', 'PadA')`. `CONTROLS.md` is the standard a game meets on each device.
 
 As a menu opens or closes, `input.release()` lets go of everything held: the press that opened
 it never acts in it, and a stick held from a run steps no row until it is back in its deadzone. As
 it closes, `input.clearQueued()` also drops the presses `consumePress` still keeps, so the Cross
 that chose Resume never reaches `fixedUpdate`.
 
-Several players on one device (`same-screen`, `split-screen`, `hot-seat`, CONTROLS.md section 7):
+Several players on one device (`same-screen`, `split-screen`, `hot-seat`, CONTROLS.md section 5):
 the input is player 1's (keys, mouse, touch, every pad) until the game turns on
 `ctx.input.padPlayers` and, where joining is meant, `ctx.input.joinWith = ['PadA']`: a pad that
 presses Cross joins (`ctx.input.joinedNow`) and moves player 1 no more, and `ctx.input.player(slot)`
@@ -349,13 +294,13 @@ Same-screen keeps everyone in view; hot-seat says whose turn it is.
 
 ```js
 const t = ctx.physics.trigger({ box: [1, 1.5, 0.5] }, [x, y, z], {
-  tag: 'character', once: true,                // only the hero; remove itself after the first enter
+  tag: 'character', once: true, // only the hero; remove itself after the first enter
   onEnter: () => win(), onExit: () => {},
-});                                            // shapes: box (half extents), sphere, capsule, cylinder
+}); // shapes: box (half extents), sphere, capsule, cylinder
 t.position.set(4, 1, 0); t.enabled = false; t.remove();
 ctx.physics.groundBelow(origin, 20, hero.body); // { y, distance } | null
-ctx.physics.castRay(from, dir, maxDistance);    // { distance, collider, normal, point } | null
-ctx.physics.remove(colliderOrBody);             // e.g. open a gate
+ctx.physics.castRay(from, dir, maxDistance); // { distance, collider, normal, point } | null
+ctx.physics.remove(colliderOrBody); // e.g. open a gate
 ```
 
 What was removed throws when it is used again: ask `ctx.physics.isAlive(body)` first, or drop yours
@@ -371,16 +316,16 @@ bodies: `RAPIER.RigidBodyDesc.dynamic()` and `RAPIER.ColliderDesc.cuboid(...)` o
 const lift = ctx.physics.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
 ctx.physics.world.createCollider(RAPIER.ColliderDesc.cuboid(1.2, 0.15, 1.2), lift);
 ctx.physics.addMover(lift, { path: [[0, 0.15, 0], [0, 4, 0]], speed: 1.5, hold: 1 }); // the hero rides it
-ctx.physics.addMover(disc, { spin: [0, 0.6, 0] });           // also: swing, curve: orbit(...) / pendulum(...)
-ctx.physics.conveyor(beltCollider, [2, 0, 0]);               // carries crates and the hero
+ctx.physics.addMover(disc, { spin: [0, 0.6, 0] }); // also: swing, curve: orbit(...) / pendulum(...)
+ctx.physics.conveyor(beltCollider, [2, 0, 0]); // carries crates and the hero
 ctx.physics.fields.add({ box: [1, 4, 1], at: [4, 4, 0], force: [0, 90, 0], falloff: true, drag: 0.5 }); // an updraft
 ctx.physics.explode([0, 0.5, 0], { radius: 4, impulse: 12 });
-hero.launch(16);                                             // a trampoline
-hero.shove = 1.5; hero.weight = 1;                           // push loose bodies; press dynamic floors (both 0 by default)
-ropeBridge(ctx, [-3, 0, 0], [3, 0, 0], { planks: 10 });      // also chain, hingeDoor, springPad, seesaw
-const breaks = new Breakables(ctx);                          // breaks.add / break / crumble; update(dt, hero.groundCollider)
+hero.launch(16); // a trampoline
+hero.shove = 1.5; hero.weight = 1; // push loose bodies; press dynamic floors (both 0 by default)
+ropeBridge(ctx, [-3, 0, 0], [3, 0, 0], { planks: 10 }); // also chain, hingeDoor, springPad, seesaw
+const breaks = new Breakables(ctx); // breaks.add / break / crumble; update(dt, hero.groundCollider)
 const flag = clothGrid({ width: 2, height: 1.2, cols: 12, rows: 8, origin: [0, 3, 0], pin: 'left' });
-ctx.scene.add(new SoftMesh(flag, toonMaterial(PALETTE.red)));  // flag.step(dt) per fixed step, mesh.sync() per frame
+ctx.scene.add(new SoftMesh(flag, toonMaterial(PALETTE.red))); // flag.step(dt) per fixed step, mesh.sync() per frame
 const balls = new InstancedBodies(ctx.physics, ctx.scene, { shape: 'ball', size: 0.2, capacity: 500 }); // one draw call
 ```
 
@@ -392,13 +337,14 @@ platform coming down on the hero: decide what it does. Ledges are fixed bodies o
 ```js
 const water = new WaterSurface({ size: [14, 8], at: [0, -0.2, 0], waves: WAVES_CALM, ripples: new RippleField({ size: [14, 8], cells: [112, 64] }) });
 const floaters = new Floaters(ctx.physics.world, (x, z) => (water.covers(x, z) ? water.heightAt(x, z) : null));
-ctx.engine.setMood('dusk');                                    // sun, fill light, sky, mist and grade by name; { seconds: 3 } eases there. MOODS:
+ctx.engine.setMood('dusk'); // sun, fill light, sky, mist and grade by name; { seconds: 3 } eases there. MOODS:
                                                                //   noon dawn golden dusk night overcast storm misty winter desert dungeon haunted neon underwater
-applySky(ctx.engine, skyAt(19));                              // time of day: sun, colours, background
+applySky(ctx.engine, skyAt(19)); // time of day: sun, colours, background
+paintSky(ctx.engine, { land: ['peaks', 'woods'], clouds: 0.4 }); // drawn in the light's colours; `horizon` for a side-scroller
 const rain = new Precipitation({ kind: 'rain', count: 3000 }); // also 'snow'; rain.intensity, rain.wind
-const grass = new GrassField({ area: [20, 14], at: [0, 0, 0], count: 6000 });  // grass.push(0, heroFeet, 0.8)
-const decals = new Decals(ctx.scene);                          // decals.add('scorch', at, normal, { size: 2 })
-ctx.scene.add(water, rain, grass, new Trail({ width: 0.3 }));  // trail.push(p, t); trail.update(t, camera)
+const grass = new GrassField({ area: [20, 14], at: [0, 0, 0], count: 6000 }); // grass.push(0, heroFeet, 0.8); its colours are set once, here
+const decals = new Decals(ctx.scene); // decals.add('scorch', at, normal, { size: 2 })
+ctx.scene.add(water, rain, grass, new Trail({ width: 0.3 })); // trail.push(p, t); trail.update(t, camera)
 ```
 
 Per frame: `water.update(t)`, `rain.update(dt, focus)`, `grass.update(t)`, `decals.update(dt)`;
@@ -407,13 +353,20 @@ per fixed step: `floaters.step(dt)` and the ripple field's `step(dt)`.
 ### Procedural motion and sprites
 
 ```js
-const tail = new SpringChain({ segments: 6, length: 0.12 });   // tail.update(dt, root, [right, up, forward]); tail.points
-const squash = new Squash();                                   // squash.kick(-5); squash.update(dt); squash.scale() → [xz, y]
+const fox = new Animal('fox', { scale: 1.2 }); // wolf dog cat deer horse cow sheep pig boar rabbit bear hen crow; { palette, ground, onStep }
+ctx.scene.add(fox.object); // one draw; a herd of thirty is fine
+fox.update(dt, { x: 2, y: 0, z: 1 }, yaw); // every frame, where it is and faces: it walks, trots, gallops by its speed
+fox.want.sit = 1; // also lie, crouch, graze, jaw, ears, tail, wag; fox.lookAt(point); fox.call()
+const tail = new SpringChain({ segments: 6, length: 0.12 }); // tail.update(dt, root, [right, up, forward]); tail.points
+const squash = new Squash(); // squash.kick(-5); squash.update(dt); squash.scale() → [xz, y]
 const legs = new LegStepper({ legs: [{ rest: [-0.6, 0.5], partners: [1] }, { rest: [0.6, 0.5], partners: [0] }] });
-legs.update(dt, body, yaw, velocity, (x, z) => 0);             // legs.feet[i].at; knee = twoBoneIK(hip, foot, a, b, pole)
+legs.update(dt, body, yaw, velocity, (x, z) => 0); // legs.feet[i].at; knee = twoBoneIK(hip, foot, a, b, pole)
 const sheet = drawSheet({ frame: [16, 16], frames: 4 }, (g, f) => { g.fillStyle = '#ffcd75'; g.fillRect(4, 4 + (f % 2), 8, 8); });
-const sprites = new SpriteBatch(sheet, { capacity: 100 });     // ctx.scene.add(sprites); sprites.spawn(at, { size: 1 })
+const sprites = new SpriteBatch(sheet, { capacity: 100 }); // ctx.scene.add(sprites); sprites.spawn(at, { size: 1 })
 ```
+
+An animal is drawn, not steered: where it goes is yours. Its feet stay where they land; above the floor it leaps; on
+stairs, slopes and lifts give it `ground: floorBelow(ctx.physics)`; `state()` is plain data. One of your own: `animalParts`, `ASSETS.md`.
 
 Sprites face the camera, keep square pixels and are one draw per sheet: `sprites.set(i, { at, frame, flip })`.
 
@@ -424,10 +377,10 @@ then `doll.sync()` every frame instead of the mixer; `doll.release({ ground: 0 }
 
 ```js
 const nav = NavGrid.fromRows(['#######', '#..c..#', '#.....#', '#######'], { blocked: '#c' });
-const path = nav.path([-2, 0, -0.5], [2, 0, 0.5]);         // A* (corners only); nav.lineOfSight(ax, az, bx, bz)
+const path = nav.path([-2, 0, -0.5], [2, 0, 0.5]); // A* (corners only); nav.lineOfSight(ax, az, bx, bz)
 const flock = new Boids(80, { bounds: { min: [-8, 2, -8], max: [8, 5, 8] } }); // flock.step(dt); flock.pos
-const car = new Vehicle(ctx.physics, { at: [0, 1, 0] });   // car.drive({ throttle, steer, handbrake }, dt) per fixed step
-const pool = new BulletPool(3000);                         // emitter({ pattern: 'spiral', every: 0.06 }).update(pool, dt, at, aim)
+const car = new Vehicle(ctx.physics, { at: [0, 1, 0] }); // car.drive({ throttle, steer, handbrake }, dt) per fixed step
+const pool = new BulletPool(3000); // emitter({ pattern: 'spiral', every: 0.06 }).update(pool, dt, at, aim)
 ```
 
 ### Mouse picking and rewind
@@ -476,10 +429,16 @@ const hum = ctx.audio.loop('coin', { volume: 0 }); // per frame: const s = spati
 | `free`, `fixed` | authoring fly-cam; a frozen view | `{ preset: 'fixed', position, target, fov }` |
 
 Config:
-`{ preset, zoom, minZoom, maxZoom, viewHeight, minWidth, pitch, yaw, fov, distance, stiffness }`.
+`{ preset, zoom, minZoom, maxZoom, viewHeight, minWidth, pitch, yaw, fov, fovAcross, distance, stiffness }`.
 Players zoom with the wheel or + / -. `minWidth` (ortho presets) keeps that many metres across in
 view: a phone held upright zooms out until they fit (past `minZoom` if it must), the player zooms
 within it, and a wider window has the zoom asked for back; pass it rather than zooming each frame.
+From an angle a wall hides what stands behind it: one 1 m high, 1.6 m of ground in `iso` (its height ÷ tan
+of the `pitch`). Keep what a player walks behind low or the `pitch` steep, and draw them through the rest:
+`scene.add(new Silhouette(fox.object).over(fox.object).object)`, a chequered shape where something covers them.
+
+In `first` the mouse, the right stick, a finger's drag and Q / E turn the view: E is no action key there.
+`first` and `third` show at least 55° and 45° across (`fovAcross`): a phone held upright sees farther up and down.
 `engine.setCamera(config, { syncUrl: false })` swaps the preset during play (a cutscene, a
 minigame); the game's `onCameraChange` fixes up anything preset-specific.
 
@@ -490,9 +449,9 @@ It is retained: `clear()` then redraw each frame.
 
 ```js
 ctx.hud.clear();
-ctx.hud.text(6, 6, `SCORE ${score}`, { color: 'sand' });            // 5×7 font, UPPERCASE
-ctx.hud.text(6, 6, 'LIVES 3', { anchor: 'top-right' });              // anchors: top-left (default), top,
-ctx.hud.text(0, 0, 'PAUSED', { anchor: 'center', scale: 2 });        //   top-right, left, center, right, bottom-*
+ctx.hud.text(6, 6, `SCORE ${score}`, { color: 'sand' }); // 5×7 font, UPPERCASE
+ctx.hud.text(6, 6, 'LIVES 3', { anchor: 'top-right' }); // anchors: top-left (default), top,
+ctx.hud.text(0, 0, 'PAUSED', { anchor: 'center', scale: 2 }); //   top-right, left, center, right, bottom-*
 ctx.hud.rect(0, 0, ctx.hud.width, 12, 'ink', 'bottom-left');
 ctx.hud.sprite(6, 20, ['.oo.', 'oyyo', '.oo.'], { o: 'orange', y: 'sand' }); // '.' is transparent
 ```
@@ -500,10 +459,10 @@ ctx.hud.sprite(6, 20, ['.oo.', 'oyyo', '.oo.'], { o: 'orange', y: 'sand' }); // 
 ### Audio
 
 ```js
-ctx.audio.play('coin');                       // built-in: jump doubleJump land coin step skid punch groundPound clang explosion whoosh hurt fanfare
+ctx.audio.play('coin'); // built-in: jump doubleJump land coin step skid punch groundPound clang explosion whoosh hurt fanfare
 ctx.audio.play('coin', { pitch: 5, volume: 0.6, pan: -0.3 });
 ctx.audio.register('zap', { wave: 'square', duty: 0.25, freq: 1200, freqEnd: 200, decay: 0.15, volume: 0.3 });
-ctx.audio.playMusic(SONG);                    // a Song (data: RECIPES.md's Lantern Night); playMusic(null) stops
+ctx.audio.playMusic(SONG); // a Song (data: RECIPES.md's Lantern Night); playMusic(null) stops
 await ctx.audio.load('door', 'assets/door.ogg');
 ```
 
@@ -513,14 +472,14 @@ tap; before that, calls are silent (and still counted in `ctx.audio.counts`).
 ### Particles and lights
 
 ```js
-ctx.particles.burst('dust', at);              // built-in: dust skid sparkle smoke impact
+ctx.particles.burst('dust', at); // built-in: dust skid sparkle smoke impact
 ctx.particles.burst('sparkle', at, { count: 20, colors: ['white', 'cyan'] });
 ctx.particles.register('ember', { count: [3, 5], life: [0.6, 1], speed: [1, 2], gravity: -2, size: [1, 1], colors: ['sand', 'orange', 'red'] });
 
 const torch = ctx.lights.request({ position: [3, 1.6, 4], color: 0xffa040, intensity: 6, radius: 7, flicker: 'torch' });
 ctx.lights.request({ follow: heroModel, offset: [0, 1.4, 0], intensity: 5, radius: 6, priority: 8 });
 torch.release();
-ctx.engine.sun.intensity = 0.6;               // the sun and ambient light are the engine's: dim them for night
+ctx.engine.sun.intensity = 0.6; // the sun and ambient light are the engine's: dim them for night
 ```
 
 Particle sizes are whole art pixels and colours are palette names. Point lights come from a
@@ -530,19 +489,19 @@ fixed pool (4 to 16 by quality), handed to the most important requests: never ad
 ### Game feel and scene changes
 
 ```js
-ctx.engine.impact('heavy', hitPoint);        // a hit in one call: freeze, shake, flash, particles, sound, rumble
+ctx.engine.impact('heavy', hitPoint); // a hit in one call: freeze, shake, flash, particles, sound, rumble
                                              //   light heavy critical blocked slam explosion; { power, direction }; or your own (IMPACTS)
-ctx.engine.hitstop(0.08);                    // freeze the game 0.08 s when a hit lands (rendering goes on)
-ctx.engine.shake.add(0.4);                   // screen shake: trauma 0..1 that drains; whole art pixels
-ctx.engine.timeScale = 0.25;                 // slow motion (1 normal, 0 a frozen menu); loadGame resets it
+ctx.engine.hitstop(0.08); // freeze the game 0.08 s when a hit lands (rendering goes on)
+ctx.engine.shake.add(0.4); // screen shake: trauma 0..1 that drains; whole art pixels
+ctx.engine.timeScale = 0.25; // slow motion (1 normal, 0 a frozen menu); loadGame resets it
 ctx.engine.screen.flash('white', { duration: 0.1 });
-ctx.engine.screen.shockwave(blastAt, { radius: 0.4 });        // a ring that pushes the picture outward
-await ctx.engine.screen.cover('iris', { center: heroAt });    // fade iris diamonds dissolve dither blinds wipe curtain mosaic
+ctx.engine.screen.shockwave(blastAt, { radius: 0.4 }); // a ring that pushes the picture outward
+await ctx.engine.screen.cover('iris', { center: heroAt }); // fade iris diamonds dissolve dither blinds wipe curtain mosaic
 await ctx.engine.loadGame(new Level2());
 await ctx.engine.screen.reveal('iris');
 ctx.tweens.to(door.position, { y: 3 }, { duration: 0.8, ease: 'outBack' }); // game time, cleared on unload
-ctx.tweens.call(1.5, () => spawnWave());     // a timer
-ctx.engine.setSunDirection([1, 0.3, 0.2]);   // a low dawn sun; the next level resets it
+ctx.tweens.call(1.5, () => spawnWave()); // a timer
+ctx.engine.setSunDirection([1, 0.3, 0.2]); // a low dawn sun; the next level resets it
 ```
 
 Transitions, flashes and shockwaves never compile a shader, work with every look, and keep
@@ -556,7 +515,7 @@ ground darkens where something stands on it; `null` renders the layer clean, at
 full resolution); `scene` filters apply to the whole frame on top.
 
 ```js
-engine.setLook('noir');                       // or Engine.start(game, { look: 'noir' }) / ?look=noir
+engine.setLook('noir'); // or Engine.start(game, { look: 'noir' }) / ?look=noir
 engine.setLook({
   scene: [{ id: 'vignette' }],
   actors: { pixel: { size: 2, outline: 0.8, crease: 0.1, contact: 0.4 }, filters: [{ id: 'nes' }] },
@@ -580,17 +539,7 @@ with a warning in the console.
 
 ## 5. Recipes
 
-Each recipe is a whole game that meets `CONTROLS.md`'s checklist, built into the kit as a page.
-Steal from them. Cliff Run is below; the other guides hold the rest:
-
-| Page | Game | What it shows |
-| --- | --- | --- |
-| `examples/side-scroller.html` | Cliff Run (here) | levels as data, enemies, level progression |
-| `examples/top-down.html` | Lantern Night (`RECIPES.md`) | night lights, pushable crates, music, custom particles |
-| `examples/looks.html` | Look Lab (`RECIPES.md`) | art styles per layer, looks picked on every device |
-| `examples/beacon-yard.html` | Beacon Yard (`CONTROLS.md`) | prompts for the device in use, a pause menu at ten feet |
-| `examples/gem-rush.html` | Gem Rush (`CONTROLS.md`) | 52in1 sessions: parallel rounds and moments |
-| `examples/market.html` | Market Corner (`ASSETS.md`) | library models, a model of its own, textures |
+README.md lists the whole games of `examples/`, a page each. Cliff Run is one:
 
 ### Side-scroller: levels as data, enemies, level progression
 
@@ -769,61 +718,41 @@ class CliffRun {
   }
 }
 
-await Engine.start(new CliffRun(), withUrlOptions({ container: document.getElementById('app'), camera: { preset: 'side', zoom: 1.2, minWidth: 10 }, background: PALETTE.sky, settings: { padButton: true }, touchButtons: [{ label: 'A', code: 'Space', hint: 'jump' }], touchDensity: 2 }));
+export const createGame = () => new CliffRun();
+
+if (typeof document !== 'undefined') await Engine.start(createGame(), withUrlOptions({ container: document.getElementById('app'), camera: { preset: 'side', zoom: 1.2, minWidth: 10 }, background: PALETTE.sky, settings: { padButton: true }, touchButtons: [{ label: 'A', code: 'Space', hint: 'jump' }], touchDensity: 2 }));
 ```
 
-## 6. Rules
+## 6. Rules in full
 
-1. **Import everything from `./pixel-engine.js`.** three.js is `THREE` (`three/webgpu`) and
-   `TSL`; Rapier is `RAPIER`. Never load three.js or Rapier from a CDN or npm as well: two
-   copies break `instanceof` checks and the renderer.
-2. **Never edit `pixel-engine.js`.** Upgrade by replacing it (section 10).
-3. **No WebGL-era three.js APIs.** The renderer is `WebGPURenderer`: `WebGLRenderer`,
-   `EffectComposer`, `ShaderMaterial`, `onBeforeCompile` and GLSL don't work. Custom shading is
-   TSL on node materials; post effects are looks.
-4. **Gameplay in `fixedUpdate`, presentation in `update`.** Move characters and apply forces at
-   the fixed 60 Hz step; animate, spin pickups and draw the HUD per frame. Use `ctx.time`
-   (it stops while paused) and the `dt` you are given, never `performance.now()`. Anything
-   random comes from `ctx.random` (`range`, `int`, `chance`, `pick`, `fork`), never
-   `Math.random`, and a power that decides something from `pow(x, y)`, `sq(x)` or `cube(x)`, never
-   `**` (each browser has its own; the engine's `Math` is the same in all): the same seed (`?seed=`)
-   and input then replay the same game anywhere (`engine.recording()`, `engine.replay()`, section 8). Draw it in `setup`, `fixedUpdate` and
-   event handlers; randomness drawn per frame in `update` (cosmetic) comes from a fork made in
-   `setup`, so the frame rate never changes what gameplay draws. Read buttons from `ctx.input`
-   (mouse buttons are keys: `isDown('MouseLeft')`; a finger is `Touch`), and data from the page (a save in storage, a
-   text field) through `ctx.input.send(data)` → `ctx.input.commands` next frame, so they replay too.
-5. **Physics owns positions.** Don't set `mesh.position` on things with bodies: `physics.bind`
-   them, or let the character controller pose its model. Static blocks: one collider each,
-   the same size as the mesh.
-6. **Palette colours and toon materials** (`toonMaterial(palette.x)`), chunky shapes (≥ 0.25 m).
-   Other materials render, but break the look.
-7. **Lights come from `ctx.lights`**, never `new PointLight()`. Dim `ctx.engine.sun` and
-   `ctx.engine.ambient` for night scenes.
-8. **Tag characters and objects** with `setLookLayer(root, 'actors')`, so looks can treat
-   them apart from the environment.
-9. **Reuse vectors in per-frame code** (`hero.feetInto(v)`, a `target` vector for
-   `cameraTarget`): no garbage per frame.
-10. **Give `status()` a meaningful line** (score, lives, level, state): the check tool and
-   other agents read it.
-11. **Clean up what the engine doesn't own**, beside the line that makes it: listeners take
-   `{ signal: ctx.signal }`, and `ctx.onUnload(() => clearInterval(timer))` ends a timer or takes
-   DOM out when the level goes.
+README.md section 4 has the rules. What they come with:
+
+- **Replays.** The same seed (`?seed=`) and input play the same game anywhere (`engine.recording()`,
+  `engine.replay()`, section 8), if all that decides something comes from them: a number from `ctx.random`
+  (`range`, `int`, `chance`, `pick`, `fork`), a power from `pow(x, y)`, `sq(x)` or `cube(x)`, never `**`
+  (each browser has its own; the engine's `Math` is the same in all), a time from `ctx.time` (it stops while
+  paused). Draw numbers in `setup`, `fixedUpdate` and event handlers; cosmetic ones drawn per frame in
+  `update` come from a fork made in `setup`, so the frame rate never changes what gameplay draws.
+- **Input** is `ctx.input`'s: mouse buttons are keys (`isDown('MouseLeft')`), a finger is `Touch`. Data from
+  the page (a save in storage, a text field) goes through `ctx.input.send(data)` → `ctx.input.commands` next
+  frame, so it replays too. A best result needs none of that: `ctx.best`.
+- **Night:** dim `ctx.engine.sun` and `ctx.engine.ambient`, or `ctx.engine.setMood('night')`.
+- **Clean up what the engine doesn't own**, beside the line that makes it: listeners take
+  `{ signal: ctx.signal }`, and `ctx.onUnload(() => clearInterval(timer))` ends a timer or takes
+  DOM out when the level goes.
 
 ## 7. Common mistakes
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Blank page, console: CORS / "Failed to load module script" | opened with `file://` | serve the folder over HTTP |
-| Console: "Multiple instances of Three.js being imported" | three.js loaded twice | use `THREE` from the bundle, nothing else |
 | A red **GAME ERROR** box | an exception in a hook | the box and `engine.errors` have the message, the console the stack: fix the first one |
-| "Failed to start: ..." | `setup()` threw (often a bad model path or a typo'd name) | read the message; check the path or the name in API.md |
+| "Failed to start: ..." | `setup()` threw (often a bad model path or a typo'd name) | read the message; check the path or the name (`node find.mjs <name>`) |
 | The hero falls through the world | no collider under the mesh | `physics.addStaticBox` for every solid block |
 | The hero is stuck at the start | spawned inside a block | `position` is the feet: put it on the top surface |
 | A trigger never fires | wrong tag, or it doesn't overlap the body | `tag: 'character'` only matches the hero; level geometry needs `includeStatic: true` |
 | A colour is black or a material missing | a colour name that isn't in the palette | the 16 names in section 4 |
 | A model 404s | path not relative to the page | `assets/x.glb` next to `index.html`; built-ins need no file |
 | A key does nothing in `fixedUpdate` | `wasPressed` there | `consumePress` in `fixedUpdate`, `wasPressed` in `update` |
-| The ⚙ sits over the HUD's top-right corner | the settings button | `settings: { button: 'top-left' }` (see *Starting*) |
 | Side-scroller hero drifts off the lane | `lockDepth` not passed | `lockDepth: ctx.camera.lockDepth` |
 | The camera doesn't follow | `cameraTarget` returns nothing before `setup` ends | return a fallback vector (see the quick start) |
 | Slow, low fps | hundreds of separate meshes | `mergeStaticMeshes` the static level; share materials (`toonMaterial` caches) |
@@ -837,20 +766,20 @@ A tool waits on `window.__PIXEL_READY__` (it resolves with the engine, or reject
 failed); a game puts its own page handles in `ready(ctx)`, which runs then and after each `loadGame`.
 
 ```js
-const e = await window.__PIXEL_READY__;   // step() before this throws
-e.state();                // version, backend, fps, camera, look, game status, errors, gpuErrors, ...
-e.errors;                 // exceptions thrown by the game's hooks in the render loop (also on screen)
-e.step(60);               // manual time: exactly 60 frames (1 s), a hook's exception thrown to you; e.manual = false resumes
+const e = await window.__PIXEL_READY__; // step() before this throws
+e.state(); // version, backend, fps, camera, look, game status, errors, gpuErrors, ...
+e.errors; // exceptions thrown by the game's hooks in the render loop (also on screen)
+e.step(60); // manual time: exactly 60 frames (1 s), a hook's exception thrown to you; e.manual = false resumes
                           // none run while e.waiting ('load': a level loads, 'hold': engine.hold works): await till it is null
                           // step() draws nothing, so a page screenshot still shows the old frame: read the new one with
                           // await e.renderer.capture() (pixels, no HUD), or set e.manual = false and let a frame draw
-e.input.setKey('KeyD', true); e.step(30); e.input.setKey('KeyD', false);  // play by script
-const rec = e.recording(); const end = e.fingerprint();            // this level's input as JSON, a hash of its state
-await e.replay(rec, () => e.loadGame(new MyGame())); e.fingerprint() === end;  // replayed: the same game
+e.input.setKey('KeyD', true); e.step(30); e.input.setKey('KeyD', false); // play by script
+const rec = e.recording(); const end = e.fingerprint(); // this level's input as JSON, a hash of its state
+await e.replay(rec, () => e.loadGame(new MyGame())); e.fingerprint() === end; // replayed: the same game
 // Engine.headless(game, { assets }): the same game in Node (below)
-const snap = await e.snapshot(); e.step(300); await e.restore(snap);   // a save-state (Game.snapshot / restore), not yet with the hero, triggers or movers
-await e.renderer.capture();   // { width, height, pixels }: the exact frame (without the HUD canvas)
-e.game;                   // your game object: e.game.hero.teleport([x, y, z]) to test a spot
+const snap = await e.snapshot(); e.step(300); await e.restore(snap); // a save-state (Game.snapshot / restore), not yet with the hero, triggers or movers
+await e.renderer.capture(); // { width, height, pixels }: the exact frame at the canvas's size, not the art's (without the HUD canvas)
+e.game; // your game object: e.game.hero.teleport([x, y, z]) to test a spot
 e.setLook('noir'); e.setCamera({ preset: 'third' }, { syncUrl: false });
 e.audio.counts; e.particles.alive; e.physics.counts(); e.hud.canvas;
 ```
@@ -862,29 +791,28 @@ URL flags (with `withUrlOptions` in `Engine.start`): `?debug=1` (debug panel),
 (`e.settings.values`). Hotkeys, with `?debug=1`: P pixel/raw, R resolution, \` debug panel, [ and ]
 cycle looks, M mute.
 
-**`check.mjs` plays a page in a real browser** and fails on anything wrong:
+**`check.mjs` plays a page in a real browser** (WebGPU in Chromium's headless shell, no display), as a
+player would: a pause holds the game, Esc and Options open the settings. It fails on anything wrong:
 
 ```
-node check.mjs                                  # index.html: start, run 90 frames, screenshot
-node check.mjs --keys KeyD*60,KeyD+Space*8,KeyD*40   # hold each key for that many frames, in order; + holds keys together
+node check.mjs --keys KeyD*60,KeyD+Space*8,KeyD*40   # each held for that many frames; what goes on stays down, a step repeated is a new press
 node check.mjs --keys PadLStick:1,0*60,PadUp*8,PadA*4   # a fake pad: a stick (x right, y up, -1..1), the d-pad, Cross
-node check.mjs --keys Mouse@240,120*5,MouseLeft@240,150*3   # the mouse at art pixels (the HUD's): hover, then click
+node check.mjs --keys Mouse@240,120*5,MouseLeft@240,150*3,*1,Touch@90,80*2,Touch@200,80*12   # hover, click, a finger's swipe
+node check.mjs --player bot.js --seed 7 --at 30,90 --at won='game.won'   # a module asked each frame what to hold; pictures on the way
 node check.mjs examples/side-scroller.html --cameras --looks noir,handheld
-node check.mjs "index.html?look=handheld&zoom=1.5"   # with URL flags
+node check.mjs "index.html?look=handheld&zoom=1.5"   # with URL flags; ?touch=1 --size 390x844 is a phone
 node check.mjs --sheets models.js               # sheets of your own models and textures (ASSETS.md)
 ```
 
-It plays on WebGPU in Chromium's headless shell (no display). It writes
-`check/<page>.png` (the frame with the HUD), the camera and look shots and
-`check/report.json` (`errors`, warnings, `frames` run, `stopped`: the step it ended in if not all
-were played, `state`, `status`, the `device` in use), and prints a summary. A step is a key's `event.code`, a pad's button (`PadA`
-... `PadTouchpad`), d-pad (`PadUp`, `PadDown`, `PadLeft`, `PadRight`) or stick held on a fake
-pad, or the mouse (it travels there over 4 frames, so hover follows); a mistyped code stops it.
-Exit code 0: the game started, ran with no page, console, game or GPU errors and drew a real
-picture; 1: it didn't; 2: the tool couldn't run (a browser without
-WebGPU, bad arguments, no page, no browser; `--help` lists the options). It needs Node 20.15+ (or 22.2+) and Playwright
-(`npm i -D playwright && npx playwright install chromium`), or
-`playwright-core` plus a Chromium in `CHROMIUM_PATH`. **Look at the PNGs**: a passing check only proves nothing crashed.
+It prints, and writes to `check/`: `<page>.png` (the last frame, with the HUD), `<page>-<moment>.png`,
+`<page>-page.png` (the page, when touch controls or the settings panel lie over the frame) and `report.json`
+(`errors`, `warnings`, `frames`, `stopped`: the step it ended in, `state`, `status`, `device`, `settings`, and
+`sounds`: each one played with its loudest peak, 0..1 of full scale). Under 0.02 nobody hears a sound, and a
+warning says so. A mistyped code, or a moment that never comes, fails.
+Exit code 0: the game ran with no page, console, game or GPU errors and drew a real picture; 1: it didn't; 2:
+the tool couldn't run (`--help` lists the options). It needs Node 20.15+ (or 22.2+) and Playwright (`npm i -D
+playwright && npx playwright install chromium`, or one installed elsewhere that `NODE_PATH` names), or
+`playwright-core` plus a Chromium in `CHROMIUM_PATH`.
 
 **Play it in Node.** `Engine.headless(game, { assets })` runs a game as `Engine.start` does, minus
 the GPU and DOM, on manual time, from the kit alone; `assets` reads the game's files.
@@ -906,37 +834,13 @@ await engine.replay(engine.recording(), () => engine.loadGame(createGame()));
 console.log(engine.state().status, engine.fingerprint() === end);
 ```
 
-Code that touches `document` guards it, as the starter does.
+Code that touches `document` guards it, as the starter does. A `--player`'s function also plays hundreds of
+runs in such a script (`input.setKey` what it returns, `step(1)`): they say how hard the game is.
 
-**A 52in1 round in Node** (CONTROLS.md section 6): `LocalHub` plays one in memory, on a manual
-clock: `new LocalHub({ mode: 'moments', moment: { id: 'gem-dash', seconds: 8 }, players: 2 })`,
-its `client(i)` passed to `HubSession.join` for each copy of the game, `hub.advance(ms)` to move
-time. Others on screen (`ghost`, `shared-world`): each copy moves its own player and tells the rest, 30
-packets a second: `session.step(item)` what the player did, `session.stream((room) => state)` how things
-stand now, `session.send(data)` what must arrive; the host's `finish` takes how the world ended (`last`), which
-every copy has before the round ends. A `RemoteTrack` on a `RemoteClock({ delay: 'auto' })`
-draws them evenly, and `session.drawn(id, x, y, z)` says each frame where. Test on a poor line
-(`latencyMs: 150, jitterMs: 50, loss: 0.05`), then run 52in1's harness on the built page, in every
-mode the game offers.
-
-## 9. Before you hand back
-
-- [ ] `node check.mjs` exits 0 for every page, with `--keys` that actually play the game
-      (reach a goal, collect something, lose a life).
-- [ ] `node check.mjs --headless game.js` exits 0 with the same `--keys`.
-- [ ] You looked at the screenshots: the scene reads, the HUD is legible, nothing is black or
-      clipped, the hero is on the ground.
-- [ ] `status()` reports the game's state, and it changes as you play.
-- [ ] No WebGL-era APIs, no second three.js, no `new PointLight`, no unknown palette names.
-- [ ] It meets `CONTROLS.md`'s checklist (a pad, the keyboard, touch, every window shape), and
-      the controls are written down (the header comment of `game.js`) and prompted on screen.
-
-## 10. Versions
+## 9. Versions
 
 `ENGINE_VERSION` (also `Engine.version` and `state().version`) is the engine's version, and
 the kit's `CHANGELOG.md` says what changed in each. To upgrade a game, replace
-`pixel-engine.js` (and `pixel-engine.d.ts`, `types/` if you use them), read the changelog
+`pixel-engine.js` and `check.mjs` (and `pixel-engine.d.ts`, `types/` if you use them), read the changelog
 entries since the old version, then run `node check.mjs` again. The newest release of the kit is
-at the URL in `manifest.json`'s `latest`, and every release stays downloadable from
-`releases`. The kit's `README.md` says how to build
-it from the engine's repository (`source`) instead.
+at the URL in `manifest.json`'s `latest`, every release at `releases`.

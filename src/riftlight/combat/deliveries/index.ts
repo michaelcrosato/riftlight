@@ -7,6 +7,7 @@ import { dash, restoreDash } from './dash';
 import { nova, restoreNova } from './nova';
 import { projectile, restoreProjectile } from './projectile';
 import { restoreSlam, slam } from './slam';
+import { restoreSpikes, spikes } from './spikes';
 import { restoreStrike, strike } from './strike';
 import { restoreSummon, summon } from './summon';
 import { restoreTrap, restoreZone, trap } from './trap';
@@ -28,6 +29,7 @@ export const DELIVERIES: Readonly<Record<Delivery['kind'], DeliveryImpl>> = {
   aura,
   trap,
   curse,
+  spikes,
 };
 
 /**
@@ -46,6 +48,7 @@ export const RESTORE: Readonly<Record<Delivery['kind'] | 'zone' | 'totem', Effec
   trap: restoreTrap,
   zone: restoreZone,
   curse: restoreCurse,
+  spikes: restoreSpikes,
   totem: restoreTotem,
 };
 

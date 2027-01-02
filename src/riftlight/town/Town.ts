@@ -16,7 +16,7 @@ import { PALETTE, type PaletteColor, restWhileHidden, toonMaterial } from '../..
 import { Rng } from '../core/rng';
 import type { ActorLike } from '../core/types';
 import type { PooledLight, ShellServices, StageWorld } from '../game/ports';
-import { Cat, type CatState } from './critters';
+import { Cat, type CatState, Dog } from './critters';
 import { type Blocker, collideBlockers, faceted, Kit, overlapsBlocker } from './kit';
 import { iso, screenOf, TOWN_LAYOUT } from './layout';
 import { TownNav } from './nav';
@@ -90,6 +90,7 @@ export class Town implements StageWorld {
   private chestLid!: Object3D;
   private readonly orbs: Mesh[] = [];
   private cat!: Cat;
+  private dog!: Dog;
   private time = 0;
   /** 0..1 time of day (0.25 noon, 0.5 dusk, 0.75 midnight, 0 dawn). */
   dayTime = 0.42;
@@ -135,7 +136,8 @@ export class Town implements StageWorld {
     this.blockers = kit.blockers;
     this.townsfolk();
     this.cat = new Cat(this.rng.fork('cat'), isoV(-6.8, -1.6), [isoV(-7.2, -0.8), isoV(-5.2, -2.6), isoV(-7.6, -5.2), isoV(-9.6, -2.2)]);
-    this.root.add(this.cat.root);
+    this.dog = new Dog(out.dog.at, out.dog.yaw);
+    this.root.add(this.cat.root, this.dog.animal.object);
   }
 
   // ---------------------------------------------------------------- building
@@ -855,6 +857,7 @@ export class Town implements StageWorld {
     for (const n of this.npcs) n.update(dt, hero);
     for (const e of this.extensions) e.update?.(dt, night);
     this.cat.update(dt, hero, this.blockers);
+    this.dog.update(dt, hero);
     const t = this.time;
     // obelisk crystal: bob, spin, pulse
     const [ox, oz] = iso(...TOWN_LAYOUT.obelisk);
@@ -934,7 +937,6 @@ export class Town implements StageWorld {
 
   dispose(): void {
     for (const n of this.npcs) n.dispose();
-    this.cat.dispose();
     this.deactivate();
     this.root.removeFromParent();
   }

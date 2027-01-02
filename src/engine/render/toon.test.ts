@@ -11,7 +11,7 @@ import {
   PlaneGeometry,
   RGBAFormat,
 } from 'three/webgpu';
-import { glowMaterial, pixelTexture, toonify, toonMaterial } from './toon';
+import { type DissolvableMaterial, glowMaterial, pixelTexture, toonify, toonMaterial } from './toon';
 
 /** A generated 2×2 checkerboard texture with smooth (linear, mipmapped) filtering, as GLTFLoader sets up. */
 function checker(): DataTexture {
@@ -72,5 +72,24 @@ describe('toonify', () => {
     expect(shader(toonMaterial(0x38b764))).toBe(shader(toonMaterial(0xb13e53)));
     expect(shader(glowMaterial(0x38b764))).toBe(shader(glowMaterial(0xb13e53)));
     expect(shader(glowMaterial(0x38b764))).not.toBe(shader(toonMaterial(0x38b764)));
+  });
+});
+
+describe('a clone of a shared material', () => {
+  it('is its maker’s own: freed with the level, drawn with the same shader, as solid as its original', () => {
+    for (const shared of [toonMaterial(0x38b764), toonMaterial(0x38b764, { rim: 0x41a6f6, dissolve: true }), glowMaterial(0x38b764)]) {
+      const own = shared.clone();
+      expect([shared.userData.shared, own.userData.shared], shared.name).toEqual([true, false]);
+      expect(own.type).toBe(shared.type);
+      expect(own.color.getHex()).toBe(0x38b764);
+      expect((own as { maskNode?: unknown }).maskNode).toBe((shared as { maskNode?: unknown }).maskNode);
+      own.color.setHex(0);
+      expect(shared.color.getHex(), 'the original is as it was').toBe(0x38b764);
+    }
+    const solid = toonMaterial(0x38b764, { dissolve: true }) as DissolvableMaterial;
+    const body = solid.clone() as DissolvableMaterial;
+    expect(body.dissolve).toBe(0);
+    body.dissolve = 0.4;
+    expect([solid.dissolve, (body.clone() as DissolvableMaterial).dissolve]).toEqual([0, 0.4]);
   });
 });

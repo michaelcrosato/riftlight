@@ -147,7 +147,7 @@ export interface MechanicLevel extends LevelRuntimeContext {
   /**
    * Something in the level goes off once and for everybody (a lantern lit, a brazier struck), by `by`: may it, here?
    * True in a game of one's own, and on a shared world's host, which tells the others. False on those: what the
-   * host decided comes to the mechanic's `told`, and the same happens there (docs/game/session.md). `what`: which
+   * host decided comes to the mechanic's `told`, and the same happens there (docs/game/shared-world.md). `what`: which
    * one, and whatever else there is to say, in whole numbers.
    */
   decide(mechanic: string, what: readonly number[], by: ActorLike | null): boolean;
@@ -178,7 +178,7 @@ export interface MechanicLevel extends LevelRuntimeContext {
   mark(actor: ActorLike, source: string, mods: readonly Mod[]): void;
   /** A condition (`inMud`) on or off; `seconds`: it ends by itself. */
   condition(actor: ActorLike, name: string, on: boolean, seconds?: number): void;
-  /** A timed stat source on an actor (expires by itself; re-applying refreshes it); on a hero, on everyone on their side: what a level gives is the party's (rivals have none: docs/game/session.md). Null: no hero's doing, so the party's, and nobody's among rivals. */
+  /** A timed stat source on an actor (expires by itself; re-applying refreshes it); on a hero, on everyone on their side: what a level gives is the party's (rivals have none: docs/game/shared-world.md). Null: no hero's doing, so the party's, and nobody's among rivals. */
   buff(actor: ActorLike | null, source: string, mods: readonly Mod[], seconds: number): void;
 }
 

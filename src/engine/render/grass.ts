@@ -63,7 +63,6 @@ export class GrassField extends InstancedMesh {
   constructor(o: GrassOptions) {
     const geometry = bladeGeometry(o.width ?? 0.07);
     const material = toonMaterial(o.base ?? 0x38b764).clone();
-    material.userData.shared = false;
     super(geometry, material, o.count);
     this.frustumCulled = false;
     this.receiveShadow = true;

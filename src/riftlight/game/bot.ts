@@ -432,7 +432,10 @@ export class PlaytestBot {
         if (Math.abs(side) > (t.width ?? 1) / 2 + m) return null;
       } else {
         const half = (((t.width ?? 90) / 2) * Math.PI) / 180;
-        if (Math.abs(Math.atan2(side, Math.max(0.01, along))) > half + 0.15) return null;
+        if (Math.abs(Math.atan2(side, along)) > half + 0.15 || Math.hypot(along, side) > t.length + m) return null;
+        // a wide swing: out of its reach is nearer than round it
+        const back = t.length - Math.hypot(along, side);
+        if (half > Math.PI / 2 || back < along * Math.sin(half) - Math.abs(side) * Math.cos(half)) return new Vector3(dx, 0, dz).normalize();
       }
       const s = side >= 0 ? 1 : -1;
       return new Vector3(-t.dir.z * s, 0, t.dir.x * s);

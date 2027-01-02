@@ -18,6 +18,7 @@
 // .scratch/e2e/riftlight-items-*.png. Self-contained: e2e.mjs passes its helpers in.
 
 import { writeFile } from 'node:fs/promises';
+import { framesOn } from './browser.mjs';
 
 /**
  * @param {object} h helpers from e2e.mjs: { exe, scenario, openPage, check, capture, checkClean, encodePng, OUT }
@@ -125,7 +126,7 @@ export async function runRiftlightItems(h) {
       panel.view.focus(id, 0.6);
       return { id };
     });
-    await new Promise((r) => setTimeout(r, 150)); // the tree view repaints on its own frame
+    await framesOn(page); // the tree view repaints on its own frame
     const nodePt = await R((id) => {
       const panel = window.__RIFTLIGHT__.game.layer.find('tree');
       const [x, y] = panel.view.screenOf(id);
@@ -136,7 +137,7 @@ export async function runRiftlightItems(h) {
     await page.mouse.click(nodePt.x, nodePt.y);
     await step(2);
     check(await R((id) => window.__RIFTLIGHT__.game.save.hero.allocated.includes(id), node.id), `a click on the tree's canvas allocates ${node.id}`);
-    await new Promise((r) => setTimeout(r, 150));
+    await framesOn(page);
     await shot('tree');
     await page.keyboard.press('Escape');
     await step(2);
@@ -258,7 +259,7 @@ export async function runRiftlightItems(h) {
       const ui = (await st()).ui.join(',');
       ring.push(ui);
       if (ui === 'tree') {
-        await new Promise((r) => setTimeout(r, 150)); // the tree view repaints on its own frame
+        await framesOn(page); // the tree view repaints on its own frame
         treeBar = await R(() => window.__RIFTLIGHT__.game.layer.find('tree').view.debug().hints);
       }
     }
@@ -438,7 +439,7 @@ export async function runRiftlightItems(h) {
         return { art: view.debug().art, res: { width: res.width, height: res.height } };
       });
       check(tree.art.width === tree.res.width && tree.art.height === tree.res.height, `phone: the passive tree fills the screen at ${tree.art.width}×${tree.art.height}`);
-      await new Promise((r) => setTimeout(r, 200));
+      await framesOn(page);
       await composite(page, 'riftlight-items-phone-tree.png');
       await R(() => window.__RIFTLIGHT__.press('PadB'));
       checkClean(await R(() => window.__PIXEL_ENGINE__.state()), logs, 'phone: ');

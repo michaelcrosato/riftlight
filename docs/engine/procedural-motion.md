@@ -3,7 +3,7 @@
 Clips, foot IK, gaits and the animation tools are docs/ANIMATION.md; this is motion worked out per frame.
 
 `src/engine/animation/procedural.ts` (pure, unit-tested) is motion worked out every frame
-from other motion, for things that are not hero clips:
+from other motion, for things that are not hero clips (an animal: `Animal`, docs/engine/animals.md):
 
 ```ts
 const scarf = new SpringChain({ segments: 7, length: 0.13, rest: [0, -0.25, -1], stiffness: 6 });

@@ -45,9 +45,10 @@ Folders are under `src/riftlight/`. Read only the topic file you need.
 | folder | what it is | doc |
 | --- | --- | --- |
 | `core/` | rng, registry, mods, stat names, scaling, events, saved-state helpers; the contracts in `types.ts` | docs/game/core.md |
-| `combat/`, `skills/` | damage types, hit pipeline, ailments, deliveries, build systems; skill and support gems as data | docs/game/combat.md |
+| `combat/`, `skills/` | damage types, hit pipeline, ailments, deliveries; skill and support gems as data; charges, curses, totems, traps, auras | docs/game/combat.md; docs/game/builds.md |
+| `monsters/`, `wire/monsters.ts`, `combat/deliveries/` | **an attack** of a monster or a boss: where it is, fair fights, its sign on the floor, testing and seeing it | docs/game/attacks.md |
 | `actors/` | `Actor`; the hero controller (controls, combos, dodge, skill slots) and how the hero is drawn | docs/game/actors.md |
-| `monsters/` | genome → body → rig → procedural clips → archetype brain → elite mods; bosses | docs/game/monsters.md, docs/game/monster-parts.md |
+| `monsters/` | genome → body → rig → procedural clips → archetype brain → elite mods; bosses, their phases and scripts | docs/game/monsters.md, docs/game/monster-parts.md; docs/game/bosses.md |
 | `levels/` | layout generator, the 12 designed levels, rifts, encounters, the bypass guarantee | docs/game/levels.md |
 | `levels/themes/`, `levels/mechanics/` | themes, props and surfaces; the 12 mechanics | docs/game/mechanics.md |
 | `levels/events/`, `town/favours.ts` | what happens on the way: the Hoarder, the cursed chest, the captive | docs/game/events.md |
@@ -60,13 +61,13 @@ Folders are under `src/riftlight/`. Read only the topic file you need.
 | `loot/sets.ts`, `trials/ways.ts` | the hero's two sets of skills and weapons, one press apart; the ways of fighting trials teach, which fill the second | docs/game/sets.md |
 | `game/guide.ts`, `ending.ts` | the first steps a new player is shown, one line at a time; the ending after the twelfth level | docs/game/guide.md |
 | `game/touch.ts` | a phone: the action cluster, thumb-tall rows, swipes and taps, assists, 52in1's wake band | docs/game/touch.md |
-| `wire/` | the real ports: combat worlds, hero, levels, monsters, loot, sockets, tree | docs/game/wire.md |
+| `wire/` | the real ports: combat worlds, hero, levels, monsters; item windows, sockets, gem levels | docs/game/wire.md; docs/game/sockets.md |
 | `town/` | Emberfall: layout, kit, outskirts, walking, townsfolk and their clips | docs/game/town.md |
 | `showcase/` | a side-scroller, a first-person gallery and photo mode inside Riftlight, as templates | docs/game/showcase.md |
 | `game/coop.ts` | couch co-op: guests' pads and heroes, the shared view, falling and getting up | docs/game/coop.md |
 | labs | `/monster-lab.html` (`src/labs/monster-lab/`), `/tree.html`, `?game=arena`, `?game=lootlab`, `?game=levellab` | the system's doc |
 | `packs.ts` | the imported Kenney packs Riftlight loads before building the town and levels | docs/assets/importing.md |
-| `session/` | 52in1 sessions: a round with friends in parallel, ghost, one shared world (co-op or versus) or a challenge; the page built for the hub | docs/game/session.md |
+| `session/` | 52in1 sessions: a round with friends in parallel, ghost, one shared world (co-op or versus) or a challenge; the page built for the hub | docs/game/session.md; a level several copies share: docs/game/shared-world.md |
 | `trials/` | short goals with a hero made for each, seconds to ten minutes: the Trials board in town and 52in1's challenges, from one table; `npm run trial` | docs/game/trials.md |
 | `lang/` | every line a player reads (`t()`), the brief and names, translations as data and the hand-over build | docs/game/lang.md |
 | `scripts/hub/package.mjs` | the 52in1 package (`npm run hub`): the hand-over page, its covers, the catalogue's checks | docs/game/hub.md |

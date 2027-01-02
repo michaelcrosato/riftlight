@@ -37,7 +37,8 @@ An ortho rig stands 40 m from what it frames (fog and haze can measure from ther
 far planes reach past the ground at the top and bottom of the picture however low and wide the view.
 
 Config keys (`CameraConfig`): `preset`, `zoom`, `minZoom`, `maxZoom`, `viewHeight` and `minWidth`
-(ortho), `pitch`/`yaw` (iso, third, first), `fov`, `distance` (third), `position`/`target`/`projection`
+(ortho), `pitch`/`yaw` (iso, third, first), `fov`, `fovAcross` (the fewest degrees across: a narrow window opens
+the view up and down), `distance` (third), `position`/`target`/`projection`
 (fixed/free), `stiffness` (follow smoothing). Movement is always camera-relative through
 `camera.groundBasis()`.
 
@@ -51,6 +52,24 @@ zoom asked for back. The player zooms from what is on screen: out as far as `min
 closer than `minWidth` allows (zooming in while held out changes nothing). A game passes it rather
 than calling `setZoom` every frame, which would undo the player's zoom. The zoom asked for is part
 of the rig's state (`CameraRigState.wanted`), so a snapshot restores it.
+
+## Finding a shot: `findShot` (`src/engine/shot.ts`)
+
+```ts
+const shot = findShot(ctx.scene, fox.object, { side: 'right', behind: lantern.position, yaw: yaw + 0.4 });
+ctx.engine.setCamera(shot.camera);       // a `fixed` camera; shot.seen: how much of the fox it sees, 0..1
+```
+
+A place for the camera where the subject is whole with nothing in front of it and nothing right before the
+lens: for a title, an ending, a cut, a shelf picture. `side` leaves the other side for words, `fill` is how
+much of the height the subject takes, `behind` what should be in the picture too, `yaw` the side to see it
+from if that can be (its facing plus a little shows a face), `pitch` how low or high, `within` a box the camera
+stays in. It tries 512 places and casts rays past the scene's meshes as they stand: 20 to 60 ms in a garden
+of sixty models, so once for a shot, never every frame. An ending can happen anywhere: find it there and then,
+and look at pictures of several places, not of one. `InstancedMesh`es past 400 (grass, rain) are seen
+through; `solid` decides for anything else.
+
+`rig.screenOf(point, out)` is `rayAt`'s way back: where a point of the world is in the picture.
 
 ## Screen shake
 

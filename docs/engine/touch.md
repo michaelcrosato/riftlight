@@ -4,7 +4,8 @@ Shown automatically on coarse pointers (or `?touch=1`):
 joystick bottom-left, buttons named by their moves (a pad's letters differ): **JUMP** · **HIT** ·
 **DUCK** · **GRAB** · **PRONE** · **LIE** (down); drag on the game to orbit/look, pinch to zoom (a pinch presses nothing: a second
 finger on the canvas lets `Touch` go until every finger is up, and two landing in one frame
-press it not at all); ⚙ the settings; with the hotkeys
+press it not at all; a tap's name in a `controls` table, `TouchTap`, reads the same as `Touch`, and a
+game that reads `MouseLeft` alone is warned at the first finger); ⚙ the settings; with the hotkeys
 on (`?debug=1`) a top bar: ⓘ debug panel, **P** Pixel/Raw, **R** resolution, **◐** cycle looks,
 **♪** mute (`TouchControls`, `input.analog`; the buttons are `EngineOptions.touchButtons`).
 Landscape works best.

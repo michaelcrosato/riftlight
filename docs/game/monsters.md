@@ -1,7 +1,7 @@
 # Monsters ("Spore" generator)
 
 Code: `src/riftlight/monsters/` (public API in `index.ts`). Body plans, parts and clips:
-docs/game/monster-parts.md. A monster is a **genome** (plain
+docs/game/monster-parts.md; attacks: docs/game/attacks.md; bosses: docs/game/bosses.md. A monster is a **genome** (plain
 data), turned into a body by a **plan's skeleton grammar** with **parts** on its sockets,
 animated by **procedural clips**, driven by an **archetype brain**, spiced with **elite
 mods**. Bosses add a phase script on top.
@@ -64,7 +64,7 @@ const pack = generatePack(rng, { depth, tags: ['insect'] }); // one shared body 
 | `caster` | keeps 5–8.5 m away, bolts by theme, novas when you close in | bolt, nova |
 | `summoner` | hangs back behind minions it keeps calling, flees when hurt | summon, bolt |
 | `bomber` | rushes you, swells, bursts (dies on its hit frame) | explode |
-| `tank` | slow, armoured, `frontalBlock`, ground slam | slam, melee |
+| `tank` | slow, armoured, `frontalBlock`, ground slam; a row of spikes runs out of the ground at who keeps 2 m and more away | slam, spikes, melee |
 | `swarm` | weak alone, packs of 5–9 | melee |
 | `sniper` | long aimed shots, line telegraph | snipe, spit |
 | `leaper` | pounces onto a marked circle, then mauls | leap, melee |
@@ -82,8 +82,7 @@ pack size, scale, preferred part tags and brain numbers (`aggro`, `leash`, `rang
 `strafe`, `retreat`, `flee`, `speed`, `rooted`, `think`). Skills are core `SkillDef`s
 (`MONSTER_SKILLS`) plus `range`, `role` and a `telegraph`; `target: 'aim'` lands an area where it aims
 instead of round the monster, `look` replaces its element's, `mend` is a mender's share. A telegraph is
-where the skill lands, as big as it is drawn (docs/game/combat.md *Fair fights*): its `size` and `width`
-set the reach, whatever the delivery's own, and the brain starts it only within that.
+where the skill lands, as big as it is drawn. To add or change an attack: docs/game/attacks.md.
 
 `MonsterBrain` is a small utility AI: every `think` seconds it scores `approach` (to its place at a
 distance), `seek` (a wall hides its target: to them, by the way that leads there, till it sees them),
@@ -109,48 +108,6 @@ you with Enfeeble every 8 s). Conditional mods
 (`when: 'shielded' | 'lowLife' | 'frenzy' | 'phased' | 'enraged'`) switch on with
 `body.setCondition`.
 
-## Bosses (`bosses/`)
-
-A `BossDef` is a boss-rank genome plus its **phases** (a designed boss: life thresholds 100 / 66 / 33 %, each
-with an attack rotation, a cadence, `onEnter` attacks and mods), a **signature** attack, an
-**enrage** timer and an arena (radius, hazards the level places). Signature attacks are boss
-modules (`BOSS_ATTACKS`): each borrows a monster skill, for its clip and the blow that comes with it (one
-of the boss's own element, or the bare motion, `gesture` and `beckon`, where the pattern is all there is:
-`attacks.headless.test.ts` holds each to what it deals and calls), and emits a
-`{ type: 'hazard', id: pattern, data: params }` event — `slamWave`, `spiral`, `charge`,
-`summon`, `hazard`, `gust`, `darkness`, `beam`, `nova`, `pull`, `echo`, `portal`, `quake`,
-`meteor`, `leap` — tagged with the mechanics they belong to. `BossBrain` runs the script on top
-of the archetype brain: a signature every `cadence` s while it sees its target (behind a wall it keeps
-to summons and comes round), enrage, and the phases one at a time (`advance`, which the unit asks at
-every blow and step: a frozen boss decides nothing; a roar, then each `onEnter` attack as soon as it can
-be shown). Its unit stages the pattern as the skill's blow lands (`MonsterUnit.fire` → `wire/hazards.ts`).
-`bossName(rng, tags)` → "Vorgath, the Emberhide".
-
-| # | boss | body | signature (mechanic) |
-| --- | --- | --- | --- |
-| 1 | Vorgath, the Emberhide | brute charger | brazier slam (embers) |
-| 2 | Nyx-Hollow, the Lantern Eater | floating eye caster | snuff the lights (gloom) |
-| 3 | Skraal, the Gale Mother | avian leaper | gale gust (gale) |
-| 4 | Kryssa, the Glass Matriarch | spider caster | glaze the floor (frostglass) |
-| 5 | Bramblemaw, the Root Mother | serpent charger | vine eruption (thornweave) |
-| 6 | Volthorn, the Pylon King | quadruped charger | pylon surge (stormspire) |
-| 7 | Gulgoth, the Bog Sovereign | blob summoner | mud wave (mire + gale) |
-| 8 | Aurelion, the Twice-Struck | biped caster | echo slam (echoes) |
-| 9 | Xal'Vey, the Gate Warden | centipede charger | gate charge (riftgates + stormspire) |
-| 10 | Sanguar, the Bloodmoon Herald | quadruped leaper | blood nova (bloodmoon + embers) |
-| 11 | Vexithas, the Hollow Star | floating orb caster | singularity (gravewell + frostglass) |
-| 12 | Korrak, the Ruin Titan | brute tank | cave-in (collapse + gloom) |
-
-Each has a hint (`BossDef.flavour`), which a first meeting and the death recap show (docs/game/ui.md): at
-most 70 letters, what it is and then, in a last sentence that stands alone, what to do about it. A hint is
-true: `bosses/hints.headless.test.ts` fights each boss the way its hint says, in its own room, and it
-pays. A boss whose kit changes takes its hint and that test along.
-
-`designedBoss(level)`, `buildBoss(boss)` (builds every clip its script needs) and
-`generateBoss(rng, depth, mechanics)` for rifts: a themed boss genome, attacks drawn from
-the modules tagged with those mechanics plus generic ones, and the phases of one of four shapes
-(`BOSS_SHAPES`): a climb, one way then another, slow and heavy until half its life, never long the same.
-
 ## Adding content
 
 - **A plan**: write `plans/<name>.ts` (a `BodyPlanDef` whose `build` uses
@@ -161,42 +118,16 @@ the modules tagged with those mechanics plus generic ones, and the phases of one
   Give it slot(s), theme tags, a cost and mods; restrict `plans` if it only suits some
   bodies. Look at it in `/monster-lab.html` (the slot dropdowns) or the zoo.
 - **An archetype**: add an entry to `ARCHETYPES` (`brains/archetypes.ts`) with plan
-  weights, skill roles and brain numbers; new skills go in `MONSTER_SKILLS` with an `anim`
-  from `ATTACK_ANIMS` (or a new template in `ACTIONS`, `anim/actions.ts`: keys over the
-  poser, a `hit` frame and a `windup`).
+  weights, skill roles and brain numbers; its attacks: docs/game/attacks.md.
   One no level should pick by itself takes `weight: 0`, and with looks that must be known at sight
   (`looks.ts`: `parts`, `palette`) is the same everywhere. What is no attack is an *antic* (the role
   `antic`: a clip and its time), which only a mind of its own asks for: `mind` in the archetype,
   `mindOf` (`brains/index.ts`), a `MonsterBrain` of its own kind with its state in `save` and `load`
   (`brains/hoarder.ts`). `BrainWorld.escape` is the way out for one who runs (docs/game/events.md).
+- **A boss, or an attack of its script**: docs/game/bosses.md *Add one*.
 - **An elite mod**: add an `EliteModDef` to `ELITE_MODS` (mods, glow, cost, `behaviour`);
   if it acts, add the hook to `ELITE_BEHAVIOURS` (it gets the host brain, the world, a
   scratch state and the behaviour's parameter after `:`).
-- **A boss module**: add a `BossAttackDef` to `BOSS_ATTACKS` (the skill whose clip it plays,
-  a pattern, params, a telegraph, mechanic tags); designed bosses list it in a phase, rift
-  bosses find it by tag. What its pattern leaves on the ground after the blow shows for a while before
-  it hurts (`WIRE_TUNING.warn`; a hazard effect's `signs`): `wire/fair.shown.test.ts` plays every one and
-  fails on a heavy blow with no sign. **A boss**: add a `boss(...)` entry to `bosses/designed.ts`.
-
-## Test and look at an attack
-
-`MONSTER_SKILLS` holds what monsters do, `BOSS_ATTACKS` a boss's own attacks. To check one:
-
-1. `npm run typecheck`: a new delivery, monster event or boss pattern is named wherever it must be
-   known.
-2. **Test it.** Copy `monsters/attack.headless.test.ts`: `rl.spawn({ archetype, plan, elite, rank, x, z })`
-   puts the monster you mean 3 m from the hero (or at x, z), `rl.attack(id, 'slam')` has it attack
-   now, `rl.dev.ai = false` keeps everything else still. Step past the arrival first (its card is on
-   screen for some seconds), then on, and ask the game what happened.
-3. **Look at it**, staged the same way in the real renderer (10 s). `.scratch/look/all.png` shows the
-   frames side by side: does the warning read on this floor, does the hit land inside it?
-
-   ```bash
-   npm run look -- "?game=riftlight" --frames 20,50,70 --do "rl.newRun({ seed: 1 }); await rl.enterDepth(4);
-     rl.dev.ai = false; engine.step(300); const m = rl.spawn({ archetype: 'tank' }); return rl.attack(m.id, 'slam')"
-   ```
-4. If its damage changed: `npm run balance -- --depths 1-12`, and `npm run trial -- check`.
-
 ## Inspectors
 
 `npm run monster -- …` (`scripts/riftlight/monster.ts`), output in `.scratch/monsters/`:

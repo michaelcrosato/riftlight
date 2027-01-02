@@ -58,6 +58,10 @@ them moves him when he stands there; and a Blink or a dash from all over the tow
 direction, never ends where he can't walk back from (he walks back, collide and all) or goes
 through a wall. `src/riftlight/game/flow.test.ts` walks the hero to every district and back (headless).
 
+**Animals** (`town/critters.ts`). Mott the cat wanders by the smithy, sits and watches you, and darts off when
+you run at it; the hunter's dog lies by the campfire and sits up, tail going, when somebody comes. Both are
+the engine's `Animal` (docs/engine/animals.md): the town says where they go and when they sit.
+
 **Lights and motion.** The campfire and the rift's crack borrow lights from the pool with the
 lanterns (`activate`); their flicker, embers and smoke come from `this.time`, so the outskirts add
 no per-frame state of their own. **Add to it:** a place goes in `TOWN_LAYOUT` (its anchor and, if

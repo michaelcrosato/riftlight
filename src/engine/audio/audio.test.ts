@@ -92,6 +92,28 @@ describe('AudioManager without Web Audio (headless)', () => {
     audio.dispose();
   });
 
+  it('says how loud each sound left the game: its samples, the loudest volume asked for, its bus and the master', () => {
+    const audio = new AudioManager(null);
+    const beep = (volume: number): SoundDef => ({ wave: 'square', freq: 440, sustain: 0.1, volume });
+    audio.register('paws', beep(0.01));
+    audio.register('bell', beep(0.5));
+    for (const volume of [0.1, 0.5, 0.2]) audio.play('bell', { volume });
+    audio.play('paws');
+    audio.play('nothing has this name');
+    const hum = audio.loop('bell', { volume: 0 });
+    hum.set({ volume: 0.25 });
+    hum.set({ volume: 0 });
+    audio.loop('not made yet', { volume: 1 });
+    audio.playMusic({ bpm: 120, tracks: { lead: beep(0.1), bass: beep(0.3), unused: beep(0.9) }, patterns: { a: { lead: 'C5 - . .', bass: 'C3 . . .' } }, order: ['a'] }, 'night');
+    audio.setMuted(true); // the player's: what the game makes is the same
+    const heard = () => audio.heard().map(({ kind, name, times, peak }) => `${kind} ${name} ×${times} ${peak === null ? '?' : peak.toFixed(3)}`);
+    // the master volume is 0.8, sound effects play at 1 and music at 0.6 of it
+    expect(heard()).toEqual(['sound bell ×3 0.200', 'sound paws ×1 0.008', 'loop bell ×1 0.100', 'loop not made yet ×1 ?', 'music night ×1 0.144']);
+    audio.setVolume('music', 0);
+    expect(heard().at(-1)).toBe('music night ×1 0.000');
+    audio.dispose();
+  });
+
   /** A localStorage double on globalThis for `run`, and the reads and writes made through it. */
   const withStorage = (seed: Record<string, string>, run: (stored: Map<string, string>, log: string[]) => void) => {
     const stored = new Map(Object.entries(seed));

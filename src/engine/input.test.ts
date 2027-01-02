@@ -829,6 +829,51 @@ describe('the canvas (input.attachPointer)', () => {
     expect([input.isDown(TOUCH_KEY), input.mouseDelta.x, input.wheel]).toEqual([true, 40, 0]);
   });
 
+  it('a test’s hand (`setHand`) is heard as the canvas’s own mouse and finger are: it points, presses, drags, flicks', () => {
+    /** Where the pointer is and what it has down in each frame: a mouse's click and drag, a tap, a slow drag, a flick, the other button. */
+    const script: [x: number, y: number, code: 'MouseLeft' | 'MouseRight' | 'Touch' | null, ms: number][] = [
+      [20, 30, null, 0], [60, 30, null, 16], [60, 30, 'MouseLeft', 33], [80, 50, 'MouseLeft', 50], [80, 50, null, 66],
+      [10, 10, 'Touch', 100], [10, 10, null, 130],
+      [10, 10, 'Touch', 200], [150, 10, 'Touch', 900], [150, 10, null, 916],
+      [10, 90, 'Touch', 1000], [90, 90, 'Touch', 1016], [90, 90, null, 1033],
+      [50, 50, 'MouseRight', 1100], [50, 50, null, 1116],
+    ];
+    const reads = (input: Input) => {
+      const { x, y, over, touch } = input.pointer;
+      const codes = ['MouseLeft', 'MouseRight', 'Touch', 'TouchTap', 'SwipeLeft', 'SwipeRight', 'SwipeUp', 'SwipeDown'];
+      return { x, y, over, touch, drag: [input.mouseDelta.x, input.mouseDelta.y], device: input.device, pressed: codes.filter((c) => input.wasPressed(c)), down: codes.filter((c) => input.isDown(c)), events: [...input.buttonEvents] };
+    };
+    const played = (act: (input: Input, step: (typeof script)[number], was: (typeof script)[number]) => void, input: Input) =>
+      script.map((step, i) => {
+        act(input, step, script[i - 1] ?? [0, 0, null, 0]);
+        const read = reads(input);
+        input.endFrame();
+        return read;
+      });
+    const { win, input, canvas } = page();
+    const el = canvas();
+    input.attachPointer(el as unknown as HTMLElement);
+    const real = played((_, [x, y, code, ms], [x0, y0, before]) => {
+      const finger = (code ?? before) === 'Touch';
+      const button = { MouseLeft: 0, MouseRight: 2, Touch: 0 }[code ?? before ?? 'MouseLeft'];
+      const send = (type: string, to: EventTarget[], o: object = {}) => {
+        for (const target of to) {
+          const e = Object.assign(new Event(type), { pointerId: finger ? 2 : 1, pointerType: finger ? 'touch' : 'mouse', button: -1, buttons: 0, clientX: x, clientY: y, movementX: 0, movementY: 0, ...o });
+          Object.defineProperty(e, 'timeStamp', { value: ms });
+          target.dispatchEvent(e);
+        }
+      };
+      if ((x !== x0 || y !== y0) && (!finger || before)) send('pointermove', [el, win]); // a real one goes up from the canvas to the window
+      if (code && !before) send('pointerdown', [el], { button, buttons: 1 });
+      if (!code && before) send('pointerup', [el], { button });
+      if (!code && before && finger) send('pointerleave', [el]);
+    }, input);
+    const hand = played((i, [x, y, code, ms]) => i.setHand(x, y, code, { width: 200, height: 100 }, ms), new Input(null));
+    expect(hand).toEqual(real);
+    expect(real.flatMap((r) => r.pressed)).toEqual(['MouseLeft', 'Touch', 'TouchTap', 'Touch', 'TouchTap', 'Touch', 'TouchTap', 'SwipeRight', 'MouseRight']);
+    expect(real.map((r) => r.drag[0]).filter(Boolean)).toEqual([20, 140, 80]);
+  });
+
   it('a pointer lock the browser refuses is no error', async () => {
     const { input, canvas, on } = page();
     let asked = 0;

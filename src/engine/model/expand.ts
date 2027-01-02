@@ -23,6 +23,11 @@ export interface ModelOptions {
   readonly palette?: Readonly<Record<Slot, Binding>>;
   /** Override the def's light (a theme's torch colour, a dimmer lamp). */
   readonly light?: Partial<ModelLight> & { readonly color?: number };
+  /**
+   * Draw it as one skinned mesh, its pivots the bones (still named, still yours to turn): a
+   * creature of thirty joints is then one draw, not one per joint and colour.
+   */
+  readonly whole?: boolean;
   /** Where `use` ids (and a string id passed to build) resolve; default `MODEL_LIBRARY`. */
   readonly catalog?: ModelCatalog;
   /** Where parts' `tex` ids resolve; default `TEXTURE_LIBRARY`. */
@@ -170,7 +175,7 @@ export function expandDef(def: ModelDef, opts: ModelOptions, catalog: ModelCatal
       return null;
     }
     if (!catalog.has(p.use)) {
-      problems.push(`${partLabel(p, at)} uses model '${p.use}', which the catalog does not have: check the id (\`npm run model -- find\`; with the kit, LIBRARY.md)`);
+      problems.push(`${partLabel(p, at)} uses model '${p.use}', which the catalog does not have: check the id (\`npm run model -- find\`; with the kit, \`node find.mjs model\`)`);
       return null;
     }
     const n = (uses.get(p.use) ?? 0) + 1;
@@ -231,9 +236,10 @@ export function expandDef(def: ModelDef, opts: ModelOptions, catalog: ModelCatal
 /** A used model's parts inside its scope: names and `on` prefixed, slots mapped. */
 function renameParts(parts: readonly Part[], scope: string, slot: (s: Slot) => Slot): Part[] {
   return parts.map((p): Part => {
-    const named = (q: { name?: string; on?: string }) => ({
+    const named = (q: { name?: string; on?: string; bend?: string }) => ({
       ...(q.name ? { name: `${scope}/${q.name}` } : {}),
       ...(q.on ? { on: `${scope}/${q.on}` } : {}),
+      ...(q.bend ? { bend: `${scope}/${q.bend}` } : {}),
     });
     if ('mirror' in p) return { ...p, mirror: renameParts(p.mirror, scope, slot) };
     if ('group' in p) return { ...p, ...named(p), group: renameParts(p.group, scope, slot) };

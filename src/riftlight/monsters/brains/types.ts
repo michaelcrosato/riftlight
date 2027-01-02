@@ -53,6 +53,8 @@ export type MonsterEvent =
   | { type: 'shield'; on: boolean; amount: number }
   | { type: 'clone'; at: Vector3; count: number }
   | { type: 'phase'; phase: number }
+  /** It is in a state its mods wait for, or no longer (`setCondition`: enraged, in a frenzy, shielded). */
+  | { type: 'state'; name: string; on: boolean }
   | { type: 'hazard'; id: BossPattern; at: Vector3; data?: Readonly<Record<string, number | string>> }
   | { type: 'roar'; at: Vector3 }
   | { type: 'heal'; amount: number }

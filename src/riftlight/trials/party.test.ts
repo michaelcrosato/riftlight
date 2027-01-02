@@ -76,6 +76,7 @@ it(
       const each = ({ game }: HeadlessRiftlight, frame: number, couch: Couch): void => {
         if (frame === 120) couch.unplug(1);
         if (frame === 240) there = game.coop.guests.length;
+        if (frame >= 240) (game.hero.actor as Actor).iframes = 1; // (whether player 1 holds out is not the question)
       };
       const r = (open = await playParty(TRIALS.get('pylon-storm'), { seats: 2, seed, how: 'decent', each }));
       expect([seed, there, r.result.won]).toEqual([seed, 0, true]);

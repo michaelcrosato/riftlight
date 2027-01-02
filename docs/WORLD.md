@@ -53,11 +53,12 @@ Each room is a technique to copy from: its guide says how the engine does it, it
   lifts, a turntable, conveyors · `destruction` walls that shatter, barrels that blow · `fields` wind,
   updrafts, a gravity well, launch pads.
 - **Animation Lab**: `clips` the hero's clips on mannequins · `secondary` spring chains, slimes ·
-  `legs` walkers with planted feet (two-bone IK) · `ragdolls` limp, then back into a clip · `sprites`
+  `legs` walkers with planted feet (two-bone IK) · `animals` a track, a dog that comes along, a herd of
+  thirty (`Animal`) · `ragdolls` limp, then back into a clip · `sprites`
   pixel sprites drawn in code, 300 in three draws.
 - **Visual Effects**: `lights` the light pool, flicker, the sun dial · `particles` every effect as data ·
   `water` waves, ripples, floating things · `weather` day and night, rain, lightning, snow, fog ·
-  `foliage` grass that parts, swaying trees · `trails` footprints, ribbons, splats, scorch marks.
+  `skies` a painted sky, a shot the engine finds · `foliage` grass that parts, swaying trees · `trails` footprints, ribbons, splats, scorch marks.
 - **Looks & Filters**: `consoles` old hardware · `layers` characters against environment · `filters` each on
   a pad · `transitions` nine, a flash, a shockwave · `gallery` every model, texture and pack, one at a time
   (docs/ASSETS.md, *Finding assets*).

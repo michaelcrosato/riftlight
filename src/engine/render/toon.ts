@@ -85,14 +85,38 @@ export interface ToonMaterialOptions {
   /**
    * Pixel dissolve: the material reads its own `dissolve` property (0 = solid, 1 = gone)
    * and discards a per-art-pixel noise pattern below it, with a 1-pixel glowing front in
-   * the rim colour (or white). Set it on per-body clones (`material.dissolve = 0.4`), not on
-   * the shared cached material.
+   * the rim colour (or white). Set it on a body's own clone (`const m = toonMaterial(c, { dissolve: true }).clone()`,
+   * then `m.dissolve = 0.4`), not on the shared cached material.
    */
   dissolve?: boolean;
 }
 
 /** A toon material made with `dissolve: true` has this property. */
 export type DissolvableMaterial = MeshToonNodeMaterial & { dissolve: number };
+
+/**
+ * What `toonMaterial` makes. Its `clone()` is the caller's own: freed with the level it is used in
+ * (three's `copy` would take `userData.shared` along, and the clone would outlive every level), and as
+ * solid as its original (`dissolve`, which three knows nothing of; without it nothing is drawn).
+ */
+class ToonNodeMaterial extends MeshToonNodeMaterial {
+  override copy(source: Material): this {
+    super.copy(source as MeshToonNodeMaterial);
+    this.userData.shared = false;
+    const { dissolve } = source as DissolvableMaterial;
+    if (dissolve !== undefined) (this as unknown as DissolvableMaterial).dissolve = dissolve;
+    return this;
+  }
+}
+
+/** What `glowMaterial` makes: a clone is the caller's own, as a toon material's is. */
+class GlowNodeMaterial extends MeshBasicNodeMaterial {
+  override copy(source: Material): this {
+    super.copy(source as MeshBasicNodeMaterial);
+    this.userData.shared = false;
+    return this;
+  }
+}
 
 /** Rim band: surfaces whose view normal is this far from facing the camera light up. */
 const RIM_THRESHOLD = 0.45;
@@ -148,7 +172,7 @@ export function toonMaterial(color: ColorRepresentation, options: ToonMaterialOp
   const key = `${hex}|${map?.uuid ?? ''}|${vertexColors ? 'vc' : ''}|${options.rim ?? ''}|${options.dissolve ? 'd' : ''}`;
   let mat = materialCache.get(key);
   if (!mat) {
-    mat = new MeshToonNodeMaterial({ color: hex, gradientMap: toonGradient(), map: map ? pixelTexture(map) : null, vertexColors });
+    mat = new ToonNodeMaterial({ color: hex, gradientMap: toonGradient(), map: map ? pixelTexture(map) : null, vertexColors });
     mat.vertexNode = snappedClipPosition();
     if (options.rim !== undefined || options.dissolve) addRimAndDissolve(mat, options.rim, options.dissolve === true);
     mat.name = `toon-${hex.toString(16).padStart(6, '0')}${map ? '-tex' : ''}${vertexColors ? '-vc' : ''}${options.rim !== undefined ? '-rim' : ''}${options.dissolve ? '-dis' : ''}`;
@@ -174,7 +198,7 @@ export function glowMaterial(color: ColorRepresentation): MeshBasicNodeMaterial 
   const hex = new Color(color).getHex();
   let mat = glowCache.get(hex);
   if (!mat) {
-    mat = new MeshBasicNodeMaterial({ color: hex });
+    mat = new GlowNodeMaterial({ color: hex });
     mat.vertexNode = snappedClipPosition();
     mat.name = `glow-${hex.toString(16).padStart(6, '0')}`;
     mat.userData.shared = true;

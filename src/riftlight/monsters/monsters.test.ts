@@ -570,7 +570,7 @@ describe('brains', () => {
   });
 
   it('what it lobs, leaps or throws along a line, it starts only at what that reaches, and comes as near as it must', () => {
-    for (const [archetype, skill, far] of [['mortar', 'mortar', AIM_RANGE], ['binder', 'hex', AIM_RANGE], ['leaper', 'leap', MONSTER_SKILLS.get('leap').range + 1], ['sniper', 'snipe', MONSTER_SKILLS.get('snipe').telegraph!.size * Math.SQRT2]] as const) {
+    for (const [archetype, skill, far] of [['mortar', 'mortar', AIM_RANGE], ['binder', 'hex', AIM_RANGE], ['leaper', 'leap', MONSTER_SKILLS.get('leap').range + 1], ['sniper', 'snipe', MONSTER_SKILLS.get('snipe').telegraph!.size * Math.SQRT2], ['tank', 'spikes', MONSTER_SKILLS.get('spikes').telegraph!.size * Math.SQRT2]] as const) {
       const hero = new FakeActor('hero', new Vector3(0, 0, 0));
       hero.radius = 1;
       const body = new FakeBody(new FakeActor('monster', new Vector3(20, 0, 0)));

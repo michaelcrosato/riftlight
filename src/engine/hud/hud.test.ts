@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Vector3 } from 'three/webgpu';
 import { drawText, textPixels } from '../animation/font';
 import { PALETTE } from '../palette';
 import { Hud, hudPlace, Pixels } from './Hud';
@@ -28,6 +29,53 @@ describe('hudPlace', () => {
     hud.text(1, 1, 'HI');
     hud.sync(R480, { scale: 2, integer: true, artWidth: 480, artHeight: 270, canvasWidth: 960, canvasHeight: 540, cssWidth: 960, cssHeight: 540, offsetX: 0, offsetY: 0 });
     expect(hud.canvas).toBeNull();
+  });
+});
+
+describe('marks on things in the world', () => {
+  const marked = (at: [number, number], ahead = true) => {
+    const hud = new Hud(null, () => R480);
+    hud.lookedAt = (_, out) => (out.set(...at), ahead);
+    const drawn: unknown[][] = [];
+    hud.text = (x, y, t) => void drawn.push(['text', x, y, t]);
+    hud.sprite = (x, y, rows) => void drawn.push(['arrow', x + 3, y + 3, rows.join('/')]);
+    return { hud, drawn };
+  };
+  const at = new Vector3();
+
+  it('words over a thing in the picture, and nothing at the edge', () => {
+    const { hud, drawn } = marked([0.5, 0]);
+    expect(hud.spot(at)).toEqual({ x: 360, y: 135, seen: true });
+    hud.marker(at, '!', { rise: 20 });
+    expect(drawn).toEqual([['text', 358, 135 - 20 - 7, '!']]);
+    hud.marker(at, '');
+    expect(drawn).toHaveLength(1);
+    const corner = marked([0.99, 0.99]);
+    corner.hud.marker(at, 'GATE');
+    const [, x, y] = corner.drawn[0] as [string, number, number];
+    expect([x + corner.hud.measure('GATE').width <= 478, y], 'its words stay in the picture').toEqual([true, 2]);
+  });
+
+  it('out of it, an arrow at the edge that points the way, each way its own; `edge: false` draws none', () => {
+    const arrows = new Map<string, string>();
+    for (const [x, y] of [[3, 0], [3, -3 * (16 / 9)], [0, -3], [-3, -3 * (16 / 9)], [-3, 0], [-3, 3 * (16 / 9)], [0, 3], [3, 3 * (16 / 9)]] as const) {
+      const { hud, drawn } = marked([x, y], false);
+      const spot = hud.marker(at, '', { margin: 10 })!;
+      expect(spot.seen).toBe(false);
+      const [, ax, ay, rows] = drawn[0] as [string, number, number, string];
+      expect([ax, ay]).toEqual([spot.x, spot.y]);
+      expect(ax >= 10 && ax <= 470 && ay >= 10 && ay <= 260, `${ax}, ${ay}`).toBe(true);
+      expect(ax === 10 || ax === 470 || ay === 10 || ay === 260, 'at an edge').toBe(true);
+      expect([Math.sign(ax - 240), Math.sign(ay - 135)]).toEqual([Math.sign(x), -Math.sign(y) + 0]);
+      arrows.set(rows, `${x}, ${y}`);
+    }
+    expect(arrows.size).toBe(8);
+    expect(marked([0, 3]).hud.marker(at, '', { margin: { top: 40 } }), 'under a strip at the top').toMatchObject({ x: 240, y: 40 });
+    const { hud, drawn } = marked([3, 0]);
+    expect([hud.marker(at, 'GATE', { edge: false }), drawn]).toEqual([null, []]);
+    hud.marker(at, 'GATE');
+    const words = drawn.find((d) => d[0] === 'text') as [string, number];
+    expect(words[1] + hud.measure('GATE').width, 'its words on the inner side').toBeLessThan(470);
   });
 });
 
