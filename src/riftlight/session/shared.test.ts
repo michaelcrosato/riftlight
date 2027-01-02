@@ -409,6 +409,15 @@ describe('a shared world', () => {
       expect(act()?.fired, 'the blow is out, its end still plays').toBe(true);
       expect(r.as(g, () => twin.replaySkill(twin.built.skills[0]!, aim))).toBe(true);
       expect(act()?.fired, 'the next one, from its beginning').toBe(false);
+      // and one begun while the last was still winding up: that blow never comes, so its sign is gone as well
+      const signs = () => g.game.stageNow()!.telegraphs().filter((t) => !t.soft && t.source === twin.actor).length;
+      r.as(g, () => twin.showTelegraph({ shape: 'circle', size: 2, at: 'self' } as never, twin.actor.position, aim, 1));
+      expect(r.as(g, () => twin.replaySkill(twin.built.skills[0]!, aim))).toBe(true);
+      await r.frame(2, safe);
+      expect([act()?.fired, signs()], 'winding up under its sign').toEqual([false, 1]);
+      expect(r.as(g, () => twin.replaySkill(twin.built.skills[0]!, aim))).toBe(true);
+      await r.frame(1, safe);
+      expect(signs(), 'the broken-off one’s').toBe(0);
       sound(r);
     },
     T,

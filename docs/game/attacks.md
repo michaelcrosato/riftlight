@@ -45,11 +45,13 @@ hold it):
 - **What hurts a lot shows itself first.** Between a sign on the ground and its blow there are never
   less than `WIRE_TUNING.warn.least` seconds (0.45), however fast whoever strikes is. Only a light swing or
   bolt of an ordinary monster has no sign (it reaches from the edge of its body); every blow of a boss
-  has one (`heavySign`), for a swing the half circle before it: step back out of it, or run round.
+  has one (`heavySign`), for a swing the half circle before it: step back out of it, or run round. It takes as
+  long as stepping out from the boss's very feet does (`stepBack`), however large or enraged it is.
   `wire/fair.signs.headless.test.ts` has every archetype fight with its brain on, rare, as big as a boss, and
   enraged, and looks for a sign under each blow.
 - **A sign lies till its blow has landed**, whatever its monster does next (`MonsterUnit.landing`), and
-  **who falls takes the blow along**: the sign goes, and no spike, shot, shell or pattern of it comes. A
+  **who falls takes the blow along**: the sign goes, and no spike, shot, shell or pattern of it comes (a light
+  bolt with no sign, once thrown, flies on). A
   boss's pattern comes with the blow it winds up for, later when that is slowed.
 - **Walls stop everything**: shots, curses, minions, totems; a blast, a wave, a beam, a gale or a pull
   reaches whom no wall hides from where it starts (`Hazards.victims`, a level's own blasts `inBlast`),

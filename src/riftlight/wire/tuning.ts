@@ -77,6 +77,8 @@ export const WIRE_TUNING = {
   warn: {
     /** The least there ever is, however fast whoever strikes. */
     least: 0.45,
+    /** To see a boss's swing begin: it then takes as long as walking out of its half circle from the boss's feet does. */
+    see: 0.25,
     /** An elite's burst (as it dies, as it is hurt). */
     nova: 0.6,
     /** A patch of ground before it burns: one a monster leaves where it walks; one a boss makes (ice, thorns). */

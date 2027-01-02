@@ -5,7 +5,7 @@
 import { Vector3 } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { covers, type Footprint } from '../combat/footprint';
-import { flat } from '../core/mods';
+import { flat, more } from '../core/mods';
 import type { Telegraph } from '../game/ports';
 import { ARCHETYPES, BossBrain, MONSTER_SKILLS, type MonsterSkillDef } from '../monsters';
 import type { MonsterUnit } from './monsters';
@@ -149,6 +149,40 @@ describe('with its brain on', () => {
     expect(stage.brainWorld.aimed!()).toBe(0);
     expect(caster.brain.command(caster.built.skills.find((s) => s.endsWith('bolt'))!, stage.brainWorld, actor)).toBe(true);
     expect(stage.brainWorld.aimed!()).toBe(1);
+  }, T);
+
+  it('whoever stands against a boss, and steps straight back as its swing begins, is out of it: any boss’s, enraged too', () => {
+    const { stage, actor, h } = l;
+    h.game.dev.ai = false;
+    let swings = 0;
+    for (const { id } of ARCHETYPES.all().filter((a) => !a.mind)) {
+      for (const seed of [5, 6]) {
+        for (const enraged of [false, true]) {
+          clear(l);
+          const u = stage.spawn(seed, home.clone(), 'boss', { archetype: id }) as MonsterUnit;
+          h.engine.step(1);
+          put(u.actor, home);
+          if (enraged) u.actor.stats.set('test', [more('attack.speed', 0.5), more('move.speed', 0.25)]);
+          const touching = u.actor.radius + 0.35;
+          for (const s of u.built.skills.map((k) => MONSTER_SKILLS.get(k)).filter((k) => k.delivery.kind === 'strike' && k.effects.some((e) => e.kind === 'damage'))) {
+            (u as unknown as { cds: Map<string, number> }).cds.clear();
+            put(u.actor, home);
+            put(actor, home.clone().add(new Vector3(touching, 0, 0)));
+            if (!u.brain.command(s.id, stage.brainWorld, actor)) continue;
+            swings++;
+            let hit = '';
+            const off = stage.world.actors.events.on('hit', ({ target, hit: x }) => void (target === actor && x.skill === s.id && (hit = s.id)));
+            for (let f = 1; u.busy(); f++) {
+              put(actor, home.clone().add(new Vector3(touching + Math.max(0, f / 60 - 0.25) * base['move.speed'], 0, 0)));
+              h.engine.step(1);
+            }
+            off();
+            expect(hit, `${id}, seed ${seed}${enraged ? ', enraged' : ''}, as large as ${u.actor.radius.toFixed(2)}`).toBe('');
+          }
+        }
+      }
+    }
+    expect(swings).toBeGreaterThan(12);
   }, T);
 
   it.each(ARCHETYPES.all().filter((a) => !a.mind).map((a) => a.id))(

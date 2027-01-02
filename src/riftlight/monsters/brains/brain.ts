@@ -55,6 +55,8 @@ export interface MonsterBrainState {
   readonly thinkIn: number;
   readonly retreatUntil: number;
   readonly strafeDir: number;
+  /** Where it has come no further on its way to one it can't see: x, z, since when, and till when it steps round them. */
+  readonly pressed?: readonly number[];
   readonly wanderTo: Vec | null;
   readonly elites: readonly { readonly id: string; readonly state: Readonly<Record<string, number>> }[];
   readonly started: boolean;
@@ -125,6 +127,8 @@ export class MonsterBrain implements BrainLike, EliteHost {
   private thinkIn = 0;
   private retreatUntil = -1;
   private strafeDir = 1;
+  /** `MonsterBrainState.pressed`. */
+  private pressed: [x: number, z: number, since: number, round: number] | null = null;
   private wanderTo: Vector3 | null = null;
   private readonly elites: EliteSlot[] = [];
   private started = false;
@@ -168,6 +172,7 @@ export class MonsterBrain implements BrainLike, EliteHost {
       thinkIn: this.thinkIn,
       retreatUntil: this.retreatUntil,
       strafeDir: this.strafeDir,
+      ...(this.pressed ? { pressed: [...this.pressed] } : {}),
       wanderTo: this.wanderTo ? this.wanderTo.toArray() : null,
       elites: this.elites.map((e) => ({ id: e.id, state: { ...e.state } })),
       started: this.started,
@@ -200,6 +205,7 @@ export class MonsterBrain implements BrainLike, EliteHost {
     this.thinkIn = s.thinkIn;
     this.retreatUntil = s.retreatUntil;
     this.strafeDir = s.strafeDir;
+    this.pressed = s.pressed ? [s.pressed[0]!, s.pressed[1]!, s.pressed[2]!, s.pressed[3]!] : null;
     this.wanderTo = s.wanderTo ? new Vector3().fromArray(s.wanderTo) : null;
     s.elites.forEach((e, i) => {
       const own = this.elites[i]!.state;
@@ -437,6 +443,30 @@ export class MonsterBrain implements BrainLike, EliteHost {
     return this.body.busy();
   }
 
+  /**
+   * On its way to one it can't see it has come no further for a moment: its body is against theirs with
+   * the corner of a wall between (nothing else stops it). So it steps round them, one way and then the
+   * other, till it sees them. Whether it did.
+   */
+  private stepRound(to: Vector3, me: Vector3): boolean {
+    const { time } = this;
+    let p = this.pressed;
+    const rounding = !!p && time < p[3];
+    if (!p || time > p[2] + 4 || (!rounding && Math.hypot(me.x - p[0], me.z - p[1]) > 0.5)) this.pressed = p = [me.x, me.z, time, 0]; // gone on, or long past: from here, afresh
+    if (!rounding && time - Math.max(p[2], p[3]) > 1) {
+      p[0] = me.x;
+      p[1] = me.z;
+      p[2] = time;
+      p[3] = time + 1.1;
+      this.strafeDir *= -1;
+    }
+    if (time >= p[3]) return false;
+    const a = Math.atan2(me.x - to.x, me.z - to.z) + this.strafeDir * 0.8;
+    const r = Math.hypot(me.x - to.x, me.z - to.z) + 0.3;
+    this.body.moveTo(_v.set(to.x + Math.sin(a) * r, me.y, to.z + Math.cos(a) * r), this.params.speed, true);
+    return true;
+  }
+
   private act(world: BrainWorld): void {
     const p = this.params;
     const body = this.body;
@@ -461,7 +491,9 @@ export class MonsterBrain implements BrainLike, EliteHost {
       }
       case 'seek':
         // to where its target stands, by whatever way leads there, till it sees them (its place at a distance may be the one behind the wall)
-        if (t) go(t.position);
+        if (!t) break;
+        if (!this.stepRound(t.position, me)) go(t.position);
+        else this.moving = true;
         break;
       case 'strafe': {
         if (!t) break;

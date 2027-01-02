@@ -789,7 +789,7 @@ export class MonsterUnit implements MonsterHandle {
     const gem = monsterGem(def);
     const q = new StatQuery(a.stats);
     const speed = Math.max(0.25, q.scale(def.tags.includes('spell') ? 'cast.speed' : 'attack.speed', def.tags));
-    const windup = Math.max(this.pending ? WARN.least : 0.2, def.castTime / speed);
+    const windup = Math.max(this.pending ? WARN.least : 0.2, this.pending && this.rank === 'boss' && def.delivery.kind === 'strike' ? this.stepBack(this.pending.footprint().size) : 0, def.castTime / speed);
     const clip = this.runtime.has(def.anim) ? def.anim : this.runtime.has('Bite') ? 'Bite' : 'Idle';
     const info = this.built.clipInfo(clip);
     const len = this.built.clip(clip)?.duration ?? 1;
@@ -823,6 +823,12 @@ export class MonsterUnit implements MonsterHandle {
     this.runtime.play(clip, { restart: true, rate, fade: 0.08 });
     this.host.observer?.act(this, id, act.aim);
     return true;
+  }
+
+  /** Seconds for a hero with no gear, at its feet, to see a sign `reach` metres long and walk out of it. */
+  private stepBack(reach: number): number {
+    const hero = WIRE_TUNING.hero.base;
+    return WARN.see + Math.max(0, reach - this.actor.radius - FEET) / hero['move.speed'];
   }
 
   /**
