@@ -60,6 +60,20 @@ describe('SpringChain', () => {
     };
     expect(sag(1)).toBeGreaterThan(sag(30));
   });
+
+  it('put back from its state it swings on as it would have', () => {
+    const basis: [[number, number, number], [number, number, number], [number, number, number]] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    const play = (c: SpringChain, from: number) => {
+      for (let i = from; i < from + 40; i++) c.update(0.017, [Math.sin(i / 5), 1, 0], basis);
+    };
+    const a = new SpringChain({ segments: 4, length: 0.2 });
+    play(a, 0);
+    const b = new SpringChain({ segments: 4, length: 0.2 });
+    b.setState(JSON.parse(JSON.stringify(a.state())));
+    play(a, 40);
+    play(b, 40);
+    expect(b.points).toEqual(a.points);
+  });
 });
 
 describe('Squash', () => {

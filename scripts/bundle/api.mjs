@@ -27,7 +27,7 @@ export const SECTIONS = [
   ['Languages', /^engine\/lang\//],
   ['52in1: sessions, settings and the DualSense', /^engine\/hub\//],
   ['Models and textures (ASSETS.md)', /^engine\/(assets\.ts|catalog\.ts|model\/|texture\/)/],
-  ['Animation toolkit', /^engine\/animation\//],
+  ['Animals and the animation toolkit', /^engine\/(animal|animation)\//],
   ['Hero kit', /^game\/hero\//],
 ];
 

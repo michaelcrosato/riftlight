@@ -234,6 +234,8 @@ export {
   type Provenance as ModelProvenance,
 } from './model';
 export { addModelColliders } from './model/physics';
+export { animalParts, ringed, type AnimalSpec, type BodyRing, type LimbSpec, type SidePoint } from './model/animalParts';
+export { Animal, type AnimalOptions, type AnimalPose, type AnimalState, type Gait } from './animal/Animal';
 export { modelSheet, type ModelSheet, type ModelSheetOptions } from './model/sheet';
 export {
   TEXTURE_FAMILIES,
@@ -360,4 +362,5 @@ export {
   type RigSpec,
   type SheetImage,
   type SpringChainOptions,
+  type SpringChainState,
 } from './animation';

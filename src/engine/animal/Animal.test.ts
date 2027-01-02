@@ -1,0 +1,400 @@
+import { type Object3D, Vector3 } from 'three/webgpu';
+import { describe, expect, it } from 'vitest';
+import { MODEL_FAMILIES, MODEL_LIBRARY, checkModel } from '../model';
+import { Rng } from '../random';
+import { Animal, type AnimalOptions } from './Animal';
+
+const DT = 1 / 60;
+const FOUR = ['fox', 'wolf', 'dog', 'cat', 'deer', 'horse', 'cow', 'sheep', 'pig', 'boar', 'rabbit', 'bear'];
+const ALL = [...FOUR, 'hen', 'crow'];
+
+interface Way {
+  (t: number): { x: number; y: number; z: number; yaw: number };
+}
+/** From a stand up to `speed` in `ramp` seconds, along +Z. */
+const run = (speed: number, ramp = 0.3): Way => (t) => ({ x: 0, y: 0, yaw: 0, z: t < ramp ? (speed * t * t) / (2 * ramp) : speed * (t - ramp / 2) });
+/** Round a circle of `radius` at `speed`. */
+const circle = (speed: number, radius: number): Way => (t) => {
+  const a = (speed * t) / radius;
+  return { x: radius - radius * Math.cos(a), y: 0, z: radius * Math.sin(a), yaw: a };
+};
+/** The speed (m/s) at which this animal is at `v` for its size. */
+const paced = (id: string, v: number) => v * Math.sqrt(9.8 * new Animal(id).height);
+
+/**
+ * The corners of each sole where they are drawn, in the world: what slides is measured on these, not
+ * on where the animal meant to put its feet.
+ */
+class Soles {
+  private readonly corners: number[][];
+  constructor(private readonly a: Animal) {
+    const { mesh, object } = a;
+    const pos = mesh.geometry.getAttribute('position');
+    const bone = mesh.geometry.getAttribute('skinIndex');
+    this.corners = (a.state().feet.length === 4 ? ['FL', 'FR', 'HL', 'HR'] : ['L', 'R']).map((leg) => {
+      const k = mesh.skeleton.bones.indexOf(object.children.find((c) => c.name === `paw${leg}` || c.name === `hoof${leg}`) as never);
+      const own = Array.from({ length: pos.count }, (_, j) => j).filter((j) => bone.getX(j) === k);
+      const low = Math.min(...own.map((j) => pos.getY(j)));
+      return own.filter((j) => pos.getY(j) < low + 0.004);
+    });
+  }
+  /** Where foot `i`'s sole is drawn now (after `updateMatrixWorld`). */
+  at(i: number): Vector3[] {
+    const { mesh } = this.a;
+    return this.corners[i]!.map((k) => mesh.getVertexPosition(k, new Vector3()).applyMatrix4(mesh.matrixWorld));
+  }
+}
+
+/** Play it along a way and measure: how far a standing sole ever moved from where it came down (m), how far the legs were stretched, how much of the time no foot was down. */
+function walk(id: string, way: Way, seconds: number, o: AnimalOptions = {}, each?: (t: number, a: Animal) => void) {
+  const steps: { leg: string; t: number }[] = [];
+  let t = 0;
+  const a = new Animal(id, { ...o, onStep: (x, y, z, force, leg) => (steps.push({ leg, t }), o.onStep?.(x, y, z, force, leg)) });
+  const soles = new Soles(a);
+  const down = a.state().feet.map(() => null as Vector3[] | null);
+  let slip = 0;
+  let stretch = 0;
+  let stretched = 0;
+  let stood = 0;
+  let aloft = 0;
+  let frames = 0;
+  const gaits = new Set<string>();
+  for (; t < seconds; t += DT) {
+    const p = way(t);
+    each?.(t, a);
+    a.update(DT, p, p.yaw);
+    a.object.updateMatrixWorld(true);
+    a.mesh.skeleton.update();
+    frames++;
+    gaits.add(a.gait);
+    const { feet } = a.state();
+    if (feet.every((f) => f.t >= 0)) aloft++;
+    feet.forEach((f, i) => {
+      if (f.t >= 0) return void (down[i] = null);
+      const now = soles.at(i);
+      if (down[i]) for (let k = 0; k < now.length; k++) slip = Math.max(slip, now[k]!.distanceTo(down[i]![k]!));
+      else down[i] = now;
+      stood++;
+      if (f.strain > 1.05) stretched++;
+      stretch = Math.max(stretch, f.strain);
+    });
+  }
+  return { a, slip, stretch, stretched: stretched / stood, aloft: aloft / frames, steps, gaits };
+}
+/** Steps 0.18 m high every 0.42 m, a landing, a 20° slope down. */
+const stairs = (_x: number, z: number) => (z < 1 ? 0 : z < 2.68 ? 0.18 * (1 + Math.floor((z - 1) / 0.42)) : z < 3.9 ? 0.72 : Math.max(0, 0.72 - (z - 3.9) * 0.364));
+
+describe('the library’s animals', () => {
+  it('are a family of their own, clean by every check, one draw each and one more for eyes that glow', () => {
+    expect([...MODEL_FAMILIES.animals!].sort()).toEqual([...ALL].sort());
+    for (const id of ALL) {
+      expect(checkModel(id), id).toMatchObject({ problems: [], warnings: [] });
+      const a = new Animal(id);
+      const meshes = a.object.children.filter((c) => (c as Animal['mesh']).isSkinnedMesh);
+      expect(meshes.length, id).toBe(id === 'wolf' ? 2 : 1);
+      expect(a.mesh.geometry.getAttribute('position').count / 3, id).toBeLessThan(1100);
+    }
+  });
+
+  it('read their proportions off the model: the speed a cat gallops at, a horse walks', () => {
+    const at = (id: string, speed: number) => walk(id, run(speed), 2).a.gait;
+    expect([at('cat', 3.2), at('fox', 3.2), at('horse', 1.6)]).toEqual(['gallop', 'trot', 'walk']);
+    expect(walk('horse', run(1.6), 2, { scale: 0.3 }).a.gait).toBe('trot'); // a foal the size of a dog
+    expect(new Animal('horse', { scale: 0.5 }).height).toBeCloseTo(new Animal('horse').height / 2, 9);
+  });
+
+  it('a slot is re-bound as on any model, and a model that is no animal says what it lacks', () => {
+    const white = new Animal('horse', { palette: { coat: 'white' } });
+    expect(white.mesh.geometry).not.toBe(new Animal('horse').mesh.geometry);
+    expect(white.mesh.material).toBe(new Animal('fox').mesh.material);
+    expect(() => new Animal('crate')).toThrow(/model 'crate' has no pivot 'hips': an animal needs hips, neck, head, and for each leg/);
+    expect(() => white.part('wing')).toThrow(/no part 'wing' \(hips, /);
+    expect(white.part('head').name).toBe('head');
+  });
+});
+
+describe('planted feet, measured on the drawn soles', () => {
+  for (const id of ALL) {
+    it(`${id}: nothing that stands slides, from a standing start at a walk, a trot and a gallop`, () => {
+      for (const v of [0.45, 1.1, 2.6]) {
+        const m = walk(id, run(paced(id, v)), 3);
+        expect(m.slip, `${v}`).toBeLessThan(1e-9);
+        expect(m.stretched, `legs over 5% too short at ${v}`).toBeLessThan(0.03);
+        expect(m.steps.length, `${v}`).toBeGreaterThan(8);
+      }
+    });
+  }
+
+  it('in hard turns at every gait, turning on the spot, and stopping dead', () => {
+    for (const id of ['fox', 'horse', 'rabbit', 'hen']) {
+      const h = new Animal(id).height;
+      for (const v of [0.5, 1.2, 2.4]) expect(walk(id, circle(paced(id, v), h * 4), 3).slip, `${id} ${v}`).toBeLessThan(1e-9);
+      const spin = walk(id, (t) => ({ x: 0, y: 0, z: 0, yaw: 3 * t }), 3);
+      expect(spin.slip, id).toBeLessThan(1e-9);
+      expect(spin.steps.length, id).toBeGreaterThan(2 * spin.a.state().feet.length); // it steps round, it does not swivel
+      const speed = paced(id, 2);
+      const stop = walk(id, (t) => ({ x: 0, y: 0, yaw: 0, z: speed * Math.min(t, 1.5) }), 3);
+      expect(stop.slip, id).toBeLessThan(1e-9);
+      expect(stop.a.gait, id).toBe('stand');
+      expect(stop.a.state().feet.every((f) => f.t < 0), id).toBe(true); // and every foot came down
+    }
+  });
+
+  it('on steps and slopes: soles on the ground, the body down to the lower foot', () => {
+    for (const id of ['fox', 'dog', 'horse']) {
+      for (const v of [0.5, 1.2]) {
+        const speed = paced(id, v);
+        const way: Way = (t) => ({ x: 0, y: stairs(0, Math.max(0, speed * (t - 0.3))), z: Math.max(0, speed * (t - 0.3)), yaw: 0 });
+        const m = walk(id, way, 6.5 / speed, { ground: stairs }, (_t, a) => {
+          for (const f of a.state().feet) if (f.t < 0) expect(f.at[1]).toBeCloseTo(stairs(0, f.at[2]!), 9);
+        });
+        expect(m.slip, `${id} ${v}`).toBeLessThan(1e-9);
+        expect(m.stretch, `${id} ${v}`).toBeLessThan(1.2);
+        expect(m.stretched, `${id} ${v}`).toBeLessThan(0.05);
+        expect(m.gaits.has('air'), `${id} ${v}`).toBe(false); // a step is not a leap
+      }
+    }
+  });
+
+  it('wandering at random for a minute: nothing slides, nothing is lost', () => {
+    for (const id of ['fox', 'cow', 'rabbit', 'crow']) {
+      const rng = new Rng(`wander ${id}`);
+      const [p, h] = [{ x: 0, y: 0, z: 0, yaw: 0 }, new Animal(id).height];
+      let [speed, want, turn] = [0, 0, 0];
+      const m = walk(
+        id,
+        () => {
+          if (rng.chance(0.03)) want = rng.chance(0.3) ? 0 : paced(id, rng.range(0.1, 3.5));
+          if (rng.chance(0.05)) turn = rng.range(-5, 5);
+          speed += (want - speed) * 0.15;
+          p.yaw += turn * DT;
+          p.x += Math.sin(p.yaw) * speed * DT;
+          p.z += Math.cos(p.yaw) * speed * DT;
+          return p;
+        },
+        60,
+      );
+      expect(m.slip, id).toBeLessThan(1e-9);
+      expect(m.stretched, id).toBeLessThan(0.05);
+      for (const f of m.a.state().feet) expect(Math.hypot(f.at[0]! - p.x, f.at[2]! - p.z), id).toBeLessThan(h * 2.5);
+      expect(JSON.stringify(m.a.state())).not.toMatch(/null,null/); // no NaN
+    }
+  });
+});
+
+describe('the order its feet come down in', () => {
+  /** The legs in the order they landed once it goes steadily, from a left hind. */
+  const order = (id: string, v: number, n: number) => {
+    const late = walk(id, run(paced(id, v)), 9).steps.filter((s) => s.t > 3);
+    const from = late.findIndex((s) => s.leg === 'HL');
+    return late.slice(from, from + n);
+  };
+  const legs = (s: { leg: string }[]) => s.map((x) => x.leg).join(' ');
+  /** The same by the beat: feet within two frames of each other are one. */
+  const beats = (id: string, v: number) => {
+    const out: { t: number; legs: string[] }[] = [];
+    for (const s of walk(id, run(paced(id, v)), 9).steps.filter((s) => s.t > 3)) {
+      const last = out[out.length - 1];
+      if (last && s.t - last.t < 0.045) last.legs.push(s.leg);
+      else out.push({ t: s.t, legs: [s.leg] });
+    }
+    return out.slice(1, 9).map((b) => b.legs.sort().join(' ')); // the first may have begun before we listened
+  };
+
+  it('a walk: hind, the fore on its side, the other hind, its fore, evenly apart', () => {
+    for (const id of ['fox', 'horse', 'cow']) {
+      const s = order(id, 0.45, 9);
+      expect(legs(s), id).toBe('HL FL HR FR HL FL HR FR HL');
+      const cycle = s[4]!.t - s[0]!.t;
+      for (let i = 1; i < 5; i++) expect((s[i]!.t - s[i - 1]!.t) / cycle, id).toBeCloseTo(0.25, 1);
+    }
+  });
+
+  it('a trot: diagonal pairs together, and for a moment none is down', () => {
+    for (const id of ['fox', 'horse', 'cow']) {
+      const s = beats(id, 1.2);
+      expect(s[0] === 'FR HL' ? s : s.slice(1), id).toEqual((s[0] === 'FR HL' ? s : s.slice(1)).map((_, i) => (i % 2 ? 'FL HR' : 'FR HL')));
+      expect(walk(id, run(paced(id, 1.2)), 6).aloft, id).toBeGreaterThan(0.02);
+    }
+  });
+
+  it('a gallop: hind, hind, fore, fore, then off the ground; slower it is a canter', () => {
+    for (const id of ['fox', 'horse', 'bear']) {
+      expect(legs(order(id, 3.2, 8)), id).toBe('HL HR FL FR HL HR FL FR');
+      expect(walk(id, run(paced(id, 3.2)), 6).aloft, id).toBeGreaterThan(0.12);
+      const canter = order(id, 1.85, 4); // three beats: the middle one is a diagonal pair
+      expect(canter[0]!.leg, id).toBe('HL');
+      expect(legs([...canter.slice(1, 3)].sort((a, b) => a.leg.localeCompare(b.leg))), id).toBe('FL HR');
+      expect(Math.abs(canter[2]!.t - canter[1]!.t), id).toBeLessThan(0.06);
+      expect(canter[3]!.leg, id).toBe('FR');
+    }
+  });
+
+  it('a rabbit hops at any speed, hind feet together; a hen walks, then runs', () => {
+    for (const v of [0.4, 1.5]) {
+      const s = order('rabbit', v, 8);
+      expect(legs(s).replaceAll('HR HL', 'HL HR')).toBe('HL HR FL FR HL HR FL FR');
+      expect(s[1]!.t - s[0]!.t).toBeLessThan(0.034);
+    }
+    expect([...walk('rabbit', run(1), 2).gaits]).toEqual(['stand', 'hop']);
+    expect([...walk('hen', run(paced('hen', 1.5)), 2).gaits]).toEqual(['stand', 'walk', 'run']);
+    expect(walk('hen', run(0.5), 4).steps.slice(-4).map((s) => s.leg).join('')).toMatch(/^(LRLR|RLRL)$/);
+  });
+});
+
+describe('what it does standing', () => {
+  const still: Way = () => ({ x: 0, y: 0, z: 0, yaw: 0 });
+  /** The lowest corner drawn, and where the nose is. */
+  const shape = (a: Animal) => {
+    a.object.updateMatrixWorld(true);
+    a.mesh.skeleton.update();
+    const pos = a.mesh.geometry.getAttribute('position');
+    const bone = a.mesh.geometry.getAttribute('skinIndex');
+    const head = a.mesh.skeleton.bones.indexOf(a.part('head') as never);
+    const all = Array.from({ length: pos.count }, (_, i) => a.mesh.getVertexPosition(i, new Vector3()).applyMatrix4(a.mesh.matrixWorld));
+    const face = all.filter((_, i) => bone.getX(i) === head);
+    return { low: Math.min(...all.map((v) => v.y)), noseDown: Math.min(...face.map((v) => v.y)), top: Math.max(...all.map((v) => v.y)) };
+  };
+  const posed = (id: string, pose: Partial<Animal['want']>, seconds = 3) => walk(id, still, seconds, {}, (_, a) => void Object.assign(a.want, pose)).a;
+
+  it('sits on its haunches with its forelegs up, lies down, and neither goes through the floor', () => {
+    for (const id of FOUR) {
+      const stand = new Animal(id);
+      stand.place({ x: 0, y: 0, z: 0 }, 0);
+      const [hips, chest] = [stand.part('hips').position.y, stand.part('chest').position.y];
+      const sat = posed(id, { sit: 1 });
+      expect(sat.part('hips').position.y, id).toBeLessThan(hips * 0.72);
+      const hoofed = ['deer', 'horse', 'cow', 'sheep', 'pig', 'boar'].includes(id);
+      if (hoofed) expect(sat.part('chest').position.y, id).toBeLessThan(chest * 0.7); // it lies down for it
+      else expect(sat.part('chest').position.y, id).toBeGreaterThan(chest * 0.9);
+      const lain = posed(id, { lie: 1 });
+      expect(lain.part('chest').position.y, id).toBeLessThan(chest * 0.72);
+      for (const a of [sat, lain]) expect(shape(a).low, id).toBeGreaterThan(-0.06 * a.height - 0.01);
+    }
+  });
+
+  it('gets up to walk, whatever was asked, and sits down again after', () => {
+    const a = walk('dog', run(1), 2, {}, (_, d) => void (d.want.sit = 1)).a;
+    expect(a.state().pose.sit).toBeLessThan(0.01);
+    const at = { x: 0, y: 0, z: a.state().at[2]! };
+    for (let i = 0; i < 120; i++) a.update(DT, at, 0);
+    expect(a.state().pose.sit).toBeGreaterThan(0.95);
+  });
+
+  it('grazes with its nose at the ground and not in it', () => {
+    for (const id of ALL) {
+      const a = posed(id, { graze: 1 }, 4);
+      expect(shape(a).noseDown, id).toBeGreaterThan(-0.07 * a.height);
+      expect(shape(a).noseDown, id).toBeLessThan(0.16 * a.height);
+    }
+  });
+
+  it('looks at a point with its head, its mouth opens, a call lifts both and passes', () => {
+    const a = walk('wolf', still, 2, {}, (_, w) => w.lookAt({ x: 4, y: 1, z: 1 })).a;
+    const ahead = (o: Object3D) => new Vector3(0, 0, 1).applyQuaternion(o.quaternion);
+    expect(ahead(a.part('head')).x).toBeGreaterThan(0.85);
+    a.lookAt(null);
+    for (let i = 0; i < 60; i++) a.update(DT, { x: 0, y: 0, z: 0 }, 0);
+    expect(Math.abs(ahead(a.part('head')).x)).toBeLessThan(0.65);
+    const gape = () => a.part('jaw').quaternion.angleTo(a.part('head').quaternion);
+    expect(gape()).toBeLessThan(0.02);
+    a.call(0.4);
+    for (let i = 0; i < 12; i++) a.update(DT, { x: 0, y: 0, z: 0 }, 0);
+    expect(gape()).toBeGreaterThan(0.4);
+    expect(ahead(a.part('head')).y).toBeGreaterThan(0.2);
+    for (let i = 0; i < 20; i++) a.update(DT, { x: 0, y: 0, z: 0 }, 0);
+    expect(gape()).toBeLessThan(0.02);
+  });
+
+  it('two side by side do not fidget in step', () => {
+    const tail = (seed: number) => walk('dog', still, 1, { seed }).a.part('tail1').quaternion.toArray();
+    expect(tail(1)).not.toEqual(tail(2));
+    expect(tail(1)).toEqual(tail(1));
+  });
+});
+
+describe('a leap', () => {
+  /** Along at a run, and every two seconds over a fence `up` high. */
+  const over = (speed: number, up: number): Way => (t) => {
+    const v = Math.sqrt(2 * 9.8 * up);
+    const k = t % 2;
+    return { x: 0, yaw: 0, z: speed * t, y: t > 2 && k < (2 * v) / 9.8 ? v * k - 4.9 * k * k : 0 };
+  };
+
+  it('takes every foot off the ground while the game has it up, and lands forefeet first', () => {
+    for (const id of ['fox', 'horse', 'rabbit']) {
+      const h = new Animal(id).height;
+      const m = walk(id, over(paced(id, 2), h), 3.9, {}, (t, a) => {
+        if (t > 2.15 && t < 2.15 + 0.2 * Math.sqrt(h)) expect([a.gait, a.state().feet.some((f) => f.t < 0)], `${id} ${t}`).toEqual(['air', false]);
+      });
+      expect(m.slip, id).toBeLessThan(1e-9);
+      expect(m.steps.find((s) => s.t > 2.25)!.leg, id).toMatch(/^F/);
+      expect(m.a.gait, id).not.toBe('air');
+    }
+  });
+
+  it('a flat floor is where it was put down, at any height; a bird opens its wings off it', () => {
+    const a = new Animal('crow');
+    for (let i = 0; i < 30; i++) a.update(DT, { x: 0, y: 7, z: 0 }, 0);
+    expect(a.gait).toBe('stand');
+    const folded = a.part('wingL').quaternion.clone();
+    for (let i = 0; i < 30; i++) a.update(DT, { x: 0, y: 7 + i * 0.05, z: 0 }, 0);
+    expect(a.gait).toBe('air');
+    expect(a.part('wingL').quaternion.angleTo(folded)).toBeGreaterThan(1.2);
+  });
+});
+
+describe('as data', () => {
+  it('put back from JSON it goes on exactly as it would have', () => {
+    for (const id of ['fox', 'hen', 'horse']) {
+      const speed = paced(id, 1.7);
+      const way: Way = (t) => ({ ...circle(speed, 3)(t), y: 0.3 * Math.max(0, Math.sin(3 * t)) });
+      const a = new Animal(id, { seed: 5 });
+      const play = (x: Animal, from: number, n: number) => {
+        for (let i = from; i < from + n; i++) {
+          const p = way(i * DT);
+          x.want.wag = i % 90 < 40 ? 1 : 0;
+          if (i % 70 === 0) x.call();
+          x.lookAt(i % 200 < 100 ? { x: 0, y: 1, z: 0 } : null);
+          x.update(DT * (1 + (i % 3) * 0.4), p, p.yaw);
+        }
+      };
+      play(a, 0, 137);
+      const kept = JSON.stringify(a.state());
+      const drawn = (x: Animal) => JSON.stringify(x.object.children.map((c) => [c.position.toArray(), c.quaternion.toArray()]));
+      const was = drawn(a);
+      play(a, 137, 200);
+      const b = new Animal(id, { seed: 5 });
+      b.setState(JSON.parse(kept));
+      expect(drawn(b), id).toBe(was);
+      play(b, 137, 200);
+      expect(drawn(b), id).toBe(drawn(a));
+      expect(JSON.stringify(b.state()), id).toBe(JSON.stringify(a.state()));
+    }
+  });
+
+  it('the same at 30, 60 and 144 frames a second: as many steps, nothing slides', () => {
+    const at = (fps: number) => {
+      let steps = 0;
+      const a = new Animal('fox', { onStep: () => steps++ });
+      const way = run(2.2);
+      for (let i = 0; i < fps * 4; i++) a.update(1 / fps, way(i / fps), 0);
+      return { steps, gait: a.gait };
+    };
+    const [slow, usual, fast] = [at(30), at(60), at(144)];
+    expect(slow.gait).toBe('trot');
+    expect(Math.abs(slow.steps - usual.steps)).toBeLessThanOrEqual(3);
+    expect(Math.abs(fast.steps - usual.steps)).toBeLessThanOrEqual(3);
+  });
+
+  it('far away at once it is put there, feet and all', () => {
+    const a = walk('dog', run(2), 1).a;
+    a.update(DT, { x: 50, y: 2, z: -9 }, 1);
+    for (const f of a.state().feet) expect([Math.hypot(f.at[0]! - 50, f.at[2]! + 9) < 0.5, f.at[1], f.t]).toEqual([true, 2, -1]);
+    expect(a.gait).toBe('stand');
+  });
+
+  it('every animal is found in the library by what it is', () => {
+    for (const [words, id] of [['horse', 'horse'], ['farm dog', 'dog'], ['pink pig', 'pig'], ['bird black', 'crow']] as const) expect(MODEL_LIBRARY.search(words).slice(0, 4).map((h) => h.id), words).toContain(id);
+  });
+});
