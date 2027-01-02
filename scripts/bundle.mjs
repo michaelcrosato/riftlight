@@ -96,7 +96,9 @@ await build({
     assetsInlineLimit: Number.MAX_SAFE_INTEGER,
     chunkSizeWarningLimit: 8000,
     lib: { entry: join(root, 'src/bundle.ts'), formats: ['es'], fileName: () => 'pixel-engine.js' },
-    rolldownOptions: { input: join(root, 'src/bundle.ts'), output: { codeSplitting: false } }, // minified as vite.config.ts says
+    // minified as vite.config.ts says, but for its lines: Node prints the whole line an uncaught error was
+    // thrown in, and one of 3 MB is an agent's whole context (4% more, gzipped)
+    rolldownOptions: { input: join(root, 'src/bundle.ts'), output: { codeSplitting: false, minify: { codegen: { removeWhitespace: false } } } },
   },
 });
 const built = readdirSync(tmp);

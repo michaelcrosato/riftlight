@@ -6,7 +6,7 @@ is no hosted copy, agents get a GitHub Release or build it: README.md, *Handing 
 another agent*):
 
 - `pixel-engine.js`: a Vite library build of `src/bundle.ts`, one self-contained ES module
-  (about 4.8 MB, 1.6 MB gzipped). It exports the public engine API (`src/engine/index.ts`),
+  (about 5.4 MB, 1.7 MB gzipped; its lines are kept, as Node prints the whole line an error was thrown in). It exports the public engine API (`src/engine/index.ts`),
   three.js as `THREE` and `TSL` (a game must never load a second copy), `RAPIER`, the hero kit
   and `BUILTIN_MODELS`. Everything is inlined: Rapier's wasm as a data URL (`?url`), the
   engine CSS (injected on import, before the page's own), and `public/assets/*.glb` through

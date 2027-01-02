@@ -30,7 +30,7 @@ same file from any checkout (`dist-single/riftlight.html`).
 ## Handing the engine to another agent
 
 `npm run bundle` builds the **engine kit**, everything an agent needs to make a game outside
-this repo: `pixel-engine.js` (one self-contained ES module, about 4.8 MB: the engine,
+this repo: `pixel-engine.js` (one self-contained ES module, about 5.4 MB: the engine,
 three.js, Rapier, the hero and the built-in models), a starter `game.js`, and
 [`docs/GUIDE-START.md`](docs/GUIDE-START.md) as its `README.md`: the one page the receiving agent reads
 before it edits `game.js` (about 4k tokens with the starter). All else it looks up with `find.mjs`, by a
