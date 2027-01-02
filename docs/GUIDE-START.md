@@ -9,15 +9,15 @@ needs nothing else read through. Look names up as you come to need them:
 
 ```
 node find.mjs NavGrid                  an export: its signature, what it does, its members' names
-node find.mjs physics.castRay hud.text   members of ctx's parts and of classes, whole
+node find.mjs physics.castRay hud.text   members of ctx's parts and of classes, whole; as many as you like
 node find.mjs slow motion              words: the exports, guide sections and models that fit
 node find.mjs model garden lantern     library models and textures: size, colours, parameters
 node find.mjs guide Camera             one section of a guide; `guide` alone lists every heading
 ```
 
 **Don't read** `API.md`, `LIBRARY.md`, `CREDITS.md`, `CHANGELOG.md` or `check.mjs`: `find.mjs` searches
-the first two. The guides are for looking up, section by section. `HUB.md` is only for a game that goes on
-52in1.
+the first two. The guides say more of what section 3 below says in short: open a section for what you miss
+there, not to be sure. `HUB.md` is only for a game that goes on 52in1.
 
 ## 1. Begin
 
@@ -109,7 +109,8 @@ ${n}`)` makes each "again" its own.
 
 - Each action has a key and a pad button; text never says "press Space": `hud.prompt(x, y, 'dash', 'DASH')`
   and `hud.legend` show the one in use, from `controls`.
-- Touch: `touchButtons` in `Engine.start`'s options, `touchStick: 'floating'`, `touchDensity: 2`.
+- Touch: `touchButtons: [{ label: 'DASH', code: 'Space' }]` in `Engine.start`'s options (each presses its key),
+  `touchStick: 'floating'`, `touchDensity: 2`.
 - Esc and Options open the engine's settings (picture, sound, controls), and that **pauses the game**: a
   small game needs no pause menu of its own.
 - `camera: { minWidth: 14 }` keeps 14 m across in view, on a phone held upright too; a long line goes through

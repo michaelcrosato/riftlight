@@ -5,7 +5,7 @@ them all. `README.md` comes first and says what every game needs.
 
 ## 1. Host it
 
-- **One import.** `pixel-engine.js` is one self-contained ES module (about 4.8 MB, 1.6 MB
+- **One import.** `pixel-engine.js` is one self-contained ES module (about 5.4 MB, 1.7 MB
   gzipped). It holds the engine, three.js r186 (as `THREE` and `TSL`), Rapier physics with its
   wasm, the hero (model, rig and every animation clip), three built-in models (`assets/hero.glb`,
   `assets/coin.glb`, `assets/tree.glb`) and the engine's CSS. Don't load anything else.
@@ -428,6 +428,9 @@ view: a phone held upright zooms out until they fit (past `minZoom` if it must),
 within it, and a wider window has the zoom asked for back; pass it rather than zooming each frame.
 From an angle a wall hides what stands behind it: one 1 m high, 1.6 m of ground in `iso` (its height ÷ tan
 of the `pitch`). Keep what a player walks behind low, or the `pitch` steep.
+In `first` the mouse, the right stick, a finger's drag and Q / E turn the view: E is no action key there.
+Its `fov` (70) is measured top to bottom, so a phone held upright sees 36° across: widen it there
+(`ctx.camera.camera.fov = 100`, then `ctx.camera.camera.updateProjectionMatrix()`).
 `engine.setCamera(config, { syncUrl: false })` swaps the preset during play (a cutscene, a
 minigame); the game's `onCameraChange` fixes up anything preset-specific.
 

@@ -181,7 +181,8 @@ export function find(args, { api, guides, records }) {
     const all = guides();
     if (!rest.length) return { ok: true, text: [...new Set(all.map((s) => s.file))].map((f) => `${f}: ${all.filter((s) => s.file === f && s.level > 1).map((s) => `${s.title} (${(s.text.length / 1000).toFixed(1)}k)`).join(' · ')}`).join('\n') };
     const asked = wordsOf(rest.join(' '));
-    const titled = all.filter((s) => s.level > 1 && score(asked, [[wordsOf(s.title), 1]]) > 0);
+    const called = all.filter((s) => s.level > 1 && s.title.toLowerCase() === rest.join(' ').toLowerCase());
+    const titled = called.length ? called : all.filter((s) => s.level > 1 && score(asked, [[wordsOf(s.title), 1]]) > 0);
     if (titled.length && titled.reduce((n, s) => n + s.text.length, 0) < 9000) return { ok: true, text: titled.map((s) => `(${s.file})\n${s.text}`).join('\n\n') };
     const within = titled.length ? titled : all.filter((s) => score(asked, [[wordsOf(s.text), 1]]) > 0);
     return within.length ? { ok: true, text: `Sections that ${titled.length ? 'are called' : 'mention'} ${rest.join(' ')} (node find.mjs guide <its title>):\n${within.map((s) => `- ${s.file}: ${s.title}`).join('\n')}` } : none(`No guide mentions ${rest.join(' ')}: node find.mjs guide lists the headings.`);
@@ -193,21 +194,24 @@ export function find(args, { api, guides, records }) {
     const near = hits.length ? [] : nearest(all.map((r) => r.id), rest.join('-'));
     return hits.length ? { ok: true, text: [...(spare ? [NOT_ALL] : []), ...some(hits, 12, modelLine, ': say another word')].join('\n') } : none(`No model or texture for ${rest.join(' ')}${near.length ? `: nearest ${near.join(', ')}` : ''}. Fewer words find more.`);
   }
-  // names, each an export or a member
-  const names = args.map((a) => resolve(api, a));
-  const exact = names.every((r) => r && !r.missing) && (args.length === 1 || names.every((r, i) => r.members || /[A-Z]/.test(args[i])));
-  if (exact) {
+  // names (a path, a capital inside or a bracket says so): each answered, or its nearest said
+  const isName = (a) => /\w\.[\w*]|[a-z\d][A-Z]|^[A-Z][a-z]|[A-Z]_[A-Z]|\($/.test(a.replace(/\)$/, ''));
+  if (args.every(isName) || (args.length === 1 && resolve(api, args[0])?.entry)) {
     const sections = guides();
     /** A part of ctx is called `ctx.time` there. */
     const spelt = (a) => (/^[a-z]\w*$/.test(a) && !api.has(a) ? `ctx.${a}` : a);
-    return { ok: true, text: names.map((r, i) => [shown(api, r), ...used(sections, spelt(args[i]))].join('\n')).join('\n\n') };
-  }
-  const dotted = names.findIndex((r, i) => args[i].includes('.') && (!r || r.missing));
-  if (dotted >= 0) {
-    const r = names[dotted];
-    const own = r ? membersOf(api, r.entry).map(call) : [];
-    const near = r ? nearest(own.map((n) => n.replace('()', '')), r.missing) : nearest([...api.keys()], args[dotted].split('.')[0]);
-    return none(r ? `${r.entry.name} has no ${r.missing}${near.length ? `: nearest ${near.join(', ')}` : `. It has ${own.join(', ')}`}.` : `No ${args[dotted]}${near.length ? `: nearest ${near.join(', ')}` : ''}.`);
+    const answers = args.map((a) => {
+      const r = resolve(api, a);
+      if (r && !r.missing) return { ok: true, text: [shown(api, r), ...used(sections, spelt(a))].join('\n') };
+      // a member by its own name (`setMood`, `touchButtons`): whose it is
+      const owners = r ? [] : [...api.values()].filter((e) => e.members.some((m) => m.name === a));
+      if (owners.length) return { ok: true, text: owners.length < 3 ? owners.map((e) => shown(api, { entry: e, members: e.members.filter((m) => m.name === a) })).join('\n\n') : `${a} is a member of ${owners.map((e) => e.name).join(', ')}.` };
+      const own = r ? membersOf(api, r.entry).map(call) : [];
+      const near = nearest(r ? own.map((n) => n.replace('()', '')) : [...api.keys()], r ? r.missing : a.split('.')[0]);
+      const what = r ? `${r.entry.name} has no ${r.missing}` : `No ${a}`;
+      return { ok: false, text: `${what}${near.length ? `: nearest ${near.join(', ')}` : r ? `. It has ${own.join(', ')}` : ''}.` };
+    });
+    if (args.length > 1 || answers[0].ok || args[0].includes('.')) return { ok: answers.every((a) => a.ok), text: answers.map((a) => a.text).join('\n\n') };
   }
   const asked = wordsOf(args.join(' '));
   const { found: out } = loosen(args, (spare) => {

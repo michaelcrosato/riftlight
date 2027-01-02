@@ -57,6 +57,8 @@ describe('the kit’s find.mjs', () => {
   it('prints a member by its path, from a class, from ctx’s parts, from what a constant is or a class extends', () => {
     expect(said('NavGrid.path')).toMatch(/^### NavGrid\n\n- `path\(/);
     for (const [path, owner] of Object.entries({ 'hud.text': 'Hud', 'ctx.physics.trigger': 'Physics', 'engine.impact': 'Engine', 'engine.touch.rects': 'TouchControls', 'hero.hurt': 'PlatformerCharacter', 'MODEL_LIBRARY.search': 'ModelCatalog', 'OrthoRig.groundBasis': 'OrthoRig', 'hud.text()': 'Hud' })) expect(said(path), path).toMatch(new RegExp(`^### ${owner}\\n\\n- \`${path.replace(/\(\)$/, '').split('.').pop()}\\(`));
+    expect(said('setMood'), 'a member by its own name').toMatch(/^### Engine\n\n- `setMood\(/);
+    expect(said('touchButtons', 'setMood')).toMatch(/^### EngineOptions\n\n- `touchButtons\?: [\s\S]*### Engine\n/);
     const two = said('hud.text', 'audio.play');
     expect([two.includes('- `text('), two.includes('- `play(')]).toEqual([true, true]);
     expect(said('Squash.*').match(/^- `/gm)!.length).toBe(api.get('Squash')!.members.length);
@@ -79,6 +81,9 @@ describe('the kit’s find.mjs', () => {
     expect(missed('NavGrd')).toContain('nearest NavGrid');
     expect(missed('physics.triger')).toBe('Physics has no triger: nearest trigger.');
     expect(missed('toonMateral')).toContain('toonMaterial');
+    // of several names each is answered: the ones there are, and the nearest to the ones there aren't
+    const some = missed('NavGrid.path', 'hud.promt', 'LightRequest', 'glowMaterial');
+    expect(some).toMatch(/- `path\([\s\S]*Hud has no promt: nearest prompt\.[\s\S]*No LightRequest: nearest \w+[\s\S]*function glowMaterial/);
     expect(missed('model', 'lamppost')).toContain('lamp-post');
     expect(missed('guide', 'quaternions')).toContain('node find.mjs guide lists the headings');
   });
@@ -95,6 +100,7 @@ describe('the kit’s find.mjs', () => {
     for (const [file] of files) expect(all).toContain(`${file}: `);
     expect(all.length).toBeLessThan(2600);
     expect(said('guide', 'camera')).toMatch(/^\(GUIDE\.md\)\n### Camera\n[\s\S]*minWidth/);
+    expect(said('guide', 'In a game').match(/^\([A-Z]+\.md\)$/gm), 'the section of that very name alone').toEqual(['(ASSETS.md)']);
     expect(said('guide', 'checklist')).toContain('**Controller first, at ten feet.**');
     expect(said('guide', 'hitstop'), 'a word no heading has').toContain('GUIDE.md: Game feel and scene changes');
   });
