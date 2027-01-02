@@ -754,8 +754,6 @@ const report = { page: target, url, ok: false, frames: 0, stopped: null, errors:
 /** The browser had no WebGPU (the engine's "WebGPU unavailable"): the environment's fault, not the game's. */
 let noWebGPU = false;
 let page = null;
-/** The engine's frame as the --keys began: the page drew some of its own before. */
-let began = 0;
 try {
   page = await browser.newPage({ viewport: { width: vw, height: vh }, deviceScaleFactor: 1, ...(touch ? { hasTouch: true, isMobile: true } : {}) });
   page.on('console', (m) => {
@@ -765,8 +763,21 @@ try {
     else if (m.type() === 'warning') report.warnings.push(text);
   });
   page.on('pageerror', (e) => report.errors.push(`page: ${e.message}`));
+  // Manual time from the moment the engine runs (it sets the handle before its first frame): no frame of
+  // the page's own comes first, at a pace of its own, so a run is the same each time.
+  await page.addInitScript(() => {
+    let engine;
+    Object.defineProperty(window, '__PIXEL_ENGINE__', {
+      configurable: true,
+      get: () => engine,
+      set: (e) => {
+        engine = e;
+        if (e) e.manual = true;
+      },
+    });
+  });
   await page.goto(url);
-  // Wait for the second frame or a start-up failure. An error before the engine runs (a
+  // Wait for the engine or a start-up failure. An error before the engine runs (a
   // missing module, a syntax error) means it never will: give it 5 s, then stop waiting.
   const t0 = Date.now();
   let firstError = 0;
@@ -776,11 +787,11 @@ try {
       noWebGPU = /WebGPU unavailable/.test(s.fatal);
       throw new Error(s.fatal);
     }
-    if (s.frame >= 2) break;
+    if (s.frame >= 0) break;
     if (report.errors.length && !firstError) firstError = Date.now();
     if (firstError && Date.now() - firstError > 5000) throw new Error('the game never started (see the errors above)');
     if (Date.now() - t0 > 120000) throw new Error('the game did not start within 120 s');
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 100));
   }
 
   // On a touch screen the player starts on touch (the engine sees the coarse pointer; said again
@@ -855,12 +866,12 @@ try {
     page.evaluate(async ({ holds, frames, sources }) => {
       const e = window.__PIXEL_ENGINE__;
       const [holdKeys, playFrames, due, describe] = sources.map((source) => new Function(`return ${source}`)());
-      const { pending, began } = window.__checkMoments;
+      const pending = window.__checkMoments;
       const watch = async () => {
-        for (const name of due(e, pending, e.frame - began)) await window.__checkMoment(name, e.frame - began, describe(e).status);
+        for (const name of due(e, pending, e.frame)) await window.__checkMoment(name, e.frame, describe(e).status);
       };
       try {
-        if (e.frame === began) await watch();
+        if (e.frame === 0) await watch();
         holdKeys(e, holds, true);
         await playFrames(e, frames, watch);
         holdKeys(e, holds, false);
@@ -875,11 +886,9 @@ try {
         return err instanceof Error ? `${err.name}: ${err.message}` : String(err);
       }
     }, { holds, frames, sources: [holdKeys, playFrames, due, described].map(String) });
-  began = await page.evaluate((pending) => {
-    const e = window.__PIXEL_ENGINE__;
-    e.manual = true;
-    window.__checkMoments = { pending, began: e.frame };
-    return e.frame;
+  await page.evaluate((moments) => {
+    window.__PIXEL_ENGINE__.renderer.render(); // the first picture: the loading screen waits for it
+    window.__checkMoments = moments;
   }, moments);
   const plugged = padPlays ? await run(null, 0) : null;
   if (plugged) throw new Error(plugged);
@@ -914,8 +923,8 @@ try {
     }
     report.stopped = null;
   }
-  report.frames = (await page.evaluate(() => window.__PIXEL_ENGINE__.frame)) - began; // (the other cameras and looks run some more)
-  if (report.stopped === null) report.errors.push(...neverCame(await page.evaluate(() => window.__checkMoments.pending.map(({ name, frame, test, threw }) => ({ name, frame, test, threw }))), report.frames));
+  report.frames = await page.evaluate(() => window.__PIXEL_ENGINE__.frame); // (the other cameras and looks run some more)
+  if (report.stopped === null) report.errors.push(...neverCame(await page.evaluate(() => window.__checkMoments.map(({ name, frame, test, threw }) => ({ name, frame, test, threw }))), report.frames));
 
   const first = await shoot(shotName);
   if (await overPage()) await shootPage(`${shotName}-page`);
@@ -955,7 +964,7 @@ try {
 try {
   const said = await page?.evaluate((source) => (window.__PIXEL_ENGINE__ ? new Function(`return ${source}`)()(window.__PIXEL_ENGINE__) : null), described.toString());
   if (said) {
-    Object.assign(report, { frames: report.frames || said.frame - began, status: said.status, device: said.device, settings: said.settings, sounds: said.sounds, state: said.state });
+    Object.assign(report, { frames: report.frames || said.frame, status: said.status, device: said.device, settings: said.settings, sounds: said.sounds, state: said.state });
     for (const e of said.errors) if (!report.errors.some((r) => r.startsWith(`game: ${e}`))) report.errors.push(`game: ${e}`);
     if (said.broken) report.errors.push(`game: ${said.broken}`);
     for (const e of said.gpuErrors) report.errors.push(`gpu: ${e}`);

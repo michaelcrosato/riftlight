@@ -375,6 +375,16 @@ void Engine.start(game, { camera: { preset: 'sideways' } });
         ar.sounds.some((s) => s.name === 'coin' && s.times === 1 && s.peak > 0.1) && /sounds, loudest peak: coin 0\.\d+\n/.test(at.out) && ar.settings === false,
       `--at 30 and --at lit='game.lit() === 1' take a picture each on the way (${ar.shots.map((s) => `${s.name}${s.at ? ` at frame ${s.frame}` : ''}`).join(', ')}), and the coin sound is said with its peak${at.code ? ':\n    ' + tail(at.out) : ''}`,
     );
+    // a run is the same each time, in the page and in Node: no frame of the page's own comes before the keys
+    const routes = [];
+    for (const n of [1, 2]) {
+      const keys = ['--keys', 'KeyD*37,KeyW+KeyA*50,Space*3,KeyS*41'];
+      await checkTool(join(kitPath, 'index.html'), [...keys, '--out', fileURLToPath(new URL(`flags-same-${n}`, out))]);
+      if (n === 2) await checkTool('', ['--headless', join(kitPath, 'game.js'), ...keys, '--out', fileURLToPath(new URL('flags-same-node', out))]);
+      routes.push({ target: (await report(`flags-same-${n}`)).state.target.join(), png: await readFile(new URL(`flags-same-${n}/index.png`, out)) });
+    }
+    const inNode = (await report('flags-same-node')).state.target.join();
+    check(routes[0].target === routes[1].target && routes[0].png.equals(routes[1].png) && inNode === routes[0].target, `the same keys end in the same place and the same picture, twice in the page (${routes.map((r) => r.target).join(' and ')}) and in Node (${inNode})`);
     const never = await checkTool(yard, ['--at', 'won=game.lit() === 4', '--out', fileURLToPath(new URL('flags-never', out))]);
     check(never.code === 1 && /--at won never came in 91 frames \(game\.lit\(\) === 4\)/.test(never.out), `a moment that never comes fails the check, saying so (exit ${never.code})${never.code === 1 ? '' : ':\n    ' + tail(never.out)}`);
     const panel = await checkTool(join(kitPath, 'index.html'), ['--keys', 'KeyD*10,Escape*2,KeyD*30', '--at', 'panel=engine.settings.isOpen', '--out', fileURLToPath(new URL('flags-panel', out))]);
