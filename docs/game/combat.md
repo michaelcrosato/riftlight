@@ -1,5 +1,8 @@
 # Combat & skills (`src/riftlight/combat/`, `skills/`, `actors/`)
 
+What a monster's blow owes the hero, its sign, and how to add, test and see an attack:
+docs/game/attacks.md. Charges, curses, totems, traps, auras and minions: docs/game/builds.md.
+
 Combat is three layers, each usable on its own:
 
 | layer | where | what |
@@ -64,87 +67,8 @@ out, so loot, the tree and the balance sim can keep their data. `npm run loot --
 name loot and the tree emit.
 
 **Every stat loot and the tree emit is read** (`npm run balance` lists none that nothing reads).
-The build systems below read the last of them; `dodge.cooldown` (the roll has no cooldown) became
+The build systems (docs/game/builds.md) read the last of them; `dodge.cooldown` (the roll has no cooldown) became
 `dodge.recovery` in the tree data instead.
-
-## Fair fights
-
-What a player may rely on (`wire/fair*.test.ts`, `actors/status.test.ts` and `combat/worth.headless.test.ts`
-hold it):
-
-- **What hits is what was shown**, to where someone's feet stand and no further (`covers`,
-  `combat/footprint.ts`): a monster's area its circle, a shot, a charge or a row of spikes its line, wherever whoever
-  strikes has been shoved by then (`CastOptions.within`, `onTarget` in `wire/monsters.ts`); a hazard's
-  strike, wave, beam or patch as it is drawn. Nobody starts what would land short of its target
-  (`MonsterBrain.farthest`). Only a light swing or bolt of an ordinary monster has no sign, and reaches
-  from the edge of its body; every blow of a boss shows where it lands (`heavySign`). At most four
-  long shots or shells are aimed at once (`MOST_AIMED`).
-- **What hurts a lot shows itself first.** Between a sign on the ground and its blow there are never
-  less than `WIRE_TUNING.warn.least` seconds (0.45), however fast whoever strikes is. A boss's pattern
-  comes with the blow it winds up for: later when that is slowed, never when the boss falls first. A sign
-  lies till its blow has landed, whatever its monster does next, and who falls takes blow and sign along.
-  `wire/fair.signs.headless.test.ts` has every archetype fight with its brain on, big and enraged too.
-- **Walls stop everything**: shots, curses, minions, totems; a blast, a wave, a beam, a gale or a pull
-  reaches whom no wall hides from where it starts (`Hazards.victims`, a level's own blasts `inBlast`),
-  and its sign leaves out the floor behind (`wallCut`, `combat/telegraph.ts`). Nobody notices, shoots at,
-  calls lightning on or stages a boss's attack for whom a wall hides from it: it comes round (`seek`).
-- **Freeze and stun** come from a real share of the target's life (`stun.threshold`, `freeze.threshold`,
-  base 1), and leave a pause before the next (`stop.recovery`: the hero 0.8 s, a boss 4 s).
-- **Hit-stop** holds a body at most `HIT_STOP.most` frames in half a second (a boss `HIT_STOP.boss`),
-  so many small hits don't freeze a fight; statuses run on through it.
-- **Damage over time** is resisted once and amplified once; of one ailment only the strongest acts
-  (poison alone stacks, to `AILMENT_STACKS`). Its bonuses are scoped by the ailment's id.
-- **Thorns** prick once per `THORNS_EVERY`, for at most 5% of the attacker's life from a monster.
-- **One volley** gives a target its first projectile whole and `VOLLEY_REPEAT` of each after it.
-- **What costs mana is worth it**: every skill that deals damage does more than the free attack on one foe,
-  on three abreast or on eight all around (not Molten Shell, Dash, nor Discharge with no charges).
-- **A boss's phases come in turn and are seen**, however strong the hero and whatever state it is in:
-  nothing takes its life below a phase's line before that phase has begun (`Actor.floor`), and then it
-  shakes off what holds it, takes 80% less for 2.5 s and blinks (`WIRE_TUNING.monster.steeled`); the next
-  waits till that is over. So no one blow fells a boss: a test does with `actor.die(by)`.
-- **Arriving**: nobody stands within `QUIET` metres' walk of the entrance or in plain view that near,
-  nobody notices from farther than `NOTICES` (16 m), a hero who has done nothing yet isn't noticed at
-  all, and nothing hurts them for `ARRIVAL` seconds (`HeroPort.shelter`).
-
-## Build systems: charges, curses, totems, traps, auras
-
-What the deep end of the tree and the build-defining loot plug into. Each is a small module in
-`combat/`, and each is visible: pips, runes, totems, traps and the mana globe say what is going on.
-
-| system | where | stats | what it does |
-| --- | --- | --- | --- |
-| charges | `combat/charges.ts` (`Actor.charges`) | `endurance.max`, `frenzy.max`, `power.max` (+ base 3), `charge.duration` (base 10 s), `charge.onKill` / `onHit` / `onCrit` / `onStun` (chances, scoped by the charge's tag: `flat('charge.onKill', 0.1, ['frenzy'])`) | per charge: endurance 4% physical reduction and +4% elemental resistances; frenzy 4% more damage, 4% attack and cast speed; power 40% increased crit chance, +5% crit multiplier. One timer per kind, refreshed on gain; the `charges` stat source. Pips orbit the hero (orange, lime, cyan; one height per kind) and the HUD buff row shows each kind with its count |
-| curses | `combat/curses.ts` (`Actor.curses`), `combat/deliveries/curse.ts` | `curse.count` (+ base 1 per target), `curse.effect`, `curse.duration`, `curse.immune` | a curse gem hexes an area at the aim point; each enemy inside gets the curse as a `curse:<id>` source. The oldest of a caster's curses makes way past its limit. Cursed actors stand on a turning rune circle in the curse's colour, with a shard over the head and a tint. `curse.immune` (Hexproof and Juggernaut elites, a corruption) shrugs them off; a Hexer elite curses the hero (Enfeeble) |
-| totems | `combat/totems.ts` | `totem.count` (+ base 1), `totem.life` (60% of yours), `totem.speed` (planting) | a totem support makes the skill plant a carved pole that casts it at the nearest enemy in reach, for 12 s × duration, with a snapshot of your stats; monsters can break it. Its hits carry `totem` (Ancestral Bond's `cannotDealDamage.self` spares them); its kills count for you, as your minions' and your traps' do (`Actor.onKill`: what you gain on kill) |
-| traps | `combat/deliveries/trap.ts` | `trap.count` (+ base 3 armed), `trap.speed` (throwing), `trap.arm` | trap and mine skills, and any skill with the Trap support: thrown at the aim, armed, sprung by the first enemy that comes near. A supported skill is released from the trap at that enemy (a stand-in caster with your live sheet, `proxyOf`) |
-| auras | `combat/deliveries/aura.ts`, `Actor.reserve` | `mana.reservation`, `aura.effect`, `aura.radius`, `auras.selfOnly` | an aura gem's `reserve` (Haste 25%, Wrath 35%, Determination 40%) × the supports' cost multipliers (Enlighten) × `mana.reservation` is held while it is on, instead of a cost per toggle; it won't turn on without room. Blood Magic reserves life. The mana globe seals the reserved share off. One that is on is the bar's (`Aura.refit`, each time the hero's skills are resolved): its gem taken out it goes off, with other links, a gem level or other gear it goes on with those, and it goes off where the pool has no room for it any more. It stays on from stage to stage, through a fall and in the save (`RealHero.auras`, `Combat.resume`): only its key, its gem or the pool switches it off |
-
-Gems that use them: **Vulnerability**, **Elemental Weakness**, **Enfeeble**, **Temporal Chains**
-(curses), **Discharge** (spends every charge: 60% more damage per charge), **Enduring Cry**
-(+2 endurance), **Frenzy Strikes** (a frenzy charge on a quarter of hits), **Wrath** and
-**Determination** (auras); supports **Spell Totem**, **Ballista Totem**, **Trap**, **Power Charge
-on Critical**, **Endurance Charge on Melee Stun**, **Frenzy Charge on Hit**. A support's
-`placement: 'totem' | 'trap'` turns its skill into one (`ResolvedSkill.placement` and `.inner`).
-
-**Triggers**: a support's `trigger: 'crit' | 'hurt'` (Cast on Critical, Cast when Hurt) has the linked
-spell cast itself too, free and at once, when another skill of its caster crits, or each time a fifth of
-their life is gone; at most every `TRIGGER.again` seconds, and what it does sets nothing off in turn
-(`HeroController.castThemselves`; its hits carry `triggered`).
-
-**Minions** (`combat/minions.ts`) walk the stage as everyone does, and step to their owner's side when
-left behind or walled off. `CombatOptions.minionBody` gives them bodies: in the game a skeleton and a
-spectre from the monster generator (`wire/raised.ts`); without it, boxes.
-
-Smaller stats: `<ailment>.duration` (`stun.duration`: the support above, Might passives) scales
-that ailment's duration; attacks carry the equipped weapon's class as a tag (`weapon.axe` →
-`axe`, `weapon.twohand` → `twohand`, two weapons `dualwield`: `WEAPON_CLASS_TAGS`), so class-scoped passives reach them;
-`thorns.reflect` deals that share of melee damage taken back to the attacker; `action.speed`
-(base 1) slows everything an actor does (Temporal Chains).
-
-`npm run test:e2e -- riftlight-builds` shows each of them in the arena and a mechanic affix in
-level 1, with frames in `.scratch/e2e/riftlight-builds-*.png`; `combat/builds.arena.test.ts` and
-`builds.level.test.ts` play them headless, and `combat/builds.test.ts` and `levels/affixes.test.ts`
-pin the numbers.
 
 ## Add a skill
 
@@ -170,7 +94,7 @@ g({
 Then `npm run combat -- dps thunder-hammer melee-physical` to see what it does, on one target and on
 several: a skill that costs mana should beat the free Slash on one of the two. A new kind of
 movement or area goes in the Delivery union (`core/types.ts`) with a runtime in
-`combat/deliveries/`; `npm run typecheck` then names every other place that must know it. A new clip
+`combat/deliveries/` (docs/game/attacks.md *Where an attack is*). A new clip
 goes in `src/game/hero/clips/combat.ts` with its hit frame in `COMBAT_TIMING`.
 
 ## Add a support

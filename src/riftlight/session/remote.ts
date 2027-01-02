@@ -1,5 +1,5 @@
 /**
- * The other players' heroes in this copy (docs/game/session.md). Every copy owns its own hero: it
+ * The other players' heroes in this copy (docs/game/shared-world.md). Every copy owns its own hero: it
  * moves, fights, is hit and falls there alone, and thirty times a second that copy tells the others
  * what it did and where it stood (`HeroFeed`, one `HeroStep` each). Here each of them is a hero that
  * follows (`HeroPort.follow`), a little behind time (`RemoteClock`): it begins what its own copy began,

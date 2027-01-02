@@ -271,7 +271,7 @@ export interface HeroPort {
 export interface HeroFactory {
   /**
    * `follows`: another player's hero in a 52in1 round, played from what its own copy did and owned
-   * by it (docs/game/session.md); `phantom`: it touches nothing in this copy.
+   * by it (docs/game/shared-world.md); `phantom`: it touches nothing in this copy.
    */
   create(services: ShellServices, save: SaveData['hero'], options?: { readonly phantom?: boolean; readonly follows?: boolean }): Promise<HeroPort>;
 }

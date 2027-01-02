@@ -160,7 +160,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   readonly rng: Rng;
   readonly brainWorld: BrainWorld;
   readonly skins = new MonsterSkins();
-  /** Watches what monsters start and who joins (a shared world's host: docs/game/session.md). */
+  /** Watches what monsters start and who joins (a shared world's host: docs/game/shared-world.md). */
   observer: MonsterObserver | null = null;
   /** No drops and no health globes (`LevelSpec.spoils`). */
   readonly noDrops: boolean;
@@ -1117,7 +1117,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
     return handle;
   }
 
-  /** A monster the host made (a shared world's client): the same body here, a puppet of the host's (docs/game/session.md). */
+  /** A monster the host made (a shared world's client): the same body here, a puppet of the host's (docs/game/shared-world.md). */
   spawnPuppet(genome: Genome, at: Vector3, add: boolean): MonsterUnit {
     const u = this.build(genome, at, { boss: null, add });
     u.makePuppet();
@@ -1167,7 +1167,7 @@ export class LevelStage implements LevelHandle, GridStage, MonsterHost, HazardHo
   }
 
   spawnAdds(from: MonsterUnit, o: { count: number; archetype?: string; scale?: number; mode: 'summon' | 'split' | 'clone'; at: Vector3 }): void {
-    // a puppet's adds are its host's to make: they arrive by what the host says (docs/game/session.md)
+    // a puppet's adds are its host's to make: they arrive by what the host says (docs/game/shared-world.md)
     if (from.puppet) return;
     const alive = this.list.filter((u) => u.add && u.actor.alive).length;
     const n = Math.min(o.count, MAX_ADDS - alive);

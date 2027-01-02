@@ -1,5 +1,5 @@
 /**
- * A shared world (docs/game/session.md): every player in one level. Each copy owns what its player
+ * A shared world (docs/game/shared-world.md): every player in one level. Each copy owns what its player
  * must feel at once, its own hero, and the host's copy owns the rest, the monsters:
  *
  * - **Every copy** moves its own hero, takes its hits and its death itself, and tells the others

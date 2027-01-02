@@ -126,7 +126,7 @@ and the rest as per-member `power` for the monsters system (bigger bodies, parts
 mods), so deep packs get stronger rather than bigger. The boss room holds the boss plus packs.
 None stands within `QUIET` (18) metres' walk of the entrance, or in plain view that near (seen from either
 end), unless its whole room does; nobody notices a hero from farther than 16 m, nor one who has come in
-and done nothing yet (docs/game/combat.md *Fair fights*). From
+and done nothing yet (docs/game/attacks.md *Fair fights*). From
 depth 3 a pack may bring an escort (`ESCORTS`: docs/game/monsters.md). The maps point to the boss from
 the start (`LevelHandle.bossAt`).
 The game spawns the monsters system's boss there: `designedBoss(depth)` for depths 1–12,

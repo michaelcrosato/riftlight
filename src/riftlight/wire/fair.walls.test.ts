@@ -1,4 +1,4 @@
-// Fair fights: nothing hurts through a wall, and nobody attacks whom a wall hides (docs/game/combat.md
+// Fair fights: nothing hurts through a wall, and nobody attacks whom a wall hides (docs/game/attacks.md
 // *Fair fights*), in the real levels headless. Each thing that hurts round it is tried twice: on a hero
 // a wall hides from it, whom it must spare, and on one in the open as far off, whom it must not.
 import { Vector3 } from 'three/webgpu';

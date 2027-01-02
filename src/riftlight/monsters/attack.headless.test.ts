@@ -1,4 +1,4 @@
-// A template: how to check one attack of one monster (docs/game/monsters.md *Test and look at an
+// A template: how to check one attack of one monster (docs/game/attacks.md *Test and look at an
 // attack*). Stage it (`rl.spawn` the monster, `rl.attack` with the skill, `dev.ai` off so nothing else
 // moves), then step the real game and ask it what happened.
 import { Vector3 } from 'three/webgpu';

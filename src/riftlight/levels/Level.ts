@@ -44,7 +44,7 @@ export interface LevelContext {
   /** Every live actor (hero + monsters) the game simulates. */
   actors(): readonly ActorLike[];
   /**
-   * The players' heroes, the player's own first (a shared world has several: docs/game/session.md).
+   * The players' heroes, the player's own first (a shared world has several: docs/game/shared-world.md).
    * Default: the first living hero-faction actor.
    */
   heroes?(): readonly ActorLike[];
@@ -156,7 +156,7 @@ export interface Level {
   condition(actor: ActorLike, name: string, on: boolean): void;
   /** An actor left the level while it goes on (a couch guest went home): what the level had on its sheet comes off. */
   release(actor: ActorLike): void;
-  /** One shared world for several copies of the game (docs/game/session.md): how this one takes part; null: it is its own. */
+  /** One shared world for several copies of the game (docs/game/shared-world.md): how this one takes part; null: it is its own. */
   shared: SharedLevel | null;
   /** What the host decided here (`SharedLevel.tell`): the same happens in this copy; `by`: this copy's hero, if theirs is what it gives. */
   told(of: string, what: readonly number[], by: ActorLike | null): void;

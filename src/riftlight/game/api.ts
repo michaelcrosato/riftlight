@@ -375,7 +375,7 @@ export function createApi(game: Riftlight) {
     /**
      * A monster 3 m from the hero, or at x, z: one the level could have, or the archetype, body plan
      * and elite mods asked for (ids: docs/game/monsters.md). To stage and see an attack:
-     * docs/game/monsters.md *Test and look at an attack*.
+     * docs/game/attacks.md *Test and look at an attack*.
      */
     spawn(o: { seed?: number; x?: number; z?: number; rank?: Rank } & MonsterKind = {}) {
       if (!game.level) return null;

@@ -225,7 +225,7 @@ export class Actor implements ActorLike {
   /** Invulnerable while > 0 (dodge rolls). Seconds. */
   iframes = 0;
   /**
-   * An actor another copy of a 52in1 round owns (docs/game/session.md): a guest's monsters are the
+   * An actor another copy of a 52in1 round owns (docs/game/shared-world.md): a guest's monsters are the
    * host's, and every other player's hero is its own copy's. Hits show here but take no life, add no
    * ailments and never kill it: its owner's word sets its life and its death.
    */

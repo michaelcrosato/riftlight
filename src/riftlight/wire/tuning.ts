@@ -73,7 +73,7 @@ export const WIRE_TUNING = {
     reach: 1.0,
     life: 30,
   },
-  /** Seconds between a sign on the ground and what it warns of (docs/game/combat.md *Fair fights*). */
+  /** Seconds between a sign on the ground and what it warns of (docs/game/attacks.md *Fair fights*). */
   warn: {
     /** The least there ever is, however fast whoever strikes. */
     least: 0.45,

@@ -60,7 +60,7 @@ of `update(dt)`, `affect(actor, dt)` (every fixed step, each living actor) and `
 (through `hooks.applyHit`), `wall` (what stands between two points: `inBlast` in `common.ts` asks it for
 a blast), `mark`, `condition` and `buff` (an actor's sheet), `addTarget` (hittable objects), `setCell`
 (runtime grid changes) and the `env` lighting multipliers. What hurts by itself shows on the floor first,
-with the monsters' telegraphs (`createTelegraph`; docs/game/combat.md *Fair fights*). Effects on actors go
+with the monsters' telegraphs (`createTelegraph`; docs/game/attacks.md *Fair fights*). Effects on actors go
 through `ActorLike.push` and the `StatSheet`: what holds while an actor stands in something is a source
 `mechanic:<id>` (`level.mark`) whose mods use a condition (`when`) the mechanic turns on and off
 (`level.condition`, for some seconds if it says how many); a reward is a timed source (`level.buff`), on a
@@ -69,7 +69,7 @@ level, all it puts on an actor comes off as that actor falls or leaves, or the l
 (`levels/marks.ts`; `marks.test.ts` plays every mechanic and leaves every way: give a new one its entry
 there). **What a hero sets off once for everybody** (a lantern, a brazier) is asked first:
 `level.everyone()` may set it off, `level.decide(id, which, by)` says whether it happens here, and the
-runtime's `told(which, by)` does the same where another copy decided it (docs/game/session.md; a level of a
+runtime's `told(which, by)` does the same where another copy decided it (docs/game/shared-world.md; a level of a
 52in1 round must). Every mechanic emits `mechanic { id, event, at }`.
 
 | mechanic | elements | affects actors | events | speedrun / power-level reward |

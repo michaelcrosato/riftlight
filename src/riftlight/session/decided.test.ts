@@ -1,4 +1,4 @@
-// A shared world has one truth (docs/game/session.md): what goes off once in the level and how the round
+// A shared world has one truth (docs/game/shared-world.md): what goes off once in the level and how the round
 // ends is the host's to decide, and every copy shows what it decided, between real copies of the game on
 // the harness's poor network (testCopies.ts).
 import type { Vector3 } from 'three/webgpu';

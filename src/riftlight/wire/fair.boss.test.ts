@@ -1,4 +1,4 @@
-// Fair fights: a boss's phases (docs/game/monsters.md *Bosses*), in the real levels headless. Each
+// Fair fights: a boss's phases (docs/game/bosses.md *Phases and script*), in the real levels headless. Each
 // begins in its turn and is seen, however strong the hero and whatever state the boss is in: nothing
 // takes its life below a phase's line before that phase has begun, and had its moment.
 import { afterEach, describe, expect, it } from 'vitest';

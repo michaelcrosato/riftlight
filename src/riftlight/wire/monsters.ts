@@ -85,7 +85,7 @@ export interface MonsterHost {
   monsterEvent(unit: MonsterUnit, e: MonsterEvent): void;
   /** Animation culling: what the camera looks at. */
   focus(): Vector3;
-  /** Watches what monsters start (a shared world's host tells the other copies: docs/game/session.md). */
+  /** Watches what monsters start (a shared world's host tells the other copies: docs/game/shared-world.md). */
   readonly observer?: MonsterObserver | null;
 }
 
@@ -109,7 +109,7 @@ export interface MonsterObserver {
   event?(unit: MonsterUnit, e: MonsterEvent): void;
 }
 
-/** Where a puppet monster is (a shared world's client follows its host's: docs/game/session.md). */
+/** Where a puppet monster is (a shared world's client follows its host's: docs/game/shared-world.md). */
 export interface PuppetPose {
   x: number;
   z: number;
@@ -826,7 +826,7 @@ export class MonsterUnit implements MonsterHandle {
   }
 
   /**
-   * The host's monster started a skill (a shared world's client: docs/game/session.md): start it
+   * The host's monster started a skill (a shared world's client: docs/game/shared-world.md): start it
    * here too, whatever this copy's cooldowns say. What it hits here is this copy's hero, for real.
    */
   replaySkill(id: string, aim: Vector3): boolean {

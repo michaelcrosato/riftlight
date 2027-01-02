@@ -1,4 +1,4 @@
-// Fair fights: what is shown is what hurts (docs/game/combat.md *Fair fights*), in the real levels
+// Fair fights: what is shown is what hurts (docs/game/attacks.md *Fair fights*), in the real levels
 // headless. Every attack lands where its sign lay and reaches whoever has their feet on it, no further;
 // and nothing that hurts a lot comes before its sign has lain there long enough to step off it.
 import { Vector3 } from 'three/webgpu';
