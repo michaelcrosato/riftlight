@@ -3,6 +3,8 @@
  * small flat quad laid on the surface along its normal, its shape cut out in the shader (no
  * texture), coloured per mark, and faded out at the end of its life by an ordered dither (no
  * blending). One instanced draw per shape, a fixed pool: when it is full the oldest mark goes.
+ * `pool` is a round of light with an edge one can read as a rule (here one is safe): `size` across,
+ * `life: 0` to stay. A lamp alone hardly shows on dark ground.
  *
  *   const decals = new Decals(scene, { capacity: 256 });
  *   decals.add('scorch', hit.point, hit.normal, { size: 1.6, color: PALETTE.ink, life: 8 });
@@ -10,9 +12,9 @@
  *   // per frame: decals.update(dt)
  */
 import { Color, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicNodeMaterial, PlaneGeometry, Quaternion, type Scene, Vector3, type Vector3Like } from 'three/webgpu';
-import { abs, attribute, float, floor, fract, length, max, min, screenCoordinate, sin, smoothstep, uv, vec2 } from 'three/tsl';
+import { abs, attribute, float, floor, fract, length, max, min, mix, screenCoordinate, sin, smoothstep, step, uv, vec2 } from 'three/tsl';
 
-export const DECAL_SHAPES = ['footprint', 'scorch', 'splat', 'crack', 'ring'] as const;
+export const DECAL_SHAPES = ['footprint', 'scorch', 'splat', 'crack', 'ring', 'pool'] as const;
 export type DecalShape = (typeof DECAL_SHAPES)[number];
 
 export interface DecalOptions {
@@ -28,7 +30,7 @@ export interface DecalOptions {
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- TSL operators aren't typed on Node */
 /** The shape's coverage at uv (centred): 1 inside, 0 outside. */
-function shapeMask(shape: DecalShape): any {
+function shapeMask(shape: DecalShape, bayer: any): any {
   const p = uv().sub(0.5).mul(2) as any; // −1..1
   const r = length(p) as any;
   switch (shape) {
@@ -58,6 +60,11 @@ function shapeMask(shape: DecalShape): any {
     }
     case 'ring':
       return float(1).sub(smoothstep(0.08, 0.12, abs(r.sub(0.8))));
+    case 'pool': {
+      // thick in the middle, thin towards a whole rim
+      const inside = step(bayer, mix(float(0.36), 0.05, r)).mul(step(r, 0.965)) as any;
+      return max(inside, step(0.965, r).mul(step(r, 1)));
+    }
   }
 }
 
@@ -103,7 +110,7 @@ export class Decals {
     const b2 = (q: any) => fract(q.x.div(2).add(q.y.mul(q.y).mul(0.75)));
     const bayer = b2(floor(a.mul(0.5))).mul(0.25).add(b2(a)) as any;
     const keep = float(1).sub(attribute('aFade', 'float')) as any;
-    material.maskNode = shapeMask(shape).greaterThan(0.5).and(bayer.lessThan(keep));
+    material.maskNode = shapeMask(shape, bayer).greaterThan(0.5).and(bayer.lessThan(keep));
     mesh = new InstancedMesh(geometry, material, cap);
     mesh.count = 0;
     mesh.frustumCulled = false;

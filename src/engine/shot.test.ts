@@ -141,9 +141,9 @@ describe('findShot', () => {
     const at = lawn.geometry.getAttribute('position');
     for (let i = 0; i < at.count; i++) at.setY(i, Math.sin(i * 1.7) * 0.05);
     scene.add(lawn);
-    const t = performance.now();
+    const t = performance.now(); // real time: a measurement
     expect(findShot(scene, fox).seen).toBe(1);
-    expect(performance.now() - t, 'ms (three’s ray takes ten seconds and more)').toBeLessThan(1500);
+    expect(performance.now() - t, 'ms (three’s ray takes ten seconds and more)').toBeLessThan(1500); // real time: the same
   });
 
   it('looks through grass and hidden things, and says how much it sees where nothing is free', () => {

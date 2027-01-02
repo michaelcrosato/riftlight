@@ -22,7 +22,10 @@ walks the cells under a segment (a DDA; `radius` tests all the ground a body tha
 the same from both ends: a line through a wall's corner is blocked, and `castWall` is the
 same walk, so a vision cone drawn with it shows exactly what `lineOfSight` would see.
 `slide` is for a game that moves its bodies itself, without colliders: move, then `slide` (steps
-shorter than the radius never pass through a wall).
+shorter than the radius never pass through a wall). `Walker` (`ai/walker.ts`) is such a body whole: it turns
+at a rate, goes where its nose points, finds its way (`goTo`: `'there'`, `'on'` or `'none'`), keeps apart from
+others and slides; `head(x, z, speed)` steers it for a player; `drawn(physics.alpha)` is where to draw it, and
+what an `Animal` is updated with; `state()` is plain data. `turnBetween(from, to)` is the signed turn.
 `flowTo` fills the grid with walking distances to one target (Dijkstra, rebuilt only when the
 target changes cell or `setOpen` changes the grid), and `flowDirection` is then a lookup per
 agent. `Boids` is Reynolds' flocking on typed arrays: separation, alignment and cohesion from

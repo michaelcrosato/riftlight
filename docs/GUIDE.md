@@ -340,7 +340,7 @@ const floaters = new Floaters(ctx.physics.world, (x, z) => (water.covers(x, z) ?
 ctx.engine.setMood('dusk'); // sun, fill light, sky, mist and grade by name; { seconds: 3 } eases there. MOODS:
                                                                //   noon dawn golden dusk night overcast storm misty winter desert dungeon haunted neon underwater
 applySky(ctx.engine, skyAt(19)); // time of day: sun, colours, background
-paintSky(ctx.engine, { land: ['peaks', 'woods'], clouds: 0.4 }); // a drawn sky in the light's colours: sun or moon, stars, hills, roofs; `horizon` for a side-scroller
+paintSky(ctx.engine, { land: ['peaks', 'woods'], clouds: 0.4 }); // drawn in the light's colours; `horizon` for a side-scroller
 const rain = new Precipitation({ kind: 'rain', count: 3000 }); // also 'snow'; rain.intensity, rain.wind
 const grass = new GrassField({ area: [20, 14], at: [0, 0, 0], count: 6000 }); // grass.push(0, heroFeet, 0.8); its colours are set once, here
 const decals = new Decals(ctx.scene); // decals.add('scorch', at, normal, { size: 2 })
