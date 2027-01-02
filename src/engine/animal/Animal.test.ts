@@ -1,5 +1,6 @@
 import { type Object3D, Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
+import { motion } from '../../../scripts/motion';
 import { MODEL_FAMILIES, MODEL_LIBRARY, checkModel } from '../model';
 import { Rng } from '../random';
 import { Animal, type AnimalOptions } from './Animal';
@@ -342,6 +343,16 @@ describe('a leap', () => {
     expect(a.gait).toBe('air');
     expect(a.part('wingL').quaternion.angleTo(folded)).toBeGreaterThan(1.2);
   });
+});
+
+it('`npm run model -- move` draws the strips it is asked for, and says what it does not know', () => {
+  const m = motion(MODEL_LIBRARY.get('fox'), ['trot', 'leap', 'swim']);
+  expect(m.unknown).toEqual(['swim']);
+  expect(m.lines.join('\n')).toMatch(/hips 0.39 m up\ntrot 2.2 m\/s +trot +\d+ steps.*\nleap +gallop/);
+  const { data } = m.image;
+  let orange = 0;
+  for (let i = 0; i < data.length; i += 4) if (data[i]! > 225 && data[i + 1]! < 145 && data[i + 2]! < 110) orange++;
+  expect(orange).toBeGreaterThan(5000); // the fox is in them
 });
 
 describe('as data', () => {

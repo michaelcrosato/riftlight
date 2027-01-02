@@ -21,6 +21,9 @@
 //                              more by id, the rest counted (--limit n; --json: all)
 //   zoo <family|tag|all>       every model of a library family (file) or tag at one scale
 //                              → .scratch/model/zoo-<name>.png
+//   move <id> [walk|trot|canter|gallop|turn|sit|lie|graze|leap...]
+//                              film strips of an animal (docs/engine/animals.md) → <out>/<id>-move.png:
+//                              from the side and through the game's camera, all of them or those named
 //   tokens <id|file>           what writing it costs: characters ÷ 4 (the repo's estimate)
 //
 // Imports (docs/assets/importing.md; licences wait on the escalation, #49):
@@ -102,6 +105,7 @@ import { FRONTS, hexString, importGltf, importPack, IMPORT_ID, normalizeSource, 
 import { flatTriangles, GAME_VIEW, gamePxPerMetre, modelSheet, renderGameScale, type FlatTri } from '../src/engine/model/sheet';
 import { creditEntries, creditLines } from '../src/engine/model/packs/credits';
 import { TEXTURE_LIBRARY } from '../src/engine/texture';
+import { motion } from './motion';
 import { encodePng } from './png.mjs';
 import { tsValue } from './ts-value';
 import { kindOf, paletteFloor, pieceColours, primBox, renderTraceReference, renderTraceSheet, traceOffset, traceReference, traceVerdict, TRACE_THRESHOLDS, TRACE_TOOL, verdictLines, type ConvexHull, type TraceBox, type TraceComponent, type TraceReference } from '../src/engine/model/trace';
@@ -437,6 +441,16 @@ function cmdTokens(target: string): void {
 }
 
 // ---------------------------------------------------------------- imports
+
+/** An animal's film strips: .scratch/model/<id>-move.png. */
+function cmdMove(id: string, names: readonly string[]): void {
+  if (!CATALOG.has(id)) fail(`no model "${id}" (npm run model -- find)`);
+  const { params, palette } = parseOptions();
+  const { image, lines, unknown } = motion(CATALOG.get(id), names, { catalog: CATALOG, ...(params ? { params } : {}), ...(palette ? { palette } : {}) });
+  if (unknown.length) fail(`move draws walk, trot, canter, gallop, turn, sit, lie, graze and leap, not ${unknown.join(', ')}`);
+  const file = write(`${id}-move.png`, image);
+  console.log(json ? JSON.stringify({ id, file: rel(file), lines }) : `${id}: ${lines.join('\n  ')}\n  wrote ${rel(file)}`);
+}
 
 /** The draft an import writes: the def as source, which check, sheet and diff take as a file. */
 function draftSource(def: ModelDef, file: string): string {
@@ -797,7 +811,7 @@ async function main(): Promise<void> {
       else {
         const pick = rest[1] ?? ids[0]!;
         if (!ids.includes(pick)) fail(`${rest[0]} has no model "${pick}" (it exports ${ids.join(', ')})`);
-        rest = [pick];
+        rest = [pick, ...(cmd === 'move' ? rest.slice(2) : [])];
       }
     }
   }
@@ -807,11 +821,12 @@ async function main(): Promise<void> {
   if (cmd === 'check') return cmdCheck(rest);
   if (cmd === 'find') return cmdFind(rest);
   if (cmd === 'trace') return cmdTrace(rest[0] ?? fail('trace needs an id: npm run model -- trace <id> --against <source> --reference, then trace <draft.ts> --against <source>'));
-  if (!['sheet', 'diff', 'zoo', 'tokens'].includes(cmd)) noCommand('model', cmd, ['check', 'sheet', 'diff', 'find', 'zoo', 'tokens', 'import', 'import-pack', 'credits', 'pack-index', 'trace', 'export-glb']);
+  if (!['sheet', 'diff', 'zoo', 'move', 'tokens'].includes(cmd)) noCommand('model', cmd, ['check', 'sheet', 'diff', 'find', 'zoo', 'move', 'tokens', 'import', 'import-pack', 'credits', 'pack-index', 'trace', 'export-glb']);
   const id = rest[0] ?? fail(cmd === 'zoo' ? 'zoo needs a family, a tag, all or a file' : `${cmd} needs an id (npm run model -- find)`);
   if (cmd === 'sheet') return cmdSheet(id);
   if (cmd === 'diff') return cmdDiff(id);
   if (cmd === 'zoo') return cmdZoo(id);
+  if (cmd === 'move') return cmdMove(id, rest.slice(1));
   return cmdTokens(id);
 }
 

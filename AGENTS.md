@@ -63,6 +63,7 @@ and TSL, Rapier physics, TypeScript, Vite) and Riftlight, the action RPG built o
 | Path | What | Docs |
 | --- | --- | --- |
 | `src/engine/` | The engine; `index.ts` is its public API | docs/ENGINE.md |
+| `src/engine/animal/` | `Animal`: four-legged animals and birds from the library, walked by where the game puts them (docs/engine/animals.md); `npm run model -- move <id>` films one |
 | `src/engine/model/`, `src/engine/texture/` | Models and textures as data, and their library | docs/ASSETS.md |
 | `src/riftlight/` | Riftlight, the game at `/`; `window.__RIFTLIGHT__` drives it | docs/GAME.md |
 | `src/world/` | Engine World (`?game=world`): a room per technique, to copy from | docs/WORLD.md |

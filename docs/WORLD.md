@@ -53,7 +53,8 @@ Each room is a technique to copy from: its guide says how the engine does it, it
   lifts, a turntable, conveyors · `destruction` walls that shatter, barrels that blow · `fields` wind,
   updrafts, a gravity well, launch pads.
 - **Animation Lab**: `clips` the hero's clips on mannequins · `secondary` spring chains, slimes ·
-  `legs` walkers with planted feet (two-bone IK) · `ragdolls` limp, then back into a clip · `sprites`
+  `legs` walkers with planted feet (two-bone IK) · `animals` a track, a dog that comes along, a herd of
+  thirty (`Animal`) · `ragdolls` limp, then back into a clip · `sprites`
   pixel sprites drawn in code, 300 in three draws.
 - **Visual Effects**: `lights` the light pool, flicker, the sun dial · `particles` every effect as data ·
   `water` waves, ripples, floating things · `weather` day and night, rain, lightning, snow, fog ·
