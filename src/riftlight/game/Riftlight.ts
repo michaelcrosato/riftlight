@@ -100,7 +100,7 @@ const ELITES_WITHIN = 11;
 /** What ends the build of a level that was left before it was done. */
 const LEFT = new Error('left while it was built');
 /** What a save-state's shape is called: raised when one from before could not be restored whole. */
-const SNAPSHOT_FORMAT = 3;
+const SNAPSHOT_FORMAT = 4;
 /** Art rows the HUD takes across the top of the screen at least: the heroes are kept under them. */
 const TOP_ROWS = 40;
 /** Seconds a hero who arrives in a level and does nothing yet can't be hurt: long enough to read its name. */

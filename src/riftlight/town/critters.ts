@@ -146,9 +146,9 @@ export class Dog {
   update(dt: number, hero: Vector3 | null): void {
     const near = hero ? Math.hypot(hero.x - this.at.x, hero.z - this.at.z) : Infinity;
     const { want } = this.animal;
-    want.lie = near < 3.2 ? 0 : 1;
+    want.lie = near < (want.sit ? 4 : 3.2) ? 0 : 1; // up for who comes near, down again once they are well away
     want.sit = 1 - want.lie;
-    want.wag = near < 3.2 ? 1 : 0;
+    want.wag = want.sit;
     this.animal.lookAt(hero && near < 7 ? this.eyes.copy(hero).setY(hero.y + 1.2) : null);
     this.animal.update(dt, this.at, this.yaw);
   }
