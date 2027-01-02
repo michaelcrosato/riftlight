@@ -1,14 +1,15 @@
 import { BoxGeometry, GreaterDepth, Group, Matrix4, Mesh, MeshBasicNodeMaterial, type Object3D, type SkinnedMesh, Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import { lookLayerOf } from '../../engine/render/lookLayer';
-import { arcDecal, projectileMesh } from '../combat/visuals';
+import { arcDecal, projectileMesh } from '../../riftlight/combat/visuals';
+import { Animal } from '../animal/Animal';
+import { lookLayerOf } from './lookLayer';
 import { Silhouette } from './silhouette';
 
 // What it looks like through a boss is e2e's (`riftlight`: the hero behind Vorgath); here: it is the
 // body where the body is, in one draw, between the world and the hero.
 const part = (name: string, size: number) => Object.assign(new Mesh(new BoxGeometry(size, size, size), new MeshBasicNodeMaterial()), { name });
 
-describe('the hero’s silhouette', () => {
+describe('a body’s silhouette', () => {
   const body = new Group();
   const arm = new Group();
   const [torso, hand] = [part('Torso', 1), part('Hand', 0.2)];
@@ -60,5 +61,30 @@ describe('the hero’s silhouette', () => {
       return out;
     };
     for (const fx of [arcDecal('cyan', 90, 1, 2), projectileMesh({ color: 'cyan', shape: 'bolt' } as never)]) expect(Math.min(...orders(fx))).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('the silhouette of a body that is one skin', () => {
+  it('lies on it wherever it is and whatever it does, with its own bones and no geometry of its own', () => {
+    const fox = new Animal('fox');
+    const root = new Group();
+    root.position.set(4, 0, -7);
+    const s = new Silhouette(fox.object, { colors: ['night', 'sand'] });
+    root.add(fox.object, s.over(fox.object).object);
+    for (const sit of [0, 1]) {
+      fox.want.sit = sit;
+      for (let i = 0; i < 60; i++) fox.update(1 / 60, { x: 3, y: 0.5, z: 2 }, 1);
+      root.updateMatrixWorld(true);
+      const [cover] = s.object.children as SkinnedMesh[];
+      expect(cover!.geometry).toBe(fox.mesh.geometry);
+      for (const i of [0, 200, 900]) {
+        const [a, b] = [fox.mesh, cover!].map((m) => m.getVertexPosition(i, new Vector3()).applyMatrix4(m.matrixWorld)) as [Vector3, Vector3];
+        expect(a.distanceTo(b), `vertex ${i}, sit ${sit}`).toBeLessThan(1e-4);
+      }
+    }
+    expect(s.object.children).toHaveLength(2);
+    s.dispose();
+    expect(s.object.parent).toBeNull();
+    expect(() => fox.update(1 / 60, { x: 3, y: 0.5, z: 2 }, 1)).not.toThrow();
   });
 });

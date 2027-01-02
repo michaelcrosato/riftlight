@@ -12,7 +12,7 @@ export const SECTIONS = [
   ['Engine and games', /^(engine\/(Engine|version|lifecycle|quality|framing|debugKeys|settings|best|ui\/settingsMenu)\.ts|bundle\.ts)$/],
   ['Camera', /^engine\/(camera|shot)\.ts$/],
   ['Rendering, looks and filters', /^engine\/render\/(PixelRenderer|view|bookkeeping|sight|look|lookLayer|filters)\.ts$/],
-  ['Materials, meshes and lights', /^engine\/(render\/(toon|merge|ContactShadow|lights|shaders)|palette)\.ts$/],
+  ['Materials, meshes and lights', /^engine\/(render\/(toon|merge|ContactShadow|silhouette|lights|shaders)|palette)\.ts$/],
   ['Physics', /^engine\/(physics\/|render\/(belt|softMesh)\.ts$)/],
   ['Characters', /^engine\/character\//],
   ['Input, touch, prompts and menus', /^engine\/(input|TouchControls|controls|reach|ui\/menu)\.ts$/],

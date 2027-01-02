@@ -68,8 +68,9 @@ ctx.engine.setMood('night'); // noon, dawn, dusk, storm...: sun, sky and mist
 ctx.lights.request({ position: [0, 2, 3], color: 0xffa040, intensity: 6, radius: 7, flicker: 'torch' });
 ctx.audio.register('bell', { wave: 'triangle', freq: 880, decay: 0.4, volume: 0.3 }); // a sound is data: no files
 
-const fox = new Animal('fox'); // wolf, cat, horse, sheep, bear, crow...: it walks, gallops
-ctx.scene.add(fox.object); // update, where its walker is: fox.update(dt, now, now.yaw); fox.want.sit = 1
+const fox = new Animal('fox'); // wolf, cat, horse, crow...: it walks, gallops
+ctx.scene.add(fox.object, new Silhouette(fox.object).over(fox.object).object); // seen behind walls too
+// update, where its walker is: fox.update(dt, now, now.yaw); fox.want.sit = 1
 
 // fixedUpdate, bodies of your own (the hero has readMoveInput): me, wolf = new Walker({ nav, radius: 0.4 })
 const axis = ctx.input.moveAxis();
@@ -88,12 +89,12 @@ ctx.engine.impact('heavy', at); // freeze, shake, flash, sound, rumble
 
 // a picture worth looking at
 paintSky(ctx.engine, { land: ['peaks', 'woods'], clouds: 0.4 }); // where the camera sees the horizon
-const shot = findShot(ctx.scene, fox.object, { side: 'right', yaw: yaw + 0.4 }); // whole, its face, the left free for words
+const shot = findShot(ctx.scene, fox.object, { side: 'right', yaw: yaw + 0.4 }); // whole, the left free for words
 ctx.engine.setCamera(shot.camera); // a title, an ending; for play again setCamera({ preset: 'iso' })
 ctx.hud.marker(wolf.position, '!', { color: 'red' }); // over it, or an arrow at the edge
 
 // the end, and again
-const record = ctx.best.offer('time', seconds, 'lowest'); // kept between visits; ctx.best.get('time')
+const record = ctx.best.offer('time', seconds, 'lowest'); // kept between visits
 void ctx.engine.loadGame(createGame()); // or the next level
 ```
 
@@ -125,7 +126,7 @@ ${n}`)` makes each "again" its own.
 
 - Each action has a key and a pad button; text never says "press Space": `hud.prompt(x, y, 'dash', 'DASH')`
   and `hud.legend` show the one in use, from `controls`.
-- Touch: `touchButtons: [{ label: 'DASH', code: 'Space' }]` in `Engine.start`'s options (each presses its key),
+- Touch: `touchButtons: [{ label: 'DASH', code: 'Space' }]` in `Engine.start`'s options,
   `touchStick: 'floating'`, `touchDensity: 2`. A tap on the picture is the code `Touch`, no click: read
   `consumePress('MouseLeft', 'Touch')`.
 - Esc and Options open the engine's settings, and that **pauses the game**: a small game needs no pause menu.

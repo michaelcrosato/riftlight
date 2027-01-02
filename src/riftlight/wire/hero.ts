@@ -6,7 +6,7 @@ import { HERO_CLIPS, HERO_MODEL } from '../../game/hero';
 import { Actor } from '../actors/Actor';
 import { HERO_KEYS } from '../actors/controls';
 import { Flask } from '../actors/flask';
-import { Silhouette } from '../actors/silhouette';
+import { Silhouette } from '../../engine';
 import { HeroController, type HeroControllerState, type InputLike, type SlotSpec } from '../actors/HeroController';
 import { AILMENTS } from '../combat/ailments';
 import { CHARGE_TYPES, CHARGES } from '../combat/charges';

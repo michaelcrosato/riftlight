@@ -434,15 +434,8 @@ Players zoom with the wheel or + / -. `minWidth` (ortho presets) keeps that many
 view: a phone held upright zooms out until they fit (past `minZoom` if it must), the player zooms
 within it, and a wider window has the zoom asked for back; pass it rather than zooming each frame.
 From an angle a wall hides what stands behind it: one 1 m high, 1.6 m of ground in `iso` (its height ÷ tan
-of the `pitch`). Keep what a player walks behind low, the `pitch` steep, or thin out what is in front of them
-(see-through by pixels), each tall thing with materials of its own:
-
-```js
-const own = []; // in setup, for one hedge
-hedge.object.traverse((o) => o.isMesh && own.push((o.material = toonMaterial(o.material.color.getHex(), { map: o.material.map, dissolve: true }).clone())));
-const ray = new THREE.Raycaster(head, ctx.camera.camera.getWorldDirection(new THREE.Vector3()).negate()); // each frame, from the player's head
-for (const m of own) m.dissolve = ray.intersectObject(hedge.object).length ? 0.6 : 0; // 0 solid, 1 gone
-```
+of the `pitch`). Keep what a player walks behind low or the `pitch` steep, and draw them through the rest:
+`scene.add(new Silhouette(fox.object).over(fox.object).object)`, a chequered shape where something covers them.
 
 In `first` the mouse, the right stick, a finger's drag and Q / E turn the view: E is no action key there.
 `first` and `third` show at least 55° and 45° across (`fovAcross`): a phone held upright sees farther up and down.

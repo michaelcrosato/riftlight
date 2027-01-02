@@ -291,6 +291,7 @@ export { expand, PLANTS, turtle, type Branch, type Leaf, type LRule, type LSyste
 export { MAX_WAVES, WaterSurface, type WaterOptions } from './render/water';
 export { Precipitation, type PrecipitationKind, type PrecipitationOptions } from './render/precipitation';
 export { type Impact, type ImpactName, type ImpactOptions, IMPACTS } from './impact';
+export { Silhouette, type SilhouetteOptions } from './render/silhouette';
 export { paintSky, PaintedSky, SKY_LANDS, type PaintedSkyOptions, type PaintedSkySettings, type SkyLand, type SkyLandOptions } from './render/paintedSky';
 export { MOODS, MOOD_NAMES, mixMoods, type Mood, type MoodGrade } from './render/mood';
 export { applySky, groundFog, skyAt, type SkyState } from './render/sky';

@@ -116,7 +116,7 @@ the press), so the presentation does the smoothing, with no say over gameplay:
   (`combat/deliveries/dash.ts` `ROLL_PROFILE`, `DASH_PROFILE`; `Motion.profile`): the roll
   brakes as its feet come down, then creeps on exactly as fast as the clip slides them back
   under the rising body. Walk and Run share one phase; a stop finishes the stride in the air.
-- **Never lost** (`actors/silhouette.ts`): where a boss, a wall or a roof covers the hero, a chequered
+- **Never lost** (the engine's `render/silhouette.ts`): where a boss, a wall or a roof covers the hero, a chequered
   silhouette shows through: the body's parts in one skinned mesh (a bone a part) drawn after the world
   and before the hero, only where the depth there is nearer (`GreaterDepth`), writing none. What the
   hero holds is no part of it, but draws after it as the body does (`Silhouette.over`), and so do
