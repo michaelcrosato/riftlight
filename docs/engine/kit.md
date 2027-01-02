@@ -99,7 +99,8 @@ another agent*):
 - `check.mjs` (`scripts/bundle/check.mjs`): the receiving agent's test tool (Playwright beside
   the game, where `NODE_PATH` says, or installed globally, found through `npm root -g`). It serves the kit
   folder, plays a page in headless Chromium on WebGPU as a player's page runs (`Engine.playerStep`: a pause
-  holds the game, Esc and Options open the settings panel, which the report and a picture of the page show;
+  holds the game, Esc and Options open the settings panel, which the report and a picture of the page show,
+  and time is the tool's from the engine's first moment, so a run is the same each time and the same as in Node;
   `--keys KeyD*60,KeyD+Space*4`, where a pad's
   button, d-pad (`PadUp` ...) or stick (`PadLStick:1,0`, y up) is held on a fake standard pad so
   the pad's prompts show, `Mouse@x,y` / `MouseLeft@x,y` point and click at art pixels with the
