@@ -15,7 +15,7 @@ export const SECTIONS = [
   ['Materials, meshes and lights', /^engine\/(render\/(toon|merge|ContactShadow|lights|shaders)|palette)\.ts$/],
   ['Physics', /^engine\/(physics\/|render\/(belt|softMesh)\.ts$)/],
   ['Characters', /^engine\/character\//],
-  ['Input, touch, prompts and menus', /^engine\/(input|TouchControls|controls|ui\/menu)\.ts$/],
+  ['Input, touch, prompts and menus', /^engine\/(input|TouchControls|controls|reach|ui\/menu)\.ts$/],
   ['Audio', /^engine\/audio\//],
   ['HUD and text', /^engine\/(hud\/|animation\/font\.ts$)/],
   ['Particles, weather and effects', /^engine\/(particles\/|render\/(mood|sky|paintedSky|precipitation|water|grass|sway|decals|trail|sprites)\.ts$)/],

@@ -3,6 +3,7 @@
 export { cube, pow, sq } from './math';
 export { Engine, optionsFromUrl, withUrlOptions, type EngineOptions, type Game, type GameContext, type HeadlessOptions, type SettingsPadButton } from './Engine';
 export { ENGINE_VERSION } from './version';
+export { inReach, type ReachOptions } from './reach';
 export { findShot, type Shot, type ShotOptions, type ShotSubject } from './shot';
 export {
   CAMERA_PRESETS,

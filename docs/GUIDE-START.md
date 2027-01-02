@@ -74,6 +74,7 @@ const axis = ctx.input.moveAxis();
 const { right, forward } = ctx.camera.groundBasis();
 at.addScaledVector(right, axis.x * 5 * dt).addScaledVector(forward, axis.y * 5 * dt);
 if (ctx.input.consumePress('Space', 'PadA')) dash(); // in update it is wasPressed(...); held: isDown(...)
+const near = inReach(at, yaw, chests, { reach: 1.8 }); // the nearest thing it faces, or null: a prompt, then the press
 
 // what happened, felt and heard
 ctx.audio.play('coin', { pitch: 3 });
