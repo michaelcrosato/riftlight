@@ -5,6 +5,7 @@
  */
 import { registerRooms } from '../shell';
 import type { RoomDef } from '../types';
+import { ANIMALS_ROOM } from './animals';
 import { ATRIUM } from './atrium';
 import { BODIES } from './bodies';
 import { BULLETS } from './bullets';
@@ -62,6 +63,7 @@ export const ROOMS: readonly RoomDef[] = [
   CLIPS,
   SECONDARY,
   LEGS,
+  ANIMALS_ROOM,
   RAGDOLLS,
   SPRITES,
   // effects

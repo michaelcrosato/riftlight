@@ -70,6 +70,54 @@ it(
 );
 
 it(
+  'animals: the one on the track keeps the gait it is asked for, over the steps and by every kind; the dog comes and sits; thirty deer are thirty draws',
+  async () => {
+    await w.goto('animals', { instant: true });
+    engine.step(60);
+    const go = (label: string, frames = 150) => {
+      w.pad(label);
+      const gaits = new Set<unknown>();
+      engine.step(frames);
+      for (let i = 0; i < 420; i++) {
+        engine.step(1);
+        gaits.add(room().gait());
+      }
+      return [...gaits];
+    };
+    // once round and more: the steps, the deck and the ramp are no leap and no reason to change gait
+    expect(go('GALLOP')).toEqual(['gallop']);
+    expect(go('WALK')).toEqual(['walk']);
+    expect(go('SIT', 60)).toEqual(['stand']);
+    expect((room().pose() as { sit: number }).sit).toBeGreaterThan(0.95);
+    expect(go('TROT')).toEqual(['trot']);
+    w.pad('LEAP');
+    engine.step(12);
+    expect(room().gait()).toBe('air');
+    for (const [pad, gait] of [['HORSE', 'trot'], ['RABBIT', 'hop'], ['HEN', 'run']] as const) {
+      w.pad(pad);
+      engine.step(200);
+      expect([room().who(), room().gait()]).toEqual([pad.toLowerCase(), gait]);
+    }
+    // the dog
+    teleport(engine, [-5, 0.1, 6.2], Math.PI);
+    engine.step(30);
+    expect((room().dog() as { gait: string }).gait).not.toBe('stand');
+    engine.step(360);
+    const { at, sit, gait } = room().dog() as { at: { x: number; z: number }; sit: number; gait: string };
+    expect(Math.hypot(at.x + 5, at.z - 6.2)).toBeLessThan(2.3);
+    expect([gait, sit > 0.9]).toEqual(['stand', true]);
+    const before = room().draws() as number;
+    w.pad('HERD');
+    engine.step(240);
+    expect(room().draws()).toBe(before + 30);
+    const herd = room().herd() as string[];
+    expect(herd).toHaveLength(30);
+    expect(herd.filter((g) => g === 'air' || g === 'stand').length).toBeLessThan(5);
+  },
+  WORLD_T,
+);
+
+it(
   'sprites: three sheets, three batches, walk frames flip, a crowd of 300',
   async () => {
     await w.goto('sprites', { instant: true });
