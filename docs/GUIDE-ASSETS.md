@@ -155,7 +155,7 @@ of two, unused slots.
   share geometry: place as many as you like.
 - **Your own models:** a `ModelCatalog` of the library and yours, passed as `catalog` (or
   `MODEL_LIBRARY.add(def)`); your own textures likewise in a `TextureCatalog`, passed as `textures`.
-- **Animals** (family `animals`: fox, wolf, dog, cat, deer, horse, cow, sheep, pig, boar, rabbit, bear, hen, crow) are
+- **Animals** (family `animals`) are
   jointed: `new Animal('horse', { palette: { coat: 'white' } })` builds and moves one (GUIDE.md *Procedural motion and
   sprites*). Write your own with `animalParts` (its joints from the side, `[height, forward]`, and `ringed` tubes round
   them: both are in `API.md`).

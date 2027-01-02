@@ -169,14 +169,14 @@ Everything below comes from `./pixel-engine.js`. `node find.mjs <name>` prints a
 ### Starting
 
 ```js
-const engine = await Engine.start(new MyGame(), withUrlOptions({  // + review flags from the URL
+const engine = await Engine.start(new MyGame(), withUrlOptions({ // + review flags from the URL
   container: document.getElementById('app'),
-  camera: { preset: 'iso', zoom: 1.2 },  // one preset per game (see Camera)
-  look: LOOK_PRESETS.pixel_heroes,       // optional: the art style (see Looks)
-  background: PALETTE.sky,               // clear colour (default PALETTE.night)
-  seed: Date.now() % 1e9,                // left out it is 1, and every load the same game (?seed=7 in the URL wins)
+  camera: { preset: 'iso', zoom: 1.2 }, // one preset per game (see Camera)
+  look: LOOK_PRESETS.pixel_heroes, // optional: the art style (see Looks)
+  background: PALETTE.sky, // clear colour (default PALETTE.night)
+  seed: Date.now() % 1e9, // left out it is 1, and every load the same game (?seed=7 in the URL wins)
 }));
-await engine.loadGame(new Level2());     // next level: same renderer, camera, input, audio
+await engine.loadGame(new Level2()); // next level: same renderer, camera, input, audio
 ```
 
 `ctx.random` starts again with every `loadGame`, from the seed and the game's `name`: for a second run that
@@ -295,13 +295,13 @@ Same-screen keeps everyone in view; hot-seat says whose turn it is.
 
 ```js
 const t = ctx.physics.trigger({ box: [1, 1.5, 0.5] }, [x, y, z], {
-  tag: 'character', once: true,                // only the hero; remove itself after the first enter
+  tag: 'character', once: true, // only the hero; remove itself after the first enter
   onEnter: () => win(), onExit: () => {},
-});                                            // shapes: box (half extents), sphere, capsule, cylinder
+}); // shapes: box (half extents), sphere, capsule, cylinder
 t.position.set(4, 1, 0); t.enabled = false; t.remove();
 ctx.physics.groundBelow(origin, 20, hero.body); // { y, distance } | null
-ctx.physics.castRay(from, dir, maxDistance);    // { distance, collider, normal, point } | null
-ctx.physics.remove(colliderOrBody);             // e.g. open a gate
+ctx.physics.castRay(from, dir, maxDistance); // { distance, collider, normal, point } | null
+ctx.physics.remove(colliderOrBody); // e.g. open a gate
 ```
 
 What was removed throws when it is used again: ask `ctx.physics.isAlive(body)` first, or drop yours
@@ -317,16 +317,16 @@ bodies: `RAPIER.RigidBodyDesc.dynamic()` and `RAPIER.ColliderDesc.cuboid(...)` o
 const lift = ctx.physics.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
 ctx.physics.world.createCollider(RAPIER.ColliderDesc.cuboid(1.2, 0.15, 1.2), lift);
 ctx.physics.addMover(lift, { path: [[0, 0.15, 0], [0, 4, 0]], speed: 1.5, hold: 1 }); // the hero rides it
-ctx.physics.addMover(disc, { spin: [0, 0.6, 0] });           // also: swing, curve: orbit(...) / pendulum(...)
-ctx.physics.conveyor(beltCollider, [2, 0, 0]);               // carries crates and the hero
+ctx.physics.addMover(disc, { spin: [0, 0.6, 0] }); // also: swing, curve: orbit(...) / pendulum(...)
+ctx.physics.conveyor(beltCollider, [2, 0, 0]); // carries crates and the hero
 ctx.physics.fields.add({ box: [1, 4, 1], at: [4, 4, 0], force: [0, 90, 0], falloff: true, drag: 0.5 }); // an updraft
 ctx.physics.explode([0, 0.5, 0], { radius: 4, impulse: 12 });
-hero.launch(16);                                             // a trampoline
-hero.shove = 1.5; hero.weight = 1;                           // push loose bodies; press dynamic floors (both 0 by default)
-ropeBridge(ctx, [-3, 0, 0], [3, 0, 0], { planks: 10 });      // also chain, hingeDoor, springPad, seesaw
-const breaks = new Breakables(ctx);                          // breaks.add / break / crumble; update(dt, hero.groundCollider)
+hero.launch(16); // a trampoline
+hero.shove = 1.5; hero.weight = 1; // push loose bodies; press dynamic floors (both 0 by default)
+ropeBridge(ctx, [-3, 0, 0], [3, 0, 0], { planks: 10 }); // also chain, hingeDoor, springPad, seesaw
+const breaks = new Breakables(ctx); // breaks.add / break / crumble; update(dt, hero.groundCollider)
 const flag = clothGrid({ width: 2, height: 1.2, cols: 12, rows: 8, origin: [0, 3, 0], pin: 'left' });
-ctx.scene.add(new SoftMesh(flag, toonMaterial(PALETTE.red)));  // flag.step(dt) per fixed step, mesh.sync() per frame
+ctx.scene.add(new SoftMesh(flag, toonMaterial(PALETTE.red))); // flag.step(dt) per fixed step, mesh.sync() per frame
 const balls = new InstancedBodies(ctx.physics, ctx.scene, { shape: 'ball', size: 0.2, capacity: 500 }); // one draw call
 ```
 
@@ -338,14 +338,14 @@ platform coming down on the hero: decide what it does. Ledges are fixed bodies o
 ```js
 const water = new WaterSurface({ size: [14, 8], at: [0, -0.2, 0], waves: WAVES_CALM, ripples: new RippleField({ size: [14, 8], cells: [112, 64] }) });
 const floaters = new Floaters(ctx.physics.world, (x, z) => (water.covers(x, z) ? water.heightAt(x, z) : null));
-ctx.engine.setMood('dusk');                                    // sun, fill light, sky, mist and grade by name; { seconds: 3 } eases there. MOODS:
+ctx.engine.setMood('dusk'); // sun, fill light, sky, mist and grade by name; { seconds: 3 } eases there. MOODS:
                                                                //   noon dawn golden dusk night overcast storm misty winter desert dungeon haunted neon underwater
-applySky(ctx.engine, skyAt(19));                              // time of day: sun, colours, background
+applySky(ctx.engine, skyAt(19)); // time of day: sun, colours, background
 paintSky(ctx.engine, { land: ['peaks', 'woods'], clouds: 0.4 }); // a drawn sky in the light's colours: sun or moon, stars, hills, roofs; `horizon` for a side-scroller
 const rain = new Precipitation({ kind: 'rain', count: 3000 }); // also 'snow'; rain.intensity, rain.wind
-const grass = new GrassField({ area: [20, 14], at: [0, 0, 0], count: 6000 });  // grass.push(0, heroFeet, 0.8); its colours are set once, here
-const decals = new Decals(ctx.scene);                          // decals.add('scorch', at, normal, { size: 2 })
-ctx.scene.add(water, rain, grass, new Trail({ width: 0.3 }));  // trail.push(p, t); trail.update(t, camera)
+const grass = new GrassField({ area: [20, 14], at: [0, 0, 0], count: 6000 }); // grass.push(0, heroFeet, 0.8); its colours are set once, here
+const decals = new Decals(ctx.scene); // decals.add('scorch', at, normal, { size: 2 })
+ctx.scene.add(water, rain, grass, new Trail({ width: 0.3 })); // trail.push(p, t); trail.update(t, camera)
 ```
 
 Per frame: `water.update(t)`, `rain.update(dt, focus)`, `grass.update(t)`, `decals.update(dt)`;
@@ -354,16 +354,16 @@ per fixed step: `floaters.step(dt)` and the ripple field's `step(dt)`.
 ### Procedural motion and sprites
 
 ```js
-const fox = new Animal('fox', { scale: 1.2 });                 // wolf dog cat deer horse cow sheep pig boar rabbit bear hen crow; { palette, ground, onStep }
-ctx.scene.add(fox.object);                                     // one draw; a herd of thirty is fine
-fox.update(dt, { x: 2, y: 0, z: 1 }, yaw);                     // every frame, where it is and faces: it walks, trots, gallops by its speed
-fox.want.sit = 1;                                              // also lie, crouch, graze, jaw, ears, tail, wag; fox.lookAt(point); fox.call()
-const tail = new SpringChain({ segments: 6, length: 0.12 });   // tail.update(dt, root, [right, up, forward]); tail.points
-const squash = new Squash();                                   // squash.kick(-5); squash.update(dt); squash.scale() → [xz, y]
+const fox = new Animal('fox', { scale: 1.2 }); // wolf dog cat deer horse cow sheep pig boar rabbit bear hen crow; { palette, ground, onStep }
+ctx.scene.add(fox.object); // one draw; a herd of thirty is fine
+fox.update(dt, { x: 2, y: 0, z: 1 }, yaw); // every frame, where it is and faces: it walks, trots, gallops by its speed
+fox.want.sit = 1; // also lie, crouch, graze, jaw, ears, tail, wag; fox.lookAt(point); fox.call()
+const tail = new SpringChain({ segments: 6, length: 0.12 }); // tail.update(dt, root, [right, up, forward]); tail.points
+const squash = new Squash(); // squash.kick(-5); squash.update(dt); squash.scale() → [xz, y]
 const legs = new LegStepper({ legs: [{ rest: [-0.6, 0.5], partners: [1] }, { rest: [0.6, 0.5], partners: [0] }] });
-legs.update(dt, body, yaw, velocity, (x, z) => 0);             // legs.feet[i].at; knee = twoBoneIK(hip, foot, a, b, pole)
+legs.update(dt, body, yaw, velocity, (x, z) => 0); // legs.feet[i].at; knee = twoBoneIK(hip, foot, a, b, pole)
 const sheet = drawSheet({ frame: [16, 16], frames: 4 }, (g, f) => { g.fillStyle = '#ffcd75'; g.fillRect(4, 4 + (f % 2), 8, 8); });
-const sprites = new SpriteBatch(sheet, { capacity: 100 });     // ctx.scene.add(sprites); sprites.spawn(at, { size: 1 })
+const sprites = new SpriteBatch(sheet, { capacity: 100 }); // ctx.scene.add(sprites); sprites.spawn(at, { size: 1 })
 ```
 
 An animal is drawn, not steered: where it goes is yours. Its feet stay where they land; above the floor it leaps; on
@@ -378,10 +378,10 @@ then `doll.sync()` every frame instead of the mixer; `doll.release({ ground: 0 }
 
 ```js
 const nav = NavGrid.fromRows(['#######', '#..c..#', '#.....#', '#######'], { blocked: '#c' });
-const path = nav.path([-2, 0, -0.5], [2, 0, 0.5]);         // A* (corners only); nav.lineOfSight(ax, az, bx, bz)
+const path = nav.path([-2, 0, -0.5], [2, 0, 0.5]); // A* (corners only); nav.lineOfSight(ax, az, bx, bz)
 const flock = new Boids(80, { bounds: { min: [-8, 2, -8], max: [8, 5, 8] } }); // flock.step(dt); flock.pos
-const car = new Vehicle(ctx.physics, { at: [0, 1, 0] });   // car.drive({ throttle, steer, handbrake }, dt) per fixed step
-const pool = new BulletPool(3000);                         // emitter({ pattern: 'spiral', every: 0.06 }).update(pool, dt, at, aim)
+const car = new Vehicle(ctx.physics, { at: [0, 1, 0] }); // car.drive({ throttle, steer, handbrake }, dt) per fixed step
+const pool = new BulletPool(3000); // emitter({ pattern: 'spiral', every: 0.06 }).update(pool, dt, at, aim)
 ```
 
 ### Mouse picking and rewind
@@ -448,9 +448,9 @@ It is retained: `clear()` then redraw each frame.
 
 ```js
 ctx.hud.clear();
-ctx.hud.text(6, 6, `SCORE ${score}`, { color: 'sand' });            // 5×7 font, UPPERCASE
-ctx.hud.text(6, 6, 'LIVES 3', { anchor: 'top-right' });              // anchors: top-left (default), top,
-ctx.hud.text(0, 0, 'PAUSED', { anchor: 'center', scale: 2 });        //   top-right, left, center, right, bottom-*
+ctx.hud.text(6, 6, `SCORE ${score}`, { color: 'sand' }); // 5×7 font, UPPERCASE
+ctx.hud.text(6, 6, 'LIVES 3', { anchor: 'top-right' }); // anchors: top-left (default), top,
+ctx.hud.text(0, 0, 'PAUSED', { anchor: 'center', scale: 2 }); //   top-right, left, center, right, bottom-*
 ctx.hud.rect(0, 0, ctx.hud.width, 12, 'ink', 'bottom-left');
 ctx.hud.sprite(6, 20, ['.oo.', 'oyyo', '.oo.'], { o: 'orange', y: 'sand' }); // '.' is transparent
 ```
@@ -458,10 +458,10 @@ ctx.hud.sprite(6, 20, ['.oo.', 'oyyo', '.oo.'], { o: 'orange', y: 'sand' }); // 
 ### Audio
 
 ```js
-ctx.audio.play('coin');                       // built-in: jump doubleJump land coin step skid punch groundPound clang explosion whoosh hurt fanfare
+ctx.audio.play('coin'); // built-in: jump doubleJump land coin step skid punch groundPound clang explosion whoosh hurt fanfare
 ctx.audio.play('coin', { pitch: 5, volume: 0.6, pan: -0.3 });
 ctx.audio.register('zap', { wave: 'square', duty: 0.25, freq: 1200, freqEnd: 200, decay: 0.15, volume: 0.3 });
-ctx.audio.playMusic(SONG);                    // a Song (data: RECIPES.md's Lantern Night); playMusic(null) stops
+ctx.audio.playMusic(SONG); // a Song (data: RECIPES.md's Lantern Night); playMusic(null) stops
 await ctx.audio.load('door', 'assets/door.ogg');
 ```
 
@@ -471,14 +471,14 @@ tap; before that, calls are silent (and still counted in `ctx.audio.counts`).
 ### Particles and lights
 
 ```js
-ctx.particles.burst('dust', at);              // built-in: dust skid sparkle smoke impact
+ctx.particles.burst('dust', at); // built-in: dust skid sparkle smoke impact
 ctx.particles.burst('sparkle', at, { count: 20, colors: ['white', 'cyan'] });
 ctx.particles.register('ember', { count: [3, 5], life: [0.6, 1], speed: [1, 2], gravity: -2, size: [1, 1], colors: ['sand', 'orange', 'red'] });
 
 const torch = ctx.lights.request({ position: [3, 1.6, 4], color: 0xffa040, intensity: 6, radius: 7, flicker: 'torch' });
 ctx.lights.request({ follow: heroModel, offset: [0, 1.4, 0], intensity: 5, radius: 6, priority: 8 });
 torch.release();
-ctx.engine.sun.intensity = 0.6;               // the sun and ambient light are the engine's: dim them for night
+ctx.engine.sun.intensity = 0.6; // the sun and ambient light are the engine's: dim them for night
 ```
 
 Particle sizes are whole art pixels and colours are palette names. Point lights come from a
@@ -488,19 +488,19 @@ fixed pool (4 to 16 by quality), handed to the most important requests: never ad
 ### Game feel and scene changes
 
 ```js
-ctx.engine.impact('heavy', hitPoint);        // a hit in one call: freeze, shake, flash, particles, sound, rumble
+ctx.engine.impact('heavy', hitPoint); // a hit in one call: freeze, shake, flash, particles, sound, rumble
                                              //   light heavy critical blocked slam explosion; { power, direction }; or your own (IMPACTS)
-ctx.engine.hitstop(0.08);                    // freeze the game 0.08 s when a hit lands (rendering goes on)
-ctx.engine.shake.add(0.4);                   // screen shake: trauma 0..1 that drains; whole art pixels
-ctx.engine.timeScale = 0.25;                 // slow motion (1 normal, 0 a frozen menu); loadGame resets it
+ctx.engine.hitstop(0.08); // freeze the game 0.08 s when a hit lands (rendering goes on)
+ctx.engine.shake.add(0.4); // screen shake: trauma 0..1 that drains; whole art pixels
+ctx.engine.timeScale = 0.25; // slow motion (1 normal, 0 a frozen menu); loadGame resets it
 ctx.engine.screen.flash('white', { duration: 0.1 });
-ctx.engine.screen.shockwave(blastAt, { radius: 0.4 });        // a ring that pushes the picture outward
-await ctx.engine.screen.cover('iris', { center: heroAt });    // fade iris diamonds dissolve dither blinds wipe curtain mosaic
+ctx.engine.screen.shockwave(blastAt, { radius: 0.4 }); // a ring that pushes the picture outward
+await ctx.engine.screen.cover('iris', { center: heroAt }); // fade iris diamonds dissolve dither blinds wipe curtain mosaic
 await ctx.engine.loadGame(new Level2());
 await ctx.engine.screen.reveal('iris');
 ctx.tweens.to(door.position, { y: 3 }, { duration: 0.8, ease: 'outBack' }); // game time, cleared on unload
-ctx.tweens.call(1.5, () => spawnWave());     // a timer
-ctx.engine.setSunDirection([1, 0.3, 0.2]);   // a low dawn sun; the next level resets it
+ctx.tweens.call(1.5, () => spawnWave()); // a timer
+ctx.engine.setSunDirection([1, 0.3, 0.2]); // a low dawn sun; the next level resets it
 ```
 
 Transitions, flashes and shockwaves never compile a shader, work with every look, and keep
@@ -514,7 +514,7 @@ ground darkens where something stands on it; `null` renders the layer clean, at
 full resolution); `scene` filters apply to the whole frame on top.
 
 ```js
-engine.setLook('noir');                       // or Engine.start(game, { look: 'noir' }) / ?look=noir
+engine.setLook('noir'); // or Engine.start(game, { look: 'noir' }) / ?look=noir
 engine.setLook({
   scene: [{ id: 'vignette' }],
   actors: { pixel: { size: 2, outline: 0.8, crease: 0.1, contact: 0.4 }, filters: [{ id: 'nes' }] },
@@ -768,20 +768,20 @@ A tool waits on `window.__PIXEL_READY__` (it resolves with the engine, or reject
 failed); a game puts its own page handles in `ready(ctx)`, which runs then and after each `loadGame`.
 
 ```js
-const e = await window.__PIXEL_READY__;   // step() before this throws
-e.state();                // version, backend, fps, camera, look, game status, errors, gpuErrors, ...
-e.errors;                 // exceptions thrown by the game's hooks in the render loop (also on screen)
-e.step(60);               // manual time: exactly 60 frames (1 s), a hook's exception thrown to you; e.manual = false resumes
+const e = await window.__PIXEL_READY__; // step() before this throws
+e.state(); // version, backend, fps, camera, look, game status, errors, gpuErrors, ...
+e.errors; // exceptions thrown by the game's hooks in the render loop (also on screen)
+e.step(60); // manual time: exactly 60 frames (1 s), a hook's exception thrown to you; e.manual = false resumes
                           // none run while e.waiting ('load': a level loads, 'hold': engine.hold works): await till it is null
                           // step() draws nothing, so a page screenshot still shows the old frame: read the new one with
                           // await e.renderer.capture() (pixels, no HUD), or set e.manual = false and let a frame draw
-e.input.setKey('KeyD', true); e.step(30); e.input.setKey('KeyD', false);  // play by script
-const rec = e.recording(); const end = e.fingerprint();            // this level's input as JSON, a hash of its state
-await e.replay(rec, () => e.loadGame(new MyGame())); e.fingerprint() === end;  // replayed: the same game
+e.input.setKey('KeyD', true); e.step(30); e.input.setKey('KeyD', false); // play by script
+const rec = e.recording(); const end = e.fingerprint(); // this level's input as JSON, a hash of its state
+await e.replay(rec, () => e.loadGame(new MyGame())); e.fingerprint() === end; // replayed: the same game
 // Engine.headless(game, { assets }): the same game in Node (below)
-const snap = await e.snapshot(); e.step(300); await e.restore(snap);   // a save-state (Game.snapshot / restore), not yet with the hero, triggers or movers
-await e.renderer.capture();   // { width, height, pixels }: the exact frame at the canvas's size, not the art's (without the HUD canvas)
-e.game;                   // your game object: e.game.hero.teleport([x, y, z]) to test a spot
+const snap = await e.snapshot(); e.step(300); await e.restore(snap); // a save-state (Game.snapshot / restore), not yet with the hero, triggers or movers
+await e.renderer.capture(); // { width, height, pixels }: the exact frame at the canvas's size, not the art's (without the HUD canvas)
+e.game; // your game object: e.game.hero.teleport([x, y, z]) to test a spot
 e.setLook('noir'); e.setCamera({ preset: 'third' }, { syncUrl: false });
 e.audio.counts; e.particles.alive; e.physics.counts(); e.hud.canvas;
 ```

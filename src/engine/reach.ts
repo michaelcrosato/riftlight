@@ -4,8 +4,8 @@
  * answer, and do it on the press.
  *
  *   const near = inReach(hero.feet, hero.facing, chests, { reach: 1.8 });
- *   if (near) ctx.hud.marker(near.position, 'OPEN');
- *   if (near && ctx.input.consumePress('KeyF', 'PadX')) open(near);
+ *   if (near) ctx.hud.prompt(ctx.hud.width / 2, ctx.hud.height - 20, 'open', 'OPEN', { align: 'center' });
+ *   if (near && ctx.input.consumePress('KeyF', 'PadX')) openChest(near);
  */
 interface Place {
   readonly x: number;

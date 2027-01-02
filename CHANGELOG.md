@@ -15,6 +15,7 @@ What two agents each had to write, or read, for the same small game: one had thi
 **New**
 
 - **`README.md` is the one page to read** before a game; `node find.mjs <name or words>` looks up everything else (`guide <title>`, `model <words>`). `HUB.md` holds what only 52in1 asks; `CONTROLS.md` is for every game.
+- **Animals.** `new Animal('fox')` walks, trots, canters and gallops by its speed for its size, its feet where they land; it sits, lies, crouches, grazes, looks, calls and leaps. In the library: fox, wolf, dog, cat, deer, horse, cow, sheep, pig, boar, rabbit, bear, hen, crow. One draw each; `state()` / `setState()` are plain data. `floorBelow(ctx.physics)` is a level's floor for their feet; `animalParts` and `ringed` make one of your own from a side view.
 - `paintSky(engine, { land, clouds, … })`: a drawn sky that follows the mood: a stepped gradient, sun or moon, stars, clouds, and hills, peaks, woods or roofs along the horizon.
 - `findShot(scene, subject, { side, behind, … })`: where the camera sees a subject whole, nothing before it, with room for words: titles, endings, cuts.
 - `hud.marker(at, text)`: words over a point of the world, an arrow at the edge while it is out of sight; `hud.spot`, `rig.screenOf`.
@@ -22,6 +23,7 @@ What two agents each had to write, or read, for the same small game: one had thi
 - `ctx.best` keeps a best result between visits: `offer('time', seconds, 'lowest')` says whether it is one, `get('time')` gives it or null. Replays and headless runs write nothing.
 - `audio.heard()` lists each sound asked for and how loud it left the game.
 - `check.mjs --at 60 --at lost='game.lives === 0'`: pictures on the way; sounds with their loudest peak; the settings panel in the picture; Playwright found through `NODE_PATH`.
+- `buildModel(id, { whole: true })`: a model of many joints as one skinned mesh, its pivots still yours to turn. A part with `bend: 'joint'` bends between two joints; `tube` takes a section per point (`r: [[across, up], …]`); `SpringChain.state()` / `setState()`.
 - Models: hedge, hedge-arch, topiary, blossom-tree, pond, paper-lantern, stepping-stones.
 
 **Changed**

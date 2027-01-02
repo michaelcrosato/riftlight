@@ -69,6 +69,9 @@ ctx.engine.setMood('night'); // noon, dawn, dusk, storm...: sun, sky and mist
 ctx.lights.request({ position: [0, 2, 3], color: 0xffa040, intensity: 6, radius: 7, flicker: 'torch' });
 ctx.audio.register('bell', { wave: 'triangle', freq: 880, decay: 0.4, volume: 0.3 }); // a sound is data: no files
 
+const fox = new Animal('fox'); // wolf dog cat deer horse cow sheep pig boar rabbit bear hen crow: it walks, trots, gallops and sits by itself
+ctx.scene.add(fox.object); // then each frame: fox.update(dt, at, yaw); fox.want.sit = 1
+
 // fixedUpdate, a body of your own (the hero has readMoveInput): the stick or keys as a way on the ground
 const axis = ctx.input.moveAxis();
 const { right, forward } = ctx.camera.groundBasis();
@@ -84,7 +87,7 @@ ctx.tweens.to(door.position, { y: 3 }, { duration: 0.8, ease: 'outBack' });
 
 // a picture worth looking at
 paintSky(ctx.engine, { land: ['peaks', 'woods'], clouds: 0.4 }); // wherever the camera sees the horizon; follows the mood
-const shot = findShot(ctx.scene, hero.model, { side: 'right', yaw: hero.facing + 0.4 }); // all of it in view, the left free for words
+const shot = findShot(ctx.scene, fox.object, { side: 'right', yaw: yaw + 0.4 }); // all of it in view, its face, the left free for words
 ctx.engine.setCamera(shot.camera); // for a title or an ending; for play again, your own: setCamera({ preset: 'iso' })
 ctx.hud.marker(wolf.position, '!', { color: 'red' }); // over it; an arrow at the edge while it is out of sight
 

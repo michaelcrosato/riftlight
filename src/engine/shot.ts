@@ -4,9 +4,8 @@
  * be seen in the picture too. For a title, an ending, a cutscene's cut, a picture for a shelf: the
  * shots a game would otherwise find by moving a camera about and looking again.
  *
- *   const shot = findShot(ctx.scene, hero.object, { side: 'right', behind: lantern.position });
- *   ctx.engine.setCamera(shot.camera);                  // a `fixed` camera
- *   if (shot.seen < 1) ...                              // the best there is hides some of it
+ *   const shot = findShot(ctx.scene, heroModel, { side: 'right', behind: lantern.position });
+ *   ctx.engine.setCamera(shot.camera); // a `fixed` camera; shot.seen is below 1 where even the best place hides some of it
  *
  * It tries places all round at several heights and distances and looks from each at points all
  * over the subject, past the meshes of the scene as they stand now, and passes over those with

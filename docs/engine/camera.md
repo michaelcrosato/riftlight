@@ -56,7 +56,7 @@ of the rig's state (`CameraRigState.wanted`), so a snapshot restores it.
 ## Finding a shot: `findShot` (`src/engine/shot.ts`)
 
 ```ts
-const shot = findShot(ctx.scene, fox.object, { side: 'right', behind: lantern.position, yaw: fox.facing + 0.4 });
+const shot = findShot(ctx.scene, fox.object, { side: 'right', behind: lantern.position, yaw: yaw + 0.4 });
 ctx.engine.setCamera(shot.camera);       // a `fixed` camera; shot.seen: how much of the fox it sees, 0..1
 ```
 
