@@ -4,7 +4,7 @@
  * model with other legs walks by its own. The pivots it looks for are those `animalParts` makes
  * (../model/animalParts.ts); names inside a `use` count too (`wolf#1/hips`).
  */
-import { Matrix4, type Object3D, Quaternion, type SkinnedMesh, Vector3 } from 'three/webgpu';
+import { type BufferAttribute, Matrix4, type Object3D, Quaternion, type SkinnedMesh, Vector3 } from 'three/webgpu';
 import type { ModelBuild } from '../model/build';
 import type { Build } from './gaits';
 
@@ -93,7 +93,7 @@ export function standing(dir: Vector3, out: Quaternion): Quaternion {
   return out.setFromRotationMatrix(turn.makeBasis(side, up, fore));
 }
 
-export function readRig(build: ModelBuild, mesh: SkinnedMesh): AnimalRig {
+export function readRig(build: ModelBuild, meshes: readonly SkinnedMesh[]): AnimalRig {
   const all = new Map<string, Object3D>();
   build.object.updateMatrixWorld(true);
   build.object.traverse((o) => {
@@ -107,6 +107,7 @@ export function readRig(build: ModelBuild, mesh: SkinnedMesh): AnimalRig {
   const at = (o: Object3D) => new Vector3().setFromMatrixPosition(o.matrixWorld);
   const four = all.has('thighFL');
   const hips = get('hips');
+  if (hips.getWorldQuaternion(new Quaternion()).angleTo(new Quaternion()) > 1e-3) throw new Error(`Animal: model '${build.id}' holds its animal turned: an animal faces +Z in its model; turn it as it goes (\`update\`'s yaw)`);
   const chest = four ? get('chest') : null;
   const neck = get('neck');
   const head = get('head');
@@ -114,13 +115,14 @@ export function readRig(build: ModelBuild, mesh: SkinnedMesh): AnimalRig {
   const chestAt = chest ? at(chest) : hipsAt.clone();
 
   // the corners that ride on a joint, in the animal's space
-  const geometry = mesh.geometry;
-  const position = geometry.getAttribute('position');
-  const index = geometry.getAttribute('skinIndex');
   const corners = (o: Object3D): Vector3[] => {
-    const bone = mesh.skeleton.bones.indexOf(o as never);
     const out: Vector3[] = [];
-    for (let i = 0; i < position.count; i++) if (index.getX(i) === bone) out.push(new Vector3().fromBufferAttribute(position, i));
+    for (const { geometry, skeleton } of meshes) {
+      const bone = skeleton.bones.indexOf(o as never);
+      const position = geometry.getAttribute('position') as BufferAttribute;
+      const index = geometry.getAttribute('skinIndex');
+      for (let i = 0; i < position.count; i++) if (index.getX(i) === bone) out.push(new Vector3().fromBufferAttribute(position, i));
+    }
     return out;
   };
 

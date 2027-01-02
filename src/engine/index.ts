@@ -236,6 +236,7 @@ export {
 export { addModelColliders } from './model/physics';
 export { animalParts, ringed, type AnimalSpec, type BodyRing, type LimbSpec, type SidePoint } from './model/animalParts';
 export { Animal, type AnimalOptions, type AnimalPose, type AnimalState, type Gait } from './animal/Animal';
+export { floorBelow, type FloorOptions } from './animal/floor';
 export { modelSheet, type ModelSheet, type ModelSheetOptions } from './model/sheet';
 export {
   TEXTURE_FAMILIES,

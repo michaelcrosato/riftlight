@@ -5,7 +5,7 @@
  * from a few lines of steering here; everything its body does follows from that (`Animal`).
  */
 import { Vector3 } from 'three/webgpu';
-import { Animal, Boids, buildModel, type Rng, type SoundDef } from '../../engine';
+import { Animal, Boids, buildModel, floorBelow, type Rng, type SoundDef } from '../../engine';
 import type { Knob, PadDef, RoomDef } from '../types';
 
 const WHO = ['fox', 'horse', 'cat', 'bear', 'deer', 'rabbit', 'hen', 'wolf'] as const;
@@ -143,9 +143,7 @@ const late = g ? behind && (off > reach * 1.3 || f.strain > 1.03)`,
       kit.decorate(prop);
       kit.solid([x, 0.5, pz], [r * 2, 1, r * 2]);
     }
-    const hit = { y: 0, nx: 0, ny: 0, nz: 0, id: 0 };
-    const NOT_HERO = ['character'];
-    const ground = (x: number, gz: number, y: number) => (ctx.physics.castDown(x, y + 1, gz, 3, hit, NOT_HERO) ? hit.y : 0);
+    const ground = floorBelow(ctx.physics);
     const rng: Rng = ctx.random.fork('animals');
     const add = (id: string, o: { scale?: number; seed?: number; params?: Record<string, number> } = {}, steps = true): Animal => {
       const a = new Animal(id, { ...o, ground, ...(steps ? { onStep: (_x, _y, _z, force) => void (stepping && ctx.audio.play('step', { volume: force * 0.6, pitch: 4 - a.height * 8 })) } : {}) });

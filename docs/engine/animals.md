@@ -6,7 +6,7 @@ where the animal is and which way it faces; everything its body does follows fro
 ```ts
 const fox = new Animal('fox', {                      // wolf dog cat deer horse cow sheep pig boar rabbit bear hen crow
   palette: { coat: 'white' }, scale: 1.2,            // as on any model (docs/ASSETS.md); a pup is 0.6
-  ground: (x, z, y) => floorHeight(x, z, y),         // only where the floor is not flat
+  ground: floorBelow(ctx.physics),                   // only where the floor is not flat: (x, z, y) => its height near y
   onStep: (x, y, z, force, leg) => ctx.audio.play('step', { volume: force }),
 });
 ctx.scene.add(fox.object);
@@ -26,9 +26,16 @@ const kept = fox.state(); fox.setState(kept);        // plain data: a save-state
   shoulder gives. So what slides is nothing, at any speed or frame rate: `Animal.test.ts` measures it
   on the drawn corners, standing starts, hard turns, stops, steps and a minute of wandering included.
 - **The floor.** Without `ground` it is flat, at the height where the animal was first put. With it
-  each foot lands at its own height and lies on the slope, and the body climbs steps nose up. A
-  position above the floor is a leap (a bird flies): legs, back and landing follow, and the game keeps
-  the jump's arc. It asks `ground` about once per foot in the air and once for the body each frame.
+  each foot lands at its own height and lies on the slope, the body climbs steps nose up, and a lift
+  carries it. `floorBelow(physics, { ignore, up })` is the level's: it leaves out whoever is tagged
+  `character` (tag the animal's own body too) and sees steps up to `up` (0.4 m). A foot finds the floor as
+  far as it can reach (half the hips' height down): past a ledge it stays level with the body. It asks
+  once a frame standing, five to eight times on the move.
+- **A leap** is a position above the floor (for a bird, flight): legs, back and landing follow, and the
+  game keeps the arc. `at` is the level of the feet: a capsule's bottom, not its centre. At rest a little
+  above the floor (a slope, an edge, a controller's skin) it stands; where the game knows better, it
+  says: `fox.update(dt, at, yaw, controller.computedGrounded())`. A platform that moves sideways under it:
+  its feet walk.
 - **Poses** blend with whatever it is doing. `sit` and `lie` wait while it moves, and come back;
   hoofed animals lie down for `sit`. The head keeps level, the ears lie back at a run, one flicks now
   and then (`seed` sets those habits), the tail is a `SpringChain`.
@@ -37,7 +44,7 @@ const kept = fox.state(); fox.setState(kept);        // plain data: a save-state
 - **Cost.** One skinned mesh each (`buildModel(id, { whole: true })`), one more where eyes glow (the
   wolf); they share one material and one shader. An update is 5 to 10 µs; it makes no objects. A herd
   of thirty: the Animals room (`?game=world&room=animals`, pad HERD).
-- **One alone** (a hit flash, a fade): `fox.mesh.material = fox.mesh.material.clone()`. A hat, a
+- **One alone** (a hit flash, a fade): `fox.mesh.material = fox.mesh.material.clone()`, then its `emissive`. A hat, a
   saddle, a lantern in its mouth: `fox.part('head').add(mesh)` (`jaw`, `chest`, `hips`, `tail0`, `pawFL`…).
 
 It only draws. Steering, paths and collisions are the game's: `NavGrid`, `Boids` (docs/engine/ai.md),
@@ -51,7 +58,7 @@ forward]` in metres: the joints of the back, neck, legs and tail, and round them
 `ringed` tubes (a ring per point, `[height, forward, half width, half height]`). The pivots it makes are what
 `Animal` looks for: `hips` → `chest` → `neck` → `head` → `jaw`, `earL`, `earR`; `tail0`…; per leg `thigh`, `shin`,
 `foot`, `paw` (or `hoof`, which folds the forelegs under it lying down) with `FL`, `FR`, `HL`, `HR`, a
-bird's `L`, `R`; `wingL`, `wingR`. Inside another model (`use: 'wolf'`) they count too.
+bird's `L`, `R`; `wingL`, `wingR`. Inside another model (`use: 'wolf'`, at any `scale`) they count too; it faces +Z.
 
 1. Silhouette first: ears, muzzle, tail, the line of the back. Legs in a second colour from the top
    down, so that the gait reads against the body at 40 pixels. Bend the legs a little as they stand: a

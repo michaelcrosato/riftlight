@@ -367,7 +367,7 @@ const sprites = new SpriteBatch(sheet, { capacity: 100 });     // ctx.scene.add(
 ```
 
 An animal is drawn, not steered: where it goes is yours. Its feet stay where they land; above the floor it leaps; on
-stairs and slopes give it `ground: (x, z, y) => height`; `state()` is plain data. One of your own: `animalParts`, `ASSETS.md`.
+stairs, slopes and lifts give it `ground: floorBelow(ctx.physics)`; `state()` is plain data. One of your own: `animalParts`, `ASSETS.md`.
 
 Sprites face the camera, keep square pixels and are one draw per sheet: `sprites.set(i, { at, frame, flip })`.
 

@@ -1,5 +1,5 @@
 /**
- * The jointed body of an animal, as parts: the pivots `Animal` (../animation/animal) moves, and
+ * The jointed body of an animal, as parts: the pivots `Animal` (../animal/Animal.ts) moves, and
  * round each its shapes. Everything is written where it stands on the animal, in metres from the
  * floor, as the sheet's side view shows it: [height, forward]; the helper puts each shape in its
  * joint. Two hind legs and a pair of wings make a bird, four legs anything from a cat to a horse.

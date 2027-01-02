@@ -14,7 +14,7 @@
  * from wherever the body is, so no foot slides at any speed or frame rate. Everything that changes
  * is plain data (`state()` / `setState`), and nothing is made per frame.
  */
-import { type Group, type Object3D, Quaternion, type SkinnedMesh, Vector3 } from 'three/webgpu';
+import { type BufferGeometry, type Group, type Material, type Object3D, Quaternion, type SkinnedMesh, Vector3 } from 'three/webgpu';
 import { SpringChain, type SpringChainState, twoBoneIK } from '../animation/procedural';
 import { buildModel, type ModelOptions } from '../model';
 import type { ModelDef } from '../model/types';
@@ -49,10 +49,9 @@ export interface AnimalOptions extends Pick<ModelOptions, 'params' | 'palette' |
   /** A pup is 0.6 of its mother; gaits and strides follow. Default 1. */
   readonly scale?: number;
   /**
-   * How high the floor is at (x, z), near height `y`: feet land on it, and a body above it leaps.
-   * Without it the floor is flat, at the height where the animal was first put. In a level, with
-   * `hit = { y: 0, nx: 0, ny: 0, nz: 0, id: 0 }` and the tags of whoever walks there left out:
-   * `(x, z, y) => (ctx.physics.castDown(x, y + 1, z, 4, hit, ['character']) ? hit.y : y)`.
+   * How high the floor is at (x, z) for a body at height `y` (-Infinity: none there): feet land on
+   * it, and a body above it leaps. In a level `floorBelow(ctx.physics)`. Without it the floor is
+   * flat, at the height where the animal was first put.
    */
   readonly ground?: (x: number, z: number, y: number) => number;
   /** A foot came down, at (x, y, z), `force` 0..1: a sound, a print, dust. */
@@ -61,7 +60,7 @@ export interface AnimalOptions extends Pick<ModelOptions, 'params' | 'palette' |
   readonly seed?: number;
 }
 
-/** A point in the world: a Vector3, a rigid body's translation, `{ x, y, z }`. */
+/** A point in the world: a Vector3, `{ x, y, z }`. */
 export interface Point {
   readonly x: number;
   readonly y: number;
@@ -101,8 +100,10 @@ interface Whole {
   phase: number;
   lands: number[];
   shows: number[];
-  /** The flat floor it was put on; how high its hind and fore feet stand; how far it is off the ground. */
+  /** The floor under it, and for how long it has been neither rising nor falling. */
   floor: number;
+  rest: number;
+  /** How high its hind and fore feet stand; how far it is off the ground (0..1). */
   back: number;
   front: number;
   air: number;
@@ -136,6 +137,12 @@ const TAU = Math.PI * 2;
 /** The longest step of the simulation (s): a slower frame takes several. */
 const STEP = 1 / 50;
 const PLANTED = -1;
+/** How far above or below the body's own level a foot still finds the floor, and how far above it the body falls (in heights of its hips). */
+const STEP_UP = 0.85;
+const STEP_DOWN = 0.5;
+const DROP = 0.5;
+/** Deeper than this (m) a floor is not told from none. */
+const FAR = 60;
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -177,7 +184,7 @@ export class Animal {
   /** Put it in the scene; `update` moves it. Its joints are named inside (`part('head')`). */
   readonly object: Group;
   /** Its one drawn body. Its material is every animal's: give this one a clone to flash or fade it alone. */
-  readonly mesh: SkinnedMesh;
+  readonly mesh: SkinnedMesh<BufferGeometry, Material>;
   /** Where its poses are going: set what you want, it eases there. */
   readonly want: AnimalPose;
   /** The height of its hips (m), which its gaits go by: it trots from about 2.2·√height m/s, gallops from 5.5·√height. */
@@ -207,17 +214,22 @@ export class Animal {
     const { params, palette, catalog, textures } = o;
     const build = buildModel(model, { whole: true, ...(params ? { params } : {}), ...(palette ? { palette } : {}), ...(catalog ? { catalog } : {}), ...(textures ? { textures } : {}) });
     this.object = build.object;
-    this.mesh = build.object.children.find((c) => (c as SkinnedMesh).isSkinnedMesh && !c.name.endsWith(':glow')) as SkinnedMesh;
-    const rig = (this.rig = readRig(build, this.mesh));
+    const meshes = build.object.children.filter((c) => (c as SkinnedMesh).isSkinnedMesh) as SkinnedMesh<BufferGeometry, Material>[];
+    this.mesh = meshes.find((m) => !m.name.endsWith(':glow')) ?? meshes[0]!;
+    const rig = (this.rig = readRig(build, meshes));
     this.scale = o.scale ?? 1;
     this.seed = o.seed ?? 1;
-    this.object.scale.setScalar(this.scale);
     this.height = rig.height * this.scale;
     this.length = rig.length * this.scale;
     this.round = (rig.legs.reduce((r, l) => r + Math.hypot(l.sole.x, l.sole.z), 0) / rig.legs.length) * this.scale;
     this.seat = { drop: rig.seat, forward: rig.length * (1 - Math.cos(Math.asin(Math.min(0.9, rig.seat / rig.length)))) };
     // every joint straight under the model: each is placed in the animal's own space
-    for (const b of [rig.chest, rig.neck, rig.head, rig.jaw, ...rig.ears, ...rig.wings, ...rig.tail, ...rig.legs.flatMap((l) => l.bones)]) if (b) this.object.add(b);
+    for (const b of [rig.hips, rig.chest, rig.neck, rig.head, rig.jaw, ...rig.ears, ...rig.wings, ...rig.tail, ...rig.legs.flatMap((l) => l.bones)]) {
+      if (!b) continue;
+      b.getWorldScale(b.scale); // a model that `use`s one at another size
+      this.object.add(b);
+    }
+    this.object.scale.setScalar(this.scale);
     const links = rig.tailLinks.length;
     this.chain = links
       ? new SpringChain({ segments: links, length: (rig.tailLinks.reduce((n, l) => n + l.length(), 0) / links) * this.scale, rest: [0, 0, -1], stiffness: 13, keep: 0.9, gravity: 2 })
@@ -226,7 +238,7 @@ export class Animal {
     this.s = {
       at: [0, 0, 0], yaw: 0, velocity: [0, 0, 0], turn: 0, time: chance(this.seed, 0) * 60, breath: chance(this.seed, 1) * TAU, swing: chance(this.seed, 2) * TAU, gait: 'stand', phase: 0,
       lands: rig.legs.map((_, i) => landsAt(rig.build === 'hopper' ? 'hop' : 'walk', i, 0, rig.build)), shows: SHOWN.map(() => 0),
-      floor: 0, back: 0, front: 0, air: 0, dip: 0, dipping: 0, sag: 0, short: 0,
+      floor: 0, rest: 0, back: 0, front: 0, air: 0, dip: 0, dipping: 0, sag: 0, short: 0,
       want: { ...REST }, pose: { ...REST }, look: null, lookYaw: 0, lookPitch: 0, call: 0, calling: 0,
       feet: rig.legs.map(foot), tail: null,
     };
@@ -252,18 +264,22 @@ export class Animal {
     return found;
   }
 
-  /** Put it somewhere at once, every foot under it (a spawn, a teleport). The first `update` does this, and one that is far from the last. */
+  /** Put it somewhere at once, every foot under it (a spawn, a teleport); above its floor it is in the air. The first `update` does this, and one that is far from the last. */
   place(at: Point, yaw: number): void {
     const s = this.s;
+    if (!Number.isFinite(at.x + at.y + at.z + yaw)) return;
     s.at[0] = at.x;
     s.at[1] = at.y;
     s.at[2] = at.z;
     s.yaw = yaw;
     s.velocity.fill(0);
-    s.floor = at.y;
-    s.turn = s.air = s.dip = s.dipping = s.sag = s.short = 0;
-    s.gait = 'stand';
+    s.floor = this.o.ground ? this.below(at.x, at.z, at.y) : at.y;
+    s.turn = s.rest = s.dip = s.dipping = s.sag = s.short = 0;
+    const flies = at.y - s.floor > DROP * this.height;
+    s.gait = flies ? 'air' : 'stand';
+    s.air = flies ? 1 : 0;
     s.shows.fill(0);
+    this.posture();
     s.feet.forEach((f, i) => {
       this.home(i, 0);
       f.at[0] = f.to[0] = this.spot[0];
@@ -272,18 +288,25 @@ export class Animal {
       f.t = PLANTED;
       f.strain = 0;
       this.stand(f, yaw);
+      if (flies) this.trail(f, this.rig.legs[i]!, 1);
     });
-    s.back = this.support(false);
-    s.front = this.support(true);
+    s.back = flies ? at.y : this.support(false);
+    s.front = flies ? at.y : this.support(true);
     this.placed = true;
     this.chainReset = true;
     this.draw(0);
   }
   private chainReset = true;
 
-  /** Every rendered frame: `dt` seconds on it is at `at` (a Vector3, a body's translation, `{ x, y, z }`: the floor under the middle of its body, higher in a leap), nose along `yaw` (0 = +Z, as `Math.atan2(dx, dz)`). */
-  update(dt: number, at: Point, yaw: number): void {
+  /**
+   * Every rendered frame: `dt` seconds on it is at `at` (`{ x, y, z }`: its feet's level under the
+   * middle of its body, which is a capsule's bottom, not its centre), nose along `yaw` (0 = +Z, as
+   * `Math.atan2(dx, dz)`). Whether it stands or leaps it sees from its height over the floor; a game
+   * that knows (a character controller does) can say so: `grounded`.
+   */
+  update(dt: number, at: Point, yaw: number, grounded?: boolean): void {
     const s = this.s;
+    if (!Number.isFinite(at.x + at.y + at.z + yaw)) return; // nowhere: it stays where it is
     const far = Math.hypot(at.x - s.at[0]!, at.y - s.at[1]!, at.z - s.at[2]!);
     if (!this.placed || far > Math.max(2.5, this.height * 4, dt * 40)) this.place(at, yaw);
     if (dt > 0) {
@@ -293,7 +316,7 @@ export class Animal {
       const z = s.at[2]!;
       const from = s.yaw;
       const by = wrap(yaw - from);
-      for (let i = 1; i <= n; i++) this.step(Math.min(dt, 0.25) / n, lerp(x, at.x, i / n), lerp(y, at.y, i / n), lerp(z, at.z, i / n), from + (by * i) / n, dt / n);
+      for (let i = 1; i <= n; i++) this.step(Math.min(dt, 0.25) / n, lerp(x, at.x, i / n), lerp(y, at.y, i / n), lerp(z, at.z, i / n), from + (by * i) / n, dt / n, grounded);
       s.yaw = yaw;
     }
     this.draw(dt);
@@ -334,8 +357,19 @@ export class Animal {
 
   // ---------------------------------------------------------------- the feet
 
+  /** What the game says of the floor at (x, z); none there (or no answer) is as far down as it goes. */
+  private below(x: number, z: number, y: number): number {
+    const at = this.o.ground!(x, z, y);
+    return at > y - FAR ? at : y - FAR;
+  }
+
+  /** The floor for a foot at (x, z): one out of its reach, over a ledge or up a wall, is none, and the foot stays level with the body. */
   private ground(x: number, z: number): number {
-    return this.o.ground ? this.o.ground(x, z, this.s.at[1]!) : this.s.floor;
+    const { s, o } = this;
+    if (!o.ground) return s.floor;
+    const level = s.gait === 'air' ? s.floor : s.at[1]!;
+    const y = this.below(x, z, s.at[1]!);
+    return y - level <= STEP_UP * this.height && level - y <= STEP_DOWN * this.height ? y : level;
   }
 
   /** How much of `sit` and `lie` shows: hoofed animals lie down for both, and a bird settles. */
@@ -394,6 +428,30 @@ export class Animal {
     return n ? lerp(sum / n, low, 0.7) : s.at[1]!;
   }
 
+  /** The floor under it has moved: a lift, or only other ground. Feet whose own ground moved go with it, and the body with them. */
+  private carry(): void {
+    const { s, o } = this;
+    let sum = 0;
+    let found = 0;
+    for (const f of s.feet) {
+      if (f.t !== PLANTED) continue;
+      const by = (o.ground ? this.below(f.at[0]!, f.at[2]!, f.at[1]!) : s.floor) - f.at[1]!;
+      if (Math.abs(by) > 0.5 * this.height) continue; // it stands past an edge
+      found++;
+      if (Math.abs(by) > 1e-4) sum += by;
+    }
+    const by = found ? sum / found : 0;
+    if (Math.abs(by) < 1e-4) return;
+    for (const f of s.feet) {
+      const own = (o.ground ? this.below(f.at[0]!, f.at[2]!, f.at[1]!) : s.floor) - f.at[1]!;
+      if (f.t !== PLANTED) f.from[1]! += by;
+      else if (Math.abs(own) > 0.5 * this.height) f.at[1]! += by;
+      else if (Math.abs(own) > 1e-4) f.at[1]! += own;
+    }
+    s.back += by;
+    s.front += by;
+  }
+
   /** Set a foot down level with the ground at its toe and heel. */
   private stand(f: FootState, yaw: number): void {
     f.yaw = yaw;
@@ -406,7 +464,7 @@ export class Animal {
     if (Math.abs(slope) < 1) f.pitch = Math.atan(slope); // steeper is a step's edge, not a slope
   }
 
-  private step(dt: number, x: number, y: number, z: number, yaw: number, real: number): void {
+  private step(dt: number, x: number, y: number, z: number, yaw: number, real: number, grounded: boolean | undefined): void {
     const { s, rig } = this;
     const H = this.height;
     const ease = toward(18, dt);
@@ -433,9 +491,19 @@ export class Animal {
     }
     s.breath = (s.breath + dt * (1.7 + v)) % TAU;
     s.swing = (s.swing + dt * (1.3 + 9 * s.pose.wag)) % TAU;
-    const height = y - this.ground(x, z);
+    // ---- on its feet or off them: by its height over the floor, and not where it rests all the same (the
+    // edge of a block, a slope, a controller's skin). Rising fast it has jumped; a little drop is a step
     const flew = s.gait === 'air';
-    const flying = flew ? height > 0.03 * H : height > Math.max(0.05, 0.14 * H);
+    const rises = s.velocity[1]! / Math.sqrt(9.8 * H);
+    s.rest = Math.abs(rises) < 0.16 ? s.rest + dt : 0;
+    const under = this.o.ground ? this.below(x, z, y) : Math.min(s.floor, y);
+    const height = y - under;
+    const held = s.rest > 0.2 && (rig.build !== 'bird' || height < 0.5 * H);
+    const flying = grounded !== undefined ? !grounded : flew ? height > 0.02 + 0.03 * H && !held : height > (rises > 0.3 ? 0.14 : DROP) * H && !held;
+    const before = s.floor;
+    // a flat floor goes along with one who rides up on something, and down with one who walks down
+    s.floor = !this.o.ground && (grounded || held) ? y : under;
+    if (!flying && !flew && Math.abs(s.floor - before) > 1e-6) this.carry();
     s.air += ((flying ? 1 : 0) - s.air) * toward(flying ? 16 : 22, dt);
     if (flying) s.gait = 'air';
     else {
@@ -467,7 +535,7 @@ export class Animal {
       const l = rig.legs[i]!;
       if (g) s.lands[i] = frac(s.lands[i]! + wrapCycle(landsAt(g, i, v, rig.build) - s.lands[i]!) * toward(6, dt));
       if (flying) {
-        this.trail(f, l, dt, height);
+        this.trail(f, l, dt);
         continue;
       }
       const reach = lerp(l.reach[0], l.reach[1], smooth((v - 0.7) / 1.2)) * this.scale;
@@ -482,7 +550,7 @@ export class Animal {
         const due = soon > 0.06 && p >= down && p < down + (1 - down) * 0.75;
         // left behind, or its leg at full stretch; one still ahead of the body only gets nearer
         const behind = (f.at[0]! - this.spot[0]) * s.velocity[0]! + (f.at[2]! - this.spot[2]) * s.velocity[2]! <= 0;
-        const late = g ? behind && (off > reach * 1.3 || f.strain > 1.03) : off > (sit + lie > 0.02 ? 0.05 : 0.09) * H && steps < 2 && s.feet[i ^ 1]!.t === PLANTED;
+        const late = g ? behind && (off > reach * 1.3 || f.strain > 1.03) : (off > (sit + lie > 0.02 ? 0.05 : 0.09) * H || f.strain > 1.15) && steps < 2 && s.feet[i ^ 1]!.t === PLANTED;
         if (due || late) {
           f.t = 0;
           f.timed = due || (soon > 0.06 && p > down * 0.5);
@@ -527,14 +595,17 @@ export class Animal {
     // ---- the body's height: what its feet stand on, the give in its legs; down for a foot that can't reach, up again when all can
     s.sag = clamp(s.sag + (s.short > 0 ? s.short * toward(40, dt) : Math.max(-s.sag, s.short) * toward(8, dt)), 0, 0.35 * rig.height) * (1 - s.air);
     const settle = toward(16, dt);
-    s.back += (lerp(this.support(false), y, s.air) - s.back) * (flying ? 1 : settle);
-    s.front += (lerp(this.support(true), y, s.air) - s.front) * (flying ? 1 : settle);
+    const falls = flying ? s.velocity[1]! * dt : 0; // off its feet it goes as the game moves it
+    s.back += falls;
+    s.front += falls;
+    s.back += ((flying ? y : lerp(this.support(false), y, s.air)) - s.back) * settle;
+    s.front += ((flying ? y : lerp(this.support(true), y, s.air)) - s.front) * settle;
     s.dipping += (-190 * s.dip - 19 * s.dipping) * dt;
     s.dip = clamp(s.dip + s.dipping * dt, -0.34 * H, 0.1 * H);
   }
 
   /** Off the ground: forelegs up and reaching, hind legs trailing, then under it to land on. */
-  private trail(f: FootState, l: LegRig, dt: number, height: number): void {
+  private trail(f: FootState, l: LegRig, dt: number): void {
     const { s, rig, scale } = this;
     const fast = Math.sqrt(9.8 * this.height);
     const rising = clamp(0.5 + s.velocity[1]! / (1.6 * fast), 0, 1);
@@ -552,8 +623,8 @@ export class Animal {
     f.at[0]! += (s.at[0]! + x * cs + z * sn - f.at[0]!) * k;
     f.at[1]! += (s.at[1]! + yl * long * scale - f.at[1]!) * k;
     f.at[2]! += (s.at[2]! - x * sn + z * cs - f.at[2]!) * k;
-    f.at[1] = Math.max(f.at[1]!, s.at[1]! - height);
-    f.to[1] = s.at[1]! - height;
+    f.at[1] = Math.max(f.at[1]!, s.floor);
+    f.to[1] = s.floor;
     f.yaw = s.yaw;
     f.pitch *= 1 - k;
     f.t = 0.5;
@@ -672,7 +743,10 @@ export class Animal {
       const sn = Math.sin(s.yaw);
       const cs = Math.cos(s.yaw);
       LOOK.set((dx * cs - dz * sn) / this.scale, dy / this.scale, (dx * sn + dz * cs) / this.scale).sub(V).sub(rig.headOff);
-      yaw = clamp(Math.atan2(LOOK.x, LOOK.z), -1.45, 1.45);
+      yaw = Math.atan2(LOOK.x, LOOK.z);
+      // behind it, it keeps looking over the same shoulder
+      if (Math.abs(yaw) > 2.4 && yaw * s.lookYaw < 0 && Math.abs(s.lookYaw) > 0.3) yaw = -yaw;
+      yaw = clamp(yaw, -1.45, 1.45);
       pitch = clamp(Math.atan2(LOOK.y, Math.hypot(LOOK.x, LOOK.z)), -0.9, 0.8);
     } else {
       const n = Math.floor(s.time / 2.7);

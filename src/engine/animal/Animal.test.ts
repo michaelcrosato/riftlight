@@ -1,9 +1,11 @@
-import { type Object3D, Vector3 } from 'three/webgpu';
+import { Box3, type Object3D, Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { motion } from '../../../scripts/motion';
-import { MODEL_FAMILIES, MODEL_LIBRARY, checkModel } from '../model';
+import { MODEL_FAMILIES, MODEL_LIBRARY, checkModel, type ModelDef, type Part as ModelPart } from '../model';
+import { Physics } from '../physics/Physics';
 import { Rng } from '../random';
 import { Animal, type AnimalOptions } from './Animal';
+import { floorBelow } from './floor';
 
 const DT = 1 / 60;
 const FOUR = ['fox', 'wolf', 'dog', 'cat', 'deer', 'horse', 'cow', 'sheep', 'pig', 'boar', 'rabbit', 'bear'];
@@ -47,7 +49,7 @@ class Soles {
 }
 
 /** Play it along a way and measure: how far a standing sole ever moved from where it came down (m), how far the legs were stretched, how much of the time no foot was down. */
-function walk(id: string, way: Way, seconds: number, o: AnimalOptions = {}, each?: (t: number, a: Animal) => void) {
+function walk(id: string | ModelDef, way: Way, seconds: number, o: AnimalOptions = {}, each?: (t: number, a: Animal) => void) {
   const steps: { leg: string; t: number }[] = [];
   let t = 0;
   const a = new Animal(id, { ...o, onStep: (x, y, z, force, leg) => (steps.push({ leg, t }), o.onStep?.(x, y, z, force, leg)) });
@@ -82,6 +84,12 @@ function walk(id: string, way: Way, seconds: number, o: AnimalOptions = {}, each
   }
   return { a, slip, stretch, stretched: stretched / stood, aloft: aloft / frames, steps, gaits };
 }
+/** What of a state is a number and not a finite one. */
+function odd(state: unknown): string[] {
+  const out: string[] = [];
+  JSON.stringify(state, (k, v: unknown) => (typeof v === 'number' && !Number.isFinite(v) && out.push(k), v));
+  return out;
+}
 /** Steps 0.18 m high every 0.42 m, a landing, a 20° slope down. */
 const stairs = (_x: number, z: number) => (z < 1 ? 0 : z < 2.68 ? 0.18 * (1 + Math.floor((z - 1) / 0.42)) : z < 3.9 ? 0.72 : Math.max(0, 0.72 - (z - 3.9) * 0.364));
 
@@ -111,6 +119,40 @@ describe('the library’s animals', () => {
     expect(() => new Animal('crate')).toThrow(/model 'crate' has no pivot 'hips': an animal needs hips, neck, head, and for each leg/);
     expect(() => white.part('wing')).toThrow(/no part 'wing' \(hips, /);
     expect(white.part('head').name).toBe('head');
+  });
+});
+
+describe('an animal of your own', () => {
+  const held = (use: object): ModelDef => ({ id: 'mine', about: 'a wolf inside another model', tags: [], palette: { a: 'red' }, parts: [{ use: 'wolf', ...use } as ModelPart] });
+
+  it('a model that holds a library animal walks like it, at any scale; one that holds it turned says so', () => {
+    const big = new Animal(held({ scale: 1.5 }));
+    const wolf = new Animal('wolf', { scale: 1.5 });
+    expect(big.height).toBeCloseTo(wolf.height, 6);
+    const shape = (a: Animal) => {
+      for (let i = 0; i < 90; i++) a.update(DT, { x: 0, y: 0, z: i * 0.04 }, 0);
+      a.object.updateMatrixWorld(true);
+      a.mesh.skeleton.update();
+      const b = new Box3().setFromPoints(Array.from({ length: a.mesh.geometry.getAttribute('position').count }, (_, i) => a.mesh.getVertexPosition(i, new Vector3()).applyMatrix4(a.mesh.matrixWorld)));
+      return [...b.min.toArray(), ...b.max.toArray()].map((v) => +v.toFixed(3));
+    };
+    expect(shape(big)).toEqual(shape(wolf));
+    expect(() => new Animal(held({ rot: [0, 90, 0] }))).toThrow(/holds its animal turned: an animal faces \+Z/);
+  });
+
+  it('textured and glowing parts count as much as any other when it reads its proportions', () => {
+    const horse = MODEL_LIBRARY.get('horse');
+    const dressed = (slot: string, how: object): ModelDef => {
+      const dress = (p: ModelPart): ModelPart => ('group' in p ? { ...p, group: p.group.map(dress) } : 'mirror' in p ? { ...p, mirror: p.mirror.map(dress) } : p.c === slot ? { ...p, ...how } : p);
+      return { ...horse, id: `horse-${slot}`, parts: (horse.parts as readonly ModelPart[]).map(dress) };
+    };
+    const plain = new Animal('horse');
+    for (const [slot, how] of [['hoof', { glow: true }], ['hoof', { tex: 'cobbles' }], ['coat', { tex: 'cobbles' }]] as const) {
+      const a = walk(dressed(slot, how), run(2), 1).a;
+      const b = walk('horse', run(2), 1).a;
+      expect(a.height, slot).toBeCloseTo(plain.height, 9);
+      expect(a.part('hoofFL').position.toArray(), slot).toEqual(b.part('hoofFL').position.toArray());
+    }
   });
 });
 
@@ -178,8 +220,96 @@ describe('planted feet, measured on the drawn soles', () => {
       expect(m.slip, id).toBeLessThan(1e-9);
       expect(m.stretched, id).toBeLessThan(0.05);
       for (const f of m.a.state().feet) expect(Math.hypot(f.at[0]! - p.x, f.at[2]! - p.z), id).toBeLessThan(h * 2.5);
-      expect(JSON.stringify(m.a.state())).not.toMatch(/null,null/); // no NaN
+      expect(odd(m.a.state()), id).toEqual([]);
     }
+  });
+});
+
+describe('floors that move, end or are not quite where the body is', () => {
+  const stand = (a: Animal, at: { x: number; y: number; z: number }, seconds = 1, yaw = 0) => {
+    for (let i = 0; i < seconds * 60; i++) a.update(DT, at, yaw);
+  };
+  /** How far over its own level the body is drawn, and the lowest foot. */
+  const drawn = (a: Animal) => ({ hips: a.part('hips').position.y, chest: a.part('chest').position.y, feet: a.state().feet.map((f) => f.at[1]! - a.state().at[1]!) });
+
+  it('a lift carries it, up and down, standing', () => {
+    let y = 0;
+    const a = new Animal('dog', { ground: () => y });
+    stand(a, { x: 0, y, z: 0 });
+    const was = drawn(a);
+    for (const way of [1, -1]) {
+      for (let i = 0; i < 120; i++) {
+        y += way * 2 * DT;
+        a.update(DT, { x: 0, y, z: 0 }, 0);
+        expect(a.gait).toBe('stand');
+        for (const f of drawn(a).feet) expect(Math.abs(f)).toBeLessThan(1e-3);
+        expect(Math.abs(drawn(a).hips - was.hips)).toBeLessThan(0.03);
+      }
+    }
+    // without a floor to ask, one who knows it stands on something can say so
+    const b = new Animal('dog');
+    stand(b, { x: 0, y: 0, z: 0 });
+    for (let i = 1; i < 60; i++) b.update(DT, { x: 0, y: i / 30, z: 0 }, 0, true);
+    expect(b.gait).toBe('stand');
+    for (const f of drawn(b).feet) expect(Math.abs(f)).toBeLessThan(1e-3);
+  });
+
+  it('at a ledge the feet past it stay level, and the body whole', () => {
+    for (const [id, drop] of [['dog', 0.5], ['dog', 2], ['horse', 1], ['fox', Infinity]] as const) {
+      const a = new Animal(id, { ground: (_x, z) => (z > 0 ? -drop : 0) });
+      for (let i = 0; i < 200; i++) a.update(DT, { x: 0, y: 0, z: Math.min(-0.02, -1 + i / 60) }, 0);
+      const { hips, chest, feet } = drawn(a);
+      expect([a.gait, Math.max(...feet.map(Math.abs)) < 1e-9], `${id} ${drop}`).toEqual(['stand', true]);
+      expect(Math.abs(hips - chest), `${id} ${drop}`).toBeLessThan(0.12 * a.height);
+    }
+  });
+
+  it('resting a little over the floor (an edge, a slope, a skin) it stands; a bird in the air does not', () => {
+    for (const over of [0.01, 0.03, 0.5]) {
+      for (const id of ['cat', 'dog', 'horse']) {
+        const a = new Animal(id, { ground: () => 0 });
+        for (let i = 0; i < 60; i++) a.update(DT, { x: 0, y: over + Math.max(0, 3 * (i / 60) - 4.9 * (i / 60) * (i / 60)), z: 0 }, 0); // down from a jump
+        stand(a, { x: 0, y: over, z: 0 });
+        expect(a.gait, `${id} ${over}`).toBe('stand');
+      }
+    }
+    const crow = new Animal('crow', { ground: () => 0 });
+    stand(crow, { x: 0, y: 2, z: 0 }, 2);
+    expect(crow.gait).toBe('air');
+  });
+
+  it('put down in the air it is in the air, at its own height, from the first frame', () => {
+    const a = new Animal('crow', { ground: () => 0 });
+    a.place({ x: 0, y: 3, z: 0 }, 0);
+    for (let i = 0; i < 20; i++) {
+      expect(a.gait).toBe('air');
+      expect(Math.abs(a.part('hips').position.y - 0.21)).toBeLessThan(0.06); // its hips as modelled, over where it is
+      a.update(DT, { x: 0, y: 3, z: 0 }, 0);
+    }
+  });
+
+  it('no floor at all, or no number, is no reason to fall apart', () => {
+    for (const nothing of [NaN, -Infinity]) {
+      const a = new Animal('fox', { ground: () => nothing });
+      for (let i = 0; i < 60; i++) a.update(DT, { x: 0, y: 5 - i / 10, z: i / 20 }, 0);
+      a.update(DT, { x: NaN, y: 0, z: 0 }, 0);
+      a.place({ x: 0, y: NaN, z: 0 }, 0);
+      expect(odd(a.state())).toEqual([]);
+      expect(Object.values(a.part('head').position).every((v) => typeof v !== 'number' || Number.isFinite(v))).toBe(true);
+    }
+  });
+
+  it('`floorBelow`: the level under it, a step in front of it, not the table over it nor whoever stands there', async () => {
+    const physics = await Physics.create();
+    physics.addStaticBox({ position: [0, -0.5, 0], halfExtents: [5, 0.5, 5] });
+    physics.addStaticBox({ position: [0, 0.72, 0], halfExtents: [0.6, 0.03, 0.5] }); // a table
+    physics.addStaticBox({ position: [0, 0.1, 2], halfExtents: [1, 0.1, 0.5] }); // a step
+    physics.tag(physics.addStaticBox({ position: [3, 0.5, 0], halfExtents: [0.3, 0.5, 0.3] }), 'character');
+    physics.update(1 / 60);
+    const floor = floorBelow(physics);
+    expect([floor(0, 0, 0), floor(0, 2, 0), floor(3, 0, 0), floor(0, 0, 1)].map((y) => +y.toFixed(3))).toEqual([0, 0.2, 0, 0.75]);
+    expect(floor(20, 0, 0)).toBe(-Infinity);
+    physics.dispose();
   });
 });
 
@@ -305,6 +435,21 @@ describe('what it does standing', () => {
     expect(ahead(a.part('head')).y).toBeGreaterThan(0.2);
     for (let i = 0; i < 20; i++) a.update(DT, { x: 0, y: 0, z: 0 }, 0);
     expect(gape()).toBeLessThan(0.02);
+  });
+
+  it('with somebody right behind it, it keeps looking over one shoulder', () => {
+    const a = new Animal('dog');
+    let turns = 0;
+    let side = 0;
+    for (let i = 0; i < 540; i++) {
+      a.lookAt({ x: 0.03 * Math.sin(i / 9), y: 1, z: -3 });
+      a.update(DT, { x: 0, y: 0, z: 0 }, 0);
+      const now = Math.sign(a.state().lookYaw);
+      if (now !== side) turns++;
+      side = now;
+    }
+    expect(turns).toBeLessThanOrEqual(2);
+    expect(Math.abs(a.state().lookYaw)).toBeGreaterThan(1.3);
   });
 
   it('two side by side do not fidget in step', () => {

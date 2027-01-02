@@ -3,7 +3,7 @@ import { model } from '../helpers';
 import type { Part, Slot } from '../types';
 
 /**
- * Animals: jointed bodies that `Animal` (src/engine/animation/animal.ts) walks. Each is written from
+ * Animals: jointed bodies that `Animal` (src/engine/animal/Animal.ts) walks. Each is written from
  * the side, [height, forward] in metres; the sheet's side view is the drawing board. Silhouette
  * first: ears, muzzle, tail and the line of the back are what reads at 40 pixels.
  */
