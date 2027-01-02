@@ -77,6 +77,13 @@ open on contact. Grid cell (x, z) covers world [x, x+1] × [z, z+1]; floors are 
 The ARPG camera is the `iso` preset at pitch 42°, yaw 45°, view height 15 (zoom with the
 wheel); the lab sets it unless the URL picks a camera.
 
+## Wildlife
+
+`wildlife.ts`: crows, rabbits and deer about the way, by theme (`WILDLIFE`), away from packs, chests and the
+start. They peck and graze until a hero comes near; then the flock is up and away, or they bolt (`HABITS`: how
+near, how fast). They matter to nothing: no hits, no collider, no part in a save-state, a fingerprint or a round,
+and dice of their own. Only what nobody takes for a monster belongs here.
+
 ## Layouts
 
 Six styles: `dungeon` (rooms + corridors), `caves` (cellular-automata blobs), `ruins` (broken

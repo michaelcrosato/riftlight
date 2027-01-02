@@ -31,6 +31,7 @@ export const LEVEL_SOUNDS = {
     wave: 'noise', freq: 1800, freqEnd: 200, attack: 0.002, sustain: 0.05, decay: 0.45, volume: 0.45, crush: 12,
     layers: [{ wave: 'triangle', freq: 140, freqEnd: 40, attack: 0.002, decay: 0.35, volume: 0.6 }],
   },
+  caw: { wave: 'saw', freq: 640, freqEnd: 410, attack: 0.012, sustain: 0.07, decay: 0.12, volume: 0.1, crush: 6 },
   lantern: { wave: 'square', duty: 0.25, freq: 523.25, arp: [0, 4, 7, 12], arpRate: 0.06, attack: 0.002, sustain: 0.18, decay: 0.3, volume: 0.18 },
   gust: { wave: 'noise', freq: 600, freqEnd: 2400, attack: 0.15, sustain: 0.2, decay: 0.5, volume: 0.12 },
   shatter: {
