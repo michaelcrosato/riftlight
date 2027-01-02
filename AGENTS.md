@@ -31,6 +31,7 @@ and TSL, Rapier physics, TypeScript, Vite) and Riftlight, the action RPG built o
 | What a change can break, in seconds (Claude Code's Stop hook runs it) | `scripts/check.sh --fast` |
 | Pictures, the DOM, the GPU, in a headless browser | `npm run build && npm run test:e2e -- <suite or @group>` (`-- --help` lists them) |
 | Look at a page, or at a moment you stage | `npm run look -- "?game=riftlight" [--do "<js>" --frames 0,30,60]` |
+| Try something in the headless game | `npm run headless -- .scratch/try.ts` (docs/engine/headless.md) |
 | Let the bot play; replay a recording, or find where two runs part ways | `npm run playtest -- 1 [--record]`; `npm run replay -- <recording.json> [--against <trail>]` |
 | Models, textures, animations: find, check, look at the sheet | `npm run model -- find <words>` (`tex` too); `npm run model -- check`, `sheet <id>` (`tex`, `anim` too) |
 | The game as one file; its 52in1 package | `npm run build:single`; `npm run hub -- --model <name> --effort <level>` |

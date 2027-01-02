@@ -1,4 +1,4 @@
-// Fair fights with the brains on (docs/game/combat.md *Fair fights*): every archetype fights, rare and hasted, as
+// Fair fights with the brains on (docs/game/attacks.md *Fair fights*): every archetype fights, rare and hasted, as
 // big as a boss, and as an enraged boss with its script, against a hero who stands now close, now far off; at
 // every blow of its skills a sign lay under their feet for long enough to walk off it. A blow with no sign
 // is a light swing or bolt of an ordinary monster, and leaves who had all their life a third of it.
@@ -60,8 +60,8 @@ describe('with its brain on', () => {
   /** The floor nearest `d` metres from `from` with nothing in the way there. */
   const spot = (from: Vector3, d: number): Vector3 =>
     floor(l.stage)
-      .filter((c) => l.stage.wall(from, c) === null && l.stage.nav.walkableLine(from, c))
-      .sort((p, q) => Math.abs(p.distanceTo(from) - d) - Math.abs(q.distanceTo(from) - d))[0] ?? from;
+      .sort((p, q) => Math.abs(p.distanceTo(from) - d) - Math.abs(q.distanceTo(from) - d))
+      .find((c) => l.stage.wall(from, c) === null && l.stage.nav.walkableLine(from, c)) ?? from;
 
   /** The blows of an `archetype`'s own skills on a hero who stands still, three seconds here and three there. */
   const fight = (archetype: string, seconds: number, seed: number, how: 'rare' | 'boss' | 'enraged'): Blow[] => {

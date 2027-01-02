@@ -1,8 +1,11 @@
 // Riftlight headless (headlessRiftlight, docs/game/shell.md *Headless*): the real game in Node, no
 // page. One engine for the file (module state outlives an engine), tests in order.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DAMAGE_COLORS, DAMAGE_TYPES, type HitResult } from './core/types';
-import { type HeadlessRiftlight, headlessRiftlight } from './headless';
+import { type HeadlessRiftlight, headlessRiftlight, PUBLIC_DIR } from './headless';
 import type { TreePanel } from './wire/tree';
 
 const T = 30_000;
@@ -121,6 +124,23 @@ describe('Riftlight headless', () => {
     T,
   );
 });
+
+it(
+  'a script of one’s own runs with no test file, as docs/engine/headless.md shows',
+  () => {
+    const root = join(PUBLIC_DIR, '..');
+    const example = /npm run headless -- \.scratch[\s\S]*?```ts\n([\s\S]*?)```/.exec(readFileSync(join(root, 'docs/engine/headless.md'), 'utf8'))![1]!;
+    const file = `.scratch/headless-doc-${process.pid}.ts`;
+    mkdirSync(join(root, '.scratch'), { recursive: true });
+    writeFileSync(join(root, file), example);
+    try {
+      expect(execFileSync('npm', ['run', '-s', 'headless', '--', file], { cwd: root, encoding: 'utf8' }).trim()).toBe("true [ 'circle' ]");
+    } finally {
+      rmSync(join(root, file));
+    }
+  },
+  T,
+);
 
 /** A node one allocation away from what the panel's state owns. */
 function treeNodeOneStepAway(panel: TreePanel): string {

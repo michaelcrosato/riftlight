@@ -18,9 +18,23 @@ await engine.replay(rec, () => engine.loadGame(new Playground()));
 engine.fingerprint();                         // the same as the page's for the same input
 ```
 
-A script of your own runs outside vitest with `node --import tsx --import ./scripts/trace/register.ts
-<script.ts>`: the second import gives Node the `?url` files and Rapier that Vite gives a page. (The
-`tsx` command does the same through a socket, which a sandbox may refuse.)
+To try something, write a script in `.scratch/` and run it, no test file: `npm run headless -- .scratch/try.ts`.
+
+```ts
+import { headlessRiftlight } from '../src/riftlight/headless';
+
+const { engine, game, rl } = await headlessRiftlight({ seed: 1 });
+rl.newRun({ seed: 1 });
+await rl.enterDepth(4);
+rl.dev.ai = false;
+engine.step(300);
+const { id } = rl.spawn({ archetype: 'tank' })!;
+console.log(rl.attack(id, 'slam'), game.level!.telegraphs().map((t) => t.kind));
+engine.dispose();
+```
+
+(It is `node --import tsx --import ./scripts/trace/register.ts`: the second gives Node the `?url` files and
+Rapier that Vite gives a page.)
 
 ## What a headless engine is
 
