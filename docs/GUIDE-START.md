@@ -81,6 +81,12 @@ ctx.particles.burst('sparkle', at);
 ctx.engine.impact('heavy', at); // freeze, shake, flash, sound, rumble
 ctx.tweens.to(door.position, { y: 3 }, { duration: 0.8, ease: 'outBack' });
 
+// a picture worth looking at
+paintSky(ctx.engine, { land: ['peaks', 'woods'], clouds: 0.4 }); // wherever the camera sees the horizon; follows the mood
+const shot = findShot(ctx.scene, hero.model, { side: 'right', yaw: hero.facing + 0.4 }); // all of it in view, the left free for words
+ctx.engine.setCamera(shot.camera); // for a title or an ending; for play again, your own: setCamera({ preset: 'iso' })
+ctx.hud.marker(wolf.position, '!', { color: 'red' }); // over it; an arrow at the edge while it is out of sight
+
 // the end, and again
 const record = ctx.best.offer('time', seconds, 'lowest'); // kept between visits; ctx.best.get('time') is the best, or null
 void ctx.engine.loadGame(createGame()); // a fresh game (or the next level)
@@ -88,6 +94,9 @@ void ctx.engine.loadGame(createGame()); // a fresh game (or the next level)
 
 The camera is one preset a game: `iso` (the default), `topdown`, `side`, `third`, `first`, `fixed`. On
 `first` and `third` hide the player's model while `ctx.camera.hidesTarget`.
+
+**Lovely** is mostly this: a title and an ending staged low, with sky, something near and something far; quiet
+floors (one texture, two close shades), so what matters stands out; light that pools where to look.
 
 **Every load is the same game** until you seed it: `ctx.random` starts from seed 1, and `loadGame` starts it
 again. `Engine.start(game, { seed: Date.now() % 1e9 })` makes each visit its own; `ctx.random.fork(`run

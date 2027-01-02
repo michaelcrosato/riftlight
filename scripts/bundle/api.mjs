@@ -10,7 +10,7 @@ import ts from 'typescript';
 /** Sections in reading order: [title, matcher on the declaring file (relative to src/)]; what none matches comes last, under *More*. */
 export const SECTIONS = [
   ['Engine and games', /^(engine\/(Engine|version|lifecycle|quality|framing|debugKeys|settings|best|ui\/settingsMenu)\.ts|bundle\.ts)$/],
-  ['Camera', /^engine\/camera\.ts$/],
+  ['Camera', /^engine\/(camera|shot)\.ts$/],
   ['Rendering, looks and filters', /^engine\/render\/(PixelRenderer|view|bookkeeping|sight|look|lookLayer|filters)\.ts$/],
   ['Materials, meshes and lights', /^engine\/(render\/(toon|merge|ContactShadow|lights|shaders)|palette)\.ts$/],
   ['Physics', /^engine\/(physics\/|render\/(belt|softMesh)\.ts$)/],
@@ -18,7 +18,7 @@ export const SECTIONS = [
   ['Input, touch, prompts and menus', /^engine\/(input|TouchControls|controls|ui\/menu)\.ts$/],
   ['Audio', /^engine\/audio\//],
   ['HUD and text', /^engine\/(hud\/|animation\/font\.ts$)/],
-  ['Particles, weather and effects', /^engine\/(particles\/|render\/(mood|sky|precipitation|water|grass|sway|decals|trail|sprites)\.ts$)/],
+  ['Particles, weather and effects', /^engine\/(particles\/|render\/(mood|sky|paintedSky|precipitation|water|grass|sway|decals|trail|sprites)\.ts$)/],
   ['Feel: tweens, shake, transitions and cutscenes', /^engine\/(tween|shake|impact|render\/screenFx|cinematic\/timeline)\.ts$/],
   ['GPU compute, monitors and mirrors', /^engine\/render\/(gpuSwarm|renderView|mirror)\.ts$/],
   ['AI', /^engine\/ai\//],
