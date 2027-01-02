@@ -877,7 +877,12 @@ export class MonsterUnit implements MonsterHandle {
     this.glow = amount;
   }
 
+  /** Asked of the unit as its patterns are, so that every copy of a shared world has it as fast and as strong (brains say it again and again: only a change is told). */
   setCondition(name: string, on: boolean): void {
+    if (this.actor.stats.hasCondition(name) !== on) this.emit({ type: 'state', name, on });
+  }
+
+  private inState(name: string, on: boolean): void {
     this.actor.stats.setCondition(name, on);
     if (name === 'enraged' && this.boss) {
       if (on) this.actor.stats.set('enrage', this.boss.enrage.mods);
@@ -904,6 +909,7 @@ export class MonsterUnit implements MonsterHandle {
       this.inPhase(e.phase);
       if (e.phase > 0) this.steel();
     }
+    if (e.type === 'state') return this.inState(e.name, e.on);
     if (e.type === 'heal') return void this.actor.heal(e.amount);
     // a boss's pattern comes with the blow it winds up for
     if (e.type === 'hazard' && this.act && !this.act.fired) this.act.then = e;

@@ -4,6 +4,7 @@ import { Vector3 } from 'three/webgpu';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HUB_PACKETS } from '../../engine';
 import type { Actor } from '../actors/Actor';
+import { StatQuery } from '../combat/stats';
 import { flat } from '../core/mods';
 import type { BrainWorld } from '../monsters';
 import type { MonsterUnit } from '../wire/monsters';
@@ -311,6 +312,52 @@ describe('a shared world', () => {
         expect(most.get(h), 'the whole row').toBeGreaterThanOrEqual(7);
         expect(most.get(g)).toBe(most.get(h));
         expect(hits).toEqual(stays ? ['spikes'] : []);
+      }
+      sound(r);
+    },
+    T,
+  );
+
+  it(
+    'an enraged boss winds up as fast and hits as hard on every screen, and an elite in a frenzy; calm again, calm on all',
+    async () => {
+      const r = await play({ mode: 'shared-world', play: 'co-op', players: 2 });
+      const [h, g] = r.copies as [TestCopy, TestCopy];
+      for (const c of [h, g]) c.game.dev.ai = false; // nothing else moves
+      const [boss, twin] = [h, g].map((c) => units(c).find((u) => u.rank === 'boss')!) as [MonsterUnit, MonsterUnit];
+      /** Seconds from a slam's sign to its blow, at the host's and at the guest's. */
+      const windups = async (): Promise<number[]> => {
+        (boss as unknown as { cds: Map<string, number> }).cds.clear();
+        expect(r.as(h, () => boss.attack('quake-slam', h.game.hero.actor))).toBe(true);
+        const signed = new Map<MonsterUnit, number>();
+        const struck = new Map<MonsterUnit, number>();
+        await r.frame(150, (c) => {
+          safe(c);
+          const u = c === h ? boss : twin;
+          const act = (u as unknown as { act: { fired: boolean } | null }).act;
+          if (act && !act.fired && !signed.has(u)) signed.set(u, c.engine.time);
+          if (act?.fired && !struck.has(u)) struck.set(u, c.engine.time);
+        });
+        return [boss, twin].map((u) => struck.get(u)! - signed.get(u)!);
+      };
+      const might = (u: MonsterUnit) => new StatQuery(u.actor.stats).scale('damage', ['attack', 'physical']);
+      const [calm, calmTwin] = (await windups()) as [number, number];
+      expect(calmTwin).toBeCloseTo(calm, 1);
+      const was = might(twin);
+      r.as(h, () => boss.setCondition('enraged', true));
+      const [fast, fastTwin] = (await windups()) as [number, number];
+      expect(fast, 'enraged it is quicker').toBeLessThan(calm * 0.85);
+      expect(Math.abs(fastTwin - fast), `${fast.toFixed(2)} s at the host, ${fastTwin.toFixed(2)} s at the guest`).toBeLessThan(0.05);
+      expect(might(twin)).toBeCloseTo(might(boss), 5);
+      expect(might(twin)).toBeGreaterThan(was * 1.2);
+      // an elite's states come and go the same way
+      const elite = r.as(h, () => h.game.stageNow()!.spawn(7, boss.actor.position.clone(), 'magic', { elite: ['frenzied'] }) as MonsterUnit);
+      await r.frame(40, safe);
+      const other = units(g).find((u) => u.actor.id === elite.actor.id)!;
+      for (const on of [true, false]) {
+        r.as(h, () => elite.setCondition('frenzy', on));
+        await r.frame(40, safe);
+        expect([elite, other].map((u) => u.actor.stats.hasCondition('frenzy'))).toEqual([on, on]);
       }
       sound(r);
     },

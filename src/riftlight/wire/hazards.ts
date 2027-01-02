@@ -982,6 +982,7 @@ export class Hazards {
         this.host.ctx.particles.burst('dust', e.at.clone().setY(0.2), { count: 18, scale: 2 });
         return;
       case 'phase':
+      case 'state': // (the unit's own to heed)
         return;
       case 'heal':
         return void src.heal(e.amount);

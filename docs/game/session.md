@@ -151,8 +151,8 @@ after three seconds without a step; a player who leaves takes their ghost along.
   docs/engine/hub.md). The last thing everyone sees is the same: the boss down, the same score.
 - **A client** (`ClientWorld`) builds the same level from the same seed (the same monsters with the
   same ids), then makes every monster a **puppet** (`MonsterUnit.makePuppet`: no brain; it walks to
-  the host's pose and starts what the host starts, so wind-ups, telegraphs and projectiles are the
-  host's). They land here, on this copy's hero alone: what a player sees is what hits them, and a dodge
+  the host's pose and starts what the host starts, enraged or in a frenzy when that is, so wind-ups,
+  telegraphs and projectiles are the host's). They land here, on this copy's hero alone: what a player sees is what hits them, and a dodge
   that worked on their screen worked. Its hero's hits show at once (a puppet returns the damage it
   would take, flashes, and shows the number) and take life when the host says so. An add the host makes
   joins by its genome (`LevelStage.spawnPuppet`); a puppet makes none itself. Who has fallen is forgotten
