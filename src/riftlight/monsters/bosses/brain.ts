@@ -1,7 +1,7 @@
 import type { ActorIndex } from '../../core/saved';
 import type { ActorLike } from '../../core/types';
 import { MonsterBrain, type BrainOptions, type MonsterBrainState } from '../brains/brain';
-import { MONSTER_SKILLS } from '../brains/skills';
+import { heavySign, MONSTER_SKILLS, type MonsterSkillDef, type TelegraphSpec } from '../brains/skills';
 import type { BrainWorld } from '../brains/types';
 import { BOSS_ATTACKS, type BossPattern } from './attacks';
 import type { BossDef, BossPhase } from './types';
@@ -138,6 +138,13 @@ export class BossBrain extends MonsterBrain {
         if (repeats > 1) this.again = { attack: id, left: repeats - 1 };
       } else this.nextSignature = 0.5;
     }
+  }
+
+  /** Every blow of a boss's is a heavy one: its swings and bolts show where they land too. */
+  protected override signOf(s: MonsterSkillDef): TelegraphSpec | null {
+    const own = super.signOf(s);
+    const heavy = own ? null : heavySign(s);
+    return heavy ? this.sized(heavy, true) : own;
   }
 
   /** One of its script's attacks (`BOSS_ATTACKS`), else a skill as any monster's. */

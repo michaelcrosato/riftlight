@@ -93,6 +93,14 @@ export const MONSTER_SKILLS = new Registry<MonsterSkillDef>('monster skills', [
   antic('squeeze', 'Squeeze', 2.23),
 ]);
 
+/** The sign of an attack that has none of its own, where every blow is a heavy one (a boss's): a swing's arc, the way of what it throws. */
+export function heavySign({ delivery: d, effects, range }: MonsterSkillDef): TelegraphSpec | null {
+  if (!effects.some((e) => e.kind === 'damage')) return null;
+  if (d.kind === 'strike') return { shape: 'cone', size: d.range, width: d.arc, at: 'self' };
+  if (d.kind !== 'projectile') return null;
+  return d.count > 1 ? { shape: 'cone', size: range, width: d.spread + 12, at: 'self' } : { shape: 'line', size: range, width: 1.1, at: 'self' };
+}
+
 /** Element bolt for a theme. */
 export function boltFor(tags: readonly string[]): string {
   if (tags.some((t) => t === 'fire' || t === 'blood')) return 'firebolt';

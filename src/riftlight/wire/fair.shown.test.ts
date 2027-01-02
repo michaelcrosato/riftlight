@@ -7,21 +7,12 @@ import { decodeState, encodeState } from '../../engine/snapshot';
 import type { Actor } from '../actors/Actor';
 import { covers, type Footprint } from '../combat/footprint';
 import { AIM_RANGE } from '../combat/tuning';
-import type { Telegraph } from '../game/ports';
 import { BOSS_ATTACKS, type MonsterEvent } from '../monsters';
 import type { MonsterUnit } from './monsters';
-import { blows, clear, enterLevel, floor, openFloor, put, sturdy, type TestLevel } from './testLevel';
+import { blows, clear, enterLevel, floor, ground, openFloor, put, sturdy, type TestLevel } from './testLevel';
 import { WIRE_TUNING } from './tuning';
 
 const T = 120_000;
-
-/** A sign as the ground it covers. */
-function ground(t: Telegraph): Footprint {
-  const { x: dx, z: dz } = t.dir ?? { x: 0, z: 1 };
-  const size = t.kind === 'circle' ? t.radius : t.length!;
-  const back = t.kind === 'line' ? size / 2 : 0;
-  return { kind: t.kind!, x: t.at.x - dx * back, z: t.at.z - dz * back, dx, dz, size, width: t.width ?? 0 };
-}
 
 describe('an attack covers what it showed', () => {
   let l: TestLevel;
@@ -128,6 +119,34 @@ describe('an attack covers what it showed', () => {
       }
       clear(l);
     }
+  }, T);
+
+  it('who falls takes their blow along with its sign, whatever of it is under way', () => {
+    const { stage, actor, h } = l;
+    const home = openFloor(stage, 6, 5);
+    for (const [archetype, skill, d] of [['tank', 'spikes', 5], ['sniper', 'snipe', 8], ['mortar', 'mortar', 6], ['leaper', 'leap', 5], ['charger', 'charge', 5]] as const)
+      for (const falls of [false, true]) {
+        const at = floor(stage).filter((c) => stage.nav.walkableLine(home, c)).sort((p, q) => Math.abs(p.distanceTo(home) - d) - Math.abs(q.distanceTo(home) - d))[0]!;
+        const unit = spawn(archetype, home, 4);
+        h.engine.step(1);
+        put(unit.actor, home);
+        put(actor, at);
+        expect(unit.brain.command(skill, stage.brainWorld, actor)).toBe(true);
+        const { act } = unit as unknown as { act: { fired: boolean } };
+        const b = blows(l);
+        for (let i = 0; i < 150; i++) {
+          put(actor, at);
+          h.engine.step(1);
+          if (falls && act.fired && unit.actor.alive) {
+            expect(b.list, `${skill} is under way`).toEqual([]);
+            unit.actor.die(null);
+            expect(stage.telegraphs()).toEqual([]);
+          }
+        }
+        b.off();
+        expect(b.list.map((x) => x.what), falls ? `${archetype} fell` : `${archetype} stands`).toEqual(falls ? [] : [skill]);
+        clear(l);
+      }
   }, T);
 
   it('a hazard’s strike: its circle, to the edge and not past it', () => {

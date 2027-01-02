@@ -433,7 +433,7 @@ export function makeTelegraph(root: Object3D, spec: TelegraphSpec, from: Vector3
 /** What a dash's hits add to half its `hitWidth` (combat/deliveries/dash.ts). */
 const DASH_EDGE = 0.3;
 
-/** The signs each kind of attack lands on: an area its circle; a charge, a shot or a row of spikes its line; a shot its cone. What has none lands where it will, whatever was shown. */
+/** The signs each kind of attack lands on: an area its circle; a charge, a shot or a row of spikes its line; a shot or a swing its cone. What has none lands where it will, whatever was shown. */
 const SIGNS: Readonly<Record<Delivery['kind'], readonly TelegraphSpec['shape'][]>> = {
   slam: ['circle'],
   nova: ['circle'],
@@ -441,7 +441,7 @@ const SIGNS: Readonly<Record<Delivery['kind'], readonly TelegraphSpec['shape'][]
   projectile: ['line', 'cone'],
   dash: ['line'],
   spikes: ['line'],
-  strike: [],
+  strike: ['cone'],
   beam: [],
   summon: [],
   aura: [],
@@ -461,7 +461,7 @@ export function onTarget(skill: ResolvedSkill, shown: Footprint | null, body: nu
   const as = (delivery: Delivery): ResolvedSkill => ({ ...skill, delivery });
   switch (d.kind) {
     case 'strike':
-      return as({ ...d, range: d.range * scale + body });
+      return as({ ...d, range: shown ? shown.size - FEET : d.range * scale + body });
     case 'slam':
     case 'nova':
     case 'curse':

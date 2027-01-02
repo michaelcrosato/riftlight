@@ -1,6 +1,7 @@
 import { Vector3 } from 'three/webgpu';
 import { pow } from '../../../engine/math';
 import { type ActorIndex, type ActorRef, refOf, type Vec } from '../../core/saved';
+import { FEET } from '../../combat/footprint';
 import { AIM_RANGE } from '../../combat/tuning';
 import type { ActorLike, HitResult } from '../../core/types';
 import type { BrainParams } from '../types';
@@ -383,7 +384,8 @@ export class MonsterBrain implements BrainLike, EliteHost {
     if (!t) return;
     const s = MONSTER_SKILLS.get(id);
     this.body.face(t.position);
-    if (s.telegraph) this.sign({ ...s.telegraph, size: s.telegraph.size * Math.sqrt(this.scale) }, s, t);
+    const sign = this.signOf(s);
+    if (sign) this.sign(sign, s, t);
     if (this.body.useSkill(id, t)) {
       this.body.setGlow?.(s.castTime > 0.75 ? 1 : 0.5);
       if (this.params.retreat > 0 && (s.role === 'melee' || s.role === 'leap')) this.retreatUntil = this.time + s.castTime + this.params.retreat;
@@ -394,7 +396,18 @@ export class MonsterBrain implements BrainLike, EliteHost {
   private farthest(s: MonsterSkillDef): number {
     if (s.target === 'aim') return AIM_RANGE;
     if (s.role === 'leap') return s.range + 1;
-    return s.telegraph ? s.telegraph.size * Math.sqrt(this.scale) : Infinity;
+    return this.signOf(s)?.size ?? Infinity;
+  }
+
+  /** What it shows on the ground before `s` lands, as big as that is from this body (null: its wind-up says it all). */
+  protected signOf(s: MonsterSkillDef): TelegraphSpec | null {
+    return s.telegraph ? this.sized(s.telegraph) : null;
+  }
+
+  /** A sign as big as this body makes it; `edge`: it counts from the edge of the body, as `range` does. */
+  protected sized(spec: TelegraphSpec, edge = false): TelegraphSpec {
+    const { radius, stats } = this.body.actor;
+    return { ...spec, size: spec.size * Math.sqrt(this.scale) + (edge ? radius + stats.get('melee.range') + FEET : 0) };
   }
 
   /** Show where `s` will land: round it, along its way to `t`, or on `t` (as near to them as it gets from here). */

@@ -76,11 +76,14 @@ hold it):
   `combat/footprint.ts`): a monster's area its circle, a shot, a charge or a row of spikes its line, wherever whoever
   strikes has been shoved by then (`CastOptions.within`, `onTarget` in `wire/monsters.ts`); a hazard's
   strike, wave, beam or patch as it is drawn. Nobody starts what would land short of its target
-  (`MonsterBrain.farthest`). An attack with no telegraph reaches from the edge of the body. At most four
+  (`MonsterBrain.farthest`). Only a light swing or bolt of an ordinary monster has no sign, and reaches
+  from the edge of its body; every blow of a boss shows where it lands (`heavySign`). At most four
   long shots or shells are aimed at once (`MOST_AIMED`).
 - **What hurts a lot shows itself first.** Between a sign on the ground and its blow there are never
   less than `WIRE_TUNING.warn.least` seconds (0.45), however fast whoever strikes is. A boss's pattern
-  comes with the blow it winds up for: later when that is slowed, never when the boss falls first.
+  comes with the blow it winds up for: later when that is slowed, never when the boss falls first. A sign
+  lies till its blow has landed, whatever its monster does next, and who falls takes blow and sign along.
+  `wire/fair.signs.headless.test.ts` has every archetype fight with its brain on, big and enraged too.
 - **Walls stop everything**: shots, curses, minions, totems; a blast, a wave, a beam, a gale or a pull
   reaches whom no wall hides from where it starts (`Hazards.victims`, a level's own blasts `inBlast`),
   and its sign leaves out the floor behind (`wallCut`, `combat/telegraph.ts`). Nobody notices, shoots at,

@@ -136,8 +136,14 @@ class Projectiles extends EffectBase {
   step(dt: number): boolean {
     this.age += dt;
     const c = this.c;
+    // a shot that showed its way: its sign goes with whoever falls, and so does it
+    const spent = !!c.opts.within && !c.caster.alive;
     for (const s of [...this.shots]) {
       if (!s.alive) continue;
+      if (spent) {
+        this.impact(s, null, true);
+        continue;
+      }
       if (this.homing > 0) this.steer(s, dt);
       s.prev.copy(s.pos);
       s.pos.addScaledVector(s.vel, dt);

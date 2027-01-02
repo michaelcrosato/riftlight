@@ -4,7 +4,9 @@
  */
 import { Vector3 } from 'three/webgpu';
 import type { Actor } from '../actors/Actor';
+import type { Footprint } from '../combat/footprint';
 import { flat } from '../core/mods';
+import type { Telegraph } from '../game/ports';
 import { type HeadlessRiftlight, headlessRiftlight } from '../headless';
 import { FLOOR } from '../levels/layout/grid';
 import type { RealHero } from './hero';
@@ -80,6 +82,14 @@ export function hiddenFrom(stage: LevelStage, from: Vector3, min: number, max: n
   const near = floor(stage).filter((c) => c.distanceTo(from) >= min && c.distanceTo(from) <= max);
   near.sort((a, b) => a.distanceTo(from) - b.distanceTo(from));
   return near.find((c) => sides.every(([x, z]) => wall(from, new Vector3(c.x + x, 0, c.z + z)) !== null)) ?? null;
+}
+
+/** A sign as the ground it covers. */
+export function ground(t: Telegraph): Footprint {
+  const { x: dx, z: dz } = t.dir ?? { x: 0, z: 1 };
+  const size = t.kind === 'circle' ? t.radius : t.length!;
+  const back = t.kind === 'line' ? size / 2 : 0;
+  return { kind: t.kind!, x: t.at.x - dx * back, z: t.at.z - dz * back, dx, dz, size, width: t.width ?? 0 };
 }
 
 /** What hurts the hero from now on, blow by blow (damage over time left out): skill or hazard, how much, when. Call `off` when done. */
